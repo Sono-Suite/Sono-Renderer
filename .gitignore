@@ -19,3 +19,6 @@ target/
 TestingSuite/
 artifacts/
 # Local reference folders — never commit
+/sonorust-ref/
+/sonorust-poc-ref/
+/nxsk-preview-ref/
