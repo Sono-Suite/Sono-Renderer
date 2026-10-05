@@ -1,5 +1,8 @@
 # SDB particle differential
 
+> Superseded on 2026-10-05 by [the comprehensive particle audit](PARTICLE_FORENSIC_AUDIT.md).
+> New client evidence corrects the earlier size conclusion and resolves `none` easing and entry timing. The source observations below remain historical evidence; the old no-defect conclusion is no longer current.
+
 ## Result and provenance
 
 Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
