@@ -18,7 +18,11 @@ target/
 #.idea/
 
 TestingSuite/
-artifacts/
+artifacts/*
+!artifacts/nle-validation/
+artifacts/nle-validation/*
+!artifacts/nle-validation/*.png
+!artifacts/nle-validation/README.md
 # Local reference folders — never commit
 /sonorust-ref/
 /sonorust-poc-ref/
@@ -32,5 +36,6 @@ artifacts/
 /renders/
 /diagnostics/
 /tmp/
+/web/node_modules/
 
 assets.zip
