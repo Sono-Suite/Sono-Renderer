@@ -2,6 +2,12 @@
 
 Date: 2026-10-05
 
+> Historical storage snapshot. On 2026-10-15, `TestingSuite/android-sdk-live/`,
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+> designated optional archival material. Sizes and retention decisions below
+> describe the earlier checkpoint, not current runtime requirements. See
+> [the archival dependency audit](ARCHIVAL_DEPENDENCY_AUDIT.md).
+
 ## Checkpoint
 
 - Branch: `main`.
