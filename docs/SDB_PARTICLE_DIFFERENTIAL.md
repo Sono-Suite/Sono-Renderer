@@ -7,7 +7,7 @@
 
 Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
 
-SDB has several observable differences, including ones conflicting with official documentation/client CPU observations. Adopting all its semantics would introduce known incompatibilities. No reference source was copied into production, and no reference implementation is distributed by this report. `REFERENCE_SOURCES.md` records inspection permission and redistribution limits.
+SDB has several observable differences, including ones conflicting with official documentation/client CPU observations. Adopting all its semantics would introduce known incompatibilities. No reference source was copied into production, and no reference implementation is distributed by this report. `docs/reference/REFERENCE_SOURCES.md` records inspection permission and redistribution limits.
 
 Private numerical evidence: `artifacts/sdb-particle/{ledger.json,numeric.json,effects.json,sprite14.rgba,isolated-894.rgb,isolated-gpu-894.rgb}`. `numeric.json` records SHA-256 hashes of the inspected SDB files. **SDB numerical results below are consequences of audited source formulas, not output from executing its native runtime.** Its C++/jsoncpp/OpenGL environment was not built here. Actual Sono CPU and WGPU isolated particle frames were executed.
 
