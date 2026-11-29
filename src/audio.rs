@@ -550,11 +550,35 @@ fn decode_pcm_wav(bytes: &[u8]) -> Result<PcmClip> {
             bail!("truncated WAV chunk");
         }
         if id == b"fmt " && size >= 16 {
+            let tag = u16::from_le_bytes(bytes[begin..begin + 2].try_into().unwrap());
+            let bits = u16::from_le_bytes(bytes[begin + 14..begin + 16].try_into().unwrap());
+            let effective_format = if tag == 0xfffe && size >= 40 {
+                let extension_size =
+                    u16::from_le_bytes(bytes[begin + 16..begin + 18].try_into().unwrap());
+                let valid_bits =
+                    u16::from_le_bytes(bytes[begin + 18..begin + 20].try_into().unwrap());
+                let subformat = &bytes[begin + 24..begin + 40];
+                const PCM_SUBFORMAT: [u8; 16] =
+                    [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+                const FLOAT_SUBFORMAT: [u8; 16] =
+                    [3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+                if extension_size < 22 || valid_bits != bits {
+                    0
+                } else if subformat == PCM_SUBFORMAT {
+                    1
+                } else if subformat == FLOAT_SUBFORMAT {
+                    3
+                } else {
+                    0
+                }
+            } else {
+                tag
+            };
             format = Some((
-                u16::from_le_bytes(bytes[begin..begin + 2].try_into().unwrap()),
+                effective_format,
                 u16::from_le_bytes(bytes[begin + 2..begin + 4].try_into().unwrap()),
                 u32::from_le_bytes(bytes[begin + 4..begin + 8].try_into().unwrap()),
-                u16::from_le_bytes(bytes[begin + 14..begin + 16].try_into().unwrap()),
+                bits,
             ));
         } else if id == b"data" {
             data = Some(&bytes[begin..end]);
@@ -752,6 +776,36 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("RIFF/WAVE"));
+    }
+
+    #[test]
+    fn decodes_wave_format_extensible_float_output_from_ffmpeg() {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&0_u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&40_u32.to_le_bytes());
+        wav.extend_from_slice(&0xfffe_u16.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&44_100_u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100_u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4_u16.to_le_bytes());
+        wav.extend_from_slice(&32_u16.to_le_bytes());
+        wav.extend_from_slice(&22_u16.to_le_bytes());
+        wav.extend_from_slice(&32_u16.to_le_bytes());
+        wav.extend_from_slice(&4_u32.to_le_bytes());
+        wav.extend_from_slice(&[3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]);
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&8_u32.to_le_bytes());
+        wav.extend_from_slice(&0.25_f32.to_le_bytes());
+        wav.extend_from_slice(&(-0.5_f32).to_le_bytes());
+        let riff_size = (wav.len() - 8) as u32;
+        wav[4..8].copy_from_slice(&riff_size.to_le_bytes());
+
+        let clip = decode_wav(&wav).unwrap();
+        assert_eq!(clip.rate, 44_100);
+        assert_eq!(clip.channels, 1);
+        assert_eq!(clip.samples, [0.25, -0.5]);
     }
 
     #[test]

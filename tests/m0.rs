@@ -1177,6 +1177,285 @@ fn watch_pointed_memory_uses_in_block_pointer_pair_and_offset() {
 }
 
 #[test]
+fn watch_get_pointed_returns_zero_for_an_out_of_range_resolved_index() {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":0}, {"value":-5},
+        {"func":"GetPointed","args":[0,1,2]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 0, 2000.0);
+    vm.memory.set(10000, 1, 4.0);
+    vm.memory.set(2000, 3, 77.0);
+
+    // GetPointed is specified as Get(Get(id,index), Get(id,index+1)+offset).
+    // The resolved final address is -1, so the nested Get returns zero.
+    assert_eq!(vm.execute(3).unwrap(), 0.0);
+    assert_eq!(vm.memory.get(2000, 3), 77.0);
+}
+
+#[test]
+fn watch_get_shifted_uses_documented_index_and_zero_for_out_of_range() {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":1}, {"value":2}, {"value":3},
+        {"func":"GetShifted","args":[0,1,2,3]},
+        {"value":10000}, {"value":0}, {"value":1}, {"value":-1},
+        {"func":"GetShifted","args":[5,6,7,8]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 7, 42.0);
+    vm.memory.set(10000, 0, 73.0);
+
+    // GetShifted is specified as Get(id, x + y * s).
+    assert_eq!(vm.execute(4).unwrap(), 42.0); // 1 + 2 * 3 = 7
+    assert_eq!(vm.execute(9).unwrap(), 0.0); // 0 + 1 * -1 is out of range
+    assert_eq!(vm.memory.get(10000, 0), 73.0);
+}
+
+#[test]
+fn watch_set_pointed_uses_documented_pointer_pair_and_returns_value() {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":0}, {"value":2}, {"value":91},
+        {"func":"SetPointed","args":[0,1,2,3]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 0, 10000.0);
+    vm.memory.set(10000, 1, 4.0);
+    vm.memory.set(10000, 6, 11.0);
+
+    // SetPointed is specified as Set(Get(id,index), Get(id,index+1)+offset, value).
+    assert_eq!(vm.execute(4).unwrap(), 91.0);
+    assert_eq!(vm.memory.get(10000, 6), 91.0);
+}
+
+fn assert_watch_set_pointed_operation(name: &str, old: f64, operand: f64, expected: f64) {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":0}, {"value":2}, {"value":operand},
+        {"func":name,"args":[0,1,2,3]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 0, 10000.0); // pointer pair selects this block
+    vm.memory.set(10000, 1, 4.0); // target index before offset
+    vm.memory.set(10000, 5, 71.0); // adjacent sentinel
+    vm.memory.set(10000, 6, old); // 4 + offset 2
+
+    assert_eq!(vm.execute(4).unwrap(), expected, "{name} return value");
+    assert_eq!(vm.memory.get(10000, 6), expected, "{name} pointed write");
+    assert_eq!(vm.memory.get(10000, 5), 71.0, "{name} preserves neighbor");
+}
+
+#[test]
+fn watch_set_add_pointed_matches_documented_expansion() {
+    assert_watch_set_pointed_operation("SetAddPointed", 9.0, 3.0, 12.0);
+}
+
+#[test]
+fn watch_set_subtract_pointed_matches_documented_expansion() {
+    assert_watch_set_pointed_operation("SetSubtractPointed", 9.0, 3.0, 6.0);
+}
+
+#[test]
+fn watch_set_multiply_pointed_matches_documented_expansion() {
+    assert_watch_set_pointed_operation("SetMultiplyPointed", 9.0, 3.0, 27.0);
+}
+
+#[test]
+fn watch_set_divide_pointed_matches_documented_expansion() {
+    assert_watch_set_pointed_operation("SetDividePointed", 12.0, 3.0, 4.0);
+}
+
+#[test]
+fn watch_set_mod_pointed_matches_documented_expansion_for_positive_values() {
+    assert_watch_set_pointed_operation("SetModPointed", 11.0, 4.0, 3.0);
+}
+
+#[test]
+fn watch_set_rem_pointed_matches_documented_expansion_for_positive_values() {
+    assert_watch_set_pointed_operation("SetRemPointed", 11.0, 4.0, 3.0);
+}
+
+#[test]
+fn watch_set_power_pointed_matches_documented_expansion() {
+    assert_watch_set_pointed_operation("SetPowerPointed", 3.0, 2.0, 9.0);
+}
+
+fn assert_watch_pointed_counter(name: &str, old: f64, returned: f64, stored: f64) {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":0}, {"value":2},
+        {"func":name,"args":[0,1,2]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 0, 10000.0);
+    vm.memory.set(10000, 1, 4.0);
+    vm.memory.set(10000, 5, 71.0);
+    vm.memory.set(10000, 6, old);
+
+    assert_eq!(vm.execute(3).unwrap(), returned, "{name} return value");
+    assert_eq!(vm.memory.get(10000, 6), stored, "{name} pointed write");
+    assert_eq!(vm.memory.get(10000, 5), 71.0, "{name} preserves neighbor");
+}
+
+#[test]
+fn watch_increment_pre_pointed_returns_before_and_writes_incremented_value() {
+    assert_watch_pointed_counter("IncrementPrePointed", 40.0, 40.0, 41.0);
+}
+
+#[test]
+fn watch_increment_post_pointed_returns_incremented_value() {
+    assert_watch_pointed_counter("IncrementPostPointed", 40.0, 41.0, 41.0);
+}
+
+#[test]
+fn watch_decrement_pre_pointed_returns_before_and_writes_decremented_value() {
+    assert_watch_pointed_counter("DecrementPrePointed", 40.0, 40.0, 39.0);
+}
+
+#[test]
+fn watch_decrement_post_pointed_returns_decremented_value() {
+    assert_watch_pointed_counter("DecrementPostPointed", 40.0, 39.0, 39.0);
+}
+
+#[test]
+fn watch_set_shifted_uses_documented_index_and_returns_value() {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":1}, {"value":2}, {"value":3}, {"value":91},
+        {"func":"SetShifted","args":[0,1,2,3,4]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 7, 11.0);
+
+    // SetShifted is specified as Set(id, x + y * s, value).
+    assert_eq!(vm.execute(5).unwrap(), 91.0); // 1 + 2 * 3 = 7
+    assert_eq!(vm.memory.get(10000, 7), 91.0);
+}
+
+fn assert_watch_set_shifted_operation(name: &str, old: f64, operand: f64, expected: f64) {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":1}, {"value":2}, {"value":3}, {"value":operand},
+        {"func":name,"args":[0,1,2,3,4]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 6, 71.0);
+    vm.memory.set(10000, 7, old);
+
+    assert_eq!(vm.execute(5).unwrap(), expected, "{name} return value");
+    assert_eq!(vm.memory.get(10000, 7), expected, "{name} target write");
+    assert_eq!(vm.memory.get(10000, 6), 71.0, "{name} preserves neighbor");
+}
+
+#[test]
+fn watch_set_add_shifted_matches_documented_expansion() {
+    assert_watch_set_shifted_operation("SetAddShifted", 9.0, 3.0, 12.0);
+}
+
+#[test]
+fn watch_set_subtract_shifted_matches_documented_expansion() {
+    assert_watch_set_shifted_operation("SetSubtractShifted", 9.0, 3.0, 6.0);
+}
+
+#[test]
+fn watch_set_multiply_shifted_matches_documented_expansion() {
+    assert_watch_set_shifted_operation("SetMultiplyShifted", 9.0, 3.0, 27.0);
+}
+
+#[test]
+fn watch_set_divide_shifted_matches_documented_expansion() {
+    assert_watch_set_shifted_operation("SetDivideShifted", 12.0, 3.0, 4.0);
+}
+
+#[test]
+fn watch_set_mod_shifted_matches_documented_expansion_for_positive_values() {
+    assert_watch_set_shifted_operation("SetModShifted", 11.0, 4.0, 3.0);
+}
+
+#[test]
+fn watch_set_rem_shifted_matches_documented_expansion_for_positive_values() {
+    assert_watch_set_shifted_operation("SetRemShifted", 11.0, 4.0, 3.0);
+}
+
+#[test]
+fn watch_set_mod_pointed_uses_mathematical_modulo_for_negative_dividend() {
+    assert_watch_set_pointed_operation("SetModPointed", -7.0, 3.0, 2.0);
+}
+
+#[test]
+fn watch_set_rem_pointed_uses_remainder_for_negative_dividend() {
+    assert_watch_set_pointed_operation("SetRemPointed", -7.0, 3.0, -1.0);
+}
+
+#[test]
+fn watch_set_mod_shifted_uses_mathematical_modulo_for_negative_dividend() {
+    assert_watch_set_shifted_operation("SetModShifted", -7.0, 3.0, 2.0);
+}
+
+#[test]
+fn watch_set_rem_shifted_uses_remainder_for_negative_dividend() {
+    assert_watch_set_shifted_operation("SetRemShifted", -7.0, 3.0, -1.0);
+}
+
+#[test]
+fn watch_set_power_shifted_matches_documented_expansion() {
+    assert_watch_set_shifted_operation("SetPowerShifted", 3.0, 2.0, 9.0);
+}
+
+fn assert_watch_shifted_counter(name: &str, old: f64, expected_return: f64, expected_stored: f64) {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":1}, {"value":2}, {"value":3},
+        {"func":name,"args":[0,1,2,3]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 6, 71.0);
+    vm.memory.set(10000, 7, old);
+
+    assert_eq!(
+        vm.execute(4).unwrap(),
+        expected_return,
+        "{name} return value"
+    );
+    assert_eq!(
+        vm.memory.get(10000, 7),
+        expected_stored,
+        "{name} target write"
+    );
+    assert_eq!(vm.memory.get(10000, 6), 71.0, "{name} preserves neighbor");
+}
+
+#[test]
+fn watch_increment_pre_shifted_returns_before_and_writes_incremented_value() {
+    assert_watch_shifted_counter("IncrementPreShifted", 40.0, 40.0, 41.0);
+}
+
+#[test]
+fn watch_increment_post_shifted_returns_incremented_value() {
+    assert_watch_shifted_counter("IncrementPostShifted", 40.0, 41.0, 41.0);
+}
+
+#[test]
+fn watch_decrement_pre_shifted_returns_before_and_writes_decremented_value() {
+    assert_watch_shifted_counter("DecrementPreShifted", 40.0, 40.0, 39.0);
+}
+
+#[test]
+fn watch_decrement_post_shifted_returns_decremented_value() {
+    assert_watch_shifted_counter("DecrementPostShifted", 40.0, 39.0, 39.0);
+}
+
+#[test]
 fn watch_shifted_and_pointed_memory_variants_apply_documented_updates() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
@@ -2708,6 +2987,37 @@ fn watch_vm_divide_and_power_fold_every_operand_left_to_right() {
 }
 
 #[test]
+fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_precision() {
+    use renderer::watch::EngineNode as N;
+    let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
+        {"value":10000}, {"value":0}, {"value":3}, {"func":"SetMod","args":[0,1,2]},
+        {"value":10000}, {"value":1}, {"value":3}, {"func":"SetRem","args":[4,5,6]},
+        {"value":-7}, {"value":3}, {"func":"Mod","args":[8,9]},
+        {"func":"Rem","args":[8,9]},
+        {"value":1}, {"value":1e308}, {"func":"Mod","args":[12,13]},
+        {"value":2}, {"func":"Mod","args":[8,9,15]}, {"func":"Rem","args":[8,9,15]},
+        {"func":"Get","args":[0,1]}, {"func":"Get","args":[4,5]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.memory.set(10000, 0, -7.0);
+    vm.memory.set(10000, 1, -7.0);
+
+    // Sonolus 0.6.0 changed Mod to mathematical modulo; Rem remains distinct.
+    assert_eq!(vm.execute(3).unwrap(), 2.0);
+    assert_eq!(vm.execute(7).unwrap(), -1.0);
+    assert_eq!(vm.execute(10).unwrap(), 2.0);
+    assert_eq!(vm.execute(11).unwrap(), -1.0);
+    // This catches loss of the dividend when adding a much larger modulus.
+    assert_eq!(vm.execute(14).unwrap(), 1.0);
+    // The official pages specify folding each value from first to last.
+    assert_eq!(vm.execute(16).unwrap(), 0.0);
+    assert_eq!(vm.execute(17).unwrap(), -1.0);
+    assert_eq!(vm.execute(18).unwrap(), 2.0);
+    assert_eq!(vm.execute(19).unwrap(), -1.0);
+}
+
+#[test]
 fn watch_vm_starting_queries_return_active_segment_anchors() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
@@ -2934,6 +3244,41 @@ fn watch_vm_unknown_function_errors_and_invalid_get_returns_zero() {
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
     assert_eq!(vm.execute(2).unwrap(), 0.0);
     assert!(format!("{:#}", vm.execute(3).unwrap_err()).contains("unsupported Watch function"));
+}
+
+#[test]
+fn watch_get_returns_zero_for_missing_blocks_and_out_of_range_indices() {
+    let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
+        {"value":9999}, {"value":0}, {"func":"Get","args":[0,1]},
+        {"value":4000}, {"value":0}, {"value":1},
+        {"func":"Get","args":[3,5]}, {"func":"Get","args":[3,4]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.entity_memory_length = Some(1);
+    vm.memory.set(4000, 0, 42.0);
+
+    // The official Get contract returns zero when the block is absent or the
+    // index is outside the block, while an in-range access returns its value.
+    assert_eq!(vm.execute(2).unwrap(), 0.0);
+    assert_eq!(vm.execute(6).unwrap(), 0.0);
+    assert_eq!(vm.execute(7).unwrap(), 42.0);
+}
+
+#[test]
+fn watch_set_returns_written_value_and_updates_memory() {
+    let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
+        {"value":4000}, {"value":0}, {"value":42},
+        {"func":"Set","args":[0,1,2]}, {"func":"Get","args":[0,1]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+    vm.context.lifecycle_stage = Some(renderer::watch_runtime::LifecycleStage::Initialize as u8);
+    vm.context.entity_memory_length = Some(1);
+
+    assert_eq!(vm.execute(3).unwrap(), 42.0);
+    assert_eq!(vm.memory.get(4000, 0), 42.0);
+    assert_eq!(vm.execute(4).unwrap(), 42.0);
 }
 
 #[test]
@@ -3583,6 +3928,29 @@ fn watch_host_applies_undeclared_sonolus_timing_archetypes() {
 }
 
 #[test]
+fn watch_vm_rejects_writes_to_read_only_watch_memory() {
+    let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
+        {"value":1001},{"value":0},{"value":88},{"func":"Set","args":[0,1,2]},
+        {"value":4000},{"value":0},{"value":99},{"func":"Set","args":[4,5,6]}
+    ]))
+    .unwrap();
+    let mut vm = renderer::runtime::WatchVm::new(&nodes);
+
+    vm.memory.set(1001, 0, 7.0);
+    vm.context.lifecycle_stage =
+        Some(renderer::watch_runtime::LifecycleStage::UpdateSequential as u8);
+    let runtime_update_error = vm.execute(3).unwrap_err();
+    assert!(format!("{runtime_update_error:#}").contains("Runtime Update"));
+    assert_eq!(vm.memory.get(1001, 0), 7.0);
+
+    vm.memory.set(4000, 0, 11.0);
+    vm.context.lifecycle_stage = Some(renderer::watch_runtime::LifecycleStage::UpdateSpawn as u8);
+    let entity_memory_error = vm.execute(7).unwrap_err();
+    assert!(format!("{entity_memory_error:#}").contains("Entity Memory"));
+    assert_eq!(vm.memory.get(4000, 0), 11.0);
+}
+
+#[test]
 fn watch_vm_local_entity_block_bounds_do_not_alias_adjacent_rows() {
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value":4001},{"value":32},{"func":"Get","args":[0,1]},
@@ -3605,15 +3973,20 @@ fn watch_vm_local_entity_block_bounds_do_not_alias_adjacent_rows() {
     ));
 
     assert_eq!(vm.execute(2).unwrap(), 0.0);
-    assert!(vm.execute(4).is_err());
-    assert_eq!(vm.context.entity_data_array.read().unwrap()[32], 22.0);
+    assert_eq!(vm.execute(4).unwrap(), 99.0);
+    {
+        let data = vm.context.entity_data_array.read().unwrap();
+        assert!(data[..32].iter().all(|value| *value == 11.0));
+        assert!(data[32..].iter().all(|value| *value == 22.0));
+    }
 
     assert_eq!(vm.execute(6).unwrap(), 0.0);
-    assert!(vm.execute(7).is_err());
-    assert_eq!(
-        vm.context.entity_shared_memory_array.read().unwrap()[32],
-        44.0
-    );
+    assert_eq!(vm.execute(7).unwrap(), 99.0);
+    {
+        let memory = vm.context.entity_shared_memory_array.read().unwrap();
+        assert!(memory[..32].iter().all(|value| *value == 33.0));
+        assert!(memory[32..].iter().all(|value| *value == 44.0));
+    }
     assert!(vm.execute(10).is_err());
     assert_eq!(vm.context.entity_data_array.read().unwrap().len(), 64);
 }

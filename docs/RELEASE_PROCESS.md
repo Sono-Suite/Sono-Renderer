@@ -1,4 +1,4 @@
-# Windows release process
+# Release process
 
 The semantic application version has one source: `package.version` in
 `Cargo.toml`. The build script embeds the Cargo version, short Git commit,
@@ -19,12 +19,18 @@ clean source tag `v<version>` to create a stable release.
    record fixture and environment limitations explicitly.
 4. Create a clean annotated Git tag exactly matching `v<version>` and push it.
    `.github/workflows/release-windows.yml` rejects a dirty tree, mismatched
-   version, missing notes, and test/build failures.
+   version, missing notes, and test/build failures. The Linux job builds and
+   packages on Ubuntu 24.04 before the Windows job assembles the draft release.
 
-The workflow builds the same `renderer` binary as development, stages only the
-application, shipped asset/profile directories, notices, and user guides,
-creates an x86_64 Windows per-user Inno Setup installer plus a portable ZIP,
-and writes SHA-256 checksums and a JSON release manifest. It tests portable
+The workflow builds the same `renderer` binary as development, stages the
+application, shipped asset/profile directories, notices, and Windows user
+guides, creates an x86_64 Windows per-user Inno Setup installer plus a portable
+ZIP, and includes the native Linux x86-64 `tar.gz` package and its SHA-256 file.
+The Linux archive includes available asset/profile/localization data, a concise
+`README-LINUX.txt`, `LINUX_DEPENDENCIES.txt`, the project license, and
+third-party Cargo notices. Detailed Linux user and developer guides remain in
+the source repository under `docs/`. The workflow writes Windows SHA-256
+checksums and a JSON release manifest. It tests portable
 launch from a directory containing spaces, with a different current working
 directory and a restricted `PATH`; then it installs, runs CLI commands,
 reinstalls, uninstalls, and checks that app data and an external Unicode-path
@@ -37,12 +43,16 @@ signing status.
 
 - `Sono-Renderer-<version>-windows-x86_64-setup.exe`
 - `Sono-Renderer-<version>-windows-x86_64-portable.zip`
-- `SHA256SUMS.txt`
+- `sono-renderer-<version>-linux-x86_64.tar.gz` and its `.sha256` file
+- `SHA256SUMS.txt` (Windows packages)
 - `Sono-Renderer-<version>-release-manifest.json`
 - The tag-specific release notes
 
-Only Windows x86_64 is packaged. Linux and macOS remain unverified. Release
-executables are unsigned; configure and verify Authenticode signing before
+Windows and Linux x86_64 package jobs are configured; the Linux build and
+archive were exercised in Ubuntu 24.04.5 LTS under WSL2. The GitHub workflows
+have not yet run from this working tree, and Linux CPU/GPU/audio/MV/runtime
+parity remains a release gate. macOS is outside the current support target.
+Release executables are unsigned; configure and verify Authenticode signing before
 claiming an official signed installer. Do not publish an artifact until its
 tag, manifest, hashes, provenance attestation, dependency notices, and manual
 GUI acceptance results have been reviewed.
@@ -53,6 +63,10 @@ GUI acceptance results have been reviewed.
 - [ ] Verify the packaged assets' redistribution rights and attribution.
 - [ ] Run formatting, Clippy, the full tests, and the optimized test suite.
 - [ ] Run real-engine render/VM-GCC checks and review visual output.
+- [ ] Repeat the native Linux x86-64 build and execute the packaged binary on
+      Ubuntu 24.04 LTS; compare runtime and rendering with Windows and browser.
+- [ ] Verify Windows and Linux CI builds and the Linux release package in GitHub
+      Actions before advertising Linux support.
 - [ ] Validate the default Quick Render workflow, Program Preview, and export.
 - [ ] If a release build registers Chart Studio, separately validate its
       standalone LevelData import and export; it is not in the default UI.
@@ -70,7 +84,7 @@ GUI acceptance results have been reviewed.
 
 ## Local packaging
 
-On Windows with Rust stable, run:
+On Windows with Rust stable and Python 3.9 or later, run:
 
 ```powershell
 ./scripts/package-windows.ps1
@@ -89,7 +103,20 @@ If Inno Setup 6 is installed, the script also creates the installer. Use
 `-Channel stable` except from a clean `v<version>` release tag. CI is the
 release publisher; local output is not an official release.
 
+On native Linux x86-64 or Ubuntu 24.04 WSL2, run
+[`scripts/build-linux.sh`](../scripts/build-linux.sh) from the repository root
+to create the versioned Linux archive and checksum. The script refuses to
+overwrite existing output; select a fresh destination directory.
+
+Both release targets generate dependency notices through
+[`scripts/generate-third-party-notices.py`](../scripts/generate-third-party-notices.py).
+The PowerShell notice command is a compatibility wrapper that selects the
+Windows Cargo target; target-specific FFmpeg guidance is rendered by the shared
+generator.
+
 The checksum list covers the installer and portable ZIP. The manifest records
-source/build identity, target, size, and hash. Reproducible byte-for-byte
-builds are not currently claimed because the complete Windows toolchain,
-environment, and packaging image are not pinned.
+source/build identity, target, size, and hash. The Linux archive was rebuilt
+twice in the same Ubuntu 24.04.5 WSL2 environment and matched byte-for-byte.
+This does not establish reproducibility across different Linux toolchains or
+hosts. Windows package output is not currently claimed to be byte-for-byte
+reproducible.

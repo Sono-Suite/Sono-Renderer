@@ -1,8 +1,8 @@
 //! Bounded in-memory readers for browser-selected Sonolus package bytes.
 
 use crate::formats::{
-    self, BackgroundAssets, BackgroundConfiguration, BackgroundData, EngineMetadata,
-    EnginePackage, ParticleAssets, ParticleValidationMode, SkinAssets, SkinSpriteAsset,
+    self, BackgroundAssets, BackgroundConfiguration, BackgroundData, EngineMetadata, EnginePackage,
+    ParticleAssets, ParticleValidationMode, SkinAssets, SkinSpriteAsset,
 };
 use crate::watch::WatchData;
 use anyhow::{anyhow, ensure, Context, Result};
@@ -26,7 +26,8 @@ pub(crate) struct BrowserAssets {
 
 pub(crate) fn load_engine(bytes: &[u8]) -> Result<EnginePackage> {
     check_input_size(bytes, "engine package")?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).context("engine package is not a ZIP archive")?;
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).context("engine package is not a ZIP archive")?;
     check_archive_count(&archive, "engine package")?;
 
     let metadata: EngineMetadata = serde_json::from_slice(&required_member(
@@ -41,8 +42,8 @@ pub(crate) fn load_engine(bytes: &[u8]) -> Result<EnginePackage> {
         "EngineConfiguration",
     )?)
     .context("decoding EngineConfiguration")?;
-    let rom = optional_member(&mut archive, &["EngineRom", "rom"], "Engine Rom")?
-        .unwrap_or_default();
+    let rom =
+        optional_member(&mut archive, &["EngineRom", "rom"], "Engine Rom")?.unwrap_or_default();
     let play = optional_member(
         &mut archive,
         &["EnginePlayData", "playData", "play_data"],
@@ -56,7 +57,8 @@ pub(crate) fn load_engine(bytes: &[u8]) -> Result<EnginePackage> {
         "EngineWatchData",
     )?)
     .context("decoding EngineWatchData")?;
-    let watch: WatchData = serde_json::from_value(watch_value).context("validating EngineWatchData")?;
+    let watch: WatchData =
+        serde_json::from_value(watch_value).context("validating EngineWatchData")?;
 
     Ok(EnginePackage {
         root: std::path::PathBuf::new(),
@@ -71,13 +73,19 @@ pub(crate) fn load_engine(bytes: &[u8]) -> Result<EnginePackage> {
 pub(crate) fn load_level(bytes: &[u8]) -> Result<formats::LevelData> {
     check_input_size(bytes, "level input")?;
     if bytes.starts_with(b"PK\x03\x04") {
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).context("level package is not a valid ZIP archive")?;
+        let mut archive = ZipArchive::new(Cursor::new(bytes))
+            .context("level package is not a valid ZIP archive")?;
         check_archive_count(&archive, "level package")?;
-        let data = required_member(&mut archive, &["level.data", "data", "LevelData"], "LevelData")?;
+        let data = required_member(
+            &mut archive,
+            &["level.data", "data", "LevelData"],
+            "LevelData",
+        )?;
         let mut level: formats::LevelData = serde_json::from_slice(&decode_payload(data)?)
             .context("decoding packaged LevelData")?;
         if let Some(metadata) = optional_member(&mut archive, &["item.json"], "level metadata")? {
-            level.metadata = Some(serde_json::from_slice(&metadata).context("decoding level metadata")?);
+            level.metadata =
+                Some(serde_json::from_slice(&metadata).context("decoding level metadata")?);
         }
         Ok(level)
     } else {
@@ -86,14 +94,14 @@ pub(crate) fn load_level(bytes: &[u8]) -> Result<formats::LevelData> {
     }
 }
 
-pub(crate) fn load_resources(engine: &EnginePackage, bytes: &[u8]) -> Result<BrowserAssets> {
+pub(crate) fn load_resources(
+    engine: &EnginePackage,
+    bytes: &[u8],
+    skin_name_override: Option<&str>,
+) -> Result<BrowserAssets> {
     check_input_size(bytes, "resource archive")?;
     let defaults = engine.metadata.resource_defaults();
-    let skin_name = defaults
-        .iter()
-        .find(|(category, _)| category == "skins")
-        .map(|(_, name)| name.clone())
-        .context("engine metadata does not declare a default skin resource")?;
+    let skin_name = selected_skin_name(engine, skin_name_override)?;
     let background_name = defaults
         .iter()
         .find(|(category, _)| category == "backgrounds")
@@ -103,7 +111,8 @@ pub(crate) fn load_resources(engine: &EnginePackage, bytes: &[u8]) -> Result<Bro
         .find(|(category, _)| category == "effects")
         .map(|(_, name)| name.as_str());
 
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).context("resource input is not a valid SCP ZIP archive")?;
+    let mut archive = ZipArchive::new(Cursor::new(bytes))
+        .context("resource input is not a valid SCP ZIP archive")?;
     check_archive_count(&archive, "resource archive")?;
     let skin = load_skin(&mut archive, &skin_name)?;
     let background = background_name
@@ -130,18 +139,43 @@ pub(crate) fn load_resources(engine: &EnginePackage, bytes: &[u8]) -> Result<Bro
     })
 }
 
+fn selected_skin_name(engine: &EnginePackage, skin_name_override: Option<&str>) -> Result<String> {
+    if let Some(name) = skin_name_override.filter(|name| !name.is_empty()) {
+        return Ok(name.to_owned());
+    }
+    engine
+        .metadata
+        .resource_defaults()
+        .into_iter()
+        .find(|(category, _)| category == "skins")
+        .map(|(_, name)| name)
+        .context("engine metadata does not declare a default skin resource")
+}
+
 fn check_input_size(bytes: &[u8], label: &str) -> Result<()> {
-    ensure!(bytes.len() <= MAX_ARCHIVE_BYTES, "{label} exceeds the {MAX_ARCHIVE_BYTES}-byte input limit");
+    ensure!(
+        bytes.len() <= MAX_ARCHIVE_BYTES,
+        "{label} exceeds the {MAX_ARCHIVE_BYTES}-byte input limit"
+    );
     Ok(())
 }
 
 fn check_archive_count<R: Read + Seek>(archive: &ZipArchive<R>, label: &str) -> Result<()> {
-    ensure!(archive.len() <= MAX_ARCHIVE_MEMBERS, "{label} contains too many ZIP members");
+    ensure!(
+        archive.len() <= MAX_ARCHIVE_MEMBERS,
+        "{label} contains too many ZIP members"
+    );
     Ok(())
 }
 
-fn read_index<R: Read + Seek>(archive: &mut ZipArchive<R>, index: usize, label: &str) -> Result<Vec<u8>> {
-    let mut entry = archive.by_index(index).with_context(|| format!("opening {label} ZIP member"))?;
+fn read_index<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+    label: &str,
+) -> Result<Vec<u8>> {
+    let mut entry = archive
+        .by_index(index)
+        .with_context(|| format!("opening {label} ZIP member"))?;
     let name = entry.name().to_owned();
     let mut bytes = Vec::new();
     entry
@@ -149,25 +183,43 @@ fn read_index<R: Read + Seek>(archive: &mut ZipArchive<R>, index: usize, label: 
         .take((MAX_MEMBER_BYTES as u64) + 1)
         .read_to_end(&mut bytes)
         .with_context(|| format!("reading {label} ZIP member {name}"))?;
-    ensure!(bytes.len() <= MAX_MEMBER_BYTES, "{label} ZIP member {name} exceeds the {MAX_MEMBER_BYTES}-byte limit");
+    ensure!(
+        bytes.len() <= MAX_MEMBER_BYTES,
+        "{label} ZIP member {name} exceeds the {MAX_MEMBER_BYTES}-byte limit"
+    );
     Ok(bytes)
 }
 
 fn member_matches(name: &str, candidates: &[&str]) -> bool {
+    let basename = name
+        .rsplit(|separator| separator == '/' || separator == '\\')
+        .next()
+        .unwrap_or(name);
     candidates
         .iter()
-        .any(|candidate| name == *candidate || name.ends_with(&format!("/{candidate}")))
+        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
 }
 
-fn required_member<R: Read + Seek>(archive: &mut ZipArchive<R>, candidates: &[&str], label: &str) -> Result<Vec<u8>> {
-    optional_member(archive, candidates, label)?.ok_or_else(|| anyhow!("{label} is missing from package"))
+fn required_member<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    candidates: &[&str],
+    label: &str,
+) -> Result<Vec<u8>> {
+    optional_member(archive, candidates, label)?
+        .ok_or_else(|| anyhow!("{label} is missing from package"))
 }
 
-fn optional_member<R: Read + Seek>(archive: &mut ZipArchive<R>, candidates: &[&str], label: &str) -> Result<Option<Vec<u8>>> {
+fn optional_member<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    candidates: &[&str],
+    label: &str,
+) -> Result<Option<Vec<u8>>> {
     for index in 0..archive.len() {
         let name = archive.by_index(index)?.name().to_owned();
         if member_matches(&name, candidates) {
-            return read_index(archive, index, label).and_then(decode_payload).map(Some);
+            return read_index(archive, index, label)
+                .and_then(decode_payload)
+                .map(Some);
         }
     }
     Ok(None)
@@ -175,17 +227,29 @@ fn optional_member<R: Read + Seek>(archive: &mut ZipArchive<R>, candidates: &[&s
 
 fn decode_payload(bytes: Vec<u8>) -> Result<Vec<u8>> {
     if !bytes.starts_with(&[0x1f, 0x8b]) {
-        ensure!(bytes.len() <= MAX_DECODED_BYTES, "decoded payload exceeds the {MAX_DECODED_BYTES}-byte limit");
+        ensure!(
+            bytes.len() <= MAX_DECODED_BYTES,
+            "decoded payload exceeds the {MAX_DECODED_BYTES}-byte limit"
+        );
         return Ok(bytes);
     }
     let mut decoder = GzDecoder::new(bytes.as_slice()).take((MAX_DECODED_BYTES as u64) + 1);
     let mut decoded = Vec::new();
-    decoder.read_to_end(&mut decoded).context("decompressing gzip payload")?;
-    ensure!(decoded.len() <= MAX_DECODED_BYTES, "decompressed payload exceeds the {MAX_DECODED_BYTES}-byte limit");
+    decoder
+        .read_to_end(&mut decoded)
+        .context("decompressing gzip payload")?;
+    ensure!(
+        decoded.len() <= MAX_DECODED_BYTES,
+        "decompressed payload exceeds the {MAX_DECODED_BYTES}-byte limit"
+    );
     Ok(decoded)
 }
 
-fn manifest<R: Read + Seek>(archive: &mut ZipArchive<R>, category: &str, name: &str) -> Result<Value> {
+fn manifest<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    category: &str,
+    name: &str,
+) -> Result<Value> {
     let path = format!("sonolus/{category}/{name}");
     let mut bytes = Vec::new();
     archive
@@ -193,17 +257,28 @@ fn manifest<R: Read + Seek>(archive: &mut ZipArchive<R>, category: &str, name: &
         .with_context(|| format!("{category} resource {name:?} is missing from SCP"))?
         .take((MAX_MEMBER_BYTES as u64) + 1)
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= MAX_MEMBER_BYTES, "resource manifest exceeds the input limit");
+    ensure!(
+        bytes.len() <= MAX_MEMBER_BYTES,
+        "resource manifest exceeds the input limit"
+    );
     serde_json::from_slice(&bytes).with_context(|| format!("decoding {category} manifest {path}"))
 }
 
-fn hashed_blob<R: Read + Seek>(archive: &mut ZipArchive<R>, item: &Value, role: &str, kind: &str) -> Result<Vec<u8>> {
+fn hashed_blob<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    item: &Value,
+    role: &str,
+    kind: &str,
+) -> Result<Vec<u8>> {
     let hash = item
         .get(role)
         .and_then(|value| value.get("hash"))
         .and_then(Value::as_str)
         .with_context(|| format!("{kind} manifest has no {role} hash"))?;
-    ensure!(hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()), "{kind} {role} hash is not a SHA-1 digest");
+    ensure!(
+        hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{kind} {role} hash is not a SHA-1 digest"
+    );
     let path = format!("sonolus/repository/{hash}");
     let mut payload = Vec::new();
     archive
@@ -211,9 +286,15 @@ fn hashed_blob<R: Read + Seek>(archive: &mut ZipArchive<R>, item: &Value, role: 
         .with_context(|| format!("{kind} {role} payload {path} is missing"))?
         .take((MAX_MEMBER_BYTES as u64) + 1)
         .read_to_end(&mut payload)?;
-    ensure!(payload.len() <= MAX_MEMBER_BYTES, "{kind} {role} payload exceeds the input limit");
+    ensure!(
+        payload.len() <= MAX_MEMBER_BYTES,
+        "{kind} {role} payload exceeds the input limit"
+    );
     let actual = hex::encode(Sha1::digest(&payload));
-    ensure!(actual == hash, "{kind} {role} payload digest does not match its manifest");
+    ensure!(
+        actual == hash,
+        "{kind} {role} payload digest does not match its manifest"
+    );
     Ok(payload)
 }
 
@@ -222,8 +303,8 @@ fn load_skin<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<
     let item = value.get("item").unwrap_or(&value);
     let data_bytes = hashed_blob(archive, item, "data", "skin")?;
     let texture = hashed_blob(archive, item, "texture", "skin")?;
-    let data: Value = serde_json::from_slice(&decode_payload(data_bytes)?)
-        .context("decoding skin data JSON")?;
+    let data: Value =
+        serde_json::from_slice(&decode_payload(data_bytes)?).context("decoding skin data JSON")?;
     let width = json_u32(&data, "width", "skin data")?;
     let height = json_u32(&data, "height", "skin data")?;
     let interpolation = data
@@ -244,9 +325,16 @@ fn load_skin<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<
         let y = json_u32(entry, "y", sprite_name)?;
         let sprite_width = json_u32(entry, "w", sprite_name)?;
         let sprite_height = json_u32(entry, "h", sprite_name)?;
-        let end_x = x.checked_add(sprite_width).context("skin sprite x range overflow")?;
-        let end_y = y.checked_add(sprite_height).context("skin sprite y range overflow")?;
-        ensure!(sprite_width > 0 && sprite_height > 0 && end_x <= width && end_y <= height, "skin sprite {sprite_name:?} lies outside its atlas");
+        let end_x = x
+            .checked_add(sprite_width)
+            .context("skin sprite x range overflow")?;
+        let end_y = y
+            .checked_add(sprite_height)
+            .context("skin sprite y range overflow")?;
+        ensure!(
+            sprite_width > 0 && sprite_height > 0 && end_x <= width && end_y <= height,
+            "skin sprite {sprite_name:?} lies outside its atlas"
+        );
         let sprite = SkinSpriteAsset {
             x,
             y,
@@ -254,31 +342,65 @@ fn load_skin<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<
             height: sprite_height,
             transform: formats::parse_skin_transform(entry.get("transform"), sprite_name)?,
         };
-        ensure!(sprites.insert(sprite_name.to_owned(), sprite).is_none(), "skin contains duplicate sprite name {sprite_name:?}");
+        ensure!(
+            sprites.insert(sprite_name.to_owned(), sprite).is_none(),
+            "skin contains duplicate sprite name {sprite_name:?}"
+        );
     }
     let (texture_width, texture_height, rgba) = formats::decode_png_rgba(&texture)?;
-    ensure!(texture_width == width && texture_height == height, "skin texture dimensions do not match SkinData");
-    Ok(SkinAssets { width, height, interpolation, rgba, sprites })
+    ensure!(
+        texture_width == width && texture_height == height,
+        "skin texture dimensions do not match SkinData"
+    );
+    Ok(SkinAssets {
+        width,
+        height,
+        interpolation,
+        rgba,
+        sprites,
+    })
 }
 
-fn load_background<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<BackgroundAssets> {
+fn load_background<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    name: &str,
+) -> Result<BackgroundAssets> {
     let value = manifest(archive, "backgrounds", name)?;
     let item = value.get("item").unwrap_or(&value);
-    let data: BackgroundData = serde_json::from_slice(&decode_payload(hashed_blob(archive, item, "data", "background")?)?)
-        .context("decoding BackgroundData JSON")?;
-    let configuration: BackgroundConfiguration = serde_json::from_slice(&decode_payload(hashed_blob(archive, item, "configuration", "background")?)?)
-        .context("decoding BackgroundConfiguration JSON")?;
-    ensure!(configuration.blur.is_finite() && (0.0..=1.0).contains(&configuration.blur), "background blur must be finite and between 0 and 1");
+    let data: BackgroundData = serde_json::from_slice(&decode_payload(hashed_blob(
+        archive,
+        item,
+        "data",
+        "background",
+    )?)?)
+    .context("decoding BackgroundData JSON")?;
+    let configuration: BackgroundConfiguration = serde_json::from_slice(&decode_payload(
+        hashed_blob(archive, item, "configuration", "background")?,
+    )?)
+    .context("decoding BackgroundConfiguration JSON")?;
+    ensure!(
+        configuration.blur.is_finite() && (0.0..=1.0).contains(&configuration.blur),
+        "background blur must be finite and between 0 and 1"
+    );
     let image = hashed_blob(archive, item, "image", "background")?;
     let (width, height, rgba) = formats::decode_png_rgba(&image)?;
     let natural_aspect = f64::from(width) / f64::from(height);
     let _ = data.runtime_quad(1.0, natural_aspect)?;
     formats::parse_background_color(&data.color, false)?;
     formats::parse_background_color(&configuration.mask, true)?;
-    Ok(BackgroundAssets { width, height, rgba, data, configuration })
+    Ok(BackgroundAssets {
+        width,
+        height,
+        rgba,
+        data,
+        configuration,
+    })
 }
 
-fn load_particles<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<ParticleAssets> {
+fn load_particles<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    name: &str,
+) -> Result<ParticleAssets> {
     let value = manifest(archive, "particles", name)?;
     let item = value.get("item").unwrap_or(&value);
     let data = hashed_blob(archive, item, "data", "particle")?;
@@ -299,10 +421,15 @@ fn load_effects<R: Read + Seek>(
                 .take((MAX_MEMBER_BYTES as u64) + 1)
                 .read_to_end(&mut manifest_bytes)
                 .with_context(|| format!("reading effect manifest {manifest_path}"))?;
-            ensure!(manifest_bytes.len() <= MAX_MEMBER_BYTES, "effect manifest exceeds the input limit");
+            ensure!(
+                manifest_bytes.len() <= MAX_MEMBER_BYTES,
+                "effect manifest exceeds the input limit"
+            );
         }
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(error) => return Err(error).with_context(|| format!("reading effect manifest {manifest_path}")),
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading effect manifest {manifest_path}"))
+        }
     }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding effect manifest {manifest_path}"))?;
@@ -339,15 +466,24 @@ fn load_effects<R: Read + Seek>(
                         .take((MAX_MEMBER_BYTES as u64) + 1)
                         .read_to_end(&mut bytes)
                         .with_context(|| format!("reading effect audio clip {filename:?}"))?;
-                    ensure!(bytes.len() <= MAX_MEMBER_BYTES, "effect audio clip {filename:?} exceeds the input limit");
+                    ensure!(
+                        bytes.len() <= MAX_MEMBER_BYTES,
+                        "effect audio clip {filename:?} exceeds the input limit"
+                    );
                     Some(bytes)
                 }
                 Err(zip::result::ZipError::FileNotFound) => None,
-                Err(error) => return Err(error).with_context(|| format!("reading effect audio clip {filename:?}")),
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("reading effect audio clip {filename:?}"))
+                }
             },
             None => None,
         };
-        ensure!(result.insert(clip_name.to_owned(), bytes).is_none(), "EffectData contains duplicate clip name {clip_name:?}");
+        ensure!(
+            result.insert(clip_name.to_owned(), bytes).is_none(),
+            "EffectData contains duplicate clip name {clip_name:?}"
+        );
     }
     Ok(Some(formats::EffectAssets { clips: result }))
 }
@@ -365,7 +501,10 @@ fn optional_hashed_blob<R: Read + Seek>(
         .get("hash")
         .and_then(Value::as_str)
         .with_context(|| format!("{kind} manifest has invalid {role} reference"))?;
-    ensure!(hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()), "{kind} {role} hash is not a SHA-1 digest");
+    ensure!(
+        hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{kind} {role} hash is not a SHA-1 digest"
+    );
     let path = format!("sonolus/repository/{hash}");
     let mut payload = Vec::new();
     match archive.by_name(&path) {
@@ -377,11 +516,19 @@ fn optional_hashed_blob<R: Read + Seek>(
                 .with_context(|| format!("reading {kind} {role} payload {path}"))?;
         }
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(error) => return Err(error).with_context(|| format!("reading {kind} {role} payload {path}")),
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading {kind} {role} payload {path}"))
+        }
     }
-    ensure!(payload.len() <= MAX_MEMBER_BYTES, "{kind} {role} payload exceeds the input limit");
+    ensure!(
+        payload.len() <= MAX_MEMBER_BYTES,
+        "{kind} {role} payload exceeds the input limit"
+    );
     let actual = hex::encode(Sha1::digest(&payload));
-    ensure!(actual == hash, "{kind} {role} payload digest does not match its manifest");
+    ensure!(
+        actual == hash,
+        "{kind} {role} payload digest does not match its manifest"
+    );
     Ok(Some(payload))
 }
 
@@ -391,4 +538,112 @@ fn json_u32(value: &Value, key: &str, label: &str) -> Result<u32> {
         .and_then(Value::as_u64)
         .and_then(|number| u32::try_from(number).ok())
         .with_context(|| format!("{label} has invalid {key}"))
+}
+
+#[cfg(test)]
+mod package_compatibility_tests {
+    use super::*;
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    fn engine() -> EnginePackage {
+        EnginePackage {
+            root: std::path::PathBuf::new(),
+            metadata: serde_json::from_value(serde_json::json!({
+                "skin_name": "engine-default"
+            }))
+            .unwrap(),
+            configuration: serde_json::json!({}),
+            rom: Vec::new(),
+            play: None,
+            watch: serde_json::from_value(serde_json::json!({ "nodes": [] })).unwrap(),
+        }
+    }
+
+    fn engine_archive() -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in [
+            (
+                "ENGINE.JSON",
+                br#"{"skin_name":"engine-default"}"#.as_slice(),
+            ),
+            ("engineconfiguration", br#"{}"#.as_slice()),
+            ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
+            ("nested/ROM", b"rom-payload".as_slice()),
+        ] {
+            archive
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    fn resource_archive_with_skin(name: &str) -> Vec<u8> {
+        let skin_data = br#"{"width":1,"height":1,"interpolation":false,"sprites":[]}"#.to_vec();
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            1,
+            1,
+            image::Rgba([255, 255, 255, 255]),
+        ))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let texture = png.into_inner();
+        let data_hash = hex::encode(Sha1::digest(&skin_data));
+        let texture_hash = hex::encode(Sha1::digest(&texture));
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "item": {
+                "data": { "hash": data_hash.clone() },
+                "texture": { "hash": texture_hash.clone() }
+            }
+        }))
+        .unwrap();
+
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (path, bytes) in [
+            (format!("sonolus/skins/{name}"), manifest),
+            (format!("sonolus/repository/{data_hash}"), skin_data),
+            (format!("sonolus/repository/{texture_hash}"), texture),
+        ] {
+            archive
+                .start_file(path, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(&bytes).unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn engine_loader_accepts_case_and_path_variants_for_members() {
+        let engine = load_engine(&engine_archive()).unwrap();
+        assert_eq!(engine.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn resources_use_explicit_skin_override_during_loading() {
+        let engine = engine();
+        let archive = resource_archive_with_skin("chosen-skin");
+        let assets = load_resources(&engine, &archive, Some("chosen-skin")).unwrap();
+        assert_eq!((assets.skin.width, assets.skin.height), (1, 1));
+        assert!(load_resources(&engine, &archive, None).is_err());
+    }
+
+    #[test]
+    fn explicit_skin_selection_overrides_engine_default() {
+        let engine = engine();
+        assert_eq!(
+            selected_skin_name(&engine, Some("coconut-next-sekai-1")).unwrap(),
+            "coconut-next-sekai-1"
+        );
+    }
+
+    #[test]
+    fn blank_skin_selection_keeps_engine_default() {
+        let engine = engine();
+        assert_eq!(
+            selected_skin_name(&engine, Some("")).unwrap(),
+            "engine-default"
+        );
+    }
 }

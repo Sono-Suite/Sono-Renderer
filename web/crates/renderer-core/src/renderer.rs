@@ -172,14 +172,23 @@ impl BrowserRenderer {
         rgba: &[u8],
         brightness_percent: f64,
     ) -> Result<()> {
-        ensure!(width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION,
-            "MV frame dimensions must be between 1 and {MAX_DIMENSION}");
-        ensure!(u64::from(width) * u64::from(height) <= MAX_PIXELS,
-            "MV frame exceeds the browser pixel limit");
+        ensure!(
+            width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION,
+            "MV frame dimensions must be between 1 and {MAX_DIMENSION}"
+        );
+        ensure!(
+            u64::from(width) * u64::from(height) <= MAX_PIXELS,
+            "MV frame exceeds the browser pixel limit"
+        );
         let expected = usize::try_from(u64::from(width) * u64::from(height) * 4)?;
-        ensure!(rgba.len() == expected, "MV frame RGBA length does not match its dimensions");
-        ensure!(brightness_percent.is_finite() && (0.0..=200.0).contains(&brightness_percent),
-            "MV brightness must be between 0 and 200 percent");
+        ensure!(
+            rgba.len() == expected,
+            "MV frame RGBA length does not match its dimensions"
+        );
+        ensure!(
+            brightness_percent.is_finite() && (0.0..=200.0).contains(&brightness_percent),
+            "MV brightness must be between 0 and 200 percent"
+        );
 
         let mut pixels = rgba.to_vec();
         for pixel in pixels.chunks_exact_mut(4) {
@@ -219,8 +228,13 @@ impl BrowserRenderer {
 
     pub fn set_mv_follow_runtime_background(&mut self, enabled: bool) -> Result<()> {
         if enabled {
-            ensure!(self.assets.as_ref().and_then(|assets| assets.background.as_ref()).is_some(),
-                "Runtime Background following requires a selected Sonolus background");
+            ensure!(
+                self.assets
+                    .as_ref()
+                    .and_then(|assets| assets.background.as_ref())
+                    .is_some(),
+                "Runtime Background following requires a selected Sonolus background"
+            );
         }
         self.mv_follow_runtime_background = enabled;
         Ok(())
@@ -248,11 +262,23 @@ impl BrowserRenderer {
     }
 
     pub fn load_resources(&mut self, bytes: &[u8]) -> Result<()> {
+        self.load_resources_with_skin_name(bytes, None)
+    }
+
+    pub fn load_resources_with_skin_name(
+        &mut self,
+        bytes: &[u8],
+        skin_name_override: Option<&str>,
+    ) -> Result<()> {
         let engine = self
             .engine
             .as_ref()
             .context("load an engine before its resources")?;
-        self.assets = Some(browser_formats::load_resources(engine, bytes)?);
+        self.assets = Some(browser_formats::load_resources(
+            engine,
+            bytes,
+            skin_name_override,
+        )?);
         self.reset_runtime();
         self.last_summary = None;
         Ok(())
@@ -925,6 +951,8 @@ mod mv_browser_tests {
     fn mv_frame_rejects_invalid_sizes_and_brightness() {
         let mut renderer = BrowserRenderer::new();
         assert!(renderer.set_mv_frame_rgba(1, 1, &[0, 0, 0], 100.0).is_err());
-        assert!(renderer.set_mv_frame_rgba(1, 1, &[0, 0, 0, 255], 201.0).is_err());
+        assert!(renderer
+            .set_mv_frame_rgba(1, 1, &[0, 0, 0, 255], 201.0)
+            .is_err());
     }
 }

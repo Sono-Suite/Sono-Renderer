@@ -365,10 +365,7 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let name = entry.name().to_string();
-        if candidates
-            .iter()
-            .any(|candidate| name == *candidate || name.ends_with(&format!("/{candidate}")))
-        {
+        if member_name_matches(&name, candidates) {
             let mut data = Vec::new();
             entry.read_to_end(&mut data)?;
             return decode_payload(data).map(Some);
@@ -376,22 +373,56 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     }
     Ok(None)
 }
+fn member_name_matches(name: &str, candidates: &[&str]) -> bool {
+    let basename = name
+        .rsplit(|separator| separator == '/' || separator == '\\')
+        .next()
+        .unwrap_or(name);
+    candidates
+        .iter()
+        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
+}
 fn json_file(path: &Path) -> Result<Value> {
     serde_json::from_slice(&read_payload(path)?)
         .with_context(|| format!("decoding JSON {}", path.display()))
 }
-fn pick(root: &Path, candidates: &[&str]) -> Result<PathBuf> {
+fn pick_optional(root: &Path, candidates: &[&str]) -> Result<Option<PathBuf>> {
+    let entries = fs::read_dir(root)
+        .with_context(|| format!("reading engine directory {}", root.display()))?
+        .map(|entry| {
+            let entry = entry?;
+            Ok((
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            ))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
     for name in candidates {
-        let p = root.join(name);
-        if p.is_file() {
-            return Ok(p);
+        if let Some((_, path)) = entries
+            .iter()
+            .find(|(entry_name, path)| entry_name == name && path.is_file())
+        {
+            return Ok(Some(path.clone()));
+        }
+        let mut matches = entries
+            .iter()
+            .filter(|(entry_name, path)| path.is_file() && entry_name.eq_ignore_ascii_case(name))
+            .map(|(_, path)| path.clone());
+        if let Some(path) = matches.next() {
+            if matches.next().is_some() {
+                bail!(
+                    "multiple case-insensitive matches for {name:?} under {}",
+                    root.display()
+                );
+            }
+            return Ok(Some(path));
         }
     }
-    Err(anyhow!(
-        "none of {:?} found under {}",
-        candidates,
-        root.display()
-    ))
+    Ok(None)
+}
+fn pick(root: &Path, candidates: &[&str]) -> Result<PathBuf> {
+    pick_optional(root, candidates)?
+        .ok_or_else(|| anyhow!("none of {:?} found under {}", candidates, root.display()))
 }
 
 pub fn load_engine(path: &Path) -> Result<EnginePackage> {
@@ -432,14 +463,8 @@ pub fn load_engine(path: &Path) -> Result<EnginePackage> {
     let meta_path = pick(&root, &["engine.json", "item.json"])?;
     let metadata: EngineMetadata = serde_json::from_value(json_file(&meta_path)?)?;
     let config = pick(&root, &["EngineConfiguration", "configuration"])?;
-    let rom = ["EngineRom", "rom"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file());
-    let play_path = ["EnginePlayData", "playData", "play_data"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file());
+    let rom = pick_optional(&root, &["EngineRom", "rom"])?;
+    let play_path = pick_optional(&root, &["EnginePlayData", "playData", "play_data"])?;
     let play = play_path
         .map(|path| {
             serde_json::from_slice(&read_payload(&path)?)
@@ -1855,5 +1880,54 @@ mod particle_resource_tests {
             2,
             "only rendered {rendered_effects:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod engine_archive_case_tests {
+    use super::*;
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    fn engine_archive(rom_member: &str) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in [
+            ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
+            ("engineconfiguration", br#"{}"#.as_slice()),
+            ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
+            (rom_member, b"rom-payload".as_slice()),
+        ] {
+            archive
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn zip_engine_loader_matches_member_basename_without_case_assumptions() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("engine.zip");
+        fs::write(&path, engine_archive("nested\\ROM")).unwrap();
+
+        let package = load_engine(&path).unwrap();
+        assert_eq!(package.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn extracted_engine_loader_matches_case_insensitive_names() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(
+            temp.path().join("ENGINE.JSON"),
+            br#"{"skin_name":"default-skin"}"#,
+        )
+        .unwrap();
+        fs::write(temp.path().join("engineconfiguration"), b"{}").unwrap();
+        fs::write(temp.path().join("enginewatchdata"), br#"{"nodes":[]}"#).unwrap();
+        fs::write(temp.path().join("ROM"), b"rom-payload").unwrap();
+
+        let package = load_engine(temp.path()).unwrap();
+        assert_eq!(package.rom, b"rom-payload");
     }
 }

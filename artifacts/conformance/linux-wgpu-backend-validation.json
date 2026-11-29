@@ -1,0 +1,35 @@
+﻿{
+    "schema_version":  1,
+    "generated_utc":  "2026-11-29T19:30:31.1997480Z",
+    "scope":  "Focused offscreen WGPU backend regression on Ubuntu 24.04.5 WSL2",
+    "environment":  {
+                        "distribution":  "Ubuntu 24.04.5 LTS",
+                        "codename":  "noble",
+                        "kernel":  "6.18.33.2-microsoft-standard-WSL2",
+                        "wsl_device":  "/dev/dxg present",
+                        "linux_dri_device":  "/dev/dri absent",
+                        "wgpu_adapter":  "llvmpipe (LLVM 20.1.2, 256 bits)",
+                        "wgpu_device_type":  "Cpu (software adapter)"
+                    },
+    "command":  "cargo test --locked --lib export_mv::tests::opaque_video_and_partial_gameplay_follow_source_over_on_cpu_and_wgpu -- --exact --nocapture",
+    "test":  {
+                 "name":  "export_mv::tests::opaque_video_and_partial_gameplay_follow_source_over_on_cpu_and_wgpu",
+                 "result":  "PASS",
+                 "passed":  1,
+                 "failed":  0,
+                 "ignored":  0,
+                 "filtered":  529,
+                 "source":  "src/export_mv.rs",
+                 "checks":  [
+                                "CPU and WGPU source-over outputs for a synthetic 1x1 partial-alpha skin over background",
+                                "background presentation at None, 100%, 50%, and 0%",
+                                "opaque output alpha",
+                                "maximum allowed CPU/WGPU RGB channel difference: 1"
+                            ]
+             },
+    "limitations":  [
+                        "The selected WGPU adapter is software llvmpipe, not physical GPU hardware.",
+                        "This synthetic regression does not establish chart-level GPU parity or official-client visual conformance.",
+                        "WSL GPU/display behavior and native Linux hardware GPU behavior remain unverified."
+                    ]
+}
