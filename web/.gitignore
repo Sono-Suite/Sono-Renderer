@@ -1,0 +1,10 @@
+node_modules/
+.svelte-kit/
+build/
+/target/
+/artifacts/
+/static/renderer-wasm/
+/static/ffmpeg/
+.env
+.env.*
+!.env.example
