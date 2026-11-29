@@ -1,0 +1,207 @@
+export type RendererSummary = {
+  frame_index: number;
+  time_seconds: number;
+  entities: number;
+  active_entities: number;
+  skin_draws: number;
+  particle_draws: number;
+  audio_effect_events: number;
+  vm_evaluations: number;
+  unsupported: string[];
+};
+
+export type EffectClipBinding = { id: number; name: string; available: boolean };
+export type WatchAudioEvent =
+  | { type: 'play'; clip_id: number; minimum_distance: number; requested_at: number }
+  | { type: 'startLoop'; instance_id: number; clip_id: number; requested_at: number }
+  | { type: 'stopLoop'; instance_id: number; requested_at: number };
+export type ScheduledEffect = {
+  clip_id: number;
+  time: number;
+  minimum_distance: number;
+  requested_at: number;
+  has_required_lead_time: boolean;
+};
+export type ScheduledLoopStart = {
+  instance_id: number;
+  clip_id: number;
+  start_time: number;
+  requested_at: number;
+  has_required_lead_time: boolean;
+};
+export type ScheduledLoopStop = {
+  instance_id: number;
+  end_time: number;
+  requested_at: number;
+  has_required_lead_time: boolean;
+};
+export type FrameAudioEvents = {
+  frame_index: number;
+  time_seconds: number;
+  events: WatchAudioEvent[];
+  scheduled: ScheduledEffect[];
+  loop_starts: ScheduledLoopStart[];
+  loop_stops: ScheduledLoopStop[];
+};
+
+export type RenderedPixels = {
+  width: number;
+  height: number;
+  rgb?: ArrayBuffer;
+  bitmap?: ImageBitmap;
+  summary: RendererSummary;
+  audioEvents: FrameAudioEvents[];
+  backend: 'cpu' | 'webgpu';
+  backendReason?: string;
+  adapterInfo?: string;
+  timings?: { evaluationMs: number; rasterMs: number; presentationMs?: number; mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number };
+  presentationState?: { gameplay?: { score: number; combo: number; life: number; variables: Record<string, number> }; scoring_status?: string; diagnostics?: string[] } | null;
+};
+
+type WorkerReply = {
+  id: number;
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+  progress?: { frameIndex: number; target: number };
+};
+
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+};
+
+/** Owns the worker that runs the renderer and its synchronous WASM calls. */
+export class RendererWorkerClient {
+  private readonly worker: Worker;
+  private nextId = 1;
+  private readonly pending = new Map<number, PendingRequest>();
+  readonly ready: Promise<void>;
+  onProgress?: (progress: { frameIndex: number; target: number }) => void;
+  backend: 'auto' | 'cpu' | 'webgpu' = 'auto';
+
+  constructor(basePath: string) {
+    this.worker = new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
+    this.worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      if (event.data.progress) { this.onProgress?.(event.data.progress); return; }
+      const request = this.pending.get(event.data.id);
+      if (!request) return;
+      this.pending.delete(event.data.id);
+      if (event.data.ok) request.resolve(event.data.result);
+      else request.reject(new Error(event.data.error ?? 'Renderer worker failed'));
+    };
+    this.worker.onerror = (event) => {
+      const error = new Error(event.message || 'Renderer worker failed to start');
+      for (const request of this.pending.values()) request.reject(error);
+      this.pending.clear();
+    };
+    this.ready = this.send('initialize', { basePath }).then(() => undefined);
+  }
+
+  async loadEngine(file: File): Promise<void> {
+    return this.loadFile('load_engine', file);
+  }
+
+  async loadLevel(file: File): Promise<void> {
+    return this.loadFile('load_level', file);
+  }
+
+  async loadResources(file: File): Promise<void> {
+    return this.loadFile('load_resources', file);
+  }
+
+  async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
+    await this.ready;
+    return this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend }) as Promise<RenderedPixels>;
+  }
+
+  async loadPresentation(file: File): Promise<void> { return this.loadFile('load_presentation', file); }
+
+  async loadMv(source: File | string): Promise<void> {
+    await this.ready;
+    await this.send('load_mv', { source });
+  }
+
+  async clearMv(): Promise<void> {
+    await this.ready;
+    await this.send('clear_mv', {});
+  }
+
+  async setMvOptions(enabled: boolean, brightnessPercent: number, followRuntimeBackground: boolean, mediaOffsetSeconds = 0): Promise<void> {
+    await this.ready;
+    await this.send('set_mv_options', { enabled, brightnessPercent, followRuntimeBackground, mediaOffsetSeconds });
+  }
+
+  async setPresentationOptions(enabled: boolean, animate: boolean, duration: number): Promise<void> {
+    await this.ready;
+    await this.send('set_presentation_options', { enabled, animate, duration });
+  }
+
+  async evaluateFrame(frameIndex: number, fps: number, width: number, height: number): Promise<FrameAudioEvents[]> {
+    await this.ready;
+    return this.send('evaluate_frame', { frameIndex, fps, width, height }) as Promise<FrameAudioEvents[]>;
+  }
+
+  cancelPending(): void {
+    this.worker.postMessage({ id: 0, type: 'cancel' });
+  }
+
+  async bgmOffsetSeconds(): Promise<number> {
+    await this.ready;
+    return this.send('bgm_offset', {}) as Promise<number>;
+  }
+
+  async chartEndEvidence(width: number, height: number): Promise<{ scheduleEnd: number; finiteEntities: number; persistentEntities: number; audio: FrameAudioEvents; policy: string }> {
+    await this.ready;
+    return this.send('chart_end', { width, height }) as Promise<{ scheduleEnd: number; finiteEntities: number; persistentEntities: number; audio: FrameAudioEvents; policy: string }>;
+  }
+
+  async loseDevice(): Promise<void> { await this.send('lose_device', {}); }
+  async memoryInfo(): Promise<{ wasmBytes?: number }> { return this.send('memory_info', {}) as Promise<{ wasmBytes?: number }>; }
+
+  async engineConfiguration(): Promise<string> {
+    await this.ready;
+    return this.send('engine_configuration', {}) as Promise<string>;
+  }
+
+  async effectClipBindings(): Promise<EffectClipBinding[]> {
+    await this.ready;
+    return this.send('effect_clip_bindings', {}) as Promise<EffectClipBinding[]>;
+  }
+
+  async effectClipBytes(name: string): Promise<ArrayBuffer> {
+    await this.ready;
+    return this.send('effect_clip', { name }) as Promise<ArrayBuffer>;
+  }
+
+  async setEngineOptionOverrides(overrides: Array<[number, number]>): Promise<void> {
+    await this.ready;
+    await this.send('set_engine_option_overrides', { json: JSON.stringify(overrides) });
+  }
+
+  async reset(): Promise<void> {
+    await this.ready;
+    await this.send('reset', {});
+  }
+
+  dispose(): void {
+    this.worker.terminate();
+    const error = new Error('Renderer worker was closed');
+    for (const request of this.pending.values()) request.reject(error);
+    this.pending.clear();
+  }
+
+  private async loadFile(type: string, file: File): Promise<void> {
+    await this.ready;
+    const bytes = await file.arrayBuffer();
+    return this.send(type, { bytes }, [bytes]).then(() => undefined);
+  }
+
+  private send(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<unknown> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker.postMessage({ id, type, ...payload }, transfer);
+    });
+  }
+}
