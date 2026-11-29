@@ -1,0 +1,113 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { build } from 'esbuild';
+import { createFrontendServer } from '../server.js';
+const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'artifacts');
+mkdirSync(output, { recursive: true });
+await build({ entryPoints: [path.join(root, 'tests/browser-export.ts')], bundle: true, platform: 'browser', format: 'esm', target: 'es2022', outfile: path.join(output, 'export-verification.js') });
+const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('export.worker-'));
+if (!worker) throw new Error('Build the production export worker first.');
+const app = createFrontendServer(), handler = app.listeners('request')[0], fixtures = path.resolve(root, '../TestingSuite/Horizon');
+const server = createServer((request, response) => {
+  const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type }); response.end(bytes); };
+  if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
+  if (pathname === '/__export__/test.js') return send('text/javascript', readFileSync(path.join(output, 'export-verification.js')));
+  if (pathname === '/__export__/presentation.zip') return send('application/zip',readFileSync(path.join(output,'horizon-presentation.zip')));
+  if (pathname === '/__export__/reference.png') return send('image/png',readFileSync(path.join(output,'desktop-horizon/interpreter-320x180/checkpoint-02-frame-00000030.png')));
+  if (pathname.startsWith('/__export__/fixture/')) { const file = path.resolve(fixtures, pathname.slice('/__export__/fixture/'.length)); if (file.startsWith(fixtures + path.sep) && existsSync(file)) return send('application/octet-stream', readFileSync(file)); response.writeHead(404); return response.end(); }
+  handler(request, response);
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const profile = mkdtempSync(path.join(root, 'target/edge-export-'));
+const browser = spawn('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', ['--headless=new', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, `${origin}/__export__/index.html`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
+let socket;
+let browserSocket;
+const reports = [];
+try {
+  for (let i = 0; i < 120 && !existsSync(path.join(profile, 'DevToolsActivePort')); i++) await delay(250);
+  const port = readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+  const page = targets.find((target) => target.type === 'page'); socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let next = 0; const pending = new Map();
+  socket.onmessage = ({ data }) => { const message = JSON.parse(data); const request = pending.get(message.id); if (request) { pending.delete(message.id); if (message.error) request.reject(new Error(message.error.message)); else request.resolve(message.result); } };
+  const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++next; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
+  const evaluate = async (expression) => { const value = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text); return value.result.value; };
+  const version = await fetch(`http://127.0.0.1:${port}/json/version`).then((response) => response.json());
+  browserSocket = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { browserSocket.onopen = resolve; browserSocket.onerror = reject; });
+  let browserId = 0; const browserPending = new Map();
+  browserSocket.onmessage = ({ data }) => { const message = JSON.parse(data), pending = browserPending.get(message.id); if (pending) { browserPending.delete(message.id); if (message.error) pending.reject(new Error(message.error.message)); else pending.resolve(message.result); } };
+  const browserSend = (method, params = {}) => new Promise((resolve, reject) => { const id=++browserId;browserPending.set(id,{resolve,reject});browserSocket.send(JSON.stringify({id,method,params})); });
+  await send('Runtime.enable');
+  for (let i = 0; i < 120; i++) { if (await evaluate('typeof exportTest !== "undefined"')) break; await delay(250); }
+  await evaluate('exportTest.then(value=>globalThis.exportTest=value)');
+  const selected = process.env.SONO_EXPORT_CASE ?? 'short';
+  const cases = selected === 'rates' ? [{name:'worker-rate59',settings:{fps:59,end:2.01}}] : selected === 'benchmark' ? [0,1].flatMap(round=>[
+    {name:`bench-cpu-${round}`,settings:{}},{name:`bench-gpu-${round}`,settings:{backend:'webgpu'}},
+    {name:`bench-webm-${round}`,settings:{container:'webm',videoCodec:'vp9'}},
+    {name:`bench-remux-${round}`,settings:{pipeline:'ffmpeg-remux'}},
+    {name:`bench-software-${round}`,settings:{pipeline:'ffmpeg-software'}},{name:`bench-audio-${round}`,settings:{pipeline:'ffmpeg-audio'}}
+  ]) : selected === 'lifecycle' ? [
+    {name:'worker-cancel',settings:{container:'webm',videoCodec:'vp9',end:30},cancel:true},
+    {name:'worker-restart',settings:{container:'webm',videoCodec:'vp9',end:1}},
+    {name:'worker-gpu-loss',settings:{backend:'webgpu',end:5,hud:true},loseDevice:true},
+    {name:'worker-file-mp4',settings:{fileSave:true,end:1}},
+    {name:'worker-file-webm',settings:{fileSave:true,container:'webm',videoCodec:'vp9',end:1}},
+    {name:'worker-tab-switch',settings:{end:10,width:640,height:360},background:true,toggle:true}
+  ] : selected === 'pulse' ? [{ name: 'worker-mp4-pulse', settings: { pulse: true, end: 1, sfxVolume: 0, bgmVolume: 1 } }, { name: 'worker-software-pulse', settings: { pulse: true, end: 1, sfxVolume: 0, bgmVolume: 1, pipeline: 'ffmpeg-software' } }] : selected === 'full-webm' ? [{name:'worker-full-webm',settings:{container:'webm',videoCodec:'vp9',entireChart:true,leadIn:0.5,tail:2,bitrate:1000000},background:true,returnAfterMs:180000}] : selected === 'full' ? [{ name: 'worker-full', settings: { entireChart: true, leadIn: 0.5, tail: 2, bitrate: 1000000 }, background: true }] : [
+    { name: 'worker-mp4', settings: {} },
+    { name: 'worker-webm', settings: { container: 'webm', videoCodec: 'vp9' } },
+    { name: 'worker-remux', settings: { pipeline: 'ffmpeg-remux' } },
+    { name: 'worker-software', settings: { pipeline: 'ffmpeg-software' } }
+  ];
+  for (const test of cases) {
+    console.log(`Starting ${test.name}`);
+    const initialProcesses = (await browserSend('SystemInfo.getProcessInfo')).processInfo;
+    const baseline = new Map(initialProcesses.map((item)=>[item.id,item.cpuTime])), observedCpu = new Map();
+    let workingSetPeak = 0, privateBytesPeak = 0;
+    await evaluate(`exportTest.start(${JSON.stringify({...test.settings,skipBrowserDecode:!!test.background,testCancel:!!test.cancel,testLoseDevice:!!test.loseDevice})})`);
+    let other;
+    if (test.background) { other = await send('Target.createTarget', { url: 'about:blank' }); await send('Target.activateTarget', { targetId: other.targetId }); }
+    const started = Date.now();
+    let state;
+    const lifecycle = {};
+    for (let attempt = 0; attempt < 1200; attempt++) {
+      await delay(1000); state = await evaluate('exportTest.snapshot()');
+      const processes = (await browserSend('SystemInfo.getProcessInfo')).processInfo;
+      for(const item of processes)observedCpu.set(item.id,Math.max(observedCpu.get(item.id)??0,item.cpuTime-(baseline.get(item.id)??0)));
+      if(attempt%5===0&&!state.done){
+        const ids=processes.map(item=>item.id).filter(id=>Number.isSafeInteger(id));
+        const memory=spawnSync('powershell',['-NoProfile','-NonInteractive','-Command',`$items = Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue; [pscustomobject]@{WorkingSet=($items | Measure-Object -Property WorkingSet64 -Sum).Sum;PrivateBytes=($items | Measure-Object -Property PrivateMemorySize64 -Sum).Sum} | ConvertTo-Json -Compress`],{encoding:'utf8',windowsHide:true,env:{...process.env,TEMP:profile,TMP:profile}});
+        try{const sample=JSON.parse(memory.stdout);workingSetPeak=Math.max(workingSetPeak,sample.WorkingSet);privateBytesPeak=Math.max(privateBytesPeak,sample.PrivateBytes);}catch{}
+      }
+      if(test.toggle&&attempt===3){await send('Target.activateTarget',{targetId:page.id});}
+      if(test.toggle&&attempt===6&&other){await send('Target.activateTarget',{targetId:other.targetId});const {windowId}=await send('Browser.getWindowForTarget',{targetId:page.id});await send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}}).catch(()=>{});lifecycle.headlessWindowState=await send('Browser.getWindowBounds',{windowId}).catch(error=>({error:String(error)}));}
+      if(test.toggle&&attempt===8){lifecycle.beforeFreeze=state.telemetry;await send('Page.setWebLifecycleState',{state:'frozen'});await delay(5000);await send('Page.setWebLifecycleState',{state:'active'});await delay(1000);lifecycle.afterResume=await evaluate('exportTest.snapshot().telemetry');}
+      if (attempt % 10 === 0) console.log(JSON.stringify({ name: test.name, done: state.done, error: state.error, progress: state.telemetry }));
+      if (state.done) break;
+    }
+    if (!state?.done) { await evaluate('exportTest.cancel()'); throw new Error('Export timed out.'); }
+    const result = await evaluate('exportTest.result()');
+    const report = { name: test.name, settings:test.settings,lifecycle,browser:version.Browser,state, result, wallMs: Date.now() - started, sampledBrowserCpuSeconds: [...observedCpu.values()].reduce((a,b)=>a+b,0), sampledWorkingSetPeak:workingSetPeak,sampledPrivateBytesPeak:privateBytesPeak };
+    report.remainingSpools=await evaluate('exportTest.spools()');
+    if(report.remainingSpools.length)throw new Error('Export temporary storage was not cleaned up.');
+    if (result) { writeFileSync(path.join(output, `${test.name}.${result.extension}`), Buffer.from(result.encoded, 'base64')); delete result.encoded; }
+    if (other) { while(Date.now()-started<(test.returnAfterMs??0)){await delay(1000);} await send('Target.activateTarget', { targetId: page.id }); report.returnAfterMs=Date.now()-started;report.returnedState=await evaluate('exportTest.snapshot()'); await send('Target.closeTarget', { targetId: other.targetId }); }
+    reports.push(report); writeFileSync(path.join(output, `${selected}-export-verification.json`), JSON.stringify(reports, null, 2));
+    if (state.error && !(test.cancel&&state.telemetry?.workerStatus==='cancelled'&&/abort|cancel/i.test(state.error))) throw new Error(`${test.name}: ${state.error}`);
+    if(test.cancel&&!state.error)throw new Error('Cancellation did not stop the export.');
+    if(test.loseDevice&&(!state.history.some(item=>item.backend==='webgpu')||result?.telemetry.backend!=='cpu'))throw new Error('GPU-loss export did not demonstrate GPU work followed by CPU recovery.');
+  }
+  await send('Browser.close').catch(() => {});
+} finally {
+  socket?.close(); browserSocket?.close(); browser.kill(); server.closeAllConnections(); server.close();
+  if (!profile.startsWith(path.join(root, 'target') + path.sep)) throw new Error('Profile outside web/target.');
+  for (let i = 0; i < 30; i++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch (error) { if (i === 29) throw error; await delay(250); } }
+}
