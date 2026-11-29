@@ -1,0 +1,16 @@
+import { mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = new URL('../static/ffmpeg/', import.meta.url);
+mkdirSync(output, { recursive: true });
+for (const file of ['ffmpeg-core.wasm']) copyFileSync(`${root}/node_modules/@ffmpeg/core/dist/esm/${file}`, new URL(file, output));
+const corePath = `${root}/node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js`;
+const memoryProbe = 'send_progress(progress,time){Module.receiveProgress(progress,time)}';
+const core = readFileSync(corePath, 'utf8');
+if (core.split(memoryProbe).length !== 2) throw new Error('Pinned FFmpeg core progress hook changed; refusing an uninstrumented build.');
+writeFileSync(new URL('ffmpeg-core.js', output), core.replace(memoryProbe, `${memoryProbe.slice(0, -1)};Module.logger({type:'stderr',message:'SONO_FFMPEG_WASM_BYTES='+HEAPU8.byteLength})}`));
+copyFileSync(`${root}/docs/licenses/GPL-2.0.txt`, new URL('LICENSE-GPL-2.0.txt', output));
+copyFileSync(`${root}/node_modules/mediabunny/LICENSE`, new URL('LICENSE-Mediabunny-MPL-2.0.txt', output));
+writeFileSync(new URL('NOTICE.txt', output), `Optional @ffmpeg/core 0.12.10, GPL-2.0-or-later.\nUpstream source and exact release/build recipes: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v12.10\nFFmpeg source: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/main/packages/core\nContains GPL codec libraries including x264. The copied core adds a small progress-hook probe that reports actual Emscripten heap buffer bytes; codec behavior is unchanged. Review redistribution obligations before publishing.\nThe renderer core remains MIT; @ffmpeg/ffmpeg wrapper is MIT; Mediabunny is MPL-2.0.\n`);
+writeFileSync(new URL('package.json', output), readFileSync(`${root}/node_modules/@ffmpeg/core/package.json`));
+console.log('Copied optional FFmpeg core to web/static/ffmpeg; no CDN runtime dependency.');

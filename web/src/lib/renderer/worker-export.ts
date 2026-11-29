@@ -1,0 +1,278 @@
+import { RendererWorkerClient, type FrameAudioEvents } from './client';
+import { exportTimeline } from './offline-export';
+import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
+import { WebMMuxer, StreamingWebMMuxer } from './webm';
+import { PcmSpool } from './pcm-spool';
+import type { ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
+import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './export-progress';
+import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
+
+type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
+export async function runWorkerExport(files: ExportFiles, settings: ExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
+  const started = performance.now();
+  const telemetry: ExportTelemetry = { phase: 'preparation', frames: 0, totalFrames: 0, chartTime: 0, frameProgress: 0, workflowStep: 1, workflowSteps: 7, phaseProgress: null, phaseElapsedMs: 0, lastProgressElapsedMs: 0, phaseTimingsMs: {}, elapsedMs: 0, throughput: 0, etaSeconds: null, workerStatus: 'running', outputBytes: 0, diagnostics: { watchdogWarnings: 0 }, evaluationMs: 0, rasterMs: 0, encodingMs: 0 };
+  let lastProgress = 0;
+  let phaseStarted = started, lastPhaseProgress = started, renderStarted = started, lastFrameCount = 0, lastTimingAt = started, lastPhaseRevision = 0, sentPhaseRevision = -1, phaseTransitions = 0;
+  const emit = (phase: ExportPhase, message?: string, force = false, update?: ExportStageUpdate) => {
+    const now = performance.now(), previousPhase = telemetry.phase;
+    telemetry.phaseTimingsMs[previousPhase] = (telemetry.phaseTimingsMs[previousPhase] ?? 0) + now - lastTimingAt; lastTimingAt = now;
+    if (phase !== previousPhase) { phaseStarted = now; lastPhaseProgress = now; phaseTransitions++; telemetry.workflowStep = Math.min(telemetry.workflowSteps, phaseTransitions + 1); telemetry.diagnostics.watchdogWarnings = 0; telemetry.phaseProgress = null; if(phase==='rendering')renderStarted=now; }
+    telemetry.phase = phase; telemetry.message = message ?? update?.message ?? telemetry.message;
+    if (update?.phaseProgress !== undefined) telemetry.phaseProgress = update.phaseProgress;
+    if (update?.ffmpegStatus !== undefined) telemetry.diagnostics.ffmpegStatus = update.ffmpegStatus;
+    if (update?.ffmpegProgressSeconds !== undefined) telemetry.diagnostics.ffmpegProgressSeconds = update.ffmpegProgressSeconds;
+    if (update?.ffmpegInputBytes !== undefined) telemetry.diagnostics.ffmpegInputBytes = update.ffmpegInputBytes;
+    if (update?.ffmpegOutputBytes !== undefined) telemetry.diagnostics.ffmpegOutputBytes = update.ffmpegOutputBytes;
+    if (update?.ffmpegWasmBytes !== undefined) telemetry.diagnostics.ffmpegWasmBytes = update.ffmpegWasmBytes;
+    if (update?.ffmpegEstimatedWorkingSetBytes !== undefined) telemetry.diagnostics.ffmpegEstimatedWorkingSetBytes = update.ffmpegEstimatedWorkingSetBytes;
+    if (update?.ffmpegInitializationEvent) {
+      const event = update.ffmpegInitializationEvent;
+      telemetry.diagnostics.ffmpegInitializationStage = event.stage;
+      telemetry.diagnostics.ffmpegInitializationElapsedMs = event.elapsedMs;
+      if (event.workerUrl) telemetry.diagnostics.ffmpegWorkerUrl = event.workerUrl;
+      if (event.url && event.stage.startsWith('core-js')) telemetry.diagnostics.ffmpegCoreUrl = event.url;
+      if (event.url && event.stage.startsWith('wasm-')) telemetry.diagnostics.ffmpegWasmUrl = event.url;
+      if (event.error) telemetry.diagnostics.ffmpegInitializationError = event.error;
+      telemetry.diagnostics.ffmpegInitializationTrace = [...(telemetry.diagnostics.ffmpegInitializationTrace ?? []).slice(-23), event];
+    }
+    telemetry.elapsedMs = now - started; telemetry.phaseElapsedMs = now - phaseStarted; telemetry.lastProgressElapsedMs = lastPhaseProgress - started;
+    telemetry.frameProgress = telemetry.totalFrames ? Math.min(1, telemetry.frames / telemetry.totalFrames) : 0;
+    if(telemetry.frames!==lastFrameCount){lastPhaseProgress=now;lastFrameCount=telemetry.frames;telemetry.workerStatus='running';}
+    const renderElapsed = Math.max(1, now - renderStarted);
+    telemetry.throughput = telemetry.frames ? Math.round(telemetry.frames * 1000 / renderElapsed * 10) / 10 : 0;
+    telemetry.etaSeconds = frameRenderEtaSeconds(phase,telemetry.frames,telemetry.totalFrames,telemetry.throughput);
+    if (phase !== previousPhase || (update && (update.phaseProgress !== undefined || update.ffmpegWasmBytes !== undefined || update.ffmpegProgressSeconds !== undefined || update.ffmpegStatus !== undefined || update.ffmpegInitializationEvent !== undefined))) { lastPhaseProgress = now; telemetry.workerStatus='running'; lastPhaseRevision++; }
+    if (force || now - lastProgress > 200 || sentPhaseRevision !== lastPhaseRevision) { progress({ ...telemetry, diagnostics: { ...telemetry.diagnostics } }); lastProgress = now; sentPhaseRevision = lastPhaseRevision; }
+  };
+  const watchdog = setInterval(() => {
+    const now = performance.now(); telemetry.elapsedMs = now - started; telemetry.phaseElapsedMs = now - phaseStarted;
+    telemetry.lastProgressElapsedMs=lastPhaseProgress-started;
+    const diagnostic=watchdogDiagnostic(now-lastPhaseProgress,telemetry.diagnostics.watchdogWarnings);
+    if(diagnostic){telemetry.diagnostics.watchdogWarnings=diagnostic.warningCount;telemetry.workerStatus=diagnostic.workerStatus;telemetry.message=diagnostic.message;}
+    telemetry.phaseTimingsMs[telemetry.phase] = (telemetry.phaseTimingsMs[telemetry.phase] ?? 0) + now - lastTimingAt; lastTimingAt = now;
+    if (now - lastProgress > 1000) { progress({ ...telemetry, phaseTimingsMs:{...telemetry.phaseTimingsMs}, diagnostics: { ...telemetry.diagnostics } }); lastProgress = now; }
+  }, 1000);
+  const client = new RendererWorkerClient(base); client.backend = settings.backend; expose(client);
+  const cancel = () => client.cancelPending(); signal.addEventListener('abort', cancel);
+  const warnings: string[] = [];
+  let video: VideoEncoder | undefined, audio: AudioEncoder | undefined;
+  let output: import('mediabunny').Output | undefined;
+  let writable: FileSystemWritableFileStream | undefined;
+  let spool: StreamingWebMMuxer | undefined;
+  let pcmSpool: PcmSpool | undefined;
+  let failure: unknown;
+  const check = () => { signal.throwIfAborted(); if (failure) throw failure; };
+  const decodeBounded = async (bytes: ArrayBuffer) => {
+    check(); const clip = await decode(bytes); decodedBytes += clip.channels.reduce((sum, channel) => sum + channel.byteLength, 0);
+    if (decodedBytes > 128 * 1024 * 1024) throw new Error('Decoded audio exceeds 128 MiB. Choose a shorter/local compressed source or disable audio.');
+    return clip;
+  };
+  let decodedBytes = 0;
+  try {
+    await client.ready;
+    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(files.resources);
+    await client.setEngineOptionOverrides(settings.options);
+    if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration); }
+    if (settings.mvEnabled) {
+      const source = files.mv ?? files.mvUrl;
+      if (!source) throw new Error('MV is enabled, but no local MV file or remote MV URL is selected.');
+      emit('preparation', 'Opening the MV source with the browser video decoder.', true);
+      await client.loadMv(source);
+    }
+    const bgmOffset = await client.bgmOffsetSeconds();
+    await client.setMvOptions(settings.mvEnabled, settings.mvBrightness, settings.mvEnabled && settings.mvFollowRuntimeBackground, bgmOffset);
+    emit('preparation', 'Decoding local audio without an audio playback context.', true);
+    const bgm = (settings.audio || settings.entireChart) && files.bgm ? await decodeBounded(await files.bgm.arrayBuffer()) : undefined;
+    const clips = new Map<number, PcmClip>(), names = new Map<string, PcmClip>();
+    if (settings.audio && settings.sfxVolume > 0) for (const binding of await client.effectClipBindings()) {
+      if (!binding.available) continue;
+      try { let clip = names.get(binding.name); if (!clip) { clip = await decodeBounded(await client.effectClipBytes(binding.name)); names.set(binding.name, clip); } clips.set(binding.id, clip); }
+      catch (error) { check(); warnings.push(`Cannot decode Watch sound ${binding.name}: ${String(error)}`); }
+    }
+    const leadIn = settings.entireChart ? settings.leadIn : 0;
+    if (!Number.isFinite(leadIn) || leadIn < 0 || leadIn > 30 || !Number.isFinite(settings.tail) || settings.tail < 0 || settings.tail > 30) throw new Error('Lead-in and ending tail must be between 0 and 30 seconds.');
+    let end = settings.end, policy = 'Explicit manual end; engine completion is not inferred.';
+    if (settings.entireChart) {
+      emit('preparation', 'Checking actual Watch schedules and spawn clock.', true);
+      const evidence = await client.chartEndEvidence(settings.width, settings.height);
+      const voices = buildAudioPlan([evidence.audio], clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume);
+      if (voices.some((voice) => !Number.isFinite(voice.end))) throw new Error('Chart end is indeterminate: an audible loop has no proven stop. Choose a manual end.');
+      end = Math.max(evidence.scheduleEnd, ...voices.map((voice) => voice.end), 0) + settings.tail;
+      if (end <= settings.tail || (!evidence.finiteEntities && !bgm)) throw new Error('Chart end is indeterminate. Choose a manual end.');
+      policy = evidence.policy;
+    }
+    const timeline = exportTimeline(settings.entireChart ? 0 : settings.start, end, settings.fps, leadIn);
+    const leadFrames = timeline.leadFrames, total = timeline.outputCount;
+    const duration = timeline.outputDuration, sampleFrames = Math.ceil(duration * 48000 - 1e-8);
+    if (total > 120000) throw new Error('Lead-in plus export exceeds 120000 frames.');
+    telemetry.totalFrames = total;
+    const withAudio = settings.audio && (!!bgm || clips.size > 0);
+    const configuredFfmpegInputLimitMiB = settings.ffmpegInputLimitMiB ?? DEFAULT_FFMPEG_INPUT_LIMIT_MIB;
+    const hasFfmpeg = settings.pipeline !== 'direct' && !(settings.pipeline === 'ffmpeg-audio' && !withAudio);
+    telemetry.workflowSteps = workflowStepCount(hasFfmpeg,settings.pipeline,withAudio);
+    if (!Number.isInteger(settings.width) || !Number.isInteger(settings.height) || settings.width < 2 || settings.height < 2 || settings.width > 4096 || settings.height > 4096 || settings.width * settings.height > 16777216) throw new Error('Output resolution must be 2–4096 per side and at most 16 MP.');
+    if (!Number.isFinite(settings.bitrate) || settings.bitrate < 100000 || settings.bitrate > 100000000 || settings.audioBitrate < 32000 || settings.audioBitrate > 320000 || !Number.isInteger(settings.crf) || settings.crf < 0 || settings.crf > 51) throw new Error('Invalid encoding bitrate/CRF settings.');
+    if (settings.container === 'mp4' && (settings.width % 2 || settings.height % 2)) throw new Error('H.264 compatibility export requires even dimensions.');
+    const expectedBytes = duration * (settings.bitrate + (withAudio ? settings.audioBitrate : 0)) / 8;
+    const budget = settings.pipeline === 'direct' ? 512 * 1024 * 1024 : configuredFfmpegInputLimitMiB * 1024 * 1024;
+    if (!fileHandle && expectedBytes > budget) throw new Error(`Estimated compressed output exceeds the ${settings.pipeline === 'direct' ? '512 MiB download' : `${configuredFfmpegInputLimitMiB} MiB configured FFmpeg input`} limit. Lower bitrate/resolution, shorten the interval, or use direct file streaming where available.`);
+    if (typeof VideoEncoder === 'undefined') throw new Error('This worker has no WebCodecs VideoEncoder. The existing real-time recording fallback remains available.');
+    const software = settings.pipeline === 'ffmpeg-software';
+    const aacOnly = settings.pipeline === 'ffmpeg-audio';
+    if (aacOnly && settings.container !== 'mp4') throw new Error('AAC compatibility is an MP4 path.');
+    if (settings.pipeline !== 'direct') {
+      checkFfmpegInputBudget(Math.ceil(expectedBytes), aacOnly && withAudio ? sampleFrames * 8 : 0, Math.ceil(expectedBytes), configuredFfmpegInputLimitMiB);
+    }
+    const directMp4 = settings.container === 'mp4' && !software;
+    if ((!software && directMp4 && settings.videoCodec !== 'avc') || (!directMp4 && settings.videoCodec === 'avc' && !software)) throw new Error('Choose H.264 for MP4 or VP8/VP9 for WebM.');
+    const candidates = directMp4 ? ['avc1.420034'] : !software && settings.videoCodec === 'vp8' ? ['vp8'] : ['vp09.00.10.08', 'vp8'];
+    let config: VideoEncoderConfig | undefined;
+    for (const codec of candidates) {
+      const candidate: VideoEncoderConfig = { codec, width: settings.width, height: settings.height, framerate: settings.fps, bitrate: settings.bitrate, latencyMode: 'realtime', hardwareAcceleration: settings.hardwareAcceleration, ...(directMp4 ? { avc: { format: 'avc' as const } } : {}) };
+      if ((await VideoEncoder.isConfigSupported(candidate)).supported) { config = candidate; break; }
+    }
+    if (!config) throw new Error('Selected WebCodecs encoder is unavailable. Choose WebM, or explicitly select the slower FFmpeg software MP4 path.');
+    const audioConfig: AudioEncoderConfig = { codec: directMp4 ? 'mp4a.40.2' : 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: settings.audioBitrate };
+    if (withAudio && !aacOnly && (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(audioConfig)).supported)) throw new Error('Selected audio encoder is unavailable. Choose WebM/Opus or WebCodecs + FFmpeg AAC (video copy); AAC is not assumed.');
+    if (withAudio && aacOnly) {
+      pcmSpool = new PcmSpool(configuredFfmpegInputLimitMiB * 1024 * 1024); await pcmSpool.start(); telemetry.temporaryFile = pcmSpool.temporaryName;
+      warnings.push('Audio compatibility encodes PCM to AAC in FFmpeg/WASM; H.264 video is copied without re-encoding.');
+    }
+    let videoWrite = Promise.resolve(), audioWrite = Promise.resolve(), pendingWrites = 0;
+    let originalVideoConfig: VideoDecoderConfig | undefined;
+    const encodedFrames = new Set<number>();
+    let videoSource: import('mediabunny').EncodedVideoPacketSource | undefined, audioSource: import('mediabunny').EncodedAudioPacketSource | undefined;
+    let target: import('mediabunny').BufferTarget | undefined;
+    let bunny: typeof import('mediabunny') | undefined;
+    const muxOptions = { width: settings.width, height: settings.height, fps: settings.fps, durationUs: Math.max(Math.round(duration * 1e6), withAudio ? sampleFrames * 1e6 / 48000 : 0), codec: config.codec === 'vp8' ? 'V_VP8' as const : 'V_VP9' as const, audio: withAudio, audioSampleFrames: sampleFrames, maxBytes: fileHandle ? 2 * 1024 * 1024 * 1024 : budget };
+    let muxer: WebMMuxer | StreamingWebMMuxer | undefined;
+    if (!directMp4) {
+      spool = new StreamingWebMMuxer(muxOptions);
+      try { await spool.start(); muxer = spool; telemetry.temporaryFile = spool.temporaryName; }
+      catch (error) { await spool.dispose(); spool = undefined; if (fileHandle) throw new Error('Incremental WebM file saving requires worker OPFS support.'); warnings.push(`Incremental temporary storage unavailable; using bounded in-memory WebM: ${String(error)}`); muxer = new WebMMuxer(muxOptions); }
+    }
+    if (directMp4) {
+      bunny = await import('mediabunny');
+      let sink: import('mediabunny').Target;
+      if (fileHandle) {
+        if (settings.pipeline !== 'direct') throw new Error('Direct-to-file saving is available for direct MP4 only.');
+        writable = await fileHandle.createWritable(); const stream = writable;
+        sink = new bunny.StreamTarget(new WritableStream({ write: async ({ data, position }) => { check(); await stream.write({ type: 'write', position, data }); }, close: () => stream.close(), abort: () => stream.abort() }));
+      } else { target = new bunny.BufferTarget(); sink = target; }
+      output = new bunny.Output({ format: new bunny.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: sink });
+      videoSource = new bunny.EncodedVideoPacketSource('avc'); output.addVideoTrack(videoSource, { frameRate: settings.fps });
+      if (withAudio && !aacOnly) { audioSource = new bunny.EncodedAudioPacketSource('aac'); output.addAudioTrack(audioSource); }
+      await output.start();
+    }
+    emit('preparation', 'Configuring WebCodecs encoders and incremental muxing.', true);
+    const account = (bytes: number) => { telemetry.outputBytes += bytes; if (!fileHandle && telemetry.outputBytes > budget) throw new Error('Compressed export exceeded its memory budget. Lower bitrate or stream MP4 to a selected file.'); };
+    video = new VideoEncoder({ output: (chunk, meta) => { try {
+      const index = Math.round(chunk.timestamp * settings.fps / 1e6);
+      if (index < 0 || index >= total || chunk.timestamp !== Math.round(index * 1e6 / settings.fps) || encodedFrames.has(index)) throw new Error('Video encoder returned a duplicate or off-timeline frame. Choose another codec or encoder preference.');
+      encodedFrames.add(index);
+      if (meta?.decoderConfig) { originalVideoConfig = meta.decoderConfig; muxer?.setVideoConfig(meta.decoderConfig); }
+      account(chunk.byteLength); lastPhaseProgress = performance.now(); telemetry.diagnostics.videoQueueSize = video?.encodeQueueSize ?? 0;
+      if (videoSource && bunny) { const packet = bunny.EncodedPacket.fromEncodedChunk(chunk); pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; videoWrite = videoWrite.then(() => videoSource!.add(packet, meta)).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); void videoWrite.catch((error) => { failure = error; }); }
+      else muxer!.add(1, chunk);
+      emit(telemetry.phase, 'Video encoder output is being muxed.');
+    } catch (error) { failure = error; } }, error: (error) => { failure = error; } });
+    video.configure(config);
+    let audioSamplesWritten = 0;
+    if (withAudio && !aacOnly) {
+      audio = new AudioEncoder({ output: (chunk, meta) => { try {
+        account(chunk.byteLength); lastPhaseProgress = performance.now(); telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0;
+        if (audioSource && bunny) {
+          const packet = bunny.EncodedPacket.fromEncodedChunk(chunk);
+          const remaining = Math.max(0, sampleFrames / 48000 - packet.timestamp);
+          if (remaining > 0) { pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; audioWrite = audioWrite.then(() => audioSource!.add(packet.clone({ duration: Math.min(packet.duration, remaining) }), meta)).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); }
+          void audioWrite.catch((error) => { failure = error; });
+        } else muxer!.add(2, chunk, meta?.decoderConfig?.description);
+        emit(telemetry.phase, 'Audio encoder output is being muxed.');
+      } catch (error) { failure = error; } }, error: (error) => { failure = error; } }); audio.configure(audioConfig);
+    }
+    const events: FrameAudioEvents[] = []; let eventCount = 0, changed = false;
+    let voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume);
+    const collect = (frames: FrameAudioEvents[]) => { for (const frame of frames) { const n = frame.events.length + frame.scheduled.length + frame.loop_starts.length + frame.loop_stops.length; if (n) { events.push(frame); eventCount += n; changed = true; } } if (eventCount > 200000) throw new Error('Audio event budget exceeded.'); };
+    await client.reset();
+    for (let index = 0; index < timeline.firstFrame;) { check(); const next = index === 0 ? 0 : Math.min(index + 31, timeline.firstFrame - 1); collect(await client.evaluateFrame(next, settings.fps, settings.width, settings.height)); index = next + 1; emit('rendering', 'Advancing Watch state to the selected start time.'); }
+    const canvas = new OffscreenCanvas(settings.width, settings.height), context = canvas.getContext('2d')!;
+    let leadBitmap: ImageBitmap | undefined;
+    for (let index = 0; index < total; index++) {
+      check();
+      const chartFrame = timeline.firstFrame + Math.max(0, index - leadFrames);
+      if (index <= leadFrames || !leadBitmap) {
+        if (index > 0 && index < leadFrames) { /* held chart-zero lead-in */ }
+        else if (index === leadFrames && leadBitmap) { context.drawImage(leadBitmap, 0, 0); leadBitmap.close(); leadBitmap = undefined; }
+        else {
+          const rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height);
+          collect(rendered.audioEvents); telemetry.backend = rendered.backend;
+          if (rendered.backendReason && !warnings.includes(rendered.backendReason)) warnings.push(rendered.backendReason);
+          telemetry.evaluationMs += rendered.timings?.evaluationMs ?? 0; telemetry.rasterMs += rendered.timings?.rasterMs ?? 0;
+          telemetry.diagnostics.mvDecodeMs = (telemetry.diagnostics.mvDecodeMs ?? 0) + (rendered.timings?.mvDecodeMs ?? 0);
+          telemetry.diagnostics.mvCompositeMs = (telemetry.diagnostics.mvCompositeMs ?? 0) + (rendered.timings?.mvCompositeMs ?? 0);
+          telemetry.diagnostics.mvFrameBytes = rendered.timings?.mvFrameBytes ?? telemetry.diagnostics.mvFrameBytes ?? 0;
+          if (rendered.bitmap) { context.drawImage(rendered.bitmap, 0, 0); rendered.bitmap.close(); }
+          else throw new Error('Export requires transferable worker bitmap support.');
+          if (index === 0 && leadFrames > 0) leadBitmap = await createImageBitmap(canvas);
+        }
+      }
+      const encodingStarted = performance.now();
+      const timestamp = Math.round(index * 1e6 / settings.fps), nextTimestamp = Math.round((index + 1) * 1e6 / settings.fps);
+      const frame = new VideoFrame(canvas, { timestamp, duration: nextTimestamp - timestamp });
+      try { video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 }); } finally { frame.close(); }
+      if (changed) { voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume); changed = false; }
+      const until = Math.min(sampleFrames, Math.ceil((index + 1) * 48000 / settings.fps - 1e-8));
+      while (withAudio && audioSamplesWritten < until) {
+        const count = Math.min(960, until - audioSamplesWritten);
+        const pcm = mixAudioBlock(voices, timeline.watchStart - leadFrames / settings.fps, audioSamplesWritten, count);
+        if (pcmSpool) pcmSpool.write(pcm);
+        else {
+          const data = new AudioData({ format: 'f32', numberOfChannels: 2, sampleRate: 48000, numberOfFrames: count, timestamp: Math.round(audioSamplesWritten * 1e6 / 48000), data: pcm });
+          try { audio!.encode(data); } finally { data.close(); }
+        }
+        audioSamplesWritten += count;
+      }
+      if (video.encodeQueueSize >= 4) await video.flush();
+      while (audio && audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      while (pendingWrites > 32) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      // Do not await a single track ahead of the other: fragmented muxers interleave tracks.
+      if (index % settings.fps === settings.fps - 1) { await video.flush(); if (!audio) await videoWrite; }
+      telemetry.encodingMs += performance.now() - encodingStarted;
+      telemetry.frames = index + 1; telemetry.chartTime = chartFrame / settings.fps;
+      if (index % settings.fps === 0) {
+        telemetry.diagnostics.rendererWasmBytes = (await client.memoryInfo()).wasmBytes;
+        telemetry.diagnostics.jsHeapBytes = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+      }
+      telemetry.diagnostics.videoQueueSize = video.encodeQueueSize; telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0; telemetry.diagnostics.pendingMuxWrites = pendingWrites;
+      emit('rendering', 'Rendering Watch frames and feeding bounded WebCodecs queues.');
+    }
+    emit('encoder-flush', 'Flushing delayed video encoder frames.', true);
+    await video.flush();
+    if (encodedFrames.size !== total) throw new Error(`Video encoder returned ${encodedFrames.size}/${total} frames. Choose another codec or encoder preference.`);
+    videoSource?.close();
+    if (audio) { emit('encoder-flush', 'Flushing delayed audio encoder frames.', true); await audio.flush(); } audioSource?.close();
+    telemetry.diagnostics.videoQueueSize = video.encodeQueueSize; telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0;
+    await Promise.all([videoWrite, audioWrite]); check(); emit('muxing', undefined, true);
+    let blob: Blob;
+    if (output) { await output.finalize(); blob = target ? new Blob([target.buffer!], { type: 'video/mp4' }) : new Blob([], { type: 'video/mp4' }); }
+    else blob = spool ? await spool.finish(fileHandle) : (muxer as WebMMuxer).finish();
+    let ffmpeg: ExportResult['ffmpeg'];
+    if (settings.pipeline !== 'direct' && !(aacOnly && !withAudio)) {
+      emit('preparation', 'Preparing the bounded FFmpeg input and PCM spool.', true);
+      const { ffmpegExport } = await import('./ffmpeg-export');
+      const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, duration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? sampleFrames : undefined, { frames: total, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
+      blob = result.blob; ffmpeg = result.evidence;
+    } else emit('finalization', 'The encoded container is finalized.', true);
+    emit('file-delivery', fileHandle ? 'Selected file stream is closed and ready.' : 'Final output is ready; transferring it to the page for download.', true);
+    telemetry.workerStatus = 'delivering'; telemetry.diagnostics.deliveryStatus = fileHandle ? 'selected file finalized' : 'result transferred to page'; telemetry.diagnostics.deliveredBytes = blob.size;
+    return { blob, frames: total, duration, codec: software ? 'libx264' : config.codec, audio: withAudio, extension: settings.container, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg };
+  } finally {
+    clearInterval(watchdog);
+    if (video && video.state !== 'closed') video.close(); if (audio && audio.state !== 'closed') audio.close();
+    if (output && output.state !== 'finalized') await output.cancel().catch(() => {});
+    if (writable && signal.aborted) await writable.abort().catch(() => {});
+    await spool?.dispose();
+    await pcmSpool?.dispose();
+    signal.removeEventListener('abort', cancel); client.dispose();
+  }
+}

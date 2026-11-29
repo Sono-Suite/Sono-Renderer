@@ -1,0 +1,244 @@
+//! Draw preparation adapted from Sono-Renderer src/gpu_render.rs (MIT).
+//! Uses the same evaluated FramePacket as CPU; performs no Watch execution.
+use crate::{
+    browser_formats::BrowserAssets,
+    formats, runtime,
+    skin_render_mode::{self, SkinRenderMode},
+    FramePacket,
+};
+use anyhow::{ensure, Context, Result};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize)]
+pub struct PreparedGpuFrame {
+    pub width: u32,
+    pub height: u32,
+    pub base: [u8; 3],
+    pub draws: Vec<PreparedGpuDraw>,
+}
+#[derive(Serialize)]
+pub struct PreparedGpuDraw {
+    pub texture: u32,
+    pub params: Vec<f32>,
+}
+#[derive(Serialize)]
+pub struct TextureInfo {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Changes whenever the browser-supplied MV background frame changes.
+    pub revision: u64,
+}
+
+fn draw(
+    texture: u32,
+    corners: [[f64; 2]; 4],
+    rect: [u32; 4],
+    uv: [f64; 4],
+    alpha: f64,
+    tint: [f64; 4],
+    interpolation: bool,
+    background: bool,
+    mask: bool,
+    mode: SkinRenderMode,
+    width: u32,
+    height: u32,
+) -> PreparedGpuDraw {
+    let weights = if mode == SkinRenderMode::Lightweight {
+        skin_render_mode::projective_weights(&corners)
+    } else {
+        [0.0; 4]
+    };
+    let mut params = Vec::with_capacity(36);
+    for i in 0..4 {
+        params.extend([
+            corners[i][0] as f32,
+            corners[i][1] as f32,
+            weights[i] as f32,
+            0.0,
+        ]);
+    }
+    params.extend(rect.map(|n| n as f32));
+    params.extend(uv.map(|n| n as f32));
+    params.extend([
+        width as f32,
+        height as f32,
+        width as f32 / height as f32,
+        alpha as f32,
+    ]);
+    params.extend(tint.map(|n| n as f32));
+    params.extend([
+        if interpolation || background {
+            1.0
+        } else {
+            0.0
+        },
+        if background { 1.0 } else { 0.0 },
+        if mask { 1.0 } else { 0.0 },
+        if mode == SkinRenderMode::Lightweight {
+            1.0
+        } else {
+            0.0
+        },
+    ]);
+    PreparedGpuDraw { texture, params }
+}
+
+pub(crate) fn prepare(
+    packet: &FramePacket,
+    assets: &BrowserAssets,
+    bindings: &BTreeMap<u32, String>,
+    mode: SkinRenderMode,
+    width: u32,
+    height: u32,
+    background: Option<(&formats::BackgroundAssets, [[f64; 2]; 4])>,
+) -> Result<PreparedGpuFrame> {
+    let aspect = f64::from(width) / f64::from(height);
+    let mut result = PreparedGpuFrame {
+        width,
+        height,
+        base: [0; 3],
+        draws: Vec::new(),
+    };
+    if let Some((bg, quad)) = background {
+        ensure!(
+            bg.configuration.blur == 0.0,
+            "nonzero background blur is unsupported by both current pixel backends"
+        );
+        let color = formats::parse_background_color(&bg.data.color, false)?;
+        let mask = formats::parse_background_color(&bg.configuration.mask, true)?;
+        result.base.copy_from_slice(&color[..3]);
+        result.draws.push(draw(
+            1,
+            quad,
+            [0, 0, bg.width, bg.height],
+            [0.0, 0.0, 1.0, 1.0],
+            1.0,
+            [1.0; 4],
+            true,
+            true,
+            false,
+            SkinRenderMode::Standard,
+            width,
+            height,
+        ));
+        result.draws.push(draw(
+            0,
+            [
+                [-aspect, -1.0],
+                [-aspect, 1.0],
+                [aspect, 1.0],
+                [aspect, -1.0],
+            ],
+            [0, 0, 1, 1],
+            [0.0, 0.0, 1.0, 1.0],
+            f64::from(mask[3]) / 255.0,
+            [
+                f64::from(mask[0]) / 255.0,
+                f64::from(mask[1]) / 255.0,
+                f64::from(mask[2]) / 255.0,
+                1.0,
+            ],
+            false,
+            false,
+            true,
+            SkinRenderMode::Standard,
+            width,
+            height,
+        ));
+    }
+    let mut order = packet.display_list.sprites.iter().collect::<Vec<_>>();
+    order.sort_by(|a, b| runtime::compare_z_tuples(&a.z, &b.z));
+    for d in order {
+        let name = bindings
+            .get(&d.sprite_id)
+            .context("unbound GPU skin sprite")?;
+        let s = assets
+            .skin
+            .sprites
+            .get(name)
+            .context("missing GPU skin sprite")?;
+        ensure!(
+            s.width > 0
+                && s.height > 0
+                && s.x
+                    .checked_add(s.width)
+                    .is_some_and(|n| n <= assets.skin.width)
+                && s.y
+                    .checked_add(s.height)
+                    .is_some_and(|n| n <= assets.skin.height),
+            "invalid GPU sprite atlas rectangle"
+        );
+        let corners = runtime::gpu_transform_skin_corners(d, &packet.runtime_skin_transform, s);
+        if !corners.iter().flatten().all(|n| n.is_finite())
+            || !d.alpha.is_finite()
+            || !d.z.iter().all(|n| n.is_finite())
+            || !runtime::valid_source_uv(d.source_uv)
+            || d.alpha <= 0.0
+        {
+            continue;
+        }
+        result.draws.push(draw(
+            0,
+            corners,
+            [s.x, s.y, s.width, s.height],
+            d.source_uv,
+            d.alpha.clamp(0.0, 1.0),
+            [1.0; 4],
+            assets.skin.interpolation,
+            false,
+            false,
+            mode,
+            width,
+            height,
+        ));
+    }
+    if let Some(assets) = &assets.particles {
+        for d in &packet.particle_draws {
+            if d.alpha <= 0.0
+                || !d.alpha.is_finite()
+                || !d.corners.iter().flatten().all(|n| n.is_finite())
+            {
+                continue;
+            }
+            let s = assets
+                .sprites
+                .get(d.sprite_id)
+                .context("missing GPU particle sprite")?;
+            ensure!(
+                s.width > 0
+                    && s.height > 0
+                    && s.x.checked_add(s.width).is_some_and(|n| n <= assets.width)
+                    && s.y
+                        .checked_add(s.height)
+                        .is_some_and(|n| n <= assets.height),
+                "invalid particle atlas rectangle"
+            );
+            result.draws.push(draw(
+                2,
+                runtime::gpu_transform_particle_corners(d, &packet.runtime_particle_transform),
+                [s.x, s.y, s.width, s.height],
+                [0.0, 0.0, 1.0, 1.0],
+                d.alpha.clamp(0.0, 1.0),
+                [
+                    f64::from(d.color[0]) / 255.0,
+                    f64::from(d.color[1]) / 255.0,
+                    f64::from(d.color[2]) / 255.0,
+                    1.0,
+                ],
+                assets.interpolation,
+                false,
+                false,
+                SkinRenderMode::Standard,
+                width,
+                height,
+            ));
+        }
+    }
+    ensure!(
+        result.draws.len() <= 100_000,
+        "GPU draw count exceeds memory limit"
+    );
+    Ok(result)
+}
