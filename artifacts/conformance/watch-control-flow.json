@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-11-29",
+  "checked_at_utc": "2026-11-29T21:12:24Z",
+  "specification": {
+    "sources": {
+      "if": "https://wiki.sonolus.com/engine-specs/functions/if",
+      "and": "https://wiki.sonolus.com/engine-specs/functions/and",
+      "do_while": "https://wiki.sonolus.com/engine-specs/functions/do-while",
+      "or": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/or.md",
+      "control_flow_optimizations": "https://wiki.sonolus.com/engine-specs/function-optimizations/control-flow-functions"
+    },
+    "sections": [
+      "If: Arguments and Return",
+      "And: Return",
+      "DoWhile: Arguments and Return",
+      "Control Flow Functions: overview and branching functions"
+    ],
+    "source_version": "If, And, DoWhile, and Control Flow Functions are live, versionless Engine Specs pages; Or is pinned to official Sonolus/wiki-engine-specs commit f36988cfdbbd0c6fd5396a3e3c967025022ecb52 (file blob b48a92ea15c3a226cf8b6b5621cab90c0bc07fc). Historical applicability remains unresolved.",
+    "documented_rules": [
+      "If returns its consequent for a truthy test and its alternate otherwise.",
+      "And returns its last value if all values are nonzero, otherwise zero.",
+      "Or returns the first nonzero value, or zero if none is nonzero.",
+      "DoWhile repeatedly executes body while test is truthy and returns zero.",
+      "Control-flow functions conditionally execute arguments."
+    ]
+  },
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "native_module": "src/runtime.rs",
+    "browser_module": "web/crates/renderer-core/src/lib.rs imports src/runtime.rs",
+    "browser_specific_runtime_tests": "web/crates/renderer-core/src/runtime_browser_tests.rs"
+  },
+  "regressions": {
+    "test_module": "runtime::watch_control_flow_tests",
+    "cases": [
+      "Truthy If executes its consequent, skips the alternate side effect, and returns the consequent value.",
+      "Falsy If executes its alternate, skips the consequent side effect, and returns the alternate value.",
+      "And stops after zero without evaluating a later DebugPause argument.",
+      "And(2, -3) returns the last nonzero argument, -3.",
+      "Or returns the first positive or negative nonzero value and skips a later DebugPause argument.",
+      "DoWhile executes the body before the test; a test-side DebugLog observes the updated memory value and the function returns zero.",
+      "DoWhile repeats the body while a counter comparison remains truthy, then exits with zero."
+    ],
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_control_flow_tests",
+        "passed": 5,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_control_flow_tests",
+        "passed": 5,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_control_flow_tests",
+        "passed": 5,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_control_flow_tests",
+        "passed": 5,
+        "failed": 0
+      }
+    ]
+  },
+  "status": "PARTIAL",
+  "outstanding": [
+    "Compare function behavior and side effects against an official Sonolus client.",
+    "Establish the applicability of these live, versionless pages to each supported historical engine version.",
+    "Verify Break interactions and truthiness edge cases against an official Sonolus client.",
+    "Establish applicability of these live, versionless and pinned official sources to each supported historical engine version.",
+    "Extend coverage to Or and the other control-flow functions."
+  ]
+}

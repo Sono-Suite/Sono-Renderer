@@ -39,7 +39,7 @@
                 },
     "implementation_locations":  [
                                      "src/runtime.rs::WatchVm::execute (SetShifted dispatch)",
-                                     "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::execute (SetShifted dispatch)"
+                                     "src/runtime.rs::WatchVm::execute (SetShifted dispatch)"
                                  ],
     "test":  "watch_set_shifted_uses_documented_index_and_returns_value",
     "runs":  [
@@ -118,7 +118,7 @@
                                                                        "platform":  "Windows x86-64",
                                                                        "implementation":  "browser renderer-core VM",
                                                                        "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core shifted_ -- --nocapture --test-threads=1",
-                                                                       "test":  "runtime::watch_set_tests::set_shifted_uses_documented_index_and_returns_value",
+                                                                       "test":  "runtime_browser_tests::watch_set_tests::set_shifted_uses_documented_index_and_returns_value",
                                                                        "result":  "PASS",
                                                                        "passed":  1,
                                                                        "suite_passed":  3,
@@ -138,7 +138,7 @@
                                                                        "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
                                                                        "implementation":  "browser renderer-core VM",
                                                                        "command":  "cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core shifted_ -- --nocapture --test-threads=1",
-                                                                       "test":  "runtime::watch_set_tests::set_shifted_uses_documented_index_and_returns_value",
+                                                                       "test":  "runtime_browser_tests::watch_set_tests::set_shifted_uses_documented_index_and_returns_value",
                                                                        "result":  "PASS",
                                                                        "passed":  1,
                                                                        "suite_passed":  3,

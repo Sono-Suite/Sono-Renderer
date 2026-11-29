@@ -32,17 +32,14 @@ The desktop frontend is native Rust `eframe`/`egui`. The `web/` tree contains a
 separate SvelteKit/Vite browser renderer (`renderer-core` plus `renderer-wasm`)
 and a React/Vite administration client for the optional Rust Axum service.
 The browser renderer executes Watch mode in WebAssembly and has CPU/WebGPU
-adapters. Its Rust core currently vendors and adapts a snapshot of native
-renderer sources rather than depending on one crate shared with the desktop.
-Some behavior is now compiled from shared source: both native and browser
-Watch VMs use `src/watch_block_policy.rs` for block write permissions and
-`src/watch_memory_address.rs` for numeric-to-address conversion, the two-cell
-`GetPointed` address expansion, and the shifted `x + y * stride` formula used
-by shifted reads, writes, and temporary-memory reservation. The shared address
-helpers retain the
-prior implementation behavior; fractional and non-finite address semantics
-still need official-client evidence. Keeping the rest of runtime semantics
-aligned is an active conformance requirement. See
+adapters. Its package readers, lifecycle host, and render adapters still vendor
+and adapt native renderer modules. The Watch evaluator itself now compiles the
+same `src/runtime.rs` source in the native and browser crates. Both also compile
+shared `src/watch_block_policy.rs`, `src/watch_memory_address.rs`, and
+`src/watch_numeric.rs` helpers. This establishes one source for VM operation
+semantics, but it does not make the package readers, lifecycle orchestration, or
+renderers a single shared crate. Fractional and non-finite address semantics
+still need official-client evidence. See
 [`web/crates/renderer-core/UPSTREAM.md`](../web/crates/renderer-core/UPSTREAM.md)
 and the [conformance matrix](CONFORMANCE.md).
 
@@ -70,9 +67,10 @@ The platform adapters retain a few deliberate differences:
   standalone binary's executable bits, verifies the platform hash/version, and
   isolates child processes so cancellation can stop yt-dlp post-processing.
   Live network acquisition has not yet been validated on Linux.
-- The browser workspace vendors and adapts the renderer core rather than
-  compiling the same crate as desktop. Mirrored code is not evidence of one
-  shared source of truth; this remains open architectural work.
+- The browser workspace still vendors and adapts package, lifecycle, and
+  rendering code rather than compiling the complete native renderer crate.
+  Its Watch evaluator does compile the same `src/runtime.rs` file as desktop;
+  conformance tests pass in both crates. Other duplicated paths remain open.
 
 These boundaries are current implementation findings, not exemptions from
 the expanded platform acceptance goal. Remove a platform branch only after

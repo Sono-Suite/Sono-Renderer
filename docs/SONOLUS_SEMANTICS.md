@@ -24,6 +24,9 @@ Official sources:
 - [Watch `Get`](https://wiki.sonolus.com/engine-specs/functions/get)
 - [Watch `Add`](https://wiki.sonolus.com/engine-specs/functions/add)
 - [Watch `Multiply`](https://wiki.sonolus.com/engine-specs/functions/multiply)
+- [Watch `Divide`](https://wiki.sonolus.com/engine-specs/functions/divide)
+- [Watch `DoWhile`](https://wiki.sonolus.com/engine-specs/functions/do-while)
+- Official pinned [`Or` function source](https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/or.md) at commit `f36988c`, file blob `b48a92ea15c3a226cf8b6b5621cab90c0bc07fc`
 - [Watch `GetPointed`](https://wiki.sonolus.com/engine-specs/functions/get-pointed)
 - [Watch `GetShifted`](https://wiki.sonolus.com/engine-specs/functions/get-shifted)
 - [Watch `Set`](https://wiki.sonolus.com/engine-specs/functions/set)
@@ -135,14 +138,17 @@ all other results, including signed zero. `src/sono_gcc.rs` records this
 boundary; other numerical operations and official-client behavior remain open
 in the [conformance matrix](CONFORMANCE.md).
 
-The live, versionless [Add](https://wiki.sonolus.com/engine-specs/functions/add)
-and [Multiply](https://wiki.sonolus.com/engine-specs/functions/multiply)
-pages were checked on 2026-11-29. Their Return sections specify that variadic
-values are combined from first to last. Native and browser dispatch now call
-shared folds in `src/watch_numeric.rs`; focused tests cover singleton negative
-zero for Add and order-sensitive IEEE-754 sequences for both operations. This
+The live, versionless [Add](https://wiki.sonolus.com/engine-specs/functions/add),
+[Multiply](https://wiki.sonolus.com/engine-specs/functions/multiply), and
+[Divide](https://wiki.sonolus.com/engine-specs/functions/divide) pages were
+checked on 2026-11-29. Their Return sections specify that variadic values are
+combined from first to last. Native and browser dispatch use the shared
+`src/watch_numeric.rs` folds for Add and Multiply and the shared
+`src/runtime.rs::WatchVm::eval_function` fold for Divide. Focused tests cover
+singleton negative zero for Add, order-sensitive IEEE-754 sequences for Add
+and Multiply, and `(120 / 4) / 3 = 10` plus a single-value Divide call. This
 does not establish historical Watch applicability or official-client parity,
-so both rows remain `PARTIAL` in the [conformance matrix](CONFORMANCE.md).
+so all three rows remain `PARTIAL` in the [conformance matrix](CONFORMANCE.md).
 Test commands and platform results are recorded in
 [`watch-variadic-arithmetic.json`](../artifacts/conformance/watch-variadic-arithmetic.json).
 
@@ -160,6 +166,40 @@ negative-divisor conventions, zero-divisor effects, complete exceptional-value
 behavior, release applicability to each engine fixture, or official-client
 parity. The shared implementation and exact test runs are in the
 [conformance matrix](CONFORMANCE.md).
+
+### Control-flow evaluation
+
+The live, versionless [If](https://wiki.sonolus.com/engine-specs/functions/if)
+page defines a test, consequent, and alternate; its Return section selects the
+consequent for a truthy test and the alternate otherwise. The live [Control
+Flow Functions](https://wiki.sonolus.com/engine-specs/function-optimizations/control-flow-functions)
+guide says these functions conditionally execute arguments. The live, versionless
+[And](https://wiki.sonolus.com/engine-specs/functions/and) Return section says
+to return the last value when every value is nonzero, otherwise `0`. The
+versionless [DoWhile](https://wiki.sonolus.com/engine-specs/functions/do-while)
+page lists body and test arguments, says to repeatedly execute the body while
+the test is truthy, and specifies a return value of `0`. These pages were checked
+on 2026-11-29 and do not pin the behavior to a Sonolus release. The official
+pinned [`Or` source](https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/or.md)
+at commit `f36988c` (file blob `b48a92ea15c3a226cf8b6b5621cab90c0bc07fc`)
+defines logical or as returning the first nonzero value, or `0` if none exists.
+
+Native and browser Watch execution share `src/runtime.rs::WatchVm::eval_function`.
+It evaluates `If`'s test and selected branch only, evaluates `And` values in
+order until the first zero, returns from `Or` at the first nonzero argument, and
+runs a `DoWhile` body before its test until that test is zero. The
+`runtime::watch_control_flow_tests` regressions run a
+`DebugPause` in selected and unselected `If` branches, verify that only the
+selected side effect occurs for both test values, check that a zero stops later
+`And` arguments, verify the documented `And` return, check that `Or` returns
+the first nonzero argument without evaluating a later side effect, and show
+that `DoWhile` logs the body-updated value, repeats while truthy, and returns
+`0`. All five tests passed in native and browser renderer-core builds on Windows
+and Ubuntu 24.04.5 LTS under WSL2. These tests establish the covered cases against the
+documented rules and shared implementation, but they are not an official-client
+comparison. Historical applicability, `Break` interactions, truthiness edge
+cases, and the other control-flow functions remain open; see the [`If`, `And`,
+`Or`, and `DoWhile` matrix rows](CONFORMANCE.md).
 
 The live, versionless [Floor](https://wiki.sonolus.com/engine-specs/functions/floor),
 [Ceil](https://wiki.sonolus.com/engine-specs/functions/ceil), and
@@ -187,6 +227,20 @@ engine source file `rom` (with optional `.bin` or `.srl` suffix). For
 cross-platform compatibility, the loaders also accept case variants and
 path-prefixed ZIP members consistently across Windows, Linux, and browser
 paths; this compatibility rule is separate from the canonical pack spelling.
+
+The live, versionless [Copy](https://wiki.sonolus.com/engine-specs/functions/copy)
+page's Arguments, Return, and Remarks sections were checked on 2026-11-29. They
+define copying a block range, returning `0`, and preserving correct results
+when source and destination ranges overlap; the page does not identify a
+Sonolus version. `src/runtime.rs::WatchVm::eval_function` snapshots the full
+source range before writing. A shared regression checks overlapping copies in
+both directions and the return value in native and browser builds on Windows
+and Ubuntu 24.04.5 WSL2. The native integration regression additionally checks
+distinct blocks, zero count, and the Next SEKAI cursor-shift case on Windows and
+WSL2. These results cover documented inputs, not official-client parity,
+historical applicability, invalid/out-of-range behavior, or argument side-effect
+ordering; Copy remains
+`PARTIAL` in the [conformance matrix](CONFORMANCE.md).
 
 The current official Watch block write table now has an explicit per-block
 entry in [the conformance matrix](CONFORMANCE.md#watch-block-write-access).

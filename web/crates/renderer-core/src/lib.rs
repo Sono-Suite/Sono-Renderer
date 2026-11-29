@@ -6,7 +6,7 @@ pub mod particles;
 pub mod presentation_assets;
 #[path = "upstream/render_ui.rs"]
 pub mod render_ui;
-#[path = "upstream/runtime.rs"]
+#[path = "../../../../src/runtime.rs"]
 pub mod runtime;
 #[path = "upstream/skin_render_mode.rs"]
 pub mod skin_render_mode;
@@ -25,6 +25,10 @@ pub(crate) mod watch_block_policy;
 pub(crate) mod watch_memory_address;
 #[path = "../../../../src/watch_numeric.rs"]
 pub(crate) mod watch_numeric;
+
+#[cfg(test)]
+#[path = "runtime_browser_tests.rs"]
+mod runtime_browser_tests;
 
 mod export_control;
 mod export_progress;
