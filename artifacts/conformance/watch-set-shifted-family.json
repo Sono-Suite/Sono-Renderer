@@ -18,7 +18,7 @@
       "operand": 3,
       "result": 12,
       "native_test": "watch_set_add_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_add_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_add_shifted_matches_documented_expansion"
     },
     {
       "name": "SetSubtractShifted",
@@ -29,7 +29,7 @@
       "operand": 3,
       "result": 6,
       "native_test": "watch_set_subtract_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_subtract_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_subtract_shifted_matches_documented_expansion"
     },
     {
       "name": "SetMultiplyShifted",
@@ -40,7 +40,7 @@
       "operand": 3,
       "result": 27,
       "native_test": "watch_set_multiply_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_multiply_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_multiply_shifted_matches_documented_expansion"
     },
     {
       "name": "SetDivideShifted",
@@ -51,7 +51,7 @@
       "operand": 3,
       "result": 4,
       "native_test": "watch_set_divide_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_divide_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_divide_shifted_matches_documented_expansion"
     },
     {
       "name": "SetModShifted",
@@ -62,7 +62,7 @@
       "operand": 4,
       "result": 3,
       "native_test": "watch_set_mod_shifted_matches_documented_expansion_for_positive_values",
-      "browser_test": "runtime::watch_set_tests::set_mod_shifted_matches_documented_expansion_for_positive_values"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_mod_shifted_matches_documented_expansion_for_positive_values"
     },
     {
       "name": "SetRemShifted",
@@ -73,7 +73,7 @@
       "operand": 4,
       "result": 3,
       "native_test": "watch_set_rem_shifted_matches_documented_expansion_for_positive_values",
-      "browser_test": "runtime::watch_set_tests::set_rem_shifted_matches_documented_expansion_for_positive_values"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_rem_shifted_matches_documented_expansion_for_positive_values"
     },
     {
       "name": "SetPowerShifted",
@@ -84,7 +84,7 @@
       "operand": 2,
       "result": 9,
       "native_test": "watch_set_power_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_power_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_power_shifted_matches_documented_expansion"
     }
   ],
   "shared_fixture": {

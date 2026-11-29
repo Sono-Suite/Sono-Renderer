@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-11-29",
+  "specification": {
+    "source": "https://wiki.sonolus.com/engine-specs/functions/copy",
+    "sections": ["Arguments", "Return", "Remarks"],
+    "source_version": "Live, versionless Engine Specs page; historical applicability is unresolved.",
+    "documented_rules": [
+      "Copy transfers count values from a source block and index to a destination block and index.",
+      "Copy returns 0.",
+      "Copy must produce correct results when source and destination ranges overlap."
+    ]
+  },
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "overlap_handling": "Read the complete source range into a temporary vector before writing destination values.",
+    "browser_module": "web/crates/renderer-core/src/lib.rs imports src/runtime.rs"
+  },
+  "regressions": {
+    "shared_test": "runtime::watch_copy_tests::copy_preserves_source_values_when_ranges_overlap_in_either_direction",
+    "integration_test": "tests/m0.rs::watch_vm_copy_copies_ranges_and_returns_zero",
+    "cases": [
+      "Overlapping copy with destination before source preserves all original source values and returns 0.",
+      "Overlapping copy with destination after source preserves all original source values and returns 0.",
+      "Native integration test also checks disjoint ranges, distinct blocks, zero count, and the Next SEKAI overlapping cursor case."
+    ],
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "native shared runtime",
+        "command": "cargo test --locked --lib watch_copy_tests",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_copy_tests",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "native shared runtime",
+        "command": "cargo test --locked --lib watch_copy_tests",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_copy_tests",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "native integration",
+        "command": "cargo test --locked --test m0 watch_vm_copy_copies_ranges_and_returns_zero",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "native integration",
+        "command": "cargo test --locked -q --test m0 watch_vm_copy_copies_ranges_and_returns_zero -- --exact",
+        "passed": 1,
+        "failed": 0
+      }
+    ]
+  },
+  "status": "PARTIAL",
+  "outstanding": [
+    "Compare behavior and side effects against an official Sonolus client.",
+    "Establish applicability to supported historical engine versions.",
+    "Audit invalid, out-of-range, and numeric argument behavior.",
+    "Verify argument side-effect ordering and evaluation frequency."
+  ]
+}

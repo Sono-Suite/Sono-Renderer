@@ -51,9 +51,13 @@ limit. Detailed generated evidence is in the ignored `target` directory.
 
 ## Cross-platform parity status
 
-The root native renderer and browser WASM renderer still have duplicated or
-adapted parsing and Watch-runtime implementations. Shared behavior must be
-verified explicitly; a matching local fix is not evidence of a shared core.
+The native and browser Watch evaluators now compile the same `src/runtime.rs`
+source and the same Watch policy/address/numeric helpers. Package parsing,
+Watch lifecycle orchestration, and rendering still contain duplicated or
+adapted implementations, so shared evaluator code does not establish complete
+desktop/browser parity. The shared evaluator and the browser-only regressions
+are exercised in both crate builds; broader runtime behavior remains subject to
+the per-row evidence in [Conformance](CONFORMANCE.md).
 Windows remains the existing desktop baseline. The current native Linux x86-64
 package was built twice in Ubuntu 24.04.5 LTS under WSL2; both archives matched
 byte-for-byte. The checksum-verified, extracted executable reported version
