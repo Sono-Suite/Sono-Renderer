@@ -1,6 +1,6 @@
 # Sono-Renderer — Consolidated Goal Specification
 
-This document preserves both complete user-provided goal specifications in their original wording and adds the mandatory native Linux acceptance criteria requested afterward. The repair/consolidation specification is retained in full, followed by the expanded official conformance specification. Repeated requirements are intentionally preserved.
+This document preserves the complete user-provided renderer repair and compatibility specification, the expanded official Sonolus conformance specification, the mandatory native Linux criteria, and the later documentation-consolidation requirements. The original source text is retained in full, and repeated requirements are intentionally preserved.
 
 ## Original renderer repair, compatibility, and consolidation specification
 # Sono-Renderer — Comprehensive Renderer Repair, Compatibility Audit, and Consolidation
@@ -446,7 +446,7 @@ The ultimate objective is a specification-driven, broadly compatible, maintainab
 
 ## 9. Mandatory native Linux support
 
-Native Linux support is a mandatory acceptance criterion for this goal, not an optional enhancement. Satisfy all of the following:
+Linux support must be a mandatory acceptance criterion, not an optional enhancement. Satisfy all of the following:
 
 - Produce a native Linux x86-64 release executable.
 - Audit and eliminate unnecessary Windows-specific dependencies and assumptions.
@@ -460,3 +460,114 @@ Native Linux support is a mandatory acceptance criterion for this goal, not an o
 - Preserve all existing Windows and browser functionality.
 
 Linux implementation and validation results must be recorded in the persistent audit documents and final compatibility/conformance report. Do not mark the goal complete while any Linux requirement above remains unverified or incomplete.
+
+## 10. Mandatory documentation consolidation and repository organization
+
+Extend the existing goal to include comprehensive documentation consolidation and repository organization.
+
+## Documentation audit
+
+Inspect all documentation throughout the repository, including Markdown files, text files, implementation plans, audit reports, compatibility reports, testing documentation, progress logs, and historical investigation notes.
+
+Identify:
+
+- Duplicate documentation.
+- Contradictory or outdated information.
+- Superseded implementation plans.
+- Fragmented architectural descriptions.
+- Redundant validation reports.
+- Historical progress logs that no longer reflect the implementation.
+- Documentation describing functionality that has since changed or been removed.
+- Important information that exists only in temporary reports.
+
+## Documentation consolidation
+
+Establish a clean, maintainable documentation structure with clear sources of truth.
+
+Prefer a structure similar to:
+
+- README.md — concise project overview, features, quick start, and AI disclosure.
+- docs/ARCHITECTURE.md — renderer architecture, shared core, runtime, and platform-specific components.
+- docs/BUILDING.md — Windows, Linux, and browser build instructions.
+- docs/USAGE.md — renderer usage, configuration, and export functionality.
+- docs/SONOLUS_SEMANTICS.md — specification interpretation and runtime behavior.
+- docs/CONFORMANCE.md — official specification coverage matrix and verification evidence.
+- docs/COMPATIBILITY.md — supported engine versions, package compatibility, and regression results.
+- docs/TESTING.md — testing infrastructure, fixtures, conformance tests, and validation procedures.
+- docs/DEVELOPMENT.md — development conventions and maintenance procedures.
+- docs/PROGRESS.md — consolidated active development and audit progress.
+- docs/archive/ — genuinely valuable historical documentation that should be retained but is no longer authoritative.
+
+Adapt this structure to the actual repository rather than blindly creating unnecessary files.
+
+Consolidate related information into existing authoritative documents instead of continuously generating new standalone reports.
+
+Preserve SONOLUS_CONFORMANCE_GOAL.md and its complete acceptance criteria if it has been created. Otherwise, preserve the complete active goal specification in a permanent repository document.
+
+## Documentation correctness
+
+Cross-reference documentation against the actual implementation and verified test results.
+
+- Correct outdated architectural descriptions.
+- Remove superseded instructions.
+- Update build commands and dependency requirements.
+- Remove references to obsolete implementations.
+- Correct inaccurate compatibility claims.
+- Clearly distinguish verified functionality from ongoing work.
+- Preserve official Sonolus source references and version-specific findings.
+- Preserve the existing AI disclosure and its intended meaning.
+- Preserve valuable technical findings, regression evidence, and historical context.
+
+Do not remove unique information merely to reduce documentation size.
+
+Merge unique information into the appropriate authoritative document before removing redundant documentation.
+
+## Repository organization
+
+Audit the repository for unnecessary organizational fragmentation.
+
+Consolidate redundant scripts, test harnesses, configuration files, and generated report structures where appropriate.
+
+Establish consistent naming conventions and directory organization.
+
+Keep source code, documentation, test fixtures, generated artifacts, and temporary outputs clearly separated.
+
+Update internal references, scripts, and documentation links when files are relocated.
+
+Do not break existing workflows or introduce unnecessary directory restructuring.
+
+Do not delete original fixtures, unique regression evidence, user data, or existing uncommitted work.
+
+## Ongoing documentation discipline
+
+Throughout the remaining renderer repair and specification audit:
+
+- Update existing authoritative documentation instead of creating a new Markdown report for every investigation.
+- Maintain one consolidated progress document.
+- Maintain one authoritative specification coverage matrix.
+- Maintain one authoritative package compatibility matrix.
+- Keep detailed machine-readable test results in appropriately organized artifact directories.
+- Avoid duplicating the same findings across multiple documents.
+- Keep README.md concise and link to detailed documentation.
+- Ensure documentation remains synchronized with implementation changes.
+
+## Completion criteria
+
+Documentation consolidation is a mandatory part of the existing goal.
+
+Before marking the goal complete:
+
+- All documentation must have been audited.
+- Redundant documentation must have been consolidated.
+- Contradictory and outdated documentation must have been corrected.
+- Unique technical information must have been preserved.
+- Documentation must accurately describe the final implementation.
+- Internal documentation links must resolve correctly.
+- Windows, Linux, and browser build and usage instructions must be current.
+- The repository must have a clear, maintainable documentation hierarchy.
+
+Report which documents were merged, relocated, archived, updated, or removed, and explain the rationale.
+
+Do not weaken or replace any existing renderer repair, specification conformance, Linux support, or regression-testing requirements.
+
+Continue executing the expanded goal.

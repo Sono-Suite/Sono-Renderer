@@ -1130,6 +1130,7 @@ fn export_using_tools_controlled(
     let ffmpeg_source = match &installation.source {
         ffmpeg::FfmpegSource::SharedAddons => "shared addons".to_owned(),
         ffmpeg::FfmpegSource::Managed => "managed".to_owned(),
+        ffmpeg::FfmpegSource::SystemPath => "system PATH".to_owned(),
     };
     let mut diagnostics = crate::render_diagnostics::RenderDiagnosticRecord::from_export(
         &performance,
@@ -2726,8 +2727,18 @@ mod tests {
         let gcc = manager.inspect(&gcc_id).unwrap();
         assert_eq!(failed.state, crate::job_manager::JobState::Failed);
         assert!(failed.diagnostic.is_some());
-        assert_eq!(completed.state, crate::job_manager::JobState::Completed);
-        assert_eq!(gcc.state, crate::job_manager::JobState::Completed);
+        assert_eq!(
+            completed.state,
+            crate::job_manager::JobState::Completed,
+            "VM profile job failed: {:?}",
+            completed.diagnostic
+        );
+        assert_eq!(
+            gcc.state,
+            crate::job_manager::JobState::Completed,
+            "Sono-GCC profile job failed: {:?}",
+            gcc.diagnostic
+        );
         assert_eq!(
             completed.profile_id.as_deref(),
             Some(vm_profile.id.as_str())

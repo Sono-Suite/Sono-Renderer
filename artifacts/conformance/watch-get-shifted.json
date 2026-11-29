@@ -1,0 +1,155 @@
+{
+    "schema_version":  1,
+    "recorded_at":  "2026-11-29",
+    "requirement":  "Watch GetShifted computes the documented linear index x + y * s and reads that location as Get does.",
+    "official_sources":  [
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/get-shifted",
+                                 "section":  "Remarks",
+                                 "statement":  "GetShifted(id, x, y, s) is equivalent to Get(id, x + y * s).",
+                                 "version_scope":  "Live versionless Engine Specs page; release applicability is undetermined.",
+                                 "accessed_at":  "2026-11-29"
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/get",
+                                 "section":  "Return",
+                                 "statement":  "Get returns zero if the index is out of range or the block does not exist.",
+                                 "version_scope":  "Live versionless Engine Specs page; release applicability is undetermined.",
+                                 "accessed_at":  "2026-11-29"
+                             }
+                         ],
+    "fixture":  {
+                    "block":  10000,
+                    "valid_case":  {
+                                       "x":  1,
+                                       "y":  2,
+                                       "s":  3,
+                                       "resolved_index":  7,
+                                       "stored_value":  42,
+                                       "expected_return":  42
+                                   },
+                    "out_of_range_case":  {
+                                              "x":  0,
+                                              "y":  1,
+                                              "s":  -1,
+                                              "resolved_index":  -1,
+                                              "expected_return":  0
+                                          },
+                    "sentinel":  {
+                                     "index":  0,
+                                     "value_before":  73,
+                                     "value_after":  73
+                                 }
+                },
+    "implementation_locations":  [
+                                     "src/runtime.rs::WatchVm::execute (GetShifted dispatch)",
+                                     "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::execute (GetShifted dispatch)"
+                                 ],
+    "runs":  [
+                 {
+                     "platform":  "Windows x86-64",
+                     "implementation":  "native desktop VM",
+                     "command":  "cargo test --locked --test m0 watch_get_shifted_uses_documented_index_and_zero_for_out_of_range -- --nocapture",
+                     "test":  "watch_get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                     "result":  "PASS",
+                     "passed":  1,
+                     "failed":  0
+                 },
+                 {
+                     "platform":  "Windows x86-64",
+                     "implementation":  "browser renderer-core VM",
+                     "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core get_shifted_uses_documented_index_and_zero_for_out_of_range -- --nocapture",
+                     "test":  "runtime::watch_get_tests::get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                     "result":  "PASS",
+                     "passed":  1,
+                     "failed":  0
+                 },
+                 {
+                     "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "native desktop VM",
+                     "command":  "cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer \u0026\u0026 cargo test --locked --target x86_64-unknown-linux-gnu --test m0 watch_get_shifted_uses_documented_index_and_zero_for_out_of_range -- --nocapture",
+                     "test":  "watch_get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                     "result":  "PASS",
+                     "passed":  1,
+                     "failed":  0
+                 },
+                 {
+                     "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "browser renderer-core VM",
+                     "command":  "wsl.exe -d Ubuntu-24.04 -- bash -lc \"cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core get_shifted_uses_documented_index_and_zero_for_out_of_range -- --nocapture\"",
+                     "test":  "runtime::watch_get_tests::get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                     "result":  "PASS",
+                     "passed":  1,
+                     "failed":  0
+                 }
+             ],
+    "status":  "PARTIAL",
+    "unverified":  [
+                       "Fractional and non-finite numeric address conversion.",
+                       "Other block types and memory access edge cases.",
+                       "Historical Sonolus release applicability.",
+                       "Differential behavior against an official Sonolus client."
+                   ],
+    "post_shared_refactor_validation":  {
+                                            "source_change":  "Both VMs now call src/watch_memory_address.rs::shifted_index for x + y * stride.",
+                                            "shared_helper_tests":  [
+                                                                        {
+                                                                            "platform":  "Windows x86-64",
+                                                                            "command":  "cargo test --locked --lib shifted_index_",
+                                                                            "test":  "watch_memory_address::tests::shifted_index_multiplies_row_by_stride_before_adding_column",
+                                                                            "result":  "PASS",
+                                                                            "passed":  1,
+                                                                            "failed":  0
+                                                                        },
+                                                                        {
+                                                                            "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                                                            "command":  "cargo test --locked --target x86_64-unknown-linux-gnu --lib shifted_index_",
+                                                                            "test":  "watch_memory_address::tests::shifted_index_multiplies_row_by_stride_before_adding_column",
+                                                                            "result":  "PASS",
+                                                                            "passed":  1,
+                                                                            "failed":  0
+                                                                        }
+                                                                    ],
+                                            "vm_regressions":  [
+                                                                   {
+                                                                       "platform":  "Windows x86-64",
+                                                                       "implementation":  "native desktop VM",
+                                                                       "command":  "cargo test --locked --test m0 watch_get_shifted_uses_documented_index_and_zero_for_out_of_range -- --nocapture",
+                                                                       "test":  "watch_get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                                                                       "result":  "PASS",
+                                                                       "passed":  1,
+                                                                       "failed":  0
+                                                                   },
+                                                                   {
+                                                                       "platform":  "Windows x86-64",
+                                                                       "implementation":  "browser renderer-core VM",
+                                                                       "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core shifted_ -- --nocapture --test-threads=1",
+                                                                       "test":  "runtime::watch_get_tests::get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                                                                       "result":  "PASS",
+                                                                       "passed":  1,
+                                                                       "suite_passed":  3,
+                                                                       "suite_failed":  0
+                                                                   },
+                                                                   {
+                                                                       "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                                                       "implementation":  "native desktop VM",
+                                                                       "command":  "cargo test --locked --target x86_64-unknown-linux-gnu --test m0 shifted_ -- --nocapture",
+                                                                       "test":  "watch_get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                                                                       "result":  "PASS",
+                                                                       "passed":  1,
+                                                                       "suite_passed":  3,
+                                                                       "suite_failed":  0
+                                                                   },
+                                                                   {
+                                                                       "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                                                       "implementation":  "browser renderer-core VM",
+                                                                       "command":  "cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core shifted_ -- --nocapture --test-threads=1",
+                                                                       "test":  "runtime::watch_get_tests::get_shifted_uses_documented_index_and_zero_for_out_of_range",
+                                                                       "result":  "PASS",
+                                                                       "passed":  1,
+                                                                       "suite_passed":  3,
+                                                                       "suite_failed":  0
+                                                                   }
+                                                               ]
+                                        }
+}

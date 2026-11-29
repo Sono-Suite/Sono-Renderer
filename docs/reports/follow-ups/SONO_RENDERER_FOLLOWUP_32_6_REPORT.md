@@ -40,10 +40,13 @@ I visually inspected all four PNGs. The Source-monitor image is a nonblank full-
 
 | Artifact | Composition time | Resolution | SHA-256 |
 |---|---:|---:|---|
-| [standalone-landscape-1920x1080.png](../../../artifacts/nle-validation/standalone-landscape-1920x1080.png) | 0.75 s | 1920×1080 | `3a5c5ae0be4796746a0e12ed6815934e1bbd8dd81b46d00cd66f637cd3c8ecaa` |
-| [standalone-vertical-1080x1920.png](../../../artifacts/nle-validation/standalone-vertical-1080x1920.png) | 0.75 s | 1080×1920 | `cb6b20b876796ec46a9a9dec96ba0f2e1bc66d99d97b315614ea1e7d8f487910` |
-| [standalone-png-jpeg-and-solid.png](../../../artifacts/nle-validation/standalone-png-jpeg-and-solid.png) | 1.25 s | 1920×1080 | `cdde60c2ef09033ed1633543b6fcc35817c5e50742b575c2f09af8621f52221a` |
-| [source-monitor-video-at-1.25s.png](../../../artifacts/nle-validation/source-monitor-video-at-1.25s.png) | 1.25 s source time | 1920×1080 | `d7014ee4b4941a24bbb04590a7bb6960ca00df3ccb1409cc95d2f0de56c78f6b` |
+| `standalone-landscape-1920x1080.png` | 0.75 s | 1920×1080 | `3a5c5ae0be4796746a0e12ed6815934e1bbd8dd81b46d00cd66f637cd3c8ecaa` |
+| `standalone-vertical-1080x1920.png` | 0.75 s | 1080×1920 | `cb6b20b876796ec46a9a9dec96ba0f2e1bc66d99d97b315614ea1e7d8f487910` |
+| `standalone-png-jpeg-and-solid.png` | 1.25 s | 1920×1080 | `cdde60c2ef09033ed1633543b6fcc35817c5e50742b575c2f09af8621f52221a` |
+| `source-monitor-video-at-1.25s.png` | 1.25 s source time | 1920×1080 | `d7014ee4b4941a24bbb04590a7bb6960ca00df3ccb1409cc95d2f0de56c78f6b` |
+
+These historical PNGs are not present in the current checkout. Their recorded
+hashes have not been revalidated here; see the [artifact README](../../../artifacts/nle-validation/README.md).
 
 The fixture details and its synthetic-media caveat are also in [artifacts/nle-validation/README.md](../../../artifacts/nle-validation/README.md).
 

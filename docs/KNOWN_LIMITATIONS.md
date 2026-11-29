@@ -12,14 +12,15 @@ workflow, or packaged build has been validated.
 - Sono-Renderer renders through `EngineWatchData`; it does not implement the
   Sonolus client's interactive Play or Preview modes. The desktop **Program
   Preview** is a still-frame Watch render.
-- The three Watch memory-length fields associated with Sonolus 1.1.5 are
+- Sonolus 1.1.5 has been released. The three Watch memory-length fields
+  associated with that version are
   implemented: `entityMemoryLength` defaults to 64, `entityDataLength` to 32,
   and `entitySharedMemoryLength` to 32. This is targeted field support, not
-  full Sonolus 1.1.5 compatibility. The inspected prototype APK's manifest
-  reports 1.1.4; it was described as matching the 1.1.5 preview without a
-  version bump. Out-of-range reads/writes are implemented from static analysis
-  but have not been verified by executing the APK. The renderer also applies
-  its own 256 MiB allocation safeguard, which is not a Sonolus limit.
+  full Sonolus 1.1.5 compatibility. Out-of-range reads and writes, along with
+  other runtime semantics, still require verification against the official
+  specification and reference behavior; see the [conformance matrix](CONFORMANCE.md).
+  The renderer also applies its own 256 MiB allocation safeguard, which is not
+  a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
   `Random`/`RandomInteger`, and mutable `StreamSet` use documented
   compatibility approximations; their official-client pointer/frame ABI,
@@ -96,16 +97,20 @@ implementation, not a standard desktop workflow.
 
 ## Installation and validation
 
-- The configured release workflow targets Windows x86_64 only. Linux and
-  macOS are not packaged or certified. Windows installers are unsigned, and
+- The native Linux x86-64 release build and archive were produced in Ubuntu
+  24.04.5 LTS under WSL2, and Windows/Linux CI plus release packaging are
+  configured. Linux runtime feature parity and GitHub workflow execution are
+  still incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is
+  outside the current support target. Windows installers are unsigned, and
   packaged assets still require a documented redistribution-rights review.
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean
   installation.
-- No clean-machine GUI, installed GUI, microphone, Whisper-model, yt-dlp
-  acquisition, notification delivery, or full flagship workflow certification
-  was available in this environment.
+- No clean-machine GUI, installed GUI, microphone, Whisper-model, live yt-dlp
+  URL acquisition, notification delivery, or full flagship workflow
+  certification was available in this environment. Windows and Linux yt-dlp
+  provider checks are unit-level only; no external URL was requested here.
 - Composition recovery checkpoints are atomic and the application now prompts
   before closing with unsaved Presentation Studio edits. An abrupt crash or
   power loss can still lose edits made since the most recent checkpoint.

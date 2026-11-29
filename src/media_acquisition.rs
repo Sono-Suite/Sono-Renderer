@@ -19,9 +19,28 @@ use std::{
 };
 
 const YTDLP_VERSION: &str = "2026.08.19";
+#[cfg(windows)]
+const YTDLP_FILENAME: &str = "yt-dlp.exe";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const YTDLP_FILENAME: &str = "yt-dlp_linux";
+#[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
+const YTDLP_FILENAME: &str = "yt-dlp-unsupported";
+
+#[cfg(windows)]
 const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp.exe";
-// SHA-256 published for the official yt-dlp 2026.08.19 Windows executable.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const YTDLP_URL: &str =
+    "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp_linux";
+#[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
+const YTDLP_URL: &str = "";
+
+// SHA-256 values published for the official yt-dlp 2026.08.19 platform assets.
+#[cfg(windows)]
 const YTDLP_SHA256: &str = "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const YTDLP_SHA256: &str = "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a";
+#[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
+const YTDLP_SHA256: &str = "";
 const MAX_URL_BYTES: usize = 8 * 1024;
 const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 128 * 1024;
@@ -495,19 +514,19 @@ fn managed_tool_path() -> PathBuf {
         .join("dependencies")
         .join("yt-dlp")
         .join(YTDLP_VERSION)
-        .join("yt-dlp.exe")
+        .join(YTDLP_FILENAME)
 }
 
 fn ensure_managed_tool(
     control: &AcquisitionControl,
     progress: &Arc<Mutex<AcquisitionProgress>>,
 ) -> Result<PathBuf> {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
     {
         let _ = (control, progress);
-        bail!("managed yt-dlp provisioning is currently supported only by the Windows release");
+        bail!("managed yt-dlp provisioning is supported only by Windows and Linux x86-64 releases");
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     {
         let target = managed_tool_path();
         if target.is_file() {
@@ -530,7 +549,7 @@ fn ensure_managed_tool(
             .prefix(".yt-dlp-install-")
             .tempdir_in(parent)
             .context("creating yt-dlp install staging directory")?;
-        let staged_executable = staging.path().join("yt-dlp.exe");
+        let staged_executable = staging.path().join(YTDLP_FILENAME);
         let curl = system_curl()?;
         let args = vec![
             OsArg::from("--disable"),
@@ -564,6 +583,7 @@ fn ensure_managed_tool(
         if !digest.eq_ignore_ascii_case(YTDLP_SHA256) {
             bail!("official yt-dlp executable SHA-256 did not match the pinned release digest");
         }
+        ensure_managed_tool_executable(&staged_executable)?;
         let stage_version = tool_version(&staged_executable)?;
         if stage_version.trim() != YTDLP_VERSION {
             bail!("official yt-dlp binary version did not match the pinned release version");
@@ -595,10 +615,51 @@ fn system_curl() -> Result<PathBuf> {
     Ok(curl)
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn system_curl() -> Result<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for directory in std::env::split_paths(&path) {
+        let candidate = directory.join("curl");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    bail!("system curl is unavailable on PATH; install curl to provision yt-dlp")
+}
+
+#[cfg(unix)]
+fn ensure_managed_tool_executable(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut permissions = fs::metadata(path)
+        .with_context(|| {
+            format!(
+                "checking downloaded tool permissions for {}",
+                path.display()
+            )
+        })?
+        .permissions();
+    permissions.set_mode(permissions.mode() | 0o111);
+    fs::set_permissions(path, permissions)
+        .with_context(|| format!("making downloaded tool executable at {}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn ensure_managed_tool_executable(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
 fn validate_managed_tool(path: &Path) -> Result<()> {
     let metadata = fs::metadata(path).context("checking managed yt-dlp executable")?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_TOOL_BYTES {
         bail!("managed yt-dlp executable has an invalid file size");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            bail!("managed yt-dlp executable does not have an execute permission");
+        }
     }
     let (digest, _) = crate::sha256_file(path).context("validating managed yt-dlp SHA-256")?;
     if !digest.eq_ignore_ascii_case(YTDLP_SHA256) {
@@ -652,6 +713,7 @@ fn run_child(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::export_control::hide_child_window(&mut command);
+    configure_child_process_group(&mut command);
     let mut child = command
         .spawn()
         .with_context(|| format!("starting managed media tool at {}", executable.display()))?;
@@ -695,6 +757,16 @@ fn run_child(
         stdout,
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
+}
+
+fn configure_child_process_group(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
 }
 
 struct ProcessOutput {
@@ -845,7 +917,19 @@ fn terminate_process_tree(child: &mut Child) {
 }
 
 #[cfg(not(windows))]
+#[cfg(not(target_os = "linux"))]
 fn terminate_process_tree(child: &mut Child) {
+    let _ = child.kill();
+}
+
+#[cfg(target_os = "linux")]
+fn terminate_process_tree(child: &mut Child) {
+    let process_group = -(child.id() as libc::pid_t);
+    // run_child assigns a dedicated process group before spawn, so this also
+    // terminates FFmpeg children started by yt-dlp during post-processing.
+    unsafe {
+        let _ = libc::kill(process_group, libc::SIGKILL);
+    }
     let _ = child.kill();
 }
 
@@ -1143,5 +1227,48 @@ mod tests {
         assert!(control.is_cancelled());
         assert!(control.ffmpeg.check().is_err());
         assert!(crate::ffmpeg::resolve_controlled(&control.ffmpeg).is_err());
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn linux_provider_uses_the_official_pinned_x86_64_asset_and_sets_execute_bits() {
+        assert_eq!(YTDLP_FILENAME, "yt-dlp_linux");
+        assert_eq!(
+            YTDLP_URL,
+            "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp_linux"
+        );
+        assert_eq!(
+            YTDLP_SHA256,
+            "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a"
+        );
+        assert_eq!(
+            managed_tool_path()
+                .file_name()
+                .and_then(|name| name.to_str()),
+            Some("yt-dlp_linux")
+        );
+
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let tool = directory.path().join("yt-dlp_linux");
+        fs::write(&tool, b"fixture").unwrap();
+        ensure_managed_tool_executable(&tool).unwrap();
+        assert_eq!(
+            fs::metadata(&tool).unwrap().permissions().mode() & 0o111,
+            0o111
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_child_cancellation_terminates_its_owned_process_group() {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("30");
+        configure_child_process_group(&mut command);
+        let mut child = command.spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        assert_eq!(unsafe { libc::getpgid(pid) }, pid);
+        terminate_process_tree(&mut child);
+        assert!(!child.wait().unwrap().success());
     }
 }

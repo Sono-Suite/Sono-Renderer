@@ -106,8 +106,8 @@ export class RendererWorkerClient {
     return this.loadFile('load_level', file);
   }
 
-  async loadResources(file: File): Promise<void> {
-    return this.loadFile('load_resources', file);
+  async loadResources(file: File, skinName = ''): Promise<void> {
+    return this.loadFile('load_resources', file, { skinName });
   }
 
   async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
@@ -191,10 +191,10 @@ export class RendererWorkerClient {
     this.pending.clear();
   }
 
-  private async loadFile(type: string, file: File): Promise<void> {
+  private async loadFile(type: string, file: File, extraPayload: Record<string, unknown> = {}): Promise<void> {
     await this.ready;
     const bytes = await file.arrayBuffer();
-    return this.send(type, { bytes }, [bytes]).then(() => undefined);
+    return this.send(type, { bytes, ...extraPayload }, [bytes]).then(() => undefined);
   }
 
   private send(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<unknown> {

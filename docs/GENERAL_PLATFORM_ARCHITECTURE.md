@@ -7,12 +7,13 @@ code map and persistence schema table remain in [Architecture](ARCHITECTURE.md).
 
 ## Current shape
 
-The repository is one Rust package and one crate, not a set of independently
-compiled platform/domain crates. `src/lib.rs` exposes subsystem modules;
-`src/main.rs` owns the Clap command tree and CLI dispatch; `src/gui.rs` owns
-the eframe desktop shell and connects workflow UI to library services. This
-is a real separation of responsibilities, but Rust's crate boundary does not
-enforce the dependency direction between sibling modules.
+The native application is the root Rust package: `src/lib.rs` exposes its
+subsystem modules, `src/main.rs` owns the Clap command tree and CLI dispatch,
+and `src/gui.rs` owns the eframe desktop shell. The separate `web/` Rust
+workspace builds `renderer-core` and `renderer-wasm`; `renderer-core` currently
+vendors and adapts native source files instead of being the same crate consumed
+by the desktop. This source snapshot does not guarantee semantic parity by
+itself, so shared runtime behavior is tracked in the [conformance matrix](CONFORMANCE.md).
 
 The useful current dependency shape is:
 

@@ -70,7 +70,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
   let decodedBytes = 0;
   try {
     await client.ready;
-    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(files.resources);
+    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(files.resources, files.skinName ?? '');
     await client.setEngineOptionOverrides(settings.options);
     if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration); }
     if (settings.mvEnabled) {

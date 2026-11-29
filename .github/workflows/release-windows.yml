@@ -11,7 +11,46 @@ permissions:
   id-token: write
 
 jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@v4
+
+      - name: Install the validated Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Cache Cargo build outputs
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install native Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config python3 libasound2-dev libudev-dev \
+            libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+
+      - name: Validate tag and source version
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)"
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -z "$(git status --porcelain=v1 --untracked-files=normal)"
+
+      - name: Build and package Linux release
+        run: bash scripts/build-linux.sh target/distribution
+
+      - name: Upload Linux release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-linux-x86_64
+          path: target/distribution/sono-renderer-*-linux-x86_64.tar.gz*
+          if-no-files-found: error
+
   windows-x86_64:
+    needs: linux-x86_64
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -20,6 +59,11 @@ jobs:
 
       - name: Install the validated Rust toolchain
         uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Install Python for release notice generation
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
 
       - name: Cache Cargo build outputs
         uses: Swatinem/rust-cache@v2
@@ -75,6 +119,12 @@ jobs:
       - name: Test extracted portable build, installer, reinstall, and uninstall
         shell: pwsh
         run: ./scripts/smoke-test-windows-package.ps1 -DistributionDirectory target/distribution
+
+      - name: Include Linux release package
+        uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-linux-x86_64
+          path: target/distribution
 
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@v2
