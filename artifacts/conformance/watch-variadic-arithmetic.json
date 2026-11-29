@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "checked_at_utc": "2026-11-29T20:13:25Z",
+  "specification": {
+    "sources": {
+      "add": "https://wiki.sonolus.com/engine-specs/functions/add",
+      "multiply": "https://wiki.sonolus.com/engine-specs/functions/multiply"
+    },
+    "accessed_date": "2026-11-29",
+    "scope": "Live, versionless Engine Specs Return sections",
+    "documented_rule": "Variadic values are added or multiplied from first to last.",
+    "watch_and_historical_version_applicability": "Unresolved"
+  },
+  "implementation": {
+    "shared_semantics": "src/watch_numeric.rs::{add_values,multiply_values}",
+    "native_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "browser_dispatch": "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::eval_function"
+  },
+  "regressions": {
+    "test_module": "runtime::watch_variadic_arithmetic_tests",
+    "cases": [
+      "Add of one negative-zero argument preserves its IEEE-754 sign bit.",
+      "Add folds 1e16, -1e16, 1 in that order and returns 1.",
+      "Multiply folds 1e308, 1e308, 0 in that order and returns NaN."
+    ],
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_variadic_arithmetic_tests -- --nocapture",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_variadic_arithmetic_tests -- --nocapture",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_variadic_arithmetic_tests -- --nocapture",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_variadic_arithmetic_tests -- --nocapture",
+        "passed": 2,
+        "failed": 0
+      }
+    ]
+  },
+  "build_checks": [
+    {
+      "environment": "Windows x86-64",
+      "target": "wasm32-unknown-unknown",
+      "command": "cargo check --locked --manifest-path web/Cargo.toml -p renderer-core --target wasm32-unknown-unknown",
+      "result": "passed",
+      "notes": "The crate compiled for WASM; existing dead-code warnings remain."
+    }
+  ],
+  "status": "PARTIAL",
+  "outstanding": [
+    "Compare behavior against an official Sonolus client.",
+    "Establish Watch applicability and supported historical engine versions.",
+    "Test argument-side-effect interactions and additional exceptional values."
+  ]
+}

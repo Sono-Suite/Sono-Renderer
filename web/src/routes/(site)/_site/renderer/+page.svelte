@@ -6,7 +6,7 @@
   import { exportManager } from '$lib/renderer/export-manager';
   import { exportPresets, type ExportSettings, type ExportTelemetry, type ExportResult } from '$lib/renderer/export-types';
 
-  type LoadedFiles = { engine: File; level: File; resources: File };
+  type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
   type EngineOption = {
     type?: string;
     name?: string;
@@ -26,6 +26,7 @@
   let engineFile = $state<File | null>(null);
   let levelFile = $state<File | null>(null);
   let resourcesFile = $state<File | null>(null);
+  let skinName = $state('');
   let presentationFile = $state<File | null>(null);
   let mvFile = $state<File | null>(null);
   let mvUrl = $state('');
@@ -200,7 +201,8 @@
     const unchanged = (
       loadedFiles?.engine === engineFile &&
       loadedFiles.level === levelFile &&
-      loadedFiles.resources === resourcesFile
+      loadedFiles.resources === resourcesFile &&
+      loadedFiles.skinName === skinName.trim()
     );
 
     if (!unchanged) {
@@ -212,10 +214,10 @@
       configuredEngineFile = engineFile;
     }
     await client.loadLevel(levelFile);
-    await client.loadResources(resourcesFile);
+    await client.loadResources(resourcesFile, skinName.trim());
     await saveOptionValues();
     bgmOffset = await client.bgmOffsetSeconds();
-    loadedFiles = { engine: engineFile, level: levelFile, resources: resourcesFile };
+    loadedFiles = { engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim() };
     }
     if (presentationFile && loadedPresentation !== presentationFile) {
       status = 'Loading local presentation assets…';
@@ -457,7 +459,7 @@
       }
       validateRenderSettings();
       if (mvEnabled && !mvFile && !mvUrl.trim()) throw new Error('MV is enabled. Choose a local video file or enter a remote CORS-enabled video URL.');
-      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: resourcesFile, bgm: audioFile, presentation: presentationFile, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
+      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim(), bgm: audioFile, presentation: presentationFile, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
         hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, animateScore, presentationDuration,
@@ -733,6 +735,11 @@
         <span>Resource archive</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? 'SCP archive with the selected engine skin and optional resources'}</small>
+      </label>
+      <label class="grid gap-2 font-semibold">
+        <span>Skin resource name (optional)</span>
+        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" type="text" bind:value={skinName} placeholder="Use the engine metadata default" disabled={busy} />
+        <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Enter a skin name when it differs from the engine default.</small>
       </label>
       {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0}
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">

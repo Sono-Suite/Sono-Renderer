@@ -3275,10 +3275,17 @@ mod tests {
                 gcc.memory = memory.clone();
                 gcc.set_sono_gcc_program(Some(program.clone()));
                 let actual = gcc.execute(*root).unwrap();
-                assert_eq!(
-                    actual.to_bits(),
+                // Sonolus exposes numeric behavior, not NaN payload encodings.
+                // Different native math libraries may retain or canonicalize
+                // a NaN's payload/sign, so compare NaNs by class while keeping
+                // exact-bit checks for every other result (including signed 0).
+                let values_match = (actual.is_nan() && expected.is_nan())
+                    || actual.to_bits() == expected.to_bits();
+                assert!(
+                    values_match,
+                    "{operation} mismatch for inputs {case:?}: VM={expected:?} ({:#018x}), GCC={actual:?} ({:#018x})",
                     expected.to_bits(),
-                    "{operation} mismatch for inputs {case:?}: VM={expected:?}, GCC={actual:?}"
+                    actual.to_bits()
                 );
                 assert_eq!(
                     gcc.evaluation_count(),

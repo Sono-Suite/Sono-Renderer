@@ -79,7 +79,7 @@ alone cannot enumerate its contents.
 | Existing renderer route | `src/routes/(site)/_site/renderer/+page.svelte` |
 | Tests | `tests/browser-renderer.ts`, `offline-export.test.ts`, `audio-effects.test.ts`, `server.test.js`; `crates/renderer-core/tests/presentation.rs` |
 | Reproduction helpers | `scripts/desktop-reference.mjs`, `presentation-fixture.mjs`, `extract-presentation.mjs`, `extract-gpu-shader.mjs`, `browser-check.mjs`, `browser-firefox.mjs`, `validate-video.mjs`, `smoke-build.js`, `build-renderer-wasm.mjs` |
-| Project/docs | `.gitignore`, `package.json`, `README.md`, `RENDERER.md`, `docs/parity-roadmap.md`, `renderer-architecture.md`, `compatibility-status.md`, `implementation-report.md` |
+| Project/docs | `.gitignore`, `package.json`, `README.md`, `RENDERER.md`, `docs/archive/parity-roadmap.md`, `renderer-architecture.md`, `compatibility-status.md`, `implementation-report.md` |
 
 Generated references, isolated configs, native executable SHA-256/logs, benchmark
 samples, videos and screenshots are in ignored `artifacts/`. Cargo output and

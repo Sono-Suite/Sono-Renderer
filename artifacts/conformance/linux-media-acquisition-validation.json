@@ -1,0 +1,53 @@
+﻿{
+    "schema_version":  1,
+    "generated_utc":  "2026-11-29T19:41:42.5935434Z",
+    "status":  "PARTIAL: provider implementation and unit checks pass; live network acquisition remains unverified",
+    "upstream":  {
+                     "release":  "yt-dlp 2026.08.19",
+                     "release_url":  "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19",
+                     "release_file_documentation":  "https://github.com/yt-dlp/yt-dlp#release-files",
+                     "windows_asset":  {
+                                           "name":  "yt-dlp.exe",
+                                           "sha256":  "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a"
+                                       },
+                     "linux_x86_64_asset":  {
+                                                "name":  "yt-dlp_linux",
+                                                "sha256":  "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a",
+                                                "requirement":  "glibc 2.17 or newer per upstream release-file documentation"
+                                            }
+                 },
+    "implementation":  {
+                           "source":  "src/media_acquisition.rs",
+                           "linux_download_url":  "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp_linux",
+                           "linux_store_filename":  "yt-dlp_linux",
+                           "linux_system_downloader":  "curl resolved from PATH",
+                           "linux_permissions":  "execute bits added after checksum verification",
+                           "linux_cancellation":  "dedicated process group killed on cancel/timeout to include post-processing descendants"
+                       },
+    "tests":  [
+                  {
+                      "platform":  "Ubuntu 24.04.5 LTS x86_64 under WSL2",
+                      "command":  "cargo test --lib media_acquisition::tests -- --test-threads=1",
+                      "passed":  10,
+                      "failed":  0,
+                      "filtered":  522,
+                      "notable_cases":  [
+                                            "official Linux asset URL and SHA pin",
+                                            "Linux executable permissions",
+                                            "owned process-group cancellation"
+                                        ]
+                  },
+                  {
+                      "platform":  "Windows x86_64",
+                      "command":  "cargo test --locked --lib media_acquisition::tests -- --test-threads=1",
+                      "passed":  8,
+                      "failed":  0,
+                      "filtered":  542
+                  }
+              ],
+    "limitations":  [
+                        "No yt-dlp download or external media URL was used.",
+                        "The Linux release asset hash is pinned from the official release metadata; runtime network and host curl behavior have not been exercised end-to-end.",
+                        "macOS, Linux ARM, and other non-Windows/non-Linux-x86-64 providers remain unsupported."
+                    ]
+}

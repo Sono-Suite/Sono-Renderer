@@ -1,6 +1,13 @@
 # Reports and Follow-ups
 
-This index preserves the original project reports and investigation notes in a browsable hierarchy. Moving a report does not assign it a current, completed, superseded, or pending status. Read later reports and current user documentation for subsequent evidence.
+This index preserves historical project reports and investigation notes in a
+browsable hierarchy. Each report describes its original review period; it is
+not the current status source. Use the [conformance matrix](../CONFORMANCE.md),
+[package compatibility matrix](../COMPATIBILITY.md),
+[current limitations](../KNOWN_LIMITATIONS.md), and
+[active progress record](../PROGRESS.md) for present-day claims. Later reports
+or source audits may explicitly correct earlier findings; the original evidence
+is retained for context.
 
 ## Follow-ups
 

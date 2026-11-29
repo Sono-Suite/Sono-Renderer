@@ -10,7 +10,7 @@ export type ExportSettings = {
   bgmVolume: number; sfxVolume: number; crf: number;
   backend: 'auto' | 'cpu' | 'webgpu'; options: Array<[number, number]>;
 };
-export type ExportFiles = { engine: File; level: File; resources: File; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string };
+export type ExportFiles = { engine: File; level: File; resources: File; skinName?: string; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string };
 export type ExportPhase = 'preparation' | 'rendering' | 'encoder-flush' | 'video-encoding' | 'audio-encoding' | 'muxing' | 'finalization' | 'file-delivery' | 'completed' | 'failed' | 'cancelled';
 export type FFmpegInitializationEvent = { stage: string; elapsedMs: number; url?: string; workerUrl?: string; status?: number; contentType?: string; error?: string; detail?: string };
 export type ExportDiagnostics = {

@@ -89,12 +89,9 @@ fn imported_asset_pack_art_reaches_a_real_gameplay_mp4() {
         UiGameplayEvent {
             time: 26.0,
             event: "fixture-hit".into(),
-            payload: [
-                ("rank_code".into(), 2.0),
-                ("score_bonus".into(), 46_823.0),
-            ]
-            .into_iter()
-            .collect(),
+            payload: [("rank_code".into(), 2.0), ("score_bonus".into(), 46_823.0)]
+                .into_iter()
+                .collect(),
             ..Default::default()
         },
         UiGameplayEvent {
@@ -252,7 +249,10 @@ fn imported_asset_pack_art_reaches_a_real_gameplay_mp4() {
         .unwrap()
         .parse::<f64>()
         .unwrap();
-    assert!((duration - 1.5).abs() < 0.03, "unexpected duration {duration}");
+    assert!(
+        (duration - 1.5).abs() < 0.03,
+        "unexpected duration {duration}"
+    );
 
     let extracted = Command::new(&ffmpeg)
         .args(["-y", "-v", "error", "-ss", "0.5", "-i"])
@@ -395,7 +395,8 @@ fn imported_asset_pack_art_reaches_a_real_gameplay_mp4() {
         "FFprobe rejected fresh-default output: {}",
         String::from_utf8_lossy(&default_probe.stderr)
     );
-    let default_metadata: serde_json::Value = serde_json::from_slice(&default_probe.stdout).unwrap();
+    let default_metadata: serde_json::Value =
+        serde_json::from_slice(&default_probe.stdout).unwrap();
     let default_video = default_metadata["streams"]
         .as_array()
         .unwrap()

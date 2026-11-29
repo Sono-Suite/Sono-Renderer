@@ -113,6 +113,8 @@ foreach ($destination in @($installedStage, $portableStage)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'watermark-profiles') -Destination $destination -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales') -Destination $destination -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\BUILDING.md') `
+        -Destination (Join-Path $destination 'BUILDING.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\GETTING_STARTED.md') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales\README.md') -Destination (Join-Path $destination 'LOCALIZATION.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\WORKSPACE_COMMANDS.md') -Destination $destination

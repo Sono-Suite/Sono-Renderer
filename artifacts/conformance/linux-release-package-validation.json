@@ -1,0 +1,138 @@
+﻿{
+    "evidence_type":  "native_linux_release_package_validation",
+    "recorded_on":  "2026-11-29",
+    "specification":  "SONOLUS_CONFORMANCE_GOAL.md ﾂｧ9 and ﾂｧ10",
+    "environment":  {
+                        "distribution":  "Ubuntu 24.04.5 LTS",
+                        "architecture":  "x86_64",
+                        "execution":  "WSL2",
+                        "kernel":  "6.18.33.2-microsoft-standard-WSL2"
+                    },
+    "build":  {
+                  "command":  "bash scripts/build-linux.sh target/linux-media-acquisition-validation-20261129",
+                  "status":  "passed",
+                  "release_executable_built":  true,
+                  "warnings":  "Build completed with existing unused-import, unused-variable, and dead-code warnings; no warning was promoted to an error."
+              },
+    "dependency_documentation":  {
+                                     "file":  "docs/LINUX_DEPENDENCIES.txt",
+                                     "build_packages":  [
+                                                            "build-essential",
+                                                            "pkg-config",
+                                                            "python3",
+                                                            "git",
+                                                            "ffmpeg",
+                                                            "libasound2-dev",
+                                                            "libudev-dev",
+                                                            "libx11-dev",
+                                                            "libxkbcommon-dev",
+                                                            "libxkbcommon-x11-dev",
+                                                            "libwayland-dev",
+                                                            "libxrandr-dev",
+                                                            "libxi-dev",
+                                                            "libxcursor-dev",
+                                                            "libxinerama-dev",
+                                                            "libegl1-mesa-dev",
+                                                            "libgl1-mesa-dev",
+                                                            "libvulkan-dev"
+                                                        ],
+                                     "runtime_packages_confirmed_by_dpkg_query":  [
+                                                                                      "ffmpeg",
+                                                                                      "git",
+                                                                                      "libasound2t64",
+                                                                                      "libudev1",
+                                                                                      "libvulkan1",
+                                                                                      "libegl1",
+                                                                                      "libgl1",
+                                                                                      "libx11-6",
+                                                                                      "libxkbcommon0",
+                                                                                      "libxkbcommon-x11-0",
+                                                                                      "libwayland-client0",
+                                                                                      "libxrandr2",
+                                                                                      "libxi6",
+                                                                                      "libxcursor1",
+                                                                                      "libxinerama1",
+                                                                                      "mesa-vulkan-drivers"
+                                                                                  ],
+                                     "ffmpeg_and_ffprobe_paths":  [
+                                                                      "/usr/bin/ffmpeg",
+                                                                      "/usr/bin/ffprobe"
+                                                                  ],
+                                     "optional_runtime_packages":  [
+                                                                       "curl (only for first explicit yt-dlp URL inspection/download)"
+                                                                   ]
+                                 },
+    "archive":  {
+                    "path":  "target/linux-media-acquisition-validation-20261129/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                    "size_bytes":  16221184,
+                    "sha256":  "945c1141795c10a7d7fb8b5483cf1970c5cf55e5a7a144e3d634fc65b41b48e6",
+                    "checksum_sidecar_verified":  true,
+                    "repeat_build_path":  "target/linux-media-acquisition-repeat-validation-20261129/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                    "second_build_byte_for_byte_identical":  true
+                },
+    "executable":  {
+                       "archive_path":  "sono-renderer-0.1.0-linux-x86_64/renderer",
+                       "size_bytes":  49494248,
+                       "sha256":  "b43972bcaac0d0c69fa104f1d3241f345be7cec7e1c9480475b9475e13c04ef1",
+                       "archive_binary_hash_matches_build_binary":  true,
+                       "version_command":  "renderer --version",
+                       "version_output":  "Sono-Renderer 0.1.0",
+                       "help_command_succeeded":  true,
+                       "ffmpeg_info_command_succeeded":  true,
+                       "ffmpeg":  "/usr/bin/ffmpeg",
+                       "ffprobe":  "/usr/bin/ffprobe",
+                       "media_tool_info_command_succeeded":  true,
+                       "media_tool_info_available":  false,
+                       "media_tool_info_pinned_version":  "2026.08.19",
+                       "media_tool_info_did_not_download":  true,
+                       "ldd_missing_libraries":  [
+
+                                                 ]
+                   },
+    "archive_documentation":  {
+                                  "readme":  "README-LINUX.txt",
+                                  "dependency_guide":  "LINUX_DEPENDENCIES.txt",
+                                  "third_party_notices":  "THIRD_PARTY_NOTICES.md",
+                                  "markdown_files":  1,
+                                  "local_markdown_links_checked":  0,
+                                  "unresolved_local_markdown_links":  0,
+                                  "runtime_data_markdown_removed_from_archive_copy":  4,
+                                  "runtime_data_markdown_preserved_in_source_tree":  true
+                              },
+    "repository_documentation":  {
+                                     "markdown_files_checked":  136,
+                                     "local_markdown_links_checked":  569,
+                                     "unresolved_local_markdown_links":  0,
+                                     "prior_scan_note":  "The 136-file/569-link broad scan is historical. The latest docs-only pass is recorded in docs/PROGRESS.md: 126 Markdown files, 544 relative link destinations, 0 unresolved after URL-decoding."
+                                 },
+    "acceptance_scope":  {
+                             "verified":  [
+                                              "Native Linux x86-64 release executable built in Ubuntu 24.04.5 LTS under WSL2.",
+                                              "The updated release archive checksum verifies and two post-provider builds are byte-for-byte identical.",
+                                              "The archive executable hash matches the current Linux release binary; version, help, FFmpeg resolver, and media tool-info commands succeed; ldd reports no missing shared libraries.",
+                                              "The package contains its run guide, dependency guide, license, third-party notices, assets, profiles, locales, and executable.",
+                                              "The same source release pair has byte-identical Windows/Linux Watch and package-backed CPU frames at seven timeline points; see windows-linux-watch-cpu-parity.json.",
+                                              "Linux media-acquisition provider regression tests pass; live network acquisition remains unverified."
+                                          ],
+                             "outstanding":  [
+                                                 "Native Linux hardware GPU/display, physical audio output, MV playback/brightness, and complete image/video export parity remain unverified.",
+                                                 "The production presentation pack/art is missing, limiting full UI and renderer integration validation.",
+                                                 "Windows and Linux GitHub Actions jobs have not run from this working tree."
+                                             ]
+                         },
+    "previous_build":  {
+                           "command":  "bash scripts/build-linux.sh target/linux-release-dependencies-validation-20261129",
+                           "archive":  {
+                                           "path":  "target/linux-release-dependencies-validation-20261129/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                                           "size_bytes":  16206119,
+                                           "sha256":  "018a0114ddcc71ee2d9c45889a0d1eb598dedb4371ca1bb60488f778e4a5bdf0",
+                                           "checksum_sidecar_verified":  true,
+                                           "second_build_byte_for_byte_identical":  true
+                                       },
+                           "executable":  {
+                                              "size_bytes":  49450480,
+                                              "sha256":  "9e092f1655a2202920dd8ae9d8934a1fa22ce777a58857725c7ae687d4784a2e"
+                                          },
+                           "note":  "Preserved prior package evidence; superseded by the current archive fields above."
+                       }
+}

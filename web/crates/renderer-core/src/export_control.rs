@@ -1,17 +1,24 @@
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+use std::{
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 #[derive(Clone, Default)]
 pub struct ExportControl {
     cancelled: Arc<AtomicBool>,
-    messages: Arc<Mutex<Vec<String>>>,
+    log: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    logged_once: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl ExportControl {
-    pub fn with_log(_log: impl Fn(String) + Send + Sync + 'static) -> Self {
-        Self::default()
+    pub fn with_log(log: impl Fn(String) + Send + Sync + 'static) -> Self {
+        Self {
+            log: Some(Arc::new(log)),
+            ..Self::default()
+        }
     }
 
     pub fn check(&self) -> anyhow::Result<()> {
@@ -30,17 +37,32 @@ impl ExportControl {
     pub fn report_phase(&self, _phase: crate::export_progress::ExportPhase) {}
 
     pub fn log(&self, message: impl Into<String>) {
-        if let Ok(mut messages) = self.messages.lock() {
-            messages.push(message.into());
+        if let Some(sink) = &self.log {
+            sink(message.into());
         }
     }
 
-    pub fn log_once(&self, _key: impl Into<String>, message: impl Into<String>) -> bool {
-        self.log(message);
-        true
+    pub fn log_once(&self, key: impl Into<String>, message: impl Into<String>) -> bool {
+        let key = key.into();
+        let message = message.into();
+        let should_log = match self.logged_once.lock() {
+            Ok(mut logged) if !logged.contains_key(&key) => {
+                logged.insert(key, message.clone());
+                true
+            }
+            Ok(_) => false,
+            Err(_) => true,
+        };
+        if should_log {
+            self.log(message);
+        }
+        should_log
     }
 
     pub fn logged_once_messages(&self) -> Vec<String> {
-        self.messages.lock().map(|items| items.clone()).unwrap_or_default()
+        self.logged_once
+            .lock()
+            .map(|messages| messages.values().cloned().collect())
+            .unwrap_or_default()
     }
 }

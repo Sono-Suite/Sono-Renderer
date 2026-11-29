@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "status": "PARTIAL",
+  "requirement": "Audit official Watch Floor, Ceil, Round, and Trunc semantics and keep native and browser VM behavior shared.",
+  "official_sources": [
+    {
+      "function": "Floor",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/floor",
+      "pinned_source_reference": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/floor.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "82232ed05c0485b6b5166a2a31ecb8a6c8c964db",
+      "accessed_at": "2026-11-29",
+      "documented_behavior": "Greatest integer less than or equal to the value.",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability has not been established.",
+      "section": "Return"
+    },
+    {
+      "function": "Ceil",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/ceil",
+      "pinned_source_reference": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/ceil.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "a1abef4427ffcb1decd2a3d5fa699bb89b3072af",
+      "accessed_at": "2026-11-29",
+      "documented_behavior": "Smallest integer greater than or equal to the value.",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability has not been established.",
+      "section": "Return"
+    },
+    {
+      "function": "Round",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/round",
+      "pinned_source_reference": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/round.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "c44ac78017d83009ea577cee9a4097c34388c9d3",
+      "accessed_at": "2026-11-29",
+      "documented_behavior": "Nearest integer to the value; tie resolution is not stated.",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability has not been established.",
+      "section": "Return"
+    },
+    {
+      "function": "Trunc",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/trunc",
+      "pinned_source_reference": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/trunc.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "82094ae741535448a49321c592b57d40a0ed48a1",
+      "accessed_at": "2026-11-29",
+      "documented_behavior": "Integer part of the value; direction for negative values is not stated.",
+      "version_scope": "Pinned official file at f36988c; historical applicability has not been established.",
+      "section": "Return"
+    }
+  ],
+  "implementation": {
+    "shared_module": "src/watch_numeric.rs",
+    "native_vm": "src/runtime.rs",
+    "browser_vm": "web/crates/renderer-core/src/upstream/runtime.rs",
+    "dispatch": {
+      "Floor": "floor",
+      "Ceil": "ceil",
+      "Round": "round",
+      "Trunc": "trunc"
+    },
+    "round_tie_behavior": "The implementation currently inherits Rust f64::round; the official page does not establish this tie rule."
+  },
+  "test": {
+    "name": "runtime::watch_rounding_function_tests::floor_ceil_round_and_trunc_follow_documented_cases",
+    "cases": [
+      { "expression": "Floor(-1.25)", "expected": -2 },
+      { "expression": "Floor(1.25)", "expected": 1 },
+      { "expression": "Ceil(-1.25)", "expected": -1 },
+      { "expression": "Ceil(1.25)", "expected": 2 },
+      { "expression": "Round(-2.6)", "expected": -3 },
+      { "expression": "Round(-2.4)", "expected": -2 },
+      { "expression": "Round(2.4)", "expected": 2 },
+      { "expression": "Round(2.6)", "expected": 3 },
+      { "expression": "Trunc(-1.75)", "expected": -1 },
+      { "expression": "Trunc(1.75)", "expected": 1 }
+    ],
+    "excluded_cases": [
+      "Round halfway values because official tie behavior is unspecified",
+      "Official-client evidence for Trunc's negative-value direction",
+      "NaN and infinities because their Sonolus behavior is not established",
+      "Version-specific behavior and official-client comparison"
+    ]
+  },
+  "runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_rounding_function_tests -- --nocapture",
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Browser renderer-core Watch VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_rounding_function_tests -- --nocapture --test-threads=1",
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_rounding_function_tests -- --nocapture",
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core Watch VM",
+      "command": "cargo test --quiet --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core watch_rounding_function_tests -- --nocapture --test-threads=1",
+      "selected": 1,
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "Official Round tie handling remains unspecified and has not been compared with an official Sonolus client.",
+    "Trunc is documented as the integer part; the toward-zero interpretation for negative inputs has not been checked against an official client.",
+    "Exceptional floating-point values and release applicability remain unverified."
+  ]
+}

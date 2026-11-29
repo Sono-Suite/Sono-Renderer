@@ -365,10 +365,7 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let name = entry.name().to_string();
-        if candidates
-            .iter()
-            .any(|candidate| name == *candidate || name.ends_with(&format!("/{candidate}")))
-        {
+        if member_name_matches(&name, candidates) {
             let mut data = Vec::new();
             entry.read_to_end(&mut data)?;
             return decode_payload(data).map(Some);
@@ -376,22 +373,56 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     }
     Ok(None)
 }
+fn member_name_matches(name: &str, candidates: &[&str]) -> bool {
+    let basename = name
+        .rsplit(|separator| separator == '/' || separator == '\\')
+        .next()
+        .unwrap_or(name);
+    candidates
+        .iter()
+        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
+}
 fn json_file(path: &Path) -> Result<Value> {
     serde_json::from_slice(&read_payload(path)?)
         .with_context(|| format!("decoding JSON {}", path.display()))
 }
-fn pick(root: &Path, candidates: &[&str]) -> Result<PathBuf> {
+fn pick_optional(root: &Path, candidates: &[&str]) -> Result<Option<PathBuf>> {
+    let entries = fs::read_dir(root)
+        .with_context(|| format!("reading engine directory {}", root.display()))?
+        .map(|entry| {
+            let entry = entry?;
+            Ok((
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            ))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
     for name in candidates {
-        let p = root.join(name);
-        if p.is_file() {
-            return Ok(p);
+        if let Some((_, path)) = entries
+            .iter()
+            .find(|(entry_name, path)| entry_name == name && path.is_file())
+        {
+            return Ok(Some(path.clone()));
+        }
+        let mut matches = entries
+            .iter()
+            .filter(|(entry_name, path)| path.is_file() && entry_name.eq_ignore_ascii_case(name))
+            .map(|(_, path)| path.clone());
+        if let Some(path) = matches.next() {
+            if matches.next().is_some() {
+                bail!(
+                    "multiple case-insensitive matches for {name:?} under {}",
+                    root.display()
+                );
+            }
+            return Ok(Some(path));
         }
     }
-    Err(anyhow!(
-        "none of {:?} found under {}",
-        candidates,
-        root.display()
-    ))
+    Ok(None)
+}
+fn pick(root: &Path, candidates: &[&str]) -> Result<PathBuf> {
+    pick_optional(root, candidates)?
+        .ok_or_else(|| anyhow!("none of {:?} found under {}", candidates, root.display()))
 }
 
 pub fn load_engine(path: &Path) -> Result<EnginePackage> {
@@ -432,14 +463,8 @@ pub fn load_engine(path: &Path) -> Result<EnginePackage> {
     let meta_path = pick(&root, &["engine.json", "item.json"])?;
     let metadata: EngineMetadata = serde_json::from_value(json_file(&meta_path)?)?;
     let config = pick(&root, &["EngineConfiguration", "configuration"])?;
-    let rom = ["EngineRom", "rom"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file());
-    let play_path = ["EnginePlayData", "playData", "play_data"]
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file());
+    let rom = pick_optional(&root, &["EngineRom", "rom"])?;
+    let play_path = pick_optional(&root, &["EnginePlayData", "playData", "play_data"])?;
     let play = play_path
         .map(|path| {
             serde_json::from_slice(&read_payload(&path)?)
@@ -844,9 +869,8 @@ pub(crate) fn decode_particle_assets(
     texture: &[u8],
     mode: ParticleValidationMode,
 ) -> Result<ParticleAssets> {
-    let data: Value =
-        serde_json::from_slice(&decode_payload(data_bytes.to_vec())?)
-            .context("decoding ParticleData JSON")?;
+    let data: Value = serde_json::from_slice(&decode_payload(data_bytes.to_vec())?)
+        .context("decoding ParticleData JSON")?;
     let width = data
         .get("width")
         .and_then(Value::as_u64)
@@ -1773,15 +1797,22 @@ mod particle_resource_tests {
     use crate::{particles, runtime::ParticleEffectInstance};
     use std::{collections::BTreeMap, path::PathBuf};
 
-    fn fixture() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("TestingSuite")
-            .join("proseka_official+2.scp")
+    fn fixture() -> Option<PathBuf> {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let relative = PathBuf::from("TestingSuite").join("proseka_official+2.scp");
+        let candidates = [
+            manifest.join(&relative),
+            manifest.join("../../../").join(&relative),
+        ];
+        candidates.into_iter().find(|candidate| candidate.is_file())
     }
 
     #[test]
     fn toasted_bread_skips_only_the_out_of_range_circular_hold_particles() {
-        let path = fixture();
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local proseka_official+2.scp is unavailable");
+            return;
+        };
         let assets = load_particle_assets(&path, "toasted-bread-st").unwrap();
         assert!(!assets.effects.contains_key("#NOTE_CIRCULAR_HOLD_GREEN"));
 
@@ -1816,8 +1847,12 @@ mod particle_resource_tests {
 
     #[test]
     fn strict_particle_validation_reports_the_exact_effect_and_field() {
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local proseka_official+2.scp is unavailable");
+            return;
+        };
         let error = load_particle_assets_with_mode(
-            &fixture(),
+            &path,
             "toasted-bread-st",
             ParticleValidationMode::Strict,
         )
@@ -1829,7 +1864,11 @@ mod particle_resource_tests {
 
     #[test]
     fn valid_toasted_bread_effects_still_produce_particle_draws() {
-        let assets = load_particle_assets(&fixture(), "toasted-bread-st").unwrap();
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local proseka_official+2.scp is unavailable");
+            return;
+        };
+        let assets = load_particle_assets(&path, "toasted-bread-st").unwrap();
         let corners = [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]];
         let mut rendered_effects = Vec::new();
 

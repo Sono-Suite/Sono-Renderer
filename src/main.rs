@@ -593,6 +593,9 @@ enum Command {
         watch_trace_output: Option<PathBuf>,
         #[arg(long)]
         resources: Option<PathBuf>,
+        /// Select a skin resource by name instead of the engine metadata default.
+        #[arg(long)]
+        skin_name: Option<String>,
         #[arg(long, default_value_t = 0.0)]
         time: f64,
         /// Watch execution mode (sono-gcc safely falls back for unsupported paths).
@@ -682,6 +685,9 @@ enum Command {
         particle_resources: Option<PathBuf>,
         #[arg(long)]
         particle_name: Option<String>,
+        /// Select a skin resource by name instead of the engine metadata default.
+        #[arg(long)]
+        skin_name: Option<String>,
         #[arg(long)]
         start_time: Option<f64>,
         #[arg(long, conflicts_with = "whole_chart")]
@@ -1774,6 +1780,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             let source = match &installation.source {
                 renderer::ffmpeg::FfmpegSource::SharedAddons => "shared addons",
                 renderer::ffmpeg::FfmpegSource::Managed => "managed",
+                renderer::ffmpeg::FfmpegSource::SystemPath => "system PATH",
             };
             eprintln!("FFmpeg source: {source}");
             eprintln!("FFmpeg: {}", installation.ffmpeg.display());
@@ -1945,6 +1952,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             watch_trace_config,
             watch_trace_output,
             resources,
+            skin_name,
             time,
             execution_mode,
             watch_compatibility_policy,
@@ -2073,9 +2081,10 @@ fn run_cli(cli: Cli) -> Result<()> {
             let mut particle_assets_for_render = None;
             let mut particle_bindings_for_render = std::collections::BTreeMap::new();
             let skin_assets = if let Some(resource_path) = resource_path {
-                let skin_name = defaults
-                    .get("skins")
-                    .map(String::as_str)
+                let skin_name = skin_name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| defaults.get("skins").map(String::as_str))
                     .or(package.metadata.skin_name.as_deref());
                 let skin_name = match (skin_name, has_skin_bindings) {
                     (Some(name), _) => Some(name),
@@ -2631,6 +2640,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             apply_engine_background_rotation,
             particle_resources,
             particle_name,
+            skin_name,
             start_time,
             duration,
             whole_chart,
@@ -2710,7 +2720,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 engine,
                 resources,
                 level,
-                skin: None,
+                skin: skin_name,
                 music: Some(music),
                 mv: custom_mv,
                 mv_enabled: !no_mv,
@@ -5387,6 +5397,24 @@ mod cli_tests {
                 execution_mode: super::ExecutionModeArg::SonoGcc,
                 ..
             }
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from([watch.as_slice(), &["--skin-name", "chosen-skin"]].concat())
+                .unwrap()
+                .command,
+            super::Command::RunWatch {
+                skin_name: Some(name),
+                ..
+            } if name == "chosen-skin"
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from([video.as_slice(), &["--skin-name", "chosen-skin"]].concat())
+                .unwrap()
+                .command,
+            super::Command::RenderVideo {
+                skin_name: Some(name),
+                ..
+            } if name == "chosen-skin"
         ));
     }
 
