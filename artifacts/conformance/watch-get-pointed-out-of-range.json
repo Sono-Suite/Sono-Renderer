@@ -38,7 +38,7 @@
   "implementation_locations": [
     "src/watch_memory_address.rs::pointed_values",
     "src/runtime.rs::WatchVm::pointed_location_values",
-    "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::pointed_location_values"
+    "src/runtime.rs::WatchVm::pointed_location_values"
   ],
   "shared_algorithm_regression": {
     "test": "watch_memory_address::tests::pointed_values_reads_adjacent_pointer_cells_and_adds_offset",
@@ -85,7 +85,7 @@
       "platform": "Windows x86-64",
       "implementation": "browser renderer-core VM",
       "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
-      "test": "runtime::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "test": "runtime_browser_tests::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
       "result": "PASS",
       "passed": 1,
       "failed": 0
@@ -103,7 +103,7 @@
       "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
       "implementation": "browser renderer-core VM",
       "command": "cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
-      "test": "runtime::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "test": "runtime_browser_tests::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
       "result": "PASS",
       "passed": 1,
       "failed": 0

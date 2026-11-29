@@ -1,4 +1,4 @@
-﻿{
+{
     "schema_version":  1,
     "generated_utc":  "2026-11-29T19:30:31.1997480Z",
     "scope":  "Focused offscreen WGPU backend regression on Ubuntu 24.04.5 WSL2",

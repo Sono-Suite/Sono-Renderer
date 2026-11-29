@@ -5699,4 +5699,185 @@ mod watch_variadic_arithmetic_tests {
         let mut multiply_vm = WatchVm::new(&multiply_nodes);
         assert!(multiply_vm.execute(3).unwrap().is_nan());
     }
+
+    #[test]
+    fn divide_folds_arguments_from_first_to_last_and_accepts_a_single_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 120.0},
+            {"value": 4.0},
+            {"value": 3.0},
+            {"func": "Divide", "args": [0, 1, 2]},
+            {"func": "Divide", "args": [0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        // The documented first-to-last fold is (120 / 4) / 3 = 10.
+        assert_eq!(vm.execute(3).unwrap(), 10.0);
+        assert_eq!(vm.execute(4).unwrap(), 120.0);
+    }
+}
+
+#[cfg(test)]
+mod watch_control_flow_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn if_evaluates_only_the_selected_branch() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"func": "DebugPause", "args": []},
+            {"value": 10.0},
+            {"func": "Execute", "args": [1, 2]},
+            {"func": "DebugPause", "args": []},
+            {"value": 20.0},
+            {"func": "Execute", "args": [4, 5]},
+            {"func": "If", "args": [0, 3, 6]},
+            {"value": 0.0},
+            {"func": "If", "args": [8, 3, 6]}
+        ]))
+        .unwrap();
+
+        let mut true_vm = WatchVm::new(&nodes);
+        assert_eq!(true_vm.execute(7).unwrap(), 10.0);
+        assert_eq!(true_vm.debug_events.len(), 1);
+
+        let mut false_vm = WatchVm::new(&nodes);
+        assert_eq!(false_vm.execute(9).unwrap(), 20.0);
+        assert_eq!(false_vm.debug_events.len(), 1);
+    }
+
+    #[test]
+    fn and_stops_at_zero_and_returns_the_last_nonzero_value() {
+        let short_circuit_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 0.0},
+            {"func": "DebugPause", "args": []},
+            {"value": 7.0},
+            {"func": "And", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut short_circuit_vm = WatchVm::new(&short_circuit_nodes);
+        assert_eq!(short_circuit_vm.execute(3).unwrap(), 0.0);
+        assert!(short_circuit_vm.debug_events.is_empty());
+
+        let result_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.0},
+            {"value": -3.0},
+            {"func": "And", "args": [0, 1]}
+        ]))
+        .unwrap();
+        let mut result_vm = WatchVm::new(&result_nodes);
+        assert_eq!(result_vm.execute(2).unwrap(), -3.0);
+    }
+
+    #[test]
+    fn or_stops_at_first_nonzero_and_returns_that_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.0},
+            {"func": "DebugPause", "args": []},
+            {"value": -3.0},
+            {"func": "Or", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(3).unwrap(), 2.0);
+        assert!(vm.debug_events.is_empty());
+
+        let negative_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 0.0},
+            {"value": -3.0},
+            {"func": "DebugPause", "args": []},
+            {"func": "Or", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut negative_vm = WatchVm::new(&negative_nodes);
+
+        assert_eq!(negative_vm.execute(3).unwrap(), -3.0);
+        assert!(negative_vm.debug_events.is_empty());
+    }
+
+    #[test]
+    fn do_while_executes_body_before_test_and_returns_zero() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": 0.0},
+            {"value": 1.0},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "Get", "args": [0, 1]},
+            {"func": "DebugLog", "args": [4]},
+            {"func": "DoWhile", "args": [3, 5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(6).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(10000, 0), 1.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == 1.0
+        ));
+    }
+
+    #[test]
+    fn do_while_repeats_body_while_test_is_truthy() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": 0.0},
+            {"value": 1.0},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "Get", "args": [0, 1]},
+            {"value": 3.0},
+            {"func": "Less", "args": [4, 5]},
+            {"func": "DoWhile", "args": [3, 6]},
+            {"func": "Get", "args": [0, 1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(7).unwrap(), 0.0);
+        assert_eq!(vm.execute(8).unwrap(), 3.0);
+    }
+}
+
+#[cfg(test)]
+mod watch_copy_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute_copy(source_index: usize, destination_index: usize) -> (f64, Vec<f64>) {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": source_index as f64},
+            {"value": 10000.0},
+            {"value": destination_index as f64},
+            {"value": 4.0},
+            {"func": "Copy", "args": [0, 1, 2, 3, 4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        for (index, value) in [10.0, 20.0, 30.0, 40.0, 50.0].into_iter().enumerate() {
+            vm.memory.set(10000, index, value);
+        }
+
+        let result = vm.execute(5).unwrap();
+        let memory = (0..5).map(|index| vm.memory.get(10000, index)).collect();
+        (result, memory)
+    }
+
+    #[test]
+    fn copy_preserves_source_values_when_ranges_overlap_in_either_direction() {
+        // Copy [1, 5) to [0, 4).
+        let (result, memory) = execute_copy(1, 0);
+        assert_eq!(result, 0.0);
+        assert_eq!(memory, [20.0, 30.0, 40.0, 50.0, 50.0]);
+
+        // Copy [0, 4) to [1, 5).
+        let (result, memory) = execute_copy(0, 1);
+        assert_eq!(result, 0.0);
+        assert_eq!(memory, [10.0, 10.0, 20.0, 30.0, 40.0]);
+    }
 }

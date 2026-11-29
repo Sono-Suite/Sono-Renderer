@@ -4,7 +4,6 @@
 commit `3696ca3053953c5d1217ba04c9e6fb7c34b10723`:
 
 - `watch.rs`
-- `runtime.rs`
 - `watch_runtime.rs`
 - `formats.rs`
 - `skin_render_mode.rs`
@@ -21,6 +20,12 @@ MIT license; shader extraction does not run during application builds.
 
 The upstream project is licensed under MIT. Its license text is retained in
 [`LICENSE-MIT`](LICENSE-MIT).
+
+The browser crate compiles the shared Watch evaluator directly from the
+repository-root `src/runtime.rs`; it is not a copied file under `src/upstream/`.
+Shared block-write policy, memory-address, and numeric helpers also live at the
+root and are compiled by both crates. Browser-only evaluator regressions are in
+`src/runtime_browser_tests.rs`.
 
 Browser-specific edits to copied files are limited to reusable boundaries:
 
@@ -40,23 +45,25 @@ Browser-specific edits to copied files are limited to reusable boundaries:
   inspection and native media probing are replaced by bounded browser loading.
 
 The portable crate adds `browser_formats.rs` for bounded in-memory package
-loading and `renderer.rs` for the browser frame boundary. The interpreter,
-lifecycle evaluation, and rasterizer logic have not been replaced with browser
-simulations.
+loading and `renderer.rs` for the browser frame boundary. Watch operation
+semantics come from the shared root evaluator; browser lifecycle evaluation and
+rasterizer adapters remain their own implementations.
 
 Native Sono-GCC compilation is represented by a browser-only stub in
 `src/sono_gcc.rs`. It reports compilation as unsupported and returns no native
-regions, so the copied Watch interpreter remains the only execution path.
+regions, so the shared Watch evaluator remains the browser's only execution
+path.
 Desktop GUI/server/FFmpeg implementations and synchronous native WGPU device
 setup are not compiled into this workspace. Browser `webgpu.ts` owns asynchronous
 device setup and consumes the adapted draw preparation/shader. HUD composition
 currently remains CPU after GPU readback.
 
-To incorporate upstream changes, compare the listed files against a newer
-Sono-Renderer revision, port relevant changes into `src/upstream/`, preserve
-the separate browser input boundary and renderer adapter, update this commit
-identifier, then rerun native/WASM, genuine CPU/HUD reference, GPU, audio/video
-artifact and frontend checks. Extraction scripts are maintenance helpers only;
+To incorporate upstream changes, compare the listed vendored files against a
+newer Sono-Renderer revision; compare the shared `src/runtime.rs` separately
+because it is the active evaluator source. Port relevant vendored changes into
+`src/upstream/`, preserve the separate browser input boundary and renderer
+adapter, update this commit identifier, then rerun native/WASM, genuine CPU/HUD
+reference, GPU, audio/video artifact and frontend checks. Extraction scripts are maintenance helpers only;
 they require an explicitly available upstream checkout and refuse to overwrite
 an existing browser compositor or shader. Normal builds require no sibling repo.
 

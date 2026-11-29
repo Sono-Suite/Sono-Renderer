@@ -1,4 +1,4 @@
-﻿{
+{
     "schema_version":  1,
     "generated_utc":  "2026-11-29T19:41:42.5935434Z",
     "status":  "PARTIAL: provider implementation and unit checks pass; live network acquisition remains unverified",

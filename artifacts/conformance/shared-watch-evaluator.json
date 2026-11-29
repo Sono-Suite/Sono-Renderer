@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-11-29",
+  "checked_at_utc": "2026-11-29T21:15:43Z",
+  "consolidation": {
+    "shared_source": "src/runtime.rs",
+    "native_module": "src/runtime.rs",
+    "browser_module_declaration": "web/crates/renderer-core/src/lib.rs",
+    "browser_test_modules": "web/crates/renderer-core/src/runtime_browser_tests.rs",
+    "removed_duplicate_source": "web/crates/renderer-core/src/upstream/runtime.rs",
+    "preserved_browser_only_test_modules": 3,
+    "deduplicated_shared_test_modules": 2
+  },
+  "validation": [
+    {
+      "environment": "Windows x86-64",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core -- --test-threads=1",
+      "library_passed": 114,
+      "library_failed": 0,
+      "integration_passed": 2,
+      "integration_failed": 0,
+      "integration_ignored": 3
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS under WSL2",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core -- --test-threads=1",
+      "library_passed": 114,
+      "library_failed": 0,
+      "integration_passed": 2,
+      "integration_failed": 0,
+      "integration_ignored": 3
+    },
+    {
+      "environment": "Windows x86-64",
+      "target": "wasm32-unknown-unknown",
+      "command": "cargo check --locked --manifest-path web/Cargo.toml -p renderer-core --target wasm32-unknown-unknown",
+      "result": "passed"
+    }
+  ],
+  "status": "PARTIAL",
+  "remaining_separate_implementations": [
+    "Browser Watch lifecycle orchestration in web/crates/renderer-core/src/upstream/watch_runtime.rs",
+    "Browser package parsing and resource loading",
+    "Browser CPU/WebGPU rendering adapters",
+    "Full Windows/Linux/browser feature and reference parity"
+  ]
+}

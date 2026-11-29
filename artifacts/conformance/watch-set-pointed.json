@@ -33,7 +33,7 @@
   "implementation_locations": [
     "src/watch_memory_address.rs::pointed_values",
     "src/runtime.rs::WatchVm::pointed_location_values",
-    "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::pointed_location_values"
+    "src/runtime.rs::WatchVm::pointed_location_values"
   ],
   "test": "watch_set_pointed_uses_documented_pointer_pair_and_returns_value",
   "runs": [

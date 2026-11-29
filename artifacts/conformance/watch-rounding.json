@@ -52,7 +52,7 @@
   "implementation": {
     "shared_module": "src/watch_numeric.rs",
     "native_vm": "src/runtime.rs",
-    "browser_vm": "web/crates/renderer-core/src/upstream/runtime.rs",
+    "browser_vm": "src/runtime.rs",
     "dispatch": {
       "Floor": "floor",
       "Ceil": "ceil",
