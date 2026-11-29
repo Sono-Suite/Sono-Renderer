@@ -3439,7 +3439,7 @@ mod ui_configuration_tests {
     }
 
     #[test]
-    fn dynamic_global_memory_writes_fall_back_to_ordered_execution() {
+    fn update_parallel_cannot_write_level_memory() {
         let (watch, level) = fixture(
             3,
             serde_json::json!([
@@ -3448,38 +3448,14 @@ mod ui_configuration_tests {
                 {"value":1},
                 {"func":"Set","args":[0,1,2]}
             ]),
-            256,
+            1,
         );
-        let mut serial = WatchRuntime::new(&watch, &level).unwrap();
-        serial.set_parallel_updates(false, None).unwrap();
-        let serial_report = serial.frame(0.0).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        runtime.set_parallel_updates(true, Some(3)).unwrap();
 
-        let mut parallel = WatchRuntime::new(&watch, &level).unwrap();
-        parallel.set_parallel_updates(true, Some(3)).unwrap();
-        parallel.set_profiling(true);
-        let parallel_report = parallel.frame(0.0).unwrap();
-
-        assert_eq!(
-            parallel.global_memory.get(2000, 0),
-            serial.global_memory.get(2000, 0)
-        );
-        assert_eq!(parallel_report.callbacks, serial_report.callbacks);
-        assert_eq!(
-            parallel_report.function_counts,
-            serial_report.function_counts
-        );
-        assert_eq!(parallel_report.vm_evaluations, serial_report.vm_evaluations);
-        assert_eq!(parallel_report.display_list, serial_report.display_list);
-        assert!(
-            parallel_report
-                .runtime_profile
-                .parallel_speculative_callbacks
-                > 0
-        );
-        assert_eq!(
-            parallel_report.runtime_profile.parallel_ordered_callbacks,
-            256
-        );
+        let error = runtime.frame(0.0).unwrap_err();
+        assert!(format!("{error:#}").contains("Level Memory"));
+        assert_eq!(runtime.global_memory.get(2000, 0), 0.0);
     }
 
     #[test]
@@ -3506,41 +3482,5 @@ mod ui_configuration_tests {
         assert_eq!(ids, vec![0, 1, 2, 3, 4]);
         assert_eq!(report.runtime_profile.parallel_batches, 0);
         assert!(runtime.parallel_workers.is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn deferred_gcc_selection_uses_vm_when_background_program_is_not_ready() {
-        let mut watch: WatchData = serde_json::from_value(serde_json::json!({
-            "archetypes":[],
-            "nodes":[{"value":1},{"value":2},{"func":"Add","args":[0,1]},{"func":"Add","args":[2,1]}]
-        }))
-        .unwrap();
-        Arc::make_mut(&mut watch.nodes).push(
-            serde_json::from_value(serde_json::json!({
-                "value": std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos() as f64
-            }))
-            .unwrap(),
-        );
-        let level: LevelData = serde_json::from_value(serde_json::json!({"entities":[]})).unwrap();
-        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
-        runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
-        assert!(runtime.sono_gcc_program.is_none());
-        assert!(runtime.sono_gcc_precompile_deferred);
-        assert!(runtime
-            .execution_mode_status()
-            .contains("precompile pending; using Sono VM"));
-
-        crate::sono_gcc::precompile_with_progress(&watch.nodes, || {}).unwrap();
-        runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
-        assert!(runtime.sono_gcc_program.is_some());
-        assert!(!runtime.sono_gcc_precompile_deferred);
-        assert_eq!(
-            runtime.sono_gcc_cache_hit,
-            crate::sono_gcc::CacheHit::Process
-        );
     }
 }

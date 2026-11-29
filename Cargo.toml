@@ -28,6 +28,9 @@ tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "net", "s
 axum-server = { version = "0.7.2", features = ["tls-rustls"] }
 tokio-stream = "0.1.17"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 

@@ -3,6 +3,10 @@
 //! This is the scalar VM/display-list boundary. Platform rendering and host
 //! services are deliberately kept out of this module.
 
+use crate::watch_memory_address::{
+    index_of, integer, pointed_values, shifted_index, watch_memory_index,
+};
+use crate::watch_numeric::{ceil, floor, mathematical_modulus, remainder, round, trunc};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -25,6 +29,16 @@ const TEMPORARY_MEMORY_BLOCK: i64 = 10000;
 const TEMPORARY_MEMORY_SLOTS: usize = 4096;
 pub(crate) const MAX_RUNTIME_STREAM_ENTRIES: usize = 1_000_000;
 pub const DEFAULT_WATCH_RANDOM_SEED: u64 = 0x6a09_e667_f3bc_c909;
+
+/// Delegate official Watch write permissions to the source shared with the
+/// browser VM.
+fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option<bool> {
+    crate::watch_block_policy::watch_block_write_allowed(block, stage)
+}
+
+fn watch_block_name(block: i64) -> Option<&'static str> {
+    crate::watch_block_policy::watch_block_name(block)
+}
 
 /// Static implementation status for a Watch function name. This is a
 /// conservative capability inventory maintained beside the VM dispatcher;
@@ -3144,23 +3158,13 @@ impl<'a> WatchVm<'a> {
         offset: f64,
         writing: bool,
     ) -> Result<Option<(i64, usize)>> {
-        // The two inner Gets follow Get's invalid-address behavior: an
-        // invalid block/index yields zero. The final operation then follows
-        // the corresponding Get or Set conversion behavior.
-        let base_block = integer(block_value, "block id").ok();
-        let first_slot = index_of(index_value).ok();
-        let pointed_block_value = match (base_block, first_slot) {
-            (Some(block), Some(slot)) => self.memory_get(block, slot),
-            _ => 0.0,
-        };
-
-        let second_slot = index_of(index_value + 1.0).ok();
-        let pointer_value = match (base_block, second_slot) {
-            (Some(block), Some(slot)) => self.memory_get(block, slot),
-            _ => 0.0,
-        };
-
-        let target_index_value = pointer_value + offset;
+        // The shared helper applies the documented nested-Get pointer-pair
+        // calculation. The final operation then follows this VM's Get/Set
+        // address behavior.
+        let (pointed_block_value, target_index_value) =
+            pointed_values(block_value, index_value, offset, |block, slot| {
+                self.memory_get(block, slot)
+            });
         if writing {
             let target_block = integer(pointed_block_value, "block id")?;
             Ok(watch_memory_index(target_block, target_index_value)?
@@ -3203,6 +3207,15 @@ impl<'a> WatchVm<'a> {
         value: f64,
         node: usize,
     ) -> Result<()> {
+        // Enforce the official Watch write-access table before modifying the
+        // memory overlay. Some blocks still have additional storage/bounds
+        // rules below.
+        if watch_block_write_allowed(block, self.context.lifecycle_stage) == Some(false) {
+            bail!(
+                "{} writes are not permitted during this Watch lifecycle stage",
+                watch_block_name(block).unwrap_or("Watch memory")
+            );
+        }
         if block == 4000
             && self
                 .context
@@ -4105,7 +4118,7 @@ impl<'a> WatchVm<'a> {
                 let Ok(block) = integer(block, "block id") else {
                     return Ok(0.0);
                 };
-                let Ok(slot) = index_of(x + y * stride) else {
+                let Ok(slot) = index_of(shifted_index(x, y, stride)) else {
                     return Ok(0.0);
                 };
                 let value = self.memory_get(block, slot);
@@ -4126,8 +4139,8 @@ impl<'a> WatchVm<'a> {
                     "SetSubtract" => old - value,
                     "SetMultiply" => old * value,
                     "SetDivide" => old / value,
-                    "SetMod" => modulus(old, value)?,
-                    "SetRem" => old % value,
+                    "SetMod" => mathematical_modulus(old, value)?,
+                    "SetRem" => remainder(old, value),
                     "SetPower" => old.powf(value),
                     _ => unreachable!(),
                 };
@@ -4147,9 +4160,8 @@ impl<'a> WatchVm<'a> {
                 }
 
                 self.record_diagnostic(|| {
-                    format!(
-                        "{name} node={index} block={block} index={slot:?} old={old} new={result}"
-                    )
+                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
+                    format!("{name} node={index} block={block} index={slot} old={old} new={result}")
                 });
                 Ok(result)
             }
@@ -4160,7 +4172,7 @@ impl<'a> WatchVm<'a> {
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
                 let value = self.arg(index, 4)?;
-                let slot = watch_memory_index(block, x + y * stride)?;
+                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
                 let old = slot.map_or(0.0, |slot| self.memory_get(block, slot));
                 let result = match name {
                     "SetShifted" => value,
@@ -4168,8 +4180,8 @@ impl<'a> WatchVm<'a> {
                     "SetSubtractShifted" => old - value,
                     "SetMultiplyShifted" => old * value,
                     "SetDivideShifted" => old / value,
-                    "SetModShifted" => modulus(old, value)?,
-                    "SetRemShifted" => old % value,
+                    "SetModShifted" => mathematical_modulus(old, value)?,
+                    "SetRemShifted" => remainder(old, value),
                     "SetPowerShifted" => old.powf(value),
                     _ => unreachable!(),
                 };
@@ -4177,7 +4189,8 @@ impl<'a> WatchVm<'a> {
                     self.memory_set(block, slot, result, index)?;
                 }
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot:?} old={old} new={result}")
+                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
+                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot} old={old} new={result}")
                 });
                 Ok(result)
             }
@@ -4196,8 +4209,8 @@ impl<'a> WatchVm<'a> {
                     "SetSubtractPointed" => old - value,
                     "SetMultiplyPointed" => old * value,
                     "SetDividePointed" => old / value,
-                    "SetModPointed" => modulus(old, value)?,
-                    "SetRemPointed" => old % value,
+                    "SetModPointed" => mathematical_modulus(old, value)?,
+                    "SetRemPointed" => remainder(old, value),
                     "SetPowerPointed" => old.powf(value),
                     _ => unreachable!(),
                 };
@@ -4252,7 +4265,7 @@ impl<'a> WatchVm<'a> {
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
-                let slot = watch_memory_index(block, x + y * stride)?;
+                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
                 let old = slot.map_or(0.0, |slot| self.memory_get(block, slot));
                 let new = if name.starts_with("Increment") {
                     old + 1.0
@@ -4263,7 +4276,8 @@ impl<'a> WatchVm<'a> {
                     self.memory_set(block, slot, new, index)?;
                 }
                 self.record_diagnostic(|| {
-                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot:?} old={old} new={new}")
+                    let slot = slot.map_or_else(|| "invalid".to_owned(), |slot| slot.to_string());
+                    format!("{name} node={index} block={block} x={x} y={y} stride={stride} index={slot} old={old} new={new}")
                 });
                 Ok(if name.contains("Pre") { old } else { new })
             }
@@ -4715,8 +4729,8 @@ impl<'a> WatchVm<'a> {
                     "Max" => args.iter().copied().fold(first, f64::max),
                     "Mod" => args
                         .windows(2)
-                        .try_fold(first, |a, pair| modulus(a, pair[1]))?,
-                    "Rem" => args.windows(2).fold(first, |a, pair| a % pair[1]),
+                        .try_fold(first, |a, pair| mathematical_modulus(a, pair[1]))?,
+                    "Rem" => args.windows(2).fold(first, |a, pair| remainder(a, pair[1])),
                     _ => unreachable!(),
                 })
             }
@@ -4767,15 +4781,15 @@ impl<'a> WatchVm<'a> {
                 Ok(match name {
                     "Abs" => value.abs(),
                     "Arctan" => value.atan(),
-                    "Ceil" => value.ceil(),
+                    "Ceil" => ceil(value),
                     "Cos" => value.cos(),
-                    "Floor" => value.floor(),
+                    "Floor" => floor(value),
                     "Log" => value.ln(),
                     "Negate" => -value,
                     "Not" => truth(value == 0.0),
-                    "Round" => value.round(),
+                    "Round" => round(value),
                     "Sin" => value.sin(),
-                    "Trunc" => value.trunc(),
+                    "Trunc" => trunc(value),
                     "Frac" => value - value.trunc(),
                     "Sign" => value.signum(),
                     "Radian" => value.to_radians(),
@@ -5060,17 +5074,6 @@ impl VmContext {
     }
 }
 
-fn integer(value: f64, label: &str) -> Result<i64> {
-    if !value.is_finite()
-        || value.fract() != 0.0
-        || value < i64::MIN as f64
-        || value > i64::MAX as f64
-    {
-        bail!("{label} must be a finite integer, got {value}");
-    }
-    Ok(value as i64)
-}
-
 pub(crate) fn temporary_memory_floor(nodes: &[crate::watch::EngineNode]) -> usize {
     fn constant_argument(
         nodes: &[crate::watch::EngineNode],
@@ -5144,7 +5147,7 @@ pub(crate) fn temporary_memory_floor(nodes: &[crate::watch::EngineNode]) -> usiz
                     constant_argument(nodes, node, 2),
                     constant_argument(nodes, node, 3),
                 ) {
-                    (Some(x), Some(y), Some(stride)) => Some(x + y * stride),
+                    (Some(x), Some(y), Some(stride)) => Some(shifted_index(x, y, stride)),
                     _ => None,
                 };
                 reserve_range(
@@ -5161,7 +5164,7 @@ pub(crate) fn temporary_memory_floor(nodes: &[crate::watch::EngineNode]) -> usiz
                     constant_argument(nodes, node, 2),
                     constant_argument(nodes, node, 3),
                 ) {
-                    (Some(x), Some(y), Some(stride)) => Some(x + y * stride),
+                    (Some(x), Some(y), Some(stride)) => Some(shifted_index(x, y, stride)),
                     _ => None,
                 };
                 reserve_range(
@@ -5244,13 +5247,6 @@ fn approximate_operation_warning(name: &str) -> Option<(&'static str, &'static s
     }
 }
 
-fn modulus(left: f64, right: f64) -> Result<f64> {
-    if right == 0.0 {
-        bail!("modulus by zero");
-    }
-    Ok(((left % right) + right.abs()) % right.abs())
-}
-
 fn stream_value(events: &[(f64, f64)], key: f64) -> f64 {
     if events.is_empty() {
         return 0.0;
@@ -5289,13 +5285,6 @@ fn trace_value(value: f64) -> String {
     }
 }
 
-fn watch_memory_index(block: i64, value: f64) -> Result<Option<usize>> {
-    if matches!(block, 4000..=4002) && value.is_finite() && value < 0.0 {
-        return Ok(None);
-    }
-    index_of(value).map(Some)
-}
-
 fn memory_origin_key(
     entity_id: Option<usize>,
     block: i64,
@@ -5305,13 +5294,6 @@ fn memory_origin_key(
         .then_some(entity_id)
         .flatten();
     (owner, block, slot)
-}
-
-fn index_of(value: f64) -> Result<usize> {
-    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value > usize::MAX as f64 {
-        bail!("memory index must be a finite non-negative integer, got {value}");
-    }
-    Ok(value as usize)
 }
 
 #[cfg(test)]
@@ -5635,5 +5617,36 @@ mod approximate_watch_operation_tests {
             .enumerate()
             .filter(|(index, _)| nodes[*index].func.is_some())
             .all(|(_, eligible)| !eligible));
+    }
+}
+
+#[cfg(test)]
+mod watch_rounding_function_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn floor_ceil_round_and_trunc_follow_documented_cases() {
+        for (name, input, expected) in [
+            ("Floor", -1.25, -2.0),
+            ("Floor", 1.25, 1.0),
+            ("Ceil", -1.25, -1.0),
+            ("Ceil", 1.25, 2.0),
+            ("Round", -2.6, -3.0),
+            ("Round", -2.4, -2.0),
+            ("Round", 2.4, 2.0),
+            ("Round", 2.6, 3.0),
+            ("Trunc", -1.75, -1.0),
+            ("Trunc", 1.75, 1.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": input},
+                {"func": name, "args": [0]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            assert_eq!(vm.execute(1).unwrap(), expected, "{name}({input})");
+        }
     }
 }

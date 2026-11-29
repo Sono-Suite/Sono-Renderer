@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Each documented shifted read-modify-write function uses the linear index x + y * s, applies its documented operation to the current value, writes the result, and returns the result.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-11-29",
+    "version_scope": "Pinned official Engine Specs source revision; function pages are versionless and historical applicability remains unresolved."
+  },
+  "functions": [
+    {
+      "name": "SetAddShifted",
+      "page": "set-add-shifted",
+      "blob": "a4624ff5ab2ba2cc9ebc6645b93a1329d3da0f84",
+      "formula": "Set(id, x + y * s, Add(Get(id, x + y * s), value))",
+      "old": 9,
+      "operand": 3,
+      "result": 12,
+      "native_test": "watch_set_add_shifted_matches_documented_expansion",
+      "browser_test": "runtime::watch_set_tests::set_add_shifted_matches_documented_expansion"
+    },
+    {
+      "name": "SetSubtractShifted",
+      "page": "set-subtract-shifted",
+      "blob": "3bec1804252ec4ed3dfdb56353d46d014e0af687",
+      "formula": "Set(id, x + y * s, Subtract(Get(id, x + y * s), value))",
+      "old": 9,
+      "operand": 3,
+      "result": 6,
+      "native_test": "watch_set_subtract_shifted_matches_documented_expansion",
+      "browser_test": "runtime::watch_set_tests::set_subtract_shifted_matches_documented_expansion"
+    },
+    {
+      "name": "SetMultiplyShifted",
+      "page": "set-multiply-shifted",
+      "blob": "dcbcf53fc7c71bc2bd25db03e2023ffe3964645a",
+      "formula": "Set(id, x + y * s, Multiply(Get(id, x + y * s), value))",
+      "old": 9,
+      "operand": 3,
+      "result": 27,
+      "native_test": "watch_set_multiply_shifted_matches_documented_expansion",
+      "browser_test": "runtime::watch_set_tests::set_multiply_shifted_matches_documented_expansion"
+    },
+    {
+      "name": "SetDivideShifted",
+      "page": "set-divide-shifted",
+      "blob": "535034d97300b2d9ffbf9588fe634d2d951de162",
+      "formula": "Set(id, x + y * s, Divide(Get(id, x + y * s), value))",
+      "old": 12,
+      "operand": 3,
+      "result": 4,
+      "native_test": "watch_set_divide_shifted_matches_documented_expansion",
+      "browser_test": "runtime::watch_set_tests::set_divide_shifted_matches_documented_expansion"
+    },
+    {
+      "name": "SetModShifted",
+      "page": "set-mod-shifted",
+      "blob": "ba04c3df1b1e28d3c6567deaef19274067998f21",
+      "formula": "Set(id, x + y * s, Mod(Get(id, x + y * s), value))",
+      "old": 11,
+      "operand": 4,
+      "result": 3,
+      "native_test": "watch_set_mod_shifted_matches_documented_expansion_for_positive_values",
+      "browser_test": "runtime::watch_set_tests::set_mod_shifted_matches_documented_expansion_for_positive_values"
+    },
+    {
+      "name": "SetRemShifted",
+      "page": "set-rem-shifted",
+      "blob": "5cc257d002c8574467e533afe963ac242df5ae05",
+      "formula": "Set(id, x + y * s, Rem(Get(id, x + y * s), value))",
+      "old": 11,
+      "operand": 4,
+      "result": 3,
+      "native_test": "watch_set_rem_shifted_matches_documented_expansion_for_positive_values",
+      "browser_test": "runtime::watch_set_tests::set_rem_shifted_matches_documented_expansion_for_positive_values"
+    },
+    {
+      "name": "SetPowerShifted",
+      "page": "set-power-shifted",
+      "blob": "3e62bbd9565f83de3cd1feab26a6825164d3dbae",
+      "formula": "Set(id, x + y * s, Power(Get(id, x + y * s), value))",
+      "old": 3,
+      "operand": 2,
+      "result": 9,
+      "native_test": "watch_set_power_shifted_matches_documented_expansion",
+      "browser_test": "runtime::watch_set_tests::set_power_shifted_matches_documented_expansion"
+    }
+  ],
+  "shared_fixture": {
+    "block": 10000,
+    "x": 1,
+    "y": 2,
+    "stride": 3,
+    "resolved_index": 7,
+    "neighbor_index": 6,
+    "neighbor_before": 71,
+    "neighbor_after": 71,
+    "assertion": "Each test asserts the return value, updated resolved cell, and unchanged neighbor sentinel."
+  },
+  "test_group_runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --test m0 shifted_ -- --nocapture",
+      "passed": 10,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core shifted_ -- --nocapture --test-threads=1",
+      "passed": 10,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --target x86_64-unknown-linux-gnu --test m0 shifted_ -- --nocapture",
+      "passed": 10,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core shifted_ -- --nocapture --test-threads=1",
+      "passed": 10,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "operation_specific_limitations": [
+    "SetModShifted and SetRemShifted use positive operands only; negative operand conventions and zero divisors are not established by these regressions.",
+    "These tests do not establish invalid-address write effects, argument side-effect order, fractional/non-finite address conversion, or lifecycle write permissions.",
+    "The tests do not compare results against an official Sonolus client.",
+    "Version applicability is unresolved."
+  ],
+  "status": "PARTIAL"
+}

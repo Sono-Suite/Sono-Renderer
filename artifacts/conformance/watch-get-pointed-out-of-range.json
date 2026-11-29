@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Watch GetPointed resolves the two-cell pointer pair and performs the nested Get at the resolved address.",
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/get-pointed",
+      "section": "Remarks",
+      "statement": "GetPointed(id, index, offset) is equivalent to Get(Get(id, index), Get(id, index + 1) + offset).",
+      "version_scope": "Live versionless Engine Specs page; release applicability is undetermined.",
+      "accessed_at": "2026-11-29"
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/get",
+      "section": "Return",
+      "statement": "The official Get page specifies zero for a missing block or out-of-range index.",
+      "version_scope": "Live versionless Engine Specs page; release applicability is undetermined.",
+      "accessed_at": "2026-11-29"
+    }
+  ],
+  "fixture": {
+    "function": "GetPointed",
+    "pointer_block": 10000,
+    "pointer_pair_index": 0,
+    "pointed_block": 2000,
+    "pointer_value": 4,
+    "offset": -5,
+    "resolved_final_index": -1,
+    "sentinel": {
+      "block": 2000,
+      "index": 3,
+      "value_before": 77,
+      "value_after": 77
+    },
+    "expected_return": 0,
+    "expectation_basis": "The official expansion reduces to Get(2000, -1); the inner Get returns zero for an out-of-range index."
+  },
+  "implementation_locations": [
+    "src/watch_memory_address.rs::pointed_values",
+    "src/runtime.rs::WatchVm::pointed_location_values",
+    "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::pointed_location_values"
+  ],
+  "shared_algorithm_regression": {
+    "test": "watch_memory_address::tests::pointed_values_reads_adjacent_pointer_cells_and_adds_offset",
+    "expected": "Reads the adjacent pair from the same block, returns its first value as target block, and adds offset to its second value.",
+    "result": "PASS",
+    "runs": [
+      {
+        "platform": "Windows x86-64 native crate",
+        "command": "cargo test --locked pointed -- --nocapture",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "platform": "Windows x86-64 browser crate",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pointed -- --nocapture",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2 native crate",
+        "command": "cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer && cargo test --locked --target x86_64-unknown-linux-gnu pointed -- --nocapture",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2 browser crate",
+        "command": "wsl.exe -d Ubuntu-24.04 -- bash -lc \"cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core pointed -- --nocapture\"",
+        "passed": 1,
+        "failed": 0
+      }
+    ]
+  },
+  "runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --test m0 watch_get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
+      "test": "watch_get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
+      "test": "runtime::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM",
+      "command": "cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer && cargo test --locked --target x86_64-unknown-linux-gnu --test m0 watch_get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
+      "test": "watch_get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core get_pointed_returns_zero_for_an_out_of_range_resolved_index -- --nocapture",
+      "test": "runtime::watch_get_tests::get_pointed_returns_zero_for_an_out_of_range_resolved_index",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    }
+  ],
+  "status": "PARTIAL",
+  "unverified": [
+    "Fractional and non-finite address conversion behavior.",
+    "All memory block and nested-Get edge cases.",
+    "Historical Sonolus release applicability.",
+    "Differential behavior against an official Sonolus client."
+  ]
+}

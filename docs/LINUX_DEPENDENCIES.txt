@@ -1,0 +1,42 @@
+Sono-Renderer native Linux x86-64 dependencies
+================================================
+
+Validation baseline
+-------------------
+Ubuntu 24.04 LTS (x86-64). The current validation environment is Ubuntu
+24.04.5 LTS under WSL2.
+
+Packages for a reproducible release build
+-----------------------------------------
+Run these commands from an Ubuntu 24.04 x86-64 environment:
+
+  sudo apt-get update
+  sudo apt-get install --yes --no-install-recommends \
+    build-essential pkg-config python3 git ffmpeg \
+    libasound2-dev libudev-dev \
+    libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+    libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+    libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+
+The release script also requires the stable Rust toolchain and the
+x86_64-unknown-linux-gnu target. In the source checkout, see docs/BUILDING.md
+for the build command and release archive behavior.
+
+Runtime requirements
+--------------------
+On a minimal Ubuntu 24.04 x86-64 system, install the shared runtime packages:
+
+  sudo apt-get install --yes ffmpeg libasound2t64 libudev1 libvulkan1 \
+    libegl1 libgl1 libx11-6 libxkbcommon0 libxkbcommon-x11-0 \
+    libwayland-client0 libxrandr2 libxi6 libxcursor1 libxinerama1
+
+The desktop GUI uses the host's Vulkan/OpenGL driver and Linux audio stack;
+graphics drivers and audio devices are not bundled. A working Vulkan driver is
+required for GPU rendering; Ubuntu's Mesa driver package is `mesa-vulkan-drivers`
+when a vendor-specific driver is not used. The FFmpeg package provides
+`ffprobe`. Both `ffmpeg` and `ffprobe` must be on PATH and report matching
+versions.
+
+No public Linux release has been approved from this checkout. The current
+maintainer build is a validation artifact; GPU, display, and physical audio
+behavior still require validation on a native Linux desktop.

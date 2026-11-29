@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Watch SetPointed writes to the block and index resolved by the documented pointer pair, and returns the written value.",
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/set-pointed",
+      "section": "Remarks",
+      "statement": "SetPointed(id, index, offset, value) is equivalent to Set(Get(id, index), Get(id, index + 1) + offset, value).",
+      "version_scope": "Live versionless Engine Specs page; release applicability is undetermined.",
+      "accessed_at": "2026-11-29"
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/set",
+      "section": "Return",
+      "statement": "Set returns the written value.",
+      "version_scope": "Live versionless Engine Specs page; release applicability is undetermined.",
+      "accessed_at": "2026-11-29"
+    }
+  ],
+  "fixture": {
+    "pointer_block": 10000,
+    "pointer_pair_index": 0,
+    "target_block": 10000,
+    "pointer_value": 4,
+    "offset": 2,
+    "resolved_target_index": 6,
+    "value_before": 11,
+    "written_value": 91,
+    "expected_return": 91,
+    "value_after": 91
+  },
+  "implementation_locations": [
+    "src/watch_memory_address.rs::pointed_values",
+    "src/runtime.rs::WatchVm::pointed_location_values",
+    "web/crates/renderer-core/src/upstream/runtime.rs::WatchVm::pointed_location_values"
+  ],
+  "test": "watch_set_pointed_uses_documented_pointer_pair_and_returns_value",
+  "runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --test m0 watch_set_pointed_uses_documented_pointer_pair_and_returns_value -- --nocapture",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core set_pointed_uses_documented_pointer_pair_and_returns_value -- --nocapture",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM",
+      "command": "cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer && cargo test --locked --target x86_64-unknown-linux-gnu --test m0 watch_set_pointed_uses_documented_pointer_pair_and_returns_value -- --nocapture",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core set_pointed_uses_documented_pointer_pair_and_returns_value -- --nocapture",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0
+    }
+  ],
+  "status": "PARTIAL",
+  "unverified": [
+    "Invalid-address SetPointed side effects, which the public Set page does not define.",
+    "Address conversion for fractional and non-finite values.",
+    "Lifecycle write permissions and official-client error behavior.",
+    "Historical Sonolus release applicability.",
+    "Differential behavior against an official Sonolus client."
+  ]
+}

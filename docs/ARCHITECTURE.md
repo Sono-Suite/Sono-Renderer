@@ -1,7 +1,8 @@
 # Sono-Renderer architecture
 
-This guide describes the current implementation in the single `renderer`
-Cargo package. It is a map of code that exists today, not a target design.
+This guide describes the native implementation in the root `renderer` Cargo
+package and its relationship to the browser workspace. It is a map of code
+that exists today, not a target design.
 Feature-specific behavior and CLI usage remain in the guides linked from the
 [README documentation index](../README.md#documentation).
 The current shared-platform versus domain-specific boundaries are summarized
@@ -27,10 +28,49 @@ Voiceover layouts only change panel visibility and timeline dimensions. The
 [workspace guide](WORKSPACE_COMMANDS.md) describes the current registration
 boundary and its customization limits.
 
-The desktop frontend is native Rust `eframe`/`egui`. The separate React/Vite
-client in `web/` is an administration console served by the optional Rust Axum
-service; it consumes service DTOs and does not implement another renderer or
-desktop workflow.
+The desktop frontend is native Rust `eframe`/`egui`. The `web/` tree contains a
+separate SvelteKit/Vite browser renderer (`renderer-core` plus `renderer-wasm`)
+and a React/Vite administration client for the optional Rust Axum service.
+The browser renderer executes Watch mode in WebAssembly and has CPU/WebGPU
+adapters. Its Rust core currently vendors and adapts a snapshot of native
+renderer sources rather than depending on one crate shared with the desktop.
+Some behavior is now compiled from shared source: both native and browser
+Watch VMs use `src/watch_block_policy.rs` for block write permissions and
+`src/watch_memory_address.rs` for numeric-to-address conversion, the two-cell
+`GetPointed` address expansion, and the shifted `x + y * stride` formula used
+by shifted reads, writes, and temporary-memory reservation. The shared address
+helpers retain the
+prior implementation behavior; fractional and non-finite address semantics
+still need official-client evidence. Keeping the rest of runtime semantics
+aligned is an active conformance requirement. See
+[`web/crates/renderer-core/UPSTREAM.md`](../web/crates/renderer-core/UPSTREAM.md)
+and the [conformance matrix](CONFORMANCE.md).
+
+## Platform implementation boundaries
+
+Windows and Linux desktop builds use the same root Rust renderer and Watch
+runtime. The root `windows-sys` dependency is declared under Cargo's
+`cfg(windows)` target table; Linux packaging uses system graphics/audio
+libraries and does not link that crate. Build-time executable version
+resources invoke `rc.exe` only for the Windows MSVC target.
+
+The platform adapters retain a few deliberate differences:
+
+- Windows resolves app-managed FFmpeg packages and does not search `PATH`;
+  Linux resolves `ffmpeg` and `ffprobe` from `PATH` as a matching version pair.
+- Sono-GCC's generated DLL execution is Windows-only. Linux and browser use
+  the Watch VM path, preserving the same runtime semantics without that
+  optional native optimization.
+- Managed `whisper.cpp` provisioning and transcription setup are currently
+  implemented for Windows releases. The native Linux feature-parity scope
+  does not yet include this optional presentation-editor workflow.
+- The browser workspace vendors and adapts the renderer core rather than
+  compiling the same crate as desktop. Mirrored code is not evidence of one
+  shared source of truth; this remains open architectural work.
+
+These boundaries are current implementation findings, not exemptions from
+the expanded platform acceptance goal. Remove a platform branch only after
+the corresponding behavior and release workflow have a tested replacement.
 
 ```mermaid
 flowchart TD
@@ -360,9 +400,12 @@ Unsafe Rust is limited to a few explicit boundaries:
 GPU work uses safe WGPU interfaces. FFmpeg is called through `std::process`
 and validated executable paths, not FFI. Platform-specific executable names,
 notifications, PID checks, console behavior, and open/reveal actions are kept
-in their owning adapters. This checkout's full validation ran on Windows
-x86_64/MSVC only; Linux/macOS compilation and runtime behavior are not
-verified in this pass.
+in their owning adapters. The latest full native validation recorded by the
+release workflow ran on Windows x86_64/MSVC. A native Linux x86-64 build and
+runtime verification are mandatory work, with Ubuntu 24.04 LTS as the initial
+baseline; they are not yet verified. macOS compilation and runtime behavior
+are outside the current support target. See [installation status](INSTALLATION.md)
+and [build validation progress](PROGRESS.md).
 
 ## Tests, dependencies, and performance discipline
 

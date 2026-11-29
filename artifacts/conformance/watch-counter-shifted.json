@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Each shifted increment/decrement writes one step at x + y * s and returns the before/after value documented for its Pre/Post variant.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-11-29",
+    "version_scope": "Pinned official Engine Specs source revision; pages are versionless and historical applicability remains unresolved."
+  },
+  "functions": [
+    {
+      "name": "IncrementPreShifted",
+      "page": "increment-pre-shifted",
+      "blob": "e43ba3819a8d877cd350f8a7aa6e11cf96a7fcfc",
+      "formula": "IncrementPre(id, x + y * s)",
+      "old": 40,
+      "returned": 40,
+      "stored": 41,
+      "native_test": "watch_increment_pre_shifted_returns_before_and_writes_incremented_value",
+      "browser_test": "runtime::watch_set_tests::increment_pre_shifted_returns_before_and_writes_incremented_value"
+    },
+    {
+      "name": "IncrementPostShifted",
+      "page": "increment-post-shifted",
+      "blob": "cf63643a43e85c7cc40ce4c86c13cc8ea38a976f",
+      "formula": "IncrementPost(id, x + y * s)",
+      "old": 40,
+      "returned": 41,
+      "stored": 41,
+      "native_test": "watch_increment_post_shifted_returns_incremented_value",
+      "browser_test": "runtime::watch_set_tests::increment_post_shifted_returns_incremented_value"
+    },
+    {
+      "name": "DecrementPreShifted",
+      "page": "decrement-pre-shifted",
+      "blob": "0325ba658b9f82a276a4e38717b4e2c1e669ef94",
+      "formula": "DecrementPre(id, x + y * s)",
+      "old": 40,
+      "returned": 40,
+      "stored": 39,
+      "native_test": "watch_decrement_pre_shifted_returns_before_and_writes_decremented_value",
+      "browser_test": "runtime::watch_set_tests::decrement_pre_shifted_returns_before_and_writes_decremented_value"
+    },
+    {
+      "name": "DecrementPostShifted",
+      "page": "decrement-post-shifted",
+      "blob": "20fbaa83941795212ea80c42d599d8deb362a8c7",
+      "formula": "DecrementPost(id, x + y * s)",
+      "old": 40,
+      "returned": 39,
+      "stored": 39,
+      "native_test": "watch_decrement_post_shifted_returns_decremented_value",
+      "browser_test": "runtime::watch_set_tests::decrement_post_shifted_returns_decremented_value"
+    }
+  ],
+  "shared_fixture": {
+    "block": 10000,
+    "x": 1,
+    "y": 2,
+    "stride": 3,
+    "resolved_index": 7,
+    "old_value": 40,
+    "neighbor_index": 6,
+    "neighbor_before": 71,
+    "neighbor_after": 71,
+    "assertion": "Each test asserts the official return value, increment/decrement write, and unchanged adjacent sentinel."
+  },
+  "test_group_runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --test m0 shifted_ -- --nocapture",
+      "passed": 14,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core shifted_ -- --nocapture --test-threads=1",
+      "passed": 14,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --target x86_64-unknown-linux-gnu --test m0 shifted_ -- --nocapture",
+      "passed": 14,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core shifted_ -- --nocapture --test-threads=1",
+      "passed": 14,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "unresolved": [
+    "Invalid-address writes and block-specific permissions.",
+    "Fractional/non-finite address conversion and non-finite stored values.",
+    "Argument side-effect order and version applicability.",
+    "Differential comparison against an official client."
+  ],
+  "status": "PARTIAL"
+}

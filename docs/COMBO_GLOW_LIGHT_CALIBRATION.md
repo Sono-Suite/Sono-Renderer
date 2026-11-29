@@ -168,9 +168,12 @@ Columns are actual decoded reference, historical production output, corrected
 production output, and **raw absolute difference ×4**. Frames are not registered
 for these images. Rows identify exact video frame and animation age.
 
-- [Combo 2, consecutive active ages](../artifacts/nle-validation/combo-glow-light-2.png)
-- [Combo 19, held-out two-digit counter](../artifacts/nle-validation/combo-glow-light-19.png)
-- [Combo 112, held-out three-digit counter](../artifacts/nle-validation/combo-glow-light-112.png)
+- `combo-glow-light-2.png` — Combo 2, consecutive active ages.
+- `combo-glow-light-19.png` — Combo 19, held-out two-digit counter.
+- `combo-glow-light-112.png` — Combo 112, held-out three-digit counter.
+
+These image files are not present in the current checkout; their historical
+status is recorded in the [NLE artifact index](../artifacts/nle-validation/README.md).
 
 All eight comparison sheets, original crops, production captures, per-frame
 metrics, and the short encoding check are under `target/combo-calibration/`.

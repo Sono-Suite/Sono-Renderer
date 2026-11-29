@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Audit Mod and Rem from their official function pages and version history; share their semantics across native and browser VMs; verify negative-dividend, variadic-fold, read-modify-write, and floating-point magnitude behavior.",
+  "official_sources": [
+    {
+      "function": "Mod",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/mod.md",
+      "blob": "25a466481c40c2932ae295a1732e0dfba722a8f8",
+      "accessed_at": "2026-11-29",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/mod.md",
+      "version_history": {
+        "version": "0.6.0",
+        "finding": "Release notes say Mod changed to mathematical modulo.",
+        "url": "https://wiki.sonolus.com/release-notes/versions/0.6.0"
+      }
+    },
+    {
+      "function": "Rem",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/rem.md",
+      "blob": "dcd82bbf2a4f77433580281de4df2097999d4716",
+      "accessed_at": "2026-11-29",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/rem.md",
+      "version_history": {
+        "version": "0.7.0",
+        "finding": "Release notes say Rem was added to engines.",
+        "url": "https://wiki.sonolus.com/release-notes/versions/0.7.0"
+      }
+    },
+    {
+      "function": "SetMod",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/set-mod.md",
+      "blob": "3cb182cb0e5be3be09480a29bf3a74b13c8cc118",
+      "accessed_at": "2026-11-29",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/set-mod.md"
+    },
+    {
+      "function": "SetRem",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/set-rem.md",
+      "blob": "7a3821cc6f7fa30fe263c107468b4eb16d95aabe",
+      "accessed_at": "2026-11-29",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/set-rem.md"
+    }
+  ],
+  "implementation": {
+    "shared_module": "src/watch_numeric.rs",
+    "native_vm": "src/runtime.rs",
+    "browser_vm": "web/crates/renderer-core/src/upstream/runtime.rs",
+    "mod": "mathematical_modulus uses f64::rem_euclid(abs(divisor)); a zero divisor returns the existing VM error.",
+    "rem": "remainder uses f64 remainder and folds arguments from first to last.",
+    "set_variants": [
+      "SetMod",
+      "SetModPointed",
+      "SetModShifted",
+      "SetRem",
+      "SetRemPointed",
+      "SetRemShifted"
+    ]
+  },
+  "verification_cases": [
+    {
+      "case": "negative dividend with positive divisor",
+      "expressions": {
+        "Mod(-7, 3)": 2,
+        "Rem(-7, 3)": -1
+      },
+      "justification": "Mathematical modulo with a positive divisor returns the nonnegative residue; truncation-based remainder is -7 - 3 * trunc(-7 / 3) = -1."
+    },
+    {
+      "case": "left-to-right variadic fold",
+      "expressions": {
+        "Mod(-7, 3, 2)": 0,
+        "Rem(-7, 3, 2)": -1
+      },
+      "justification": "The official pages define each result as folding values from first to last."
+    },
+    {
+      "case": "small dividend and very large divisor",
+      "expression": "Mod(1, 1e308)",
+      "expected": 1,
+      "justification": "For 0 < dividend < positive divisor, the remainder is the dividend; adding the divisor first loses the small dividend to floating-point rounding."
+    },
+    {
+      "case": "Set read-modify-write",
+      "initial_value": -7,
+      "operand": 3,
+      "results": {
+        "SetMod": 2,
+        "SetRem": -1
+      },
+      "assertions": [
+        "returned result",
+        "committed memory value",
+        "subsequent Get value"
+      ]
+    },
+    {
+      "case": "pointed and shifted Set variants",
+      "initial_value": -7,
+      "operand": 3,
+      "results": {
+        "SetModPointed": 2,
+        "SetRemPointed": -1,
+        "SetModShifted": 2,
+        "SetRemShifted": -1
+      },
+      "assertions": [
+        "selected target value",
+        "return value",
+        "adjacent sentinel preservation"
+      ]
+    }
+  ],
+  "test_names": {
+    "native_integration": [
+      "tests/m0.rs::watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_precision",
+      "tests/m0.rs::watch_set_mod_pointed_uses_mathematical_modulo_for_negative_dividend",
+      "tests/m0.rs::watch_set_rem_pointed_uses_remainder_for_negative_dividend",
+      "tests/m0.rs::watch_set_mod_shifted_uses_mathematical_modulo_for_negative_dividend",
+      "tests/m0.rs::watch_set_rem_shifted_uses_remainder_for_negative_dividend"
+    ],
+    "browser_unit": [
+      "runtime::watch_set_tests::mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_precision",
+      "runtime::watch_set_tests::set_mod_pointed_uses_mathematical_modulo_for_negative_dividend",
+      "runtime::watch_set_tests::set_rem_pointed_uses_remainder_for_negative_dividend",
+      "runtime::watch_set_tests::set_mod_shifted_uses_mathematical_modulo_for_negative_dividend",
+      "runtime::watch_set_tests::set_rem_shifted_uses_remainder_for_negative_dividend"
+    ],
+    "shared_unit": "watch_numeric::tests"
+  },
+  "test_group_runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM shared numeric module",
+      "command": "cargo test --locked --lib watch_numeric::tests -- --nocapture",
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop Watch VM",
+      "command": "cargo test --locked --test m0 negative_dividend -- --nocapture",
+      "selected": 5,
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core shared numeric module",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_numeric::tests -- --nocapture --test-threads=1",
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core Watch VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_set_tests -- --nocapture --test-threads=1",
+      "selected": 30,
+      "passed": 30,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM shared numeric module",
+      "command": "cargo test --quiet --locked --target x86_64-unknown-linux-gnu --lib watch_numeric::tests -- --nocapture",
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop Watch VM",
+      "command": "cargo test --quiet --locked --target x86_64-unknown-linux-gnu --test m0 negative_dividend -- --nocapture",
+      "selected": 5,
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core shared numeric module",
+      "command": "cargo test --quiet --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core watch_numeric::tests -- --nocapture --test-threads=1",
+      "selected": 3,
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core Watch VM",
+      "command": "cargo test --quiet --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core watch_set_tests -- --nocapture --test-threads=1",
+      "selected": 30,
+      "passed": 30,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The live function pages do not specify negative-divisor conventions; the implementation preserves its established nonnegative residue convention for Mod.",
+    "Zero-divisor behavior for Mod and Rem has not been compared with an official Sonolus client.",
+    "NaN, infinities, signed zero, and broader floating-point precision cases remain incomplete.",
+    "The live function pages are versionless. The 0.6.0 and 0.7.0 release notes identify a semantic change and function introduction, but historical behavior for every supported engine version is not verified.",
+    "No differential official-client comparison has been completed."
+  ],
+  "status": "PARTIAL"
+}
