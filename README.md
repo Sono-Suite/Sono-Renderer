@@ -4,15 +4,11 @@ Sono-Renderer renders Sonolus **Watch** mode from engine, LevelData, and
 resource packages. It does not implement the Sonolus client's interactive Play
 or Preview modes.
 
-<<<<<<< HEAD
-## Features
-=======
 Web Ver: https://sono.nexint.ca/renderer
 
 Files: https://files.nexint.ca/share/mei2S15D
 
 This is a basic Sonolus renderer, with compatibility suited for Next Sekai, Next Rush, and Horizon charts.
->>>>>>> 10ec1e1604e23a669d9b5d0cf11993d219416df9
 
 - Windows desktop rendering with CPU or WGPU, audio, particles, video
   backgrounds, brightness controls, and MP4 export.
@@ -92,8 +88,5 @@ Being mentioned here does not necessarily mean that they have endorsed this proj
 Credit is given to acknowledge the people who made related works that contribute to its testing.
 
 All developers whose code was provided to AI as a development reference were made explicitly aware and gave permission for my use case of their code. Again, this permission does not imply endorsement of Sono-Renderer.
-<<<<<<< HEAD
-=======
 
 This program was built and tested against Sonolus v1.1.4. There is limited support for Sonolus v1.1.5, as it's not yet out.
->>>>>>> 10ec1e1604e23a669d9b5d0cf11993d219416df9
