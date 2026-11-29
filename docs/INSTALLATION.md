@@ -116,9 +116,12 @@ Older Windows versions have not been tested for media export.
 
 yt-dlp is optional and is not included in the installer or portable ZIP. On
 the first explicit URL inspection, Sono-Renderer downloads the pinned official
-Windows executable into the same per-user/portable `UserData` root used by the
-application, validates its release SHA-256 and version, and reuses that
-versioned copy. This requires the network and Windows system `curl.exe`.
+platform executable into the renderer's per-user data root, validates its
+release SHA-256 and version, and reuses that versioned copy. Windows uses the
+official `yt-dlp.exe`; Linux x86-64 uses the official `yt-dlp_linux` asset and
+requires system `curl` on `PATH`. Both providers use the same pinned release
+version. A network connection is required only for the first explicit URL
+inspection when the managed binary is absent.
 Renderer updates control the pinned yt-dlp version; no tool self-update runs
 during a render. MP3/video acquisition also resolves the existing FFmpeg pair.
 Local file selection, project opening, and rendering do not require yt-dlp or

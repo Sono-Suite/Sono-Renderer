@@ -11,8 +11,9 @@ acquisition queue.
 1. In **Quick Render**, open **Project / inputs** and expand **Acquire media
    from URL**.
 2. Paste one HTTP(S) URL and choose **Inspect URL**. The first inspection
-   installs the pinned yt-dlp Windows executable into per-user application
-   data after checking its release SHA-256 and version.
+   installs the pinned official yt-dlp executable for the current platform
+   into per-user application data after checking its release SHA-256 and
+   version. Linux x86-64 uses the upstream `yt-dlp_linux` asset.
 3. Review the available title/uploader/duration information and choose
    **Download and assign**. The application chooses an opaque generated file
    name, validates the result with the same FFprobe pair used by export, then
@@ -50,17 +51,19 @@ format, and content SHA-256. It does not include the source URL.
 - Only one HTTP(S) URL is accepted. Embedded URL credentials, playlists,
   upcoming streams, and live streams are refused. `--no-playlist` is passed
   even after metadata inspection.
-- The managed executable is pinned to the upstream `2026.08.19` Windows
-  release and its SHA-256. It is installed only after an explicit URL
+- The managed executable is pinned to the upstream `2026.08.19` release and
+  the platform-specific SHA-256. Windows uses `yt-dlp.exe`; Linux x86-64 uses
+  `yt-dlp_linux`. It is installed only after an explicit URL
   inspection/download action; it is not silently updated during rendering.
   A later renderer release may pin a newer version while retaining the prior
   versioned file. `media tool-info` does not install or update anything.
 - The application does not bundle or redistribute yt-dlp. It downloads the
-  official Windows executable on request into app data. The official project
+  official platform executable on request into app data. The official project
   notes that its PyInstaller binaries include GPLv3+ components and publishes
   release checksums and signatures; review its current terms and notices before
   changing the deployment strategy:
   [yt-dlp releases](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.08.19),
+  [yt-dlp release-file descriptions](https://github.com/yt-dlp/yt-dlp#release-files),
   [yt-dlp README and license notes](https://github.com/yt-dlp/yt-dlp#license).
 - Extractor configuration files and plugin directories are disabled. Sono-
   Renderer does not pass browser cookies, credentials, or authentication
@@ -78,10 +81,12 @@ format, and content SHA-256. It does not include the source URL.
   process output, cancellable yt-dlp/FFmpeg child processing, FFprobe stream
   validation, a generated filename, and no-overwrite atomic publication.
   Partial staging files are removed on normal failure/cancellation.
-- The Windows release provisions yt-dlp using the Windows system `curl.exe`
-  over HTTPS. Other platforms are not supported by the managed acquisition
-  provider in this release. An unavailable network or system curl prevents new
-  URL acquisition but does not affect local media import or rendering.
+- Windows provisions yt-dlp using the Windows system `curl.exe`; Linux
+  x86-64 uses system `curl` on `PATH`. Both download only over HTTPS and verify
+  the exact platform asset hash and version before execution. Other operating
+  systems and Linux architectures are not supported by the managed provider.
+  An unavailable network or system curl prevents new URL acquisition but does
+  not affect local media import or rendering.
 
 ## Current renderer boundaries
 
