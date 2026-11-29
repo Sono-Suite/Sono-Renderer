@@ -11,9 +11,14 @@ send those files to an API or require server-side application logic.
 Use Node.js 22.17 or later. From this directory:
 
 ```sh
-npm install
+npm ci
+npm run renderer:wasm
 npm run dev
 ```
+
+The WASM step requires the Rust target and matching `wasm-bindgen` CLI version
+described below. If generated renderer WASM is already present, it can be
+skipped.
 
 Open the `/renderer` route served by Vite. The rest of the supplied website
 remains intact; this local-rendering guarantee applies to the renderer route.
@@ -23,6 +28,10 @@ selection uses WebGPU when a device works and reports CPU fallback otherwise.
 The optional presentation ZIP supplies `presentation-pack.json`, PNG files and
 optionally `ui-profile.json` plus its gameplay event track. Desktop HUD layouts,
 score animation and `pack://` references are supported for these local assets.
+The renderer route also provides seeking, frame stepping, playback-speed,
+output-size and frame-rate controls, EngineConfiguration options, BGM/Watch-SFX
+gain controls, and local presentation-profile selection. Verified coverage and
+unsupported features are listed in the [browser compatibility matrix](docs/compatibility-status.md).
 
 Offline MP4/WebM export runs in a dedicated worker with an explicit range or
 conservative entire-chart discovery, resolution, FPS and encoding settings.
@@ -56,15 +65,23 @@ npm run preview
 
 ## Validate
 
-From this directory, use a project-local target directory for Rust commands:
+From this directory, use a project-local target directory for Rust commands.
+In PowerShell:
 
 ```sh
 $env:CARGO_TARGET_DIR = (Join-Path (Get-Location).Path 'target')
 cargo check --offline -j 2 --workspace
 ```
 
+On Linux or macOS, use the corresponding shell syntax:
+
+```sh
+CARGO_TARGET_DIR="$(pwd)/target" cargo check --offline -j 2 --workspace
+```
+
 See [`docs/renderer-architecture.md`](docs/renderer-architecture.md) for the
-module map and browser boundary. [`docs/compatibility-status.md`](docs/compatibility-status.md)
+module map and browser boundary. [`RENDERER.md`](RENDERER.md) is a short guide
+to the authoritative browser documentation. [`docs/compatibility-status.md`](docs/compatibility-status.md)
 records verified behavior, remaining limitations, and all current stubs and
 unsupported layers. Upstream provenance and update instructions are
 in [`crates/renderer-core/UPSTREAM.md`](crates/renderer-core/UPSTREAM.md).

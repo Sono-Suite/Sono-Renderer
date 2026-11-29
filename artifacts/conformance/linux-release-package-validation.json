@@ -1,0 +1,67 @@
+{
+  "evidence_type": "native_linux_release_package_validation",
+  "recorded_on": "2026-11-29",
+  "specification": "SONOLUS_CONFORMANCE_GOAL.md §9 and §10",
+  "environment": {
+    "distribution": "Ubuntu 24.04.5 LTS",
+    "architecture": "x86_64",
+    "execution": "WSL2",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2"
+  },
+  "build": {
+    "command": "bash scripts/build-linux.sh target/linux-release-dependencies-validation-20261129",
+    "status": "passed",
+    "release_executable_built": true,
+    "warnings": "Build completed with compiler unused-import, unused-variable, and dead-code warnings; no warning was promoted to an error."
+  },
+  "dependency_documentation": {
+    "file": "docs/LINUX_DEPENDENCIES.txt",
+    "build_packages": ["build-essential", "pkg-config", "python3", "git", "ffmpeg", "libasound2-dev", "libudev-dev", "libx11-dev", "libxkbcommon-dev", "libxkbcommon-x11-dev", "libwayland-dev", "libxrandr-dev", "libxi-dev", "libxcursor-dev", "libxinerama-dev", "libegl1-mesa-dev", "libgl1-mesa-dev", "libvulkan-dev"],
+    "runtime_packages_confirmed_by_dpkg_query": ["ffmpeg", "git", "libasound2t64", "libudev1", "libvulkan1", "libegl1", "libgl1", "libx11-6", "libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libxrandr2", "libxi6", "libxcursor1", "libxinerama1", "mesa-vulkan-drivers"],
+    "ffmpeg_and_ffprobe_paths": ["/usr/bin/ffmpeg", "/usr/bin/ffprobe"]
+  },
+  "archive": {
+    "path": "target/linux-release-dependencies-validation-20261129/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+    "size_bytes": 16206119,
+    "sha256": "018a0114ddcc71ee2d9c45889a0d1eb598dedb4371ca1bb60488f778e4a5bdf0",
+    "checksum_sidecar_verified": true,
+    "second_build_byte_for_byte_identical": true
+  },
+  "executable": {
+    "archive_path": "sono-renderer-0.1.0-linux-x86_64/renderer",
+    "size_bytes": 49450480,
+    "sha256": "9e092f1655a2202920dd8ae9d8934a1fa22ce777a58857725c7ae687d4784a2e",
+    "version_command": "renderer --version",
+    "version_output": "Sono-Renderer 0.1.0",
+    "help_command_succeeded": true,
+    "ffmpeg_info_command_succeeded": true,
+    "ldd_missing_libraries": []
+  },
+  "archive_documentation": {
+    "readme": "README-LINUX.txt",
+    "dependency_guide": "LINUX_DEPENDENCIES.txt",
+    "third_party_notices": "THIRD_PARTY_NOTICES.md",
+    "markdown_files": 1,
+    "local_markdown_links_checked": 0,
+    "unresolved_local_markdown_links": 0,
+    "runtime_data_markdown_removed_from_archive_copy": 4,
+    "runtime_data_markdown_preserved_in_source_tree": true
+  },
+  "repository_documentation": {
+    "markdown_files_checked": 136,
+    "local_markdown_links_checked": 569,
+    "unresolved_local_markdown_links": 0
+  },
+  "acceptance_scope": {
+    "verified": [
+      "Native Linux x86-64 release executable is built in Ubuntu 24.04.5 LTS under WSL2.",
+      "The current release archive is checksummed, extracts, and is byte-for-byte reproducible across two builds.",
+      "The extracted executable launches, reports its version, prints CLI help, resolves the system FFmpeg pair, and has no missing ELF shared libraries.",
+      "The release archive contains its Linux run guide, build/runtime dependency guide, license, notices, and runtime data without broken packaged Markdown links."
+    ],
+    "outstanding": [
+      "Linux GUI, GPU/display rendering, physical audio output, MV, image/video export, and parity against Windows remain unverified.",
+      "Windows and Linux GitHub Actions jobs have not run from this working tree."
+    ]
+  }
+}

@@ -125,7 +125,8 @@ in source but are omitted from default navigation and action registration. See
 ## CLI
 
 The GUI and CLI use the same renderer configuration and engine/runtime. A
-direct command can render without creating a project or opening the GUI:
+direct command can render without creating a project or opening the GUI. On
+Windows, use PowerShell:
 
 ```powershell
 $renderer = Join-Path $env:LOCALAPPDATA 'Programs\Sono-Renderer\Sono-Renderer.exe'
@@ -136,3 +137,26 @@ $renderer = Join-Path $env:LOCALAPPDATA 'Programs\Sono-Renderer\Sono-Renderer.ex
 For a portable copy, set `$renderer` to the path of `Sono-Renderer.exe` in its
 extracted folder. Command-line rendering does not require desktop onboarding
 or a project file.
+
+On Linux, run the same command from the extracted release archive:
+
+```sh
+./renderer render-video engine.zip resources.scp level.json.gz music-file.ogg output.mp4 \
+  --start-time 0 --duration 10 --fps 60 --width 1920 --height 1080
+./renderer render-video --help
+```
+
+For a source build, use `target/x86_64-unknown-linux-gnu/release/renderer` in
+place of `./renderer`.
+
+The Linux media path requires matching `ffmpeg` and `ffprobe` executables on
+`PATH`; [Building](BUILDING.md) documents the Ubuntu 24.04 dependencies.
+
+## Browser renderer
+
+The browser renderer runs locally from the supplied website, with the Watch VM
+compiled to WebAssembly and CPU/WebGPU frame rendering. Open the `/renderer`
+route from the local website, select local chart inputs, and use its preview
+and export controls. See [Sono-Renderer Web](../web/README.md) for the setup,
+usage, export modes, and browser limitations. Browser export and audio-video
+capabilities depend on the browser's supported APIs.

@@ -76,4 +76,7 @@ cargo test --locked --lib composition::tests::real_ffmpeg_standalone_video_audio
 cargo test --locked --lib timeline_playback::tests::video_pipe_keeps_animation_and_text_filter_files_alive_until_decode_finishes -- --ignored --nocapture
 ```
 
-The real fixture writes [landscape PNG](../../../artifacts/nle-validation/standalone-landscape-1920x1080.png) and [vertical PNG](../../../artifacts/nle-validation/standalone-vertical-1080x1920.png). The fixture description, frame time, reproduction command, and SHA-256 hashes are in [the artifact README](../../../artifacts/nle-validation/README.md).
+The real fixture wrote `standalone-landscape-1920x1080.png` and
+`standalone-vertical-1080x1920.png`. Those images are not present in the
+current checkout. The fixture description, frame time, reproduction command,
+and recorded SHA-256 hashes are in [the artifact README](../../../artifacts/nle-validation/README.md).

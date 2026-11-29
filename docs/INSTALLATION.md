@@ -7,15 +7,24 @@
   extraction, installation, same-version reinstall, and uninstall. A clean
   machine GUI acceptance run is still required before calling a release fully
   production-validated.
-- **Linux:** source contains Linux UI and graphics paths, but this release
-  workflow does not build or test Linux packages. Treat Linux as unverified.
+- **Linux x86_64:** native support is a mandatory project acceptance target.
+  Ubuntu 24.04 LTS is the initial validation baseline. A native build and
+  package have been produced in Ubuntu 24.04.5 LTS under WSL2. Linux CI is
+  configured, but has not run from this working tree, and desktop feature and
+  Windows/Linux parity checks remain incomplete. Linux is not yet a supported
+  release target.
 - **macOS:** no build or package is produced; macOS is unsupported by this
   release workflow.
-- **Architecture:** Windows x86_64 only. Windows ARM64 is not packaged.
+- **Current release architecture:** Windows x86_64. Windows ARM64 is not
+  packaged. The required Linux x86_64 release is still in progress.
 
 No public release artifact has been approved from this checkout yet. The
 workflow creates a draft release for review; use the download steps below
 after maintainers publish an approved release.
+
+Source build instructions for Windows, Linux, and the browser workspace are in
+[Building Sono-Renderer](BUILDING.md). Linux build execution is verified under
+WSL2; platform parity and CI validation remain pending.
 
 ## Download and install
 
@@ -28,7 +37,7 @@ after maintainers publish an approved release.
    level, resource package, optional music, and an MP4 output, then check the
    inputs and queue the render. A project or profile is optional.
 
-The release archive includes the executable, the supplied `assets`, UI and
+The Windows release archive includes the executable, the supplied `assets`, UI and
 watermark profiles, the project license, third-party notices, and short user
 guides. It does not include source fixtures, test suites, caches, projects,
 compiler toolchains, or FFmpeg binaries.
@@ -45,6 +54,30 @@ remain at their referenced paths and are not copied into the archive.
 
 The portable package is not an installer and does not create shortcuts or
 Windows application registration.
+
+## Linux validation archive
+
+There is no approved public Linux release artifact yet. For a maintainer-built
+Ubuntu 24.04 x86-64 archive, install the system dependencies listed in
+[Linux dependencies](LINUX_DEPENDENCIES.txt), extract the versioned `.tar.gz`,
+and launch the included executable:
+
+```sh
+tar -xzf sono-renderer-<version>-linux-x86_64.tar.gz
+cd sono-renderer-<version>-linux-x86_64
+./renderer --help
+./renderer gui
+```
+
+The archive carries `README-LINUX.txt` and `LINUX_DEPENDENCIES.txt`. Detailed
+user and developer guides remain in the source repository under `docs/`.
+
+Linux uses the XDG locations for application data, configuration, state, and
+cache. `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and
+`XDG_CACHE_HOME` override their respective defaults; otherwise the application
+uses the standard per-user directories. This archive is not a system
+installer. Linux GUI, GPU, audio-device, MV, and export parity remain under
+validation; see [Current limitations](KNOWN_LIMITATIONS.md).
 
 ## FFmpeg and offline use
 
@@ -64,7 +97,11 @@ the app reports the required version, upstream URL, and technical cause.
 `Sono-Renderer.exe ffmpeg-info` inspects an already-present pair without
 triggering a download.
 
-The resolver does not search `PATH` and does not select arbitrary executables.
+The Windows resolver does not search `PATH` and does not select arbitrary
+executables. Linux resolves `ffmpeg` and `ffprobe` from `PATH` only when both
+programs report the same version; install them with the system package manager
+as described in [Building](BUILDING.md). The Ubuntu 24.04 baseline uses its
+distribution FFmpeg package, not the Windows-pinned Gyan build.
 The Gyan page describes its Windows builds as static GPLv3 builds. The app does
 not bundle or repackage that third-party binary; its exact package and license
 are controlled by the upstream distribution. Review the upstream build page
@@ -143,7 +180,7 @@ for help. Inspect the bundle's contents before sharing it.
 ## CLI
 
 The installer and portable archive contain the same executable used for the
-GUI. In PowerShell, run:
+GUI. On Windows, in PowerShell, run:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Sono-Renderer\Sono-Renderer.exe" --version
@@ -153,6 +190,11 @@ GUI. In PowerShell, run:
 For a portable installation, run `Sono-Renderer.exe --help` from its extracted
 folder. The renderer accepts paths with spaces and Unicode. There is no
 `.sonoproject` file association yet; open projects from the GUI.
+
+On Linux, run `./renderer --help` from the extracted archive directory, or
+`./renderer gui` to open the desktop interface. For source builds, use the
+binary under `target/x86_64-unknown-linux-gnu/release/renderer` as shown in
+[Building](BUILDING.md).
 
 ## Third-party licenses and signing
 

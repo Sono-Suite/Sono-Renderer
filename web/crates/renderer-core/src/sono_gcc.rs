@@ -117,3 +117,12 @@ where
 {
     bail!("Sono-GCC native compilation is unsupported in renderer-core")
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn browser_core_does_not_claim_native_sono_gcc_support() {
+        let error = super::precompile_with_progress(&[], || {}).unwrap_err();
+        assert!(error.to_string().contains("unsupported in renderer-core"));
+    }
+}
