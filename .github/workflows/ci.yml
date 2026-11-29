@@ -46,3 +46,59 @@ jobs:
           name: sono-renderer-linux-x86_64
           path: target/distribution/sono-renderer-*-linux-x86_64.tar.gz*
           if-no-files-found: error
+
+  browser-renderer-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web -> web/target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install matching wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate and validate renderer WASM artifact set
+        run: npm run renderer:wasm
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-wasm
+          path: web/static/renderer-wasm/
+          if-no-files-found: error
+
+  browser-renderer-production:
+    needs: browser-renderer-wasm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-wasm
+          path: web/static/renderer-wasm/
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: web
+      - name: Build production frontend from precompiled renderer WASM
+        run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-web-${{ matrix.os }}
+          path: web/build/
+          if-no-files-found: error
