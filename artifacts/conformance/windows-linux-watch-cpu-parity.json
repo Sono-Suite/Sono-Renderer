@@ -1,6 +1,6 @@
 ﻿{
     "schema_version":  1,
-    "generated_utc":  "2026-11-29T19:25:54.8113718Z",
+    "generated_utc":  "2026-11-29T19:53:00.3557375Z",
     "result":  "PASS for the scoped fixture and CPU/Watch comparison",
     "environment":  {
                         "linux_distribution":  "Ubuntu 24.04.5 LTS",
@@ -11,9 +11,9 @@
                     },
     "executables":  {
                         "windows_path":  "target/release/renderer.exe",
-                        "windows_sha256":  "9BEFC4755CB2DA68EDC118650030DA40C98431C2BCFF1254D950490625261E14",
+                        "windows_sha256":  "1B251F927DA6EB0619139356E572D4431889393B81A956B36ABCCE03A4D2D98C",
                         "linux_path":  "target/x86_64-unknown-linux-gnu/release/renderer",
-                        "linux_sha256":  "9E092F1655A2202920DD8AE9D8934A1FA22CE777A58857725C7AE687D4784A2E"
+                        "linux_sha256":  "B43972BCAAC0D0C69FA104F1D3241F345BE7CEC7E1C9480475B9475E13C04EF1"
                     },
     "fixture":  {
                     "engine_path":  "TestingSuite/Next RUSH Official (2).zip",

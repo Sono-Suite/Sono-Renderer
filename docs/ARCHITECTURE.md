@@ -62,8 +62,14 @@ The platform adapters retain a few deliberate differences:
   the Watch VM path, preserving the same runtime semantics without that
   optional native optimization.
 - Managed `whisper.cpp` provisioning and transcription setup are currently
-  implemented for Windows releases. The native Linux feature-parity scope
-  does not yet include this optional presentation-editor workflow.
+  implemented for Windows releases only. Linux subtitle/caption workflow
+  parity remains an identified desktop gap; model provisioning and local
+  inference have not been validated there.
+- URL media acquisition uses the pinned official yt-dlp release on Windows
+  and Linux x86-64. Linux resolves system `curl` from `PATH`, sets the downloaded
+  standalone binary's executable bits, verifies the platform hash/version, and
+  isolates child processes so cancellation can stop yt-dlp post-processing.
+  Live network acquisition has not yet been validated on Linux.
 - The browser workspace vendors and adapts the renderer core rather than
   compiling the same crate as desktop. Mirrored code is not evidence of one
   shared source of truth; this remains open architectural work.

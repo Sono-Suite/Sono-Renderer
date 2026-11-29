@@ -107,9 +107,10 @@ implementation, not a standard desktop workflow.
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean
   installation.
-- No clean-machine GUI, installed GUI, microphone, Whisper-model, yt-dlp
-  acquisition, notification delivery, or full flagship workflow certification
-  was available in this environment.
+- No clean-machine GUI, installed GUI, microphone, Whisper-model, live yt-dlp
+  URL acquisition, notification delivery, or full flagship workflow
+  certification was available in this environment. Windows and Linux yt-dlp
+  provider checks are unit-level only; no external URL was requested here.
 - Composition recovery checkpoints are atomic and the application now prompts
   before closing with unsaved Presentation Studio edits. An abrupt crash or
   power loss can still lose edits made since the most recent checkpoint.

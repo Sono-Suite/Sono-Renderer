@@ -67,7 +67,9 @@ fixture at seven timeline positions. The test used Ubuntu 24.04.5 LTS under
 WSL2 and is scoped to this engine, level, resource set, and CPU path. A focused
 Linux WGPU source-over regression also passes on the llvmpipe software adapter
 within one RGB channel unit; physical GPU/display, audio, MV, UI, and export
-parity remain unverified. See [the current progress record](PROGRESS.md),
+parity remain unverified. The managed URL-acquisition provider now selects and
+verifies the official Linux x86-64 yt-dlp asset, but no live network download
+was run. See [the current progress record](PROGRESS.md),
 [machine-readable Linux package evidence](../artifacts/conformance/linux-release-package-validation.json),
 [Windows/Linux Watch and CPU frame evidence](../artifacts/conformance/windows-linux-watch-cpu-parity.json),
 and [Linux WGPU backend evidence](../artifacts/conformance/linux-wgpu-backend-validation.json).

@@ -40,6 +40,14 @@ Sono-Renderer.exe media download 'https://example.test/item' --mode audio-mp3 --
 Sono-Renderer.exe media download 'https://example.test/item' --mode video-audio --project chart.sonoproject --json
 ```
 
+On Linux x86-64, use the packaged `renderer` executable:
+
+```sh
+./renderer media tool-info
+./renderer media inspect-url 'https://example.test/item' --json
+./renderer media download 'https://example.test/item' --mode audio
+```
+
 Without `--output-dir`, CLI downloads go to `media/` beside `--project`, or to
 the renderer's per-user media directory when no project is supplied. Project
 assignment updates the existing `music` and/or `mv` references with an atomic

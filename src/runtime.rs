@@ -6,7 +6,9 @@
 use crate::watch_memory_address::{
     index_of, integer, pointed_values, shifted_index, watch_memory_index,
 };
-use crate::watch_numeric::{ceil, floor, mathematical_modulus, remainder, round, trunc};
+use crate::watch_numeric::{
+    add_values, ceil, floor, mathematical_modulus, multiply_values, remainder, round, trunc,
+};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -4717,14 +4719,20 @@ impl<'a> WatchVm<'a> {
                 }
                 Ok(0.0)
             }
-            "Add" | "Multiply" | "Min" | "Max" | "Mod" | "Rem" => {
+            "Add" | "Multiply" => {
+                let args = self.all_args(index)?;
+                match name {
+                    "Add" => add_values(&args),
+                    "Multiply" => multiply_values(&args),
+                    _ => unreachable!(),
+                }
+            }
+            "Min" | "Max" | "Mod" | "Rem" => {
                 let args = self.all_args(index)?;
                 let first = *args
                     .first()
                     .context("variadic function requires an argument")?;
                 Ok(match name {
-                    "Add" => args.iter().sum(),
-                    "Multiply" => args.iter().product(),
                     "Min" => args.iter().copied().fold(first, f64::min),
                     "Max" => args.iter().copied().fold(first, f64::max),
                     "Mod" => args
@@ -5648,5 +5656,47 @@ mod watch_rounding_function_tests {
             let mut vm = WatchVm::new(&nodes);
             assert_eq!(vm.execute(1).unwrap(), expected, "{name}({input})");
         }
+    }
+}
+
+#[cfg(test)]
+mod watch_variadic_arithmetic_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn add_preserves_single_negative_zero() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -0.0},
+            {"func": "Add", "args": [0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(1).unwrap().to_bits(), (-0.0_f64).to_bits());
+    }
+
+    #[test]
+    fn add_and_multiply_fold_arguments_from_first_to_last() {
+        let add_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0e16},
+            {"value": -1.0e16},
+            {"value": 1.0},
+            {"func": "Add", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut add_vm = WatchVm::new(&add_nodes);
+        assert_eq!(add_vm.execute(3).unwrap(), 1.0);
+
+        let multiply_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0e308},
+            {"value": 1.0e308},
+            {"value": 0.0},
+            {"func": "Multiply", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut multiply_vm = WatchVm::new(&multiply_nodes);
+        assert!(multiply_vm.execute(3).unwrap().is_nan());
     }
 }
