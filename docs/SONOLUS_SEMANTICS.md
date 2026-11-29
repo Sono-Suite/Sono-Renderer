@@ -22,6 +22,8 @@ Official sources:
 - [Engine Watch Data Archetype](https://wiki.sonolus.com/engine-specs/resources/engine-watch-data-archetype)
 - [Watch blocks](https://wiki.sonolus.com/engine-specs/watch-blocks/overview)
 - [Watch `Get`](https://wiki.sonolus.com/engine-specs/functions/get)
+- [Watch `Add`](https://wiki.sonolus.com/engine-specs/functions/add)
+- [Watch `Multiply`](https://wiki.sonolus.com/engine-specs/functions/multiply)
 - [Watch `GetPointed`](https://wiki.sonolus.com/engine-specs/functions/get-pointed)
 - [Watch `GetShifted`](https://wiki.sonolus.com/engine-specs/functions/get-shifted)
 - [Watch `Set`](https://wiki.sonolus.com/engine-specs/functions/set)
@@ -132,6 +134,17 @@ requires both paths to return NaN for NaN results and keeps exact-bit checks for
 all other results, including signed zero. `src/sono_gcc.rs` records this
 boundary; other numerical operations and official-client behavior remain open
 in the [conformance matrix](CONFORMANCE.md).
+
+The live, versionless [Add](https://wiki.sonolus.com/engine-specs/functions/add)
+and [Multiply](https://wiki.sonolus.com/engine-specs/functions/multiply)
+pages were checked on 2026-11-29. Their Return sections specify that variadic
+values are combined from first to last. Native and browser dispatch now call
+shared folds in `src/watch_numeric.rs`; focused tests cover singleton negative
+zero for Add and order-sensitive IEEE-754 sequences for both operations. This
+does not establish historical Watch applicability or official-client parity,
+so both rows remain `PARTIAL` in the [conformance matrix](CONFORMANCE.md).
+Test commands and platform results are recorded in
+[`watch-variadic-arithmetic.json`](../artifacts/conformance/watch-variadic-arithmetic.json).
 
 The official [`Mod` page](https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/mod.md)
 defines a left-to-right modulus fold but does not give its numeric formula; the

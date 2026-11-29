@@ -37,6 +37,18 @@ when a vendor-specific driver is not used. The FFmpeg package provides
 `ffprobe`. Both `ffmpeg` and `ffprobe` must be on PATH and report matching
 versions.
 
+Optional URL media acquisition
+------------------------------
+URL acquisition is user-triggered and downloads the pinned official yt-dlp
+Linux x86-64 executable into per-user application data. Install `curl` and have
+network access for its first explicit URL inspection:
+
+  sudo apt-get install --yes curl
+
+The application checks the release SHA-256 and version before running the
+downloaded executable. Local media import and rendering do not require curl or
+network access.
+
 No public Linux release has been approved from this checkout. The current
 maintainer build is a validation artifact; GPU, display, and physical audio
 behavior still require validation on a native Linux desktop.
