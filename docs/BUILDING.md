@@ -56,22 +56,37 @@ verify the desktop features listed in [Installation](INSTALLATION.md) and
 
 ## Browser renderer
 
-The browser renderer is under `web/`; Node.js 22.17+ and Rust with the
-`wasm32-unknown-unknown` target are required. As pinned by the current
-`web/Cargo.lock`, install `wasm-bindgen-cli` 0.2.129 and then, from `web/`:
+The browser renderer is under `web/`. A standard production frontend build
+needs Node.js 22.17+ and the matching precompiled WASM artifact set under
+`web/static/renderer-wasm/`; it does not need Rust. From `web/`, run:
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.129 --locked
 npm ci
-npm run renderer:wasm
 npm run check
 npm test
 npm run build
 ```
 
-`renderer:wasm` builds the Rust renderer and writes generated glue/WASM under
-`web/static/renderer-wasm/`. `npm run build` prepares the optional FFmpeg/WASM
-compatibility assets and builds the static site. Browser-renderer tests and
-coverage are described in [Testing](TESTING.md) and
+`npm run build` validates the generated JavaScript methods and binary exports
+against the worker interface, checks the artifact manifest against current Rust
+sources and artifact hashes, builds the frontend, then validates the copied
+production artifacts under `web/build/renderer-wasm/`. It fails if the
+precompiled artifact set is missing, incomplete, mismatched, or stale. CI
+generates the `sono-renderer-wasm` artifact and uses it for both Windows and
+Linux frontend builds. Node-only deployments can download that CI artifact and
+place its complete contents in `web/static/renderer-wasm/`.
+
+To regenerate locally, install Rust with the `wasm32-unknown-unknown` target
+and the `wasm-bindgen-cli` version pinned by `web/Cargo.lock` (currently
+0.2.129), then run `npm run build:full` from `web/`. Set
+`RENDERER_WASM_TARGET_DIR` to a new directory for an isolated clean Cargo
+build. Do not deploy the `web/static/` source directory or a frontend bundle
+without the complete matching artifact set.
+
+The checked production deployment directory is the complete `web/build/`
+directory. The Node server and Docker image both serve that directory; stable
+`/renderer-wasm/*` files must retain revalidation/no-cache behavior at any CDN
+or reverse proxy. See [WASM production build and deployment](../web/docs/renderer-wasm-deployment.md)
+for the incident root cause, exact deployment commands, and cache requirements.
+Browser-renderer tests and coverage are described in [Testing](TESTING.md) and
 [`web/docs/compatibility-status.md`](../web/docs/compatibility-status.md).

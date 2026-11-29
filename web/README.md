@@ -12,13 +12,12 @@ Use Node.js 22.17 or later. From this directory:
 
 ```sh
 npm ci
-npm run renderer:wasm
 npm run dev
 ```
 
-The WASM step requires the Rust target and matching `wasm-bindgen` CLI version
-described below. If generated renderer WASM is already present, it can be
-skipped.
+Development requires the Rust target and matching `wasm-bindgen` CLI version
+described below. Run `npm run renderer:wasm` before `npm run dev` when generated
+files are absent or the renderer Rust code changes.
 
 Open the `/renderer` route served by Vite. The rest of the supplied website
 remains intact; this local-rendering guarantee applies to the renderer route.
@@ -45,21 +44,31 @@ See [background export architecture and limits](docs/background-export.md).
 
 ## Build the browser renderer
 
-Install the Rust target `wasm32-unknown-unknown` and the `wasm-bindgen` CLI
-matching the version in `Cargo.lock`, then run:
+The standard frontend build requires Node.js and a complete precompiled renderer
+artifact set under `static/renderer-wasm/`. It runs the compatibility and
+freshness checks without invoking Cargo, rustup, or wasm-bindgen-cli:
 
 ```sh
-npm run renderer:wasm
+npm ci
+npm run build
 ```
 
-The script puts Cargo output in `web/target/` and generated glue and WASM in
-`web/static/renderer-wasm/`. The renderer route reports a clear initialization
-error when those generated files are missing.
-
-Build the static site after generating the renderer module:
+CI publishes that artifact set as `sono-renderer-wasm`. For a source build that
+regenerates WASM locally, install the Rust target and `wasm-bindgen-cli` version
+matching `Cargo.lock`, then run:
 
 ```sh
-npm run build
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.129 --locked
+npm run build:full
+```
+
+Build output is written to `web/build/`. Deploy that entire directory, including
+`build/renderer-wasm/` and `build/_app/`; see
+[WASM production build and deployment](docs/renderer-wasm-deployment.md) for
+the exact release commands and cache rules.
+
+```sh
 npm run preview
 ```
 

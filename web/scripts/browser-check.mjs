@@ -9,15 +9,16 @@ import os from 'node:os';
 import { createFrontendServer } from '../server.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = path.join(root, 'artifacts');
+const artifactRoot = path.join(root, 'artifacts');
+const output = path.resolve(process.env.SONO_BROWSER_TEST_OUTPUT_DIR ?? artifactRoot);
 mkdirSync(output, { recursive: true });
 mkdirSync(path.join(root, 'target'), { recursive: true });
 await build({ entryPoints: [path.join(root, 'tests/browser-renderer.ts')], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', outfile: path.join(output, 'browser-verification.js') });
-const referenceRoot = path.join(output, 'desktop-horizon');
+const referenceRoot = path.join(artifactRoot, 'desktop-horizon');
 const reference = JSON.parse(readFileSync(path.join(referenceRoot, 'reference.json'), 'utf8'));
-const hudRoot = path.join(output, 'desktop-horizon-hud');
+const hudRoot = path.join(artifactRoot, 'desktop-horizon-hud');
 const hudReference = JSON.parse(readFileSync(path.join(hudRoot, 'reference.json'), 'utf8'));
-const endRoot = path.join(output, 'desktop-horizon-end');
+const endRoot = path.join(artifactRoot, 'desktop-horizon-end');
 const endReferences = JSON.parse(readFileSync(path.join(endRoot, 'reference.json'), 'utf8')).modes[0].frames;
 const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('renderer.worker-'));
 if (!worker) throw new Error('Build the production frontend before browser verification.');
@@ -29,7 +30,7 @@ const server = createServer((request, response) => {
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); response.end(bytes); };
   if (pathname === '/__test__/index.html') return send('text/html', '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/__test__/browser-verification.js"></script></body></html>');
   if (pathname === '/__test__/browser-verification.js') return send('text/javascript', readFileSync(path.join(output, 'browser-verification.js')));
-  if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(output, 'horizon-presentation.zip')));
+  if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(artifactRoot, 'horizon-presentation.zip')));
   if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences }));
   for (const [prefix, directory] of [['/__test__/fixture/', fixtureRoot], ['/__test__/reference/', referenceRoot], ['/__test__/hud-reference/', hudRoot], ['/__test__/end-reference/', endRoot]]) {
     if (pathname.startsWith(prefix)) {
@@ -122,6 +123,37 @@ try {
   })()`);
   await click('Render frame');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 0 at")'), 'UI Watch + HUD rendering');
+  const defaultSkinPreview = await evaluate(`(() => ({ skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
+  if (defaultSkinPreview.skinDraws <= 0) throw new Error(`Default engine skin did not draw during UI preview: ${JSON.stringify(defaultSkinPreview)}`);
+  await setControl('Skin resource name (optional)', 'coconut-horizon-1');
+  await evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Render frame');
+    if (!button) throw new Error('Missing Render frame button.');
+    let started = false;
+    let observer;
+    window.__renderCycle = new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        observer.disconnect();
+        resolve('Timed out waiting for the explicit skin-name render cycle.');
+      }, 120000);
+      const inspect = () => {
+        if (button.disabled) started = true;
+        if (started && !button.disabled) {
+          clearTimeout(timeout);
+          observer.disconnect();
+          resolve(document.body.innerText);
+        }
+      };
+      observer = new MutationObserver(inspect);
+      observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+      inspect();
+    });
+  })()`);
+  await click('Render frame');
+  const customSkinRenderText = await evaluate('window.__renderCycle');
+  if (!customSkinRenderText.includes('Rendered frame 0 at') || customSkinRenderText.includes('Rendering stopped.')) throw new Error(`Explicit skin-name override failed: ${customSkinRenderText}`);
+  const customSkinPreview = await evaluate(`(() => ({ skinName: [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent.trim() === 'Skin resource name (optional)')?.querySelector('input')?.value, skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
+  if (customSkinPreview.skinName !== 'coconut-horizon-1' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
   await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);return original.apply(this,args);}; })()`);
   await setControl('Playback speed',2);
   await click('Play');
@@ -135,7 +167,7 @@ try {
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Saved offline WebM:")'), 'UI offline export');
   const isNewDownload=(file)=>!beforeDownloads.has(file)&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(file);
   await waitFor(async()=>readdirSync(output).some(isNewDownload), 'browser video download');
-  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
+  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], defaultSkinPreview:${JSON.stringify(defaultSkinPreview)}, customSkinPreview:${JSON.stringify(customSkinPreview)}, status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
   const downloaded = readdirSync(output).find(isNewDownload);
   const sourceFile=path.resolve(output,downloaded), targetFile=path.resolve(output,`ui-offline-${downloaded}.webm`);
   if(!sourceFile.startsWith(output+path.sep)||!targetFile.startsWith(output+path.sep)||existsSync(targetFile))throw new Error('Download artifact path is unsafe or already exists.');
