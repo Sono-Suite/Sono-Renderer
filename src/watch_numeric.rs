@@ -1,4 +1,23 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
+
+/// Evaluate Sonolus `Add` by folding from the first value to the last.
+///
+/// Starting with the first value matters for a single-argument input such as
+/// negative zero: no addition operation should change that value.
+pub(crate) fn add_values(values: &[f64]) -> Result<f64> {
+    let (first, rest) = values
+        .split_first()
+        .context("variadic function requires an argument")?;
+    Ok(rest.iter().fold(*first, |result, value| result + value))
+}
+
+/// Evaluate Sonolus `Multiply` by folding from the first value to the last.
+pub(crate) fn multiply_values(values: &[f64]) -> Result<f64> {
+    let (first, rest) = values
+        .split_first()
+        .context("variadic function requires an argument")?;
+    Ok(rest.iter().fold(*first, |result, value| result * value))
+}
 
 /// Evaluate the renderer's Sonolus `Mod` operation.
 ///
@@ -44,7 +63,18 @@ pub(crate) fn trunc(value: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{mathematical_modulus, remainder};
+    use super::{add_values, mathematical_modulus, multiply_values, remainder};
+
+    #[test]
+    fn variadic_add_and_multiply_fold_from_the_first_value_in_order() {
+        assert_eq!(add_values(&[1.0e16, -1.0e16, 1.0]).unwrap(), 1.0);
+        assert!(multiply_values(&[1.0e308, 1.0e308, 0.0]).unwrap().is_nan());
+    }
+
+    #[test]
+    fn single_argument_add_preserves_negative_zero() {
+        assert_eq!(add_values(&[-0.0]).unwrap().to_bits(), (-0.0_f64).to_bits());
+    }
 
     #[test]
     fn mathematical_modulus_matches_floor_remainder_for_positive_divisors() {

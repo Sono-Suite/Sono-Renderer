@@ -88,5 +88,3 @@ Being mentioned here does not necessarily mean that they have endorsed this proj
 Credit is given to acknowledge the people who made related works that contribute to its testing.
 
 All developers whose code was provided to AI as a development reference were made explicitly aware and gave permission for my use case of their code. Again, this permission does not imply endorsement of Sono-Renderer.
-
-This program was built and tested against Sonolus v1.1.4. There is limited support for Sonolus v1.1.5, as it's not yet out.
