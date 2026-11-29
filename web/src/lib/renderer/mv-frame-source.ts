@@ -1,0 +1,183 @@
+import { ALL_FORMATS, BlobSource, Input, UrlSource, VideoSampleSink, type VideoSample } from 'mediabunny';
+
+export type MvSource = File | string;
+
+export type MvFrameRenderer = {
+  set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightnessPercent: number): void;
+  clear_mv_frame(): void;
+};
+
+export type MvFrameResult = {
+  present: boolean;
+  decodeMs: number;
+  compositeMs: number;
+  frameBytes: number;
+};
+
+export function fitMvFrameSize(sourceWidth: number, sourceHeight: number, targetWidth: number, targetHeight: number) {
+  if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every(Number.isFinite) || sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+    throw new Error('MV video or output dimensions are invalid.');
+  }
+  const scale = Math.min(targetWidth / sourceWidth, targetHeight / sourceHeight);
+  return {
+    width: Math.max(1, Math.round(sourceWidth * scale)),
+    height: Math.max(1, Math.round(sourceHeight * scale))
+  };
+}
+
+/**
+ * Owns one demuxer/decoder and one current VideoSample. It asks WebCodecs for
+ * chart-time samples on demand; it never stores a sequence of raw frames.
+ */
+export class MvFrameSource {
+  private input?: Input;
+  private sink?: VideoSampleSink;
+  private current?: VideoSample;
+  private origin = 0;
+  private lastOutput = '';
+  private currentFrameBytes = 0;
+  private canvas?: OffscreenCanvas;
+  private context?: OffscreenCanvasRenderingContext2D | null;
+  private disposed = false;
+
+  async load(source: MvSource): Promise<void> {
+    await this.dispose();
+    this.disposed = false;
+    if (typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+      throw new Error('This browser cannot decode an MV in its renderer worker. WebCodecs VideoDecoder and OffscreenCanvas are required; the MV was not omitted.');
+    }
+
+    let input: Input;
+    let remoteUrl: string | undefined;
+    if (typeof source === 'string') {
+      let parsed: URL;
+      try { parsed = new URL(source); }
+      catch { throw new Error('Enter a valid absolute HTTP or HTTPS MV URL.'); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error('Remote MV URLs must use HTTP or HTTPS and cannot contain embedded credentials.');
+      }
+      remoteUrl = parsed.href;
+      input = new Input({ source: new UrlSource(remoteUrl), formats: ALL_FORMATS });
+    } else {
+      input = new Input({ source: new BlobSource(source, { maxCacheSize: 8 * 1024 * 1024 }), formats: ALL_FORMATS });
+    }
+
+    try {
+      if (!(await input.canRead())) {
+        if (remoteUrl) throw new Error(`Could not read remote MV ${remoteUrl}. The server may block cross-origin media reads (CORS) or byte-range requests, or the container may be unsupported.`);
+        throw new Error('Unsupported MV container. Choose a browser-readable MP4, WebM, or other supported video file.');
+      }
+      const track = await input.getPrimaryVideoTrack();
+      if (!track) throw new Error('The selected MV has no video track.');
+      const config = await track.getDecoderConfig();
+      if (!config || !(await track.canDecode())) {
+        throw new Error(`The MV video codec${config?.codec ? ` ${config.codec}` : ''} is not supported by this browser's WebCodecs decoder.`);
+      }
+      this.origin = await input.getFirstTimestamp();
+      this.sink = new VideoSampleSink(track, { hardwareAcceleration: 'no-preference', optimizeForLatency: true });
+      this.input = input;
+    } catch (error) {
+      input.dispose();
+      const message = error instanceof Error ? error.message : String(error);
+      if (remoteUrl && message.includes(remoteUrl)) throw new Error(message);
+      if (remoteUrl && /fetch|network|cors|cross-origin|http|range/i.test(message)) {
+        throw new Error(`Could not read remote MV ${remoteUrl}. The server must allow cross-origin media reads (CORS) and byte-range requests. Browser detail: ${message}`);
+      }
+      throw new Error(`Could not prepare MV decoding${remoteUrl ? ` for ${remoteUrl}` : ''}: ${message}`);
+    }
+  }
+
+  async applyAt(
+    chartTime: number,
+    targetWidth: number,
+    targetHeight: number,
+    brightnessPercent: number,
+    mediaOffsetSeconds: number,
+    renderer: MvFrameRenderer,
+    isCurrent: () => boolean
+  ): Promise<MvFrameResult> {
+    if (!this.input || !this.sink) throw new Error('Load an MV before rendering it.');
+    if (!Number.isFinite(chartTime) || !Number.isFinite(mediaOffsetSeconds) || chartTime + mediaOffsetSeconds < 0) {
+      renderer.clear_mv_frame();
+      this.closeCurrent();
+      return { present: false, decodeMs: 0, compositeMs: 0, frameBytes: 0 };
+    }
+    if (!Number.isFinite(brightnessPercent) || brightnessPercent < 0 || brightnessPercent > 200) {
+      throw new Error('MV brightness must be between 0 and 200 percent.');
+    }
+
+    const started = performance.now();
+    const mediaChartTime = chartTime + mediaOffsetSeconds;
+    const mediaTime = this.origin + mediaChartTime;
+    const currentStart = this.current ? this.current.timestamp - this.origin : Number.NaN;
+    const currentDuration = this.current?.duration;
+    const currentEnd = currentStart + (Number.isFinite(currentDuration) && currentDuration! > 0 ? currentDuration! : 1 / 30);
+    const currentCoversTime = this.current && mediaChartTime >= currentStart && mediaChartTime < currentEnd;
+    let sample: VideoSample | null = currentCoversTime ? this.current! : await this.sink.getSample(mediaTime);
+    const decodeMs = performance.now() - started;
+    if (!isCurrent()) {
+      if (sample && sample !== this.current) sample.close();
+      throw new DOMException('MV frame request was cancelled.', 'AbortError');
+    }
+    if (!sample || mediaChartTime < sample.timestamp - this.origin) {
+      renderer.clear_mv_frame();
+      this.closeCurrent();
+      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0 };
+    }
+
+    const sampleDuration = Number.isFinite(sample.duration) && sample.duration > 0 ? sample.duration : 1 / 30;
+    if (mediaTime >= sample.timestamp + sampleDuration) {
+      if (sample !== this.current) sample.close();
+      renderer.clear_mv_frame();
+      this.closeCurrent();
+      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0 };
+    }
+
+    const changed = sample !== this.current;
+    if (!changed && this.lastOutput === `${targetWidth}x${targetHeight}:${brightnessPercent}`) {
+      return { present: true, decodeMs, compositeMs: 0, frameBytes: this.currentFrameBytes };
+    }
+    if (changed) {
+      this.closeCurrent();
+      this.current = sample;
+    }
+
+    const size = fitMvFrameSize(sample.displayWidth, sample.displayHeight, targetWidth, targetHeight);
+    if (size.width > 4096 || size.height > 4096 || size.width * size.height > 16_777_216) {
+      throw new Error('The decoded MV frame exceeds the browser texture limit. Lower the output resolution or choose a smaller MV source.');
+    }
+    if (!this.canvas || this.canvas.width !== size.width || this.canvas.height !== size.height) {
+      this.canvas = new OffscreenCanvas(size.width, size.height);
+      this.context = this.canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' });
+    }
+    if (!this.context) throw new Error('This browser could not create an MV frame conversion canvas.');
+    const compositeStarted = performance.now();
+    this.context.fillStyle = '#000';
+    this.context.fillRect(0, 0, size.width, size.height);
+    sample.draw(this.context, 0, 0, size.width, size.height);
+    const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
+    renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
+    this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}`;
+    this.currentFrameBytes = pixels.byteLength;
+    return { present: true, decodeMs, compositeMs: performance.now() - compositeStarted, frameBytes: pixels.byteLength };
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    this.closeCurrent();
+    this.sink = undefined;
+    this.input?.dispose();
+    this.input = undefined;
+    this.canvas = undefined;
+    this.context = undefined;
+    this.lastOutput = '';
+    this.currentFrameBytes = 0;
+  }
+
+  private closeCurrent() {
+    this.current?.close();
+    this.current = undefined;
+    this.lastOutput = '';
+    this.currentFrameBytes = 0;
+  }
+}

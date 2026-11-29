@@ -1,0 +1,56 @@
+export type ExportSettings = {
+  container: 'mp4' | 'webm'; videoCodec: 'avc' | 'vp9' | 'vp8';
+  pipeline: 'direct' | 'ffmpeg-remux' | 'ffmpeg-software' | 'ffmpeg-audio';
+  width: number; height: number; fps: number; bitrate: number; audioBitrate: number;
+  hardwareAcceleration: 'no-preference' | 'prefer-hardware' | 'prefer-software';
+  audio: boolean; hud: boolean; animateScore: boolean; presentationDuration: number;
+  start: number; end: number; entireChart: boolean; leadIn: number; tail: number;
+  mvEnabled: boolean; mvBrightness: number; mvFollowRuntimeBackground: boolean;
+  ffmpegInputLimitMiB?: number;
+  bgmVolume: number; sfxVolume: number; crf: number;
+  backend: 'auto' | 'cpu' | 'webgpu'; options: Array<[number, number]>;
+};
+export type ExportFiles = { engine: File; level: File; resources: File; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string };
+export type ExportPhase = 'preparation' | 'rendering' | 'encoder-flush' | 'video-encoding' | 'audio-encoding' | 'muxing' | 'finalization' | 'file-delivery' | 'completed' | 'failed' | 'cancelled';
+export type FFmpegInitializationEvent = { stage: string; elapsedMs: number; url?: string; workerUrl?: string; status?: number; contentType?: string; error?: string; detail?: string };
+export type ExportDiagnostics = {
+  rendererWasmBytes?: number; ffmpegWasmBytes?: number; jsHeapBytes?: number;
+  ffmpegEstimatedWorkingSetBytes?: number;
+  videoQueueSize?: number; audioQueueSize?: number; pendingMuxWrites?: number;
+  ffmpegStatus?: string; ffmpegProgressSeconds?: number; ffmpegInputBytes?: number; ffmpegOutputBytes?: number;
+  ffmpegInitializationStage?: string; ffmpegInitializationElapsedMs?: number; ffmpegWorkerUrl?: string; ffmpegCoreUrl?: string; ffmpegWasmUrl?: string;
+  ffmpegInitializationError?: string; ffmpegInitializationTrace?: FFmpegInitializationEvent[];
+  deliveryStatus?: string; deliveredBytes?: number; watchdogWarnings: number;
+  mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number;
+};
+export type ExportStageUpdate = {
+  phase: ExportPhase; message?: string; phaseProgress?: number | null;
+  ffmpegStatus?: string; ffmpegProgressSeconds?: number; ffmpegInputBytes?: number;
+  ffmpegOutputBytes?: number; ffmpegWasmBytes?: number;
+  ffmpegEstimatedWorkingSetBytes?: number;
+  ffmpegInitializationEvent?: FFmpegInitializationEvent;
+};
+export type ExportTelemetry = {
+  phase: ExportPhase; frames: number; totalFrames: number; chartTime: number;
+  frameProgress: number; workflowStep: number; workflowSteps: number; phaseProgress: number | null; phaseElapsedMs: number; lastProgressElapsedMs: number;
+  elapsedMs: number; throughput: number; etaSeconds: number | null;
+  phaseTimingsMs: Partial<Record<ExportPhase, number>>;
+  workerStatus: string; backend?: string; outputBytes: number;
+  diagnostics: ExportDiagnostics;
+  evaluationMs: number; rasterMs: number; encodingMs: number;
+  message?: string;
+  temporaryFile?: string;
+};
+export type ExportResult = {
+  blob: Blob; frames: number; duration: number; codec: string; audio: boolean;
+  extension: 'mp4' | 'webm'; warnings: string[]; telemetry: ExportTelemetry;
+  range: { start: number; end: number; leadIn: number; policy: string };
+  ffmpeg?: { encoders: string; version: string; elapsedMs: number; videoColorSpace?: VideoColorSpaceInit; arguments?: string[]; processingLog?: string; videoCopied?: boolean };
+  deliveryMs?: number;
+};
+export const exportPresets = {
+  compatibility: { container: 'mp4', videoCodec: 'avc', bitrate: 6000000, audioBitrate: 192000 },
+  browser: { container: 'webm', videoCodec: 'vp9', bitrate: 6000000, audioBitrate: 128000 },
+  archive: { container: 'webm', videoCodec: 'vp9', bitrate: 24000000, audioBitrate: 256000 },
+  youtube: { container: 'mp4', videoCodec: 'avc', bitrate: 12000000, audioBitrate: 192000 }
+} as const;

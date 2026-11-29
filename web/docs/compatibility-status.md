@@ -1,0 +1,213 @@
+# Browser renderer verification and limits
+
+Charts and resources stay local. These results establish parity for the tested
+Horizon workload, not universal Sonolus or desktop feature parity.
+
+The newer dedicated-worker MP4/full-chart export implementation and lifecycle
+verification are documented in [background-export.md](background-export.md).
+The rendering/reference results below remain separate from encoded-file fidelity.
+
+## Feature matrix
+
+| Feature | Behavior | Evidence and limits |
+|---|---|---|
+| Watch / CPU | Real interpreter, entity lifecycle, spawning, serial updates, replay | Genuine desktop CPU frames 0, 1, 30, 60, 120 plus 123/124/126-second tail checkpoints are compared at 320x180/60 FPS. Other engines and automatic endpoint inference remain unverified. |
+| Skin / particles | Existing CPU compositor; desktop-derived GPU draws and shader | Real Horizon sprites and particles are compared. Broader thin-quad, filtering, lightweight-mode and clipping coverage is needed. Nonzero background blur is rejected by current native and browser paths. |
+| HUD | Copied desktop layouts, fonts, gauges, life, combo, judgment effects, timeline and scoring | Genuine desktop frames at 0, 0.5, 2, 10 seconds match exactly on browser CPU. At 10 seconds score=25042, animated display=25039, combo=7, life=1000. Values use the native All Perfect forecast, not player replay. |
+| Animated score | Native cubic count-up over 30 output frames; authoritative score separate | Source-formula tests at 30/60 FPS, replay tests and an active-transition reference frame pass. |
+| Presentation packs | Local ZIP, version 1 manifest, optional profile/events, relative PNG files, `pack://id@aspect` | Real package with 90 images loads. Traversal/duplicate/schema validation is tested. Referenced video/audio/font/composition entries fail explicitly; unreferenced catalog media need not load. |
+| WebGPU | Actual shader rasterization of skin/background/particles, cached textures, async readback, Auto/CPU/GPU | Edge uses AMD gcn-5. Tested Watch frames differ from CPU by at most 1 channel value; tested HUD composites by at most 2. Device loss falls back to CPU visibly. HUD rasterization remains CPU after GPU readback. |
+| Audio preview | BGM offset, independent gains, immediate/scheduled effects, loops/stops, rates | Browser playback and live 2x→0.5x change pass. Decode-clock anchoring and source-time offsets avoid drift/double scaling. Watch events provide no positions, so spatial audio is absent. |
+| Offline export | Dedicated worker, WebCodecs H.264/AAC direct MP4 or VP9/VP8/Opus WebM; optional lazy FFmpeg compatibility | Short and full-chart artifacts, exact frame clocks, audio presentation counts and measured lifecycle tests are recorded in the newer export report. Opus decoding has exact sample length; AAC coding padding is reported separately from selected presentation length. |
+| Entire chart / lifecycle | Conservative actual Watch schedule/clock proof plus decoded BGM/SFX durations and configurable tails; manual end when indeterminate | Horizon full exports use 7636 frames / 127.267 seconds including 0.5 s lead-in and 2 s tail. Hiding a tab no longer intentionally cancels offline work. Browser closing, discard and OS suspension remain limitations. |
+| Audio alignment | Incremental PCM mixing/resampling with BGM/Watch timeline | A known pulse at BGM offset +0.1 appears at 0.150–0.250 seconds after decoding: zero measured error at 1 ms measurement resolution. This is not full desktop PCM parity. |
+| Recording fallback | Explicit real-time MediaRecorder option preserved | May drop/repeat frames. Its current mixed-audio artifact is not covered by offline validation. |
+| Playback / cancellation | Steps, seeks, rates, serialized worker, replay batches, stale-result checks | Frame-500000 seek cancels and recovers. Export cancellation releases encoders and a later frame renders. Individual synchronous callbacks/rasterizations cannot be interrupted internally. Hiding a tab pauses preview; independent offline export continues where the browser permits. |
+| Resolution / mobile | Custom output up to 4096 per side / 16 MP; device/encoder checks | Actual 1080p/4K frames rendered. Svelte route fits an emulated 390x844 viewport. No physical tablet/iPad test or universal 4K guarantee. |
+
+## Reference provenance and tolerances
+
+`scripts/desktop-reference.mjs` executes the existing native binary with CPU,
+interpreter, serial updates and identical Horizon data/settings. Generated configs,
+binary SHA-256 and logs remain in `artifacts/`. Genuine PNGs/manifests are in
+`desktop-horizon/` and `desktop-horizon-hud/`; browser frames are never used to
+fabricate references.
+
+The installed desktop regression hasher treats `pack://` as filesystem paths.
+HUD capture therefore resolves URIs to the genuine source PNG paths in the
+generated desktop config. Browser loading still resolves the original URI profile
+from ZIP. No desktop source was modified.
+
+CPU tolerance is zero. GPU f32 arithmetic and 8-bit alpha blending introduce small
+rounding differences. GPU tolerance is 2 per channel, consistent with the native
+particle GPU test in `src/gpu_render.rs`. Mismatch counts and mean/max errors are
+retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
+
+## Browser, video and performance evidence
+
+- Edge 155 headless: real local files, production worker/WASM, CPU/AMD WebGPU,
+  HUD/pack, live rate changes, device loss, seek/export cancellation, offline
+  download and emulated mobile layout exercised. No unsafe WebGPU flag needed.
+- Firefox 158 headless: CPU/HUD references match exactly. WebGPU is exposed but
+  returns no adapter, and Auto falls back correctly. Its actual offline exports
+  also pass decoder, exact audio-length and pulse-alignment checks.
+- Browser decoding plus test-only FFprobe/FFmpeg validate codec, dimensions,
+  frames/rate/duration, strictly monotonic per-track timestamps, exact audio
+  length and distinct non-black frames. Encoded first-frame MAE is recorded
+  separately from exact raw-render parity because encoded output is lossy.
+- `artifacts/browser-verification.json` retains comparisons, adapter/environment,
+  1080p/4K samples and export timings. Worker timing separates evaluation from
+  raster/readback; the page measures canvas presentation. GPU initialization and
+  initial uploads are visible in the first GPU observation. Warmed benchmarks
+  use matching frames and settings; they do not imply universal device speedups.
+
+Previous-milestone Edge warmed samples (frames 60, 61, 62; frame 59 warm-up; HUD disabled):
+
+| Output | CPU raster mean | WebGPU raster/readback mean | Ratio |
+|---|---:|---:|---:|
+| 1920x1080 | 289.13 ms | 14.83 ms | 19.49x |
+| 3840x2160 | 1133.33 ms | 59.67 ms | 18.99x |
+
+Hardware: Ryzen 5 5600H, AMD gcn-5 adapter, Windows x64, 12 logical CPUs,
+25,131,765,760 bytes system RAM. Cold GPU raster/setup/upload observation was
+253.1 ms at 320x180. These short samples include readback but exclude Watch
+evaluation (separately recorded) and page presentation. GPU resident memory was
+not measured; the 256 MiB texture cap is a limit, not a measurement.
+
+Edge's 120-frame CPU export took 1708 ms (70.26 output FPS); GPU plus CPU HUD
+export took 620.8 ms for 30 frames (48.33 output FPS). These are different settings,
+so they are not an export speedup comparison. Firefox's CPU export took 4037 ms
+for 120 frames (29.73 output FPS). Files are 320x180; these rates do not describe
+1080p/4K encoding. Raw frame benchmarks establish the measured GPU acceleration.
+
+### Export timing diagnosis
+
+Firefox initially decoded 312 extra samples (6.5 ms). Its Opus encoder exposes
+priming-adjusted timestamps that differ from Chromium for the same continuous
+PCM input. The muxer now derives packet time from the actual Opus TOC durations,
+applies the supplied pre-skip once, and writes final discard padding against the
+exact requested sample count. TOC interpretation follows
+[RFC 6716 sections 3.1 and 3.2](https://www.rfc-editor.org/rfc/rfc6716.html#section-3.1).
+It requires a real stereo Opus identification header rather than guessing one.
+The regression unit test reproduces Firefox's chunk timestamps.
+
+Both rebuilt browsers now produce exactly 96000 samples for two seconds and
+48000 for trimmed one-second output. All video PTS match the fixed frame clock
+within the probe's microsecond precision, and Opus packets form a continuous
+clock. Both decoded pulse tests measure 0.150–0.250 seconds at 1 ms resolution.
+No tolerance was increased to accommodate the original failure.
+
+`artifacts/video-validation.json` contains four passing Edge files, including a
+30-frame GPU/HUD export. `artifacts/firefox-video-validation.json` contains three
+passing Firefox files. Every decoded frame is non-black and distinct. Lossy
+first-frame MAE ranges from 2.45 to 2.82 channel values across those files;
+this is separate from zero-error raw CPU/HUD reference comparisons.
+
+## Resource limits and unsupported features
+
+- Sono-GCC remains an explicit native-compilation stub returning no native
+  regions. The real interpreter remains active. Parallel Watch speedup is disabled.
+- Native filesystem/editor HUD import methods are excluded from the vendored
+  compositor. Browser ZIP loading replaces I/O; rendering/scoring semantics and
+  JSON concepts are retained. The PNG-only `image` dependency provides the same
+  decoding and Triangle glyph resizing as desktop.
+- A desktop profile relying on a separate filesystem `asset_root` must be packaged
+  with relative resources resolved into its ZIP. Arbitrary filesystem roots and
+  native absolute paths cannot be followed in the browser.
+- Presentation ZIP: 128 MiB input, 10000 entries, 16 MiB per file, 16 MP per image,
+  128 MiB retained decoded bitmaps. Missing required resources report their names.
+- Export: 600 seconds / 120000 frames, 512 MiB compressed packets, 128 MiB decoded
+  audio, 200000 Watch audio events. Video queue: four frames; audio queue: sixteen
+  blocks. PCM is emitted in 960-frame blocks and VideoFrames close promptly.
+  The final compressed file remains in memory; streaming to disk is absent.
+- Audio export supports mono/stereo and 48 kHz stereo output. Unsupported clips
+  warn; unsupported selected BGM fails. Browser decoding/resampling differences
+  prevent a claim of native PCM equivalence. Opus is flushed once, and final
+  discard padding preserves the requested sample boundary.
+- GPU textures are capped at 256 MiB; device limits are checked. Readback and
+  CPU HUD composition remain costs. GPU HUD, watermark and video/MV composition
+  are not implemented. Automatic chart-end inference is deliberately conservative;
+  arbitrary dynamic engines need a manual end. MP4/H.264/AAC is implemented with
+  capability checks; optional FFmpeg/WASM fallback has additional memory/licensing costs.
+- Source forecast is not recorded-player replay. Custom event-track profiles can
+  supply score/combo/life/judgment. Unknown-chart scoring diagnostics stay visible.
+- The copied native export phase/log adapter remains inactive; browser progress
+  is emitted by the worker/export coordinator. No renderer stub fabricates frames.
+
+## Reproduction
+
+Run from `web/`; always set `CARGO_TARGET_DIR` to `web/target`. References/fixtures
+read the original checkout only as optional test input; application builds are
+independent. Generate fixtures/references before running the ignored HUD test.
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target'
+$env:TEMP = Join-Path (Get-Location) 'target/test-tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+cargo check --offline -j 2 --workspace
+node scripts/desktop-reference.mjs
+$env:SONO_REFERENCE_END = '1'
+node scripts/desktop-reference.mjs
+$env:SONO_REFERENCE_END = '0'
+$env:SONO_REFERENCE_HUD = '1'
+node scripts/desktop-reference.mjs
+node scripts/presentation-fixture.mjs
+cargo test --offline -j 2 -p renderer-core --test presentation -- --include-ignored --test-threads=1 --nocapture
+$env:CARGO_NET_OFFLINE = 'true'
+node scripts/build-renderer-wasm.mjs
+node ./node_modules/vite/bin/vite.js build --configLoader runner
+node scripts/finalize-build.js
+node scripts/browser-check.mjs
+node scripts/validate-video.mjs
+node scripts/browser-firefox.mjs
+node scripts/validate-video.mjs firefox-
+node --experimental-strip-types --test tests/*.test.ts tests/*.test.js
+node scripts/smoke-build.js
+node ./node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json
+```
+
+Reference generation refuses to overwrite an existing bundle. Profiles live
+under `target/` and are removed after tests. All reports, videos, screenshots and
+fixture ZIPs stay in `artifacts/`. Native FFmpeg is used only for verification,
+never by the application.
+
+Tail coverage uses genuine desktop frames at 123, 124 and 126 seconds, around
+Horizon's last authored beat (310 at 150 BPM, nominally 124 seconds). Edge and
+Firefox match all three exactly and retain the same 29 active stage/event entities
+as desktop. A return seek to frame zero/one also matches exactly afterward.
+The desktop reports a separate transformed timeline; these test times describe
+the output frame clock, not a newly inferred engine completion signal.
+
+The current Node suite passes 26/26 tests. The isolated production-artifact smoke test
+passes without source, node_modules or a rendering backend. Targeted native
+presentation, Watch fixture, workspace check, WASM release compilation and
+binding generation also ran; no root Cargo build or full desktop suite ran.
+
+Full project TypeScript still reports the pre-existing implicit-any binding in
+`src/routes/(site)/_site/levels/+page.ts:4`. Focused renderer TypeScript passes.
+Svelte checking reports zero errors and the existing Navbar image-alt warning;
+Vite also reports the existing unused `qrcode` import. Those files were not changed.
+
+## Acceptance scope
+
+Horizon execution, genuine reference comparison, HUD/animated score, local
+packs/URIs, real WebGPU, CPU fallback, playback, cancellation, offline files and
+audio-clock alignment have direct evidence. Physical mobile support, universal
+desktop parity, all media kinds, automatic chart endpoints, engines and exhaustive GPU edge
+cases remain **UNVERIFIED** or unsupported as listed. Do not describe this build
+as universally desktop parity complete.
+
+## Filesystem audit
+
+Final Git status/diff inspection shows intentional project changes only under
+`web/`; the existing untracked root `assets/default.json` is preserved. No staging,
+commit, deployment or desktop source edit was performed. Browser profiles,
+references, video files and build outputs are under this project.
+
+Boundary exception discovered during verification: inherited Node server tests
+initially created and cleaned up fixtures in the OS temporary directory. Their
+default scratch location, and the production smoke script's default, have now
+been changed to `web/target/test-tmp`. Both were rerun successfully there. Thus
+the entire session cannot be described as having kept every temporary write
+inside `web/`, even though the final project changes and artifacts are confined.
