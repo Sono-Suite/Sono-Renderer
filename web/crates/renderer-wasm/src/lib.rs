@@ -1,0 +1,221 @@
+use renderer_core::{BrowserRenderer, FramePacket};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct RendererSession {
+    renderer: BrowserRenderer,
+    last_packet: Option<FramePacket>,
+    width: u32,
+    height: u32,
+}
+
+#[wasm_bindgen]
+impl RendererSession {
+    pub fn chart_end_evidence_json(&self, width: u32, height: u32) -> Result<String, JsValue> {
+        serde_json::to_string(
+            &self
+                .renderer
+                .chart_end_evidence(width, height)
+                .map_err(js_error)?,
+        )
+        .map_err(js_error)
+    }
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self {
+            renderer: BrowserRenderer::new(),
+            last_packet: None,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    pub fn load_engine(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_engine(bytes).map_err(js_error)
+    }
+
+    pub fn load_level(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_level(bytes).map_err(js_error)
+    }
+
+    pub fn load_resources(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_resources(bytes).map_err(js_error)
+    }
+
+    pub fn set_mv_frame_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        brightness_percent: f64,
+    ) -> Result<(), JsValue> {
+        self.renderer
+            .set_mv_frame_rgba(width, height, rgba, brightness_percent)
+            .map_err(js_error)
+    }
+
+    pub fn clear_mv_frame(&mut self) {
+        self.renderer.clear_mv_frame();
+    }
+
+    pub fn set_mv_follow_runtime_background(&mut self, enabled: bool) -> Result<(), JsValue> {
+        self.renderer
+            .set_mv_follow_runtime_background(enabled)
+            .map_err(js_error)
+    }
+
+    pub fn load_presentation(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_presentation(bytes).map_err(js_error)
+    }
+
+    pub fn set_presentation_options(
+        &mut self,
+        enabled: bool,
+        animate_score: bool,
+        duration: f64,
+    ) -> Result<(), JsValue> {
+        self.renderer
+            .set_presentation_options(enabled, animate_score, duration)
+            .map_err(js_error)
+    }
+
+    pub fn presentation_state_json(&self) -> Result<String, JsValue> {
+        let state = self.last_packet.as_ref().and_then(|p| p.ui_state.as_ref());
+        serde_json::to_string(&state.map(|s| serde_json::json!({ "gameplay": s.gameplay, "time": s.time, "progress": s.progress, "scoring_status": s.scoring_status, "diagnostics": s.scoring_details }))).map_err(js_error)
+    }
+
+    pub fn composite_presentation(&self, pixels: &[u8]) -> Result<Vec<u8>, JsValue> {
+        let mut pixels = pixels.to_vec();
+        let packet = self
+            .last_packet
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        self.renderer
+            .composite_presentation(packet, self.width, self.height, &mut pixels)
+            .map_err(js_error)?;
+        Ok(pixels)
+    }
+
+    pub fn gpu_frame_json(&self) -> Result<String, JsValue> {
+        let packet = self
+            .last_packet
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        serde_json::to_string(
+            &self
+                .renderer
+                .prepare_gpu(packet, self.width, self.height)
+                .map_err(js_error)?,
+        )
+        .map_err(js_error)
+    }
+
+    pub fn texture_info_json(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.renderer.texture_info().map_err(js_error)?).map_err(js_error)
+    }
+
+    pub fn texture_bytes(&self, id: u32) -> Result<Vec<u8>, JsValue> {
+        self.renderer
+            .texture_bytes(id)
+            .map(<[u8]>::to_vec)
+            .map_err(js_error)
+    }
+
+    pub fn reset(&mut self) {
+        self.renderer.reset();
+        self.last_packet = None;
+    }
+
+    pub fn bgm_offset_seconds(&self) -> f64 {
+        self.renderer.bgm_offset()
+    }
+
+    pub fn engine_configuration_json(&self) -> Result<String, JsValue> {
+        self.renderer.engine_configuration_json().map_err(js_error)
+    }
+
+    pub fn set_engine_option_overrides_json(
+        &mut self,
+        overrides_json: &str,
+    ) -> Result<(), JsValue> {
+        let overrides: Vec<(usize, f64)> =
+            serde_json::from_str(overrides_json).map_err(js_error)?;
+        self.renderer
+            .set_engine_option_overrides(overrides)
+            .map_err(js_error)
+    }
+
+    pub fn render_frame(
+        &mut self,
+        frame_index: u32,
+        fps: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.evaluate_frame(frame_index, fps, width, height)?;
+        self.rasterize_last_frame()
+    }
+
+    pub fn evaluate_frame(
+        &mut self,
+        frame_index: u32,
+        fps: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        self.last_packet = None;
+        let packet = self
+            .renderer
+            .evaluate_frame(frame_index, fps, width, height)
+            .map_err(js_error)?;
+        self.width = width;
+        self.height = height;
+        self.last_packet = Some(packet);
+        Ok(())
+    }
+
+    pub fn rasterize_last_frame(&self) -> Result<Vec<u8>, JsValue> {
+        let packet = self
+            .last_packet
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        self.renderer
+            .rasterize_packet(packet, self.width, self.height)
+            .map_err(js_error)
+    }
+
+    pub fn frame_summary_json(&self) -> Result<String, JsValue> {
+        let summary = self
+            .renderer
+            .last_summary()
+            .ok_or_else(|| JsValue::from_str("no frame has been rendered"))?;
+        serde_json::to_string(summary).map_err(js_error)
+    }
+
+    pub fn frame_audio_events_json(&self) -> Result<String, JsValue> {
+        serde_json::to_string(self.renderer.last_audio_events()).map_err(js_error)
+    }
+
+    pub fn effect_clip_bindings_json(&self) -> Result<String, JsValue> {
+        let bindings = self.renderer.effect_clip_bindings().map_err(js_error)?;
+        serde_json::to_string(&bindings).map_err(js_error)
+    }
+
+    pub fn effect_clip_bytes(&self, name: &str) -> Result<Vec<u8>, JsValue> {
+        self.renderer
+            .effect_clip_bytes(name)
+            .map_err(js_error)?
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| JsValue::from_str("effect clip audio is unavailable"))
+    }
+}
+
+impl Default for RendererSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn js_error(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}

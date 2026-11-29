@@ -1,0 +1,82 @@
+{
+  "personal": {
+    "name": "Nexint",
+    "blurb": "Hi, I'm Nexint!",
+    "initials": "Nex.",
+    "title": "Composer / Content Creator",
+    "profileImage": "/pfp.png",
+    "paragraph": [
+      "Working to make the best videos, code and projects for you!",
+      "Check out the rest of this website!"
+    ],
+    "bioParagraph": "Working to make the best videos and projects for you!",
+    "bioParagraph2": "I kind of suck at content."
+  },
+  "privacy": {
+    "name": "Privacy Policy",
+    "desc": "Version 1.1.1 - Last updated 3/1/2026",
+    "lastUpdated": "2/22/2026",
+    "content": [
+      {
+        "name": "What personal information do we process?",
+        "content": [
+          "When you visit, use, or navigate our Services, we may\n                                process personal information depending on how you interact with us and the Services, the choices\n                                you make, and the products and features you use. Learn more about personal information you\n                                disclose to us."
+        ]
+      },
+      {
+        "name": "Do we process any sensitive personal information?",
+        "content": [
+          "Some of the information may be\n                                considered \"special\" or \"sensitive\" in certain jurisdictions, for example your racial or ethnic\n                                origins, sexual orientation, and religious beliefs. We do not process sensitive personal\n                                information."
+        ]
+      },
+      {
+        "name": "Do we collect any information from third parties?",
+        "content": [
+          "We do not collect any information from\n                                third parties."
+        ]
+      },
+      {
+        "name": "How do we process your information?",
+        "content": [
+          "We process your information to provide, improve, and\n                                administer our Services, communicate with you, for security and fraud prevention, and to comply\n                                with law. We may also process your information for other purposes with your consent. We process\n                                your information only when we have a valid legal reason to do so."
+        ]
+      },
+      {
+        "name": "In what situations and with which types of parties do we share personal information?",
+        "content": [
+          "We\n                                may share information in specific situations and with specific categories of third parties."
+        ]
+      },
+      {
+        "name": "How do we keep your information safe?",
+        "content": [
+          "We have adequate organizational and technical\n                                processes and procedures in place to protect your personal information. However, no electronic\n                                transmission over the internet or information storage technology can be guaranteed to be 100%\n                                secure, so we cannot promise or guarantee that hackers, cybercriminals, or other unauthorized\n                                third parties will not be able to defeat our security and improperly collect, access, steal, or\n                                modify your information."
+        ]
+      },
+      {
+        "name": "What are your rights?",
+        "content": [
+          "Depending on where you are located geographically, the applicable\n                                privacy law may mean you have certain rights regarding your personal information."
+        ]
+      },
+      {
+        "name": "How do you exercise your rights?",
+        "content": [
+          "The easiest way to exercise your rights is by\n                                submitting a data subject access request, or by contacting us. We will consider and act upon any\n                                request in accordance with applicable data protection laws."
+        ]
+      }
+    ],
+    "disclaimer": [
+      {
+        "name": "Want to learn more about what we do with any information we collect?",
+        "content": [
+          "Review the Privacy\n                                Notice in full. We will update this privacy notice as necessary to stay compliant with relevant laws."
+        ]
+      }
+    ]
+  },
+  "backgrounds": {
+    "light": "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop",
+    "dark": "/background.png"
+  }
+}

@@ -1,21 +1,51 @@
 {
-  "name": "sono-renderer-admin",
+  "name": "sono-server-web",
+  "version": "0.0.0",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.17.0"
+  },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build"
+    "dev": "vite dev --host 127.0.0.1",
+    "build": "node scripts/prepare-ffmpeg.mjs && vite build && node ./scripts/finalize-build.js",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.js",
+    "renderer:wasm": "node ./scripts/build-renderer-wasm.mjs",
+    "renderer:reference": "node ./scripts/desktop-reference.mjs",
+    "renderer:fixtures": "node ./scripts/presentation-fixture.mjs",
+    "renderer:browser-test": "node ./scripts/browser-check.mjs",
+    "renderer:firefox-test": "node ./scripts/browser-firefox.mjs",
+    "renderer:firefox-ffmpeg-ui": "node ./scripts/browser-firefox-ffmpeg-ui.mjs both",
+    "renderer:validate-video": "node ./scripts/validate-video.mjs",
+    "renderer:export-test": "node ./scripts/browser-export-check.mjs",
+    "renderer:ui-export-diagnostic": "node ./scripts/browser-ui-export-diagnostic.mjs",
+    "renderer:validate-exports": "node ./scripts/validate-worker-exports.mjs",
+    "start": "node server.js",
+    "test:build": "node scripts/smoke-build.js"
   },
   "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "bits-ui": "^2.19.5",
+    "lucide-svelte": "^1.0.1",
+    "mediabunny": "1.62.0",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "typescript": "~5.9.2",
-    "vite": "^7.1.0"
+    "@sveltejs/adapter-static": "^3.0.10",
+    "@sveltejs/kit": "~2.70.3",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.20.5",
+    "svelte": "^5.57.2",
+    "svelte-check": "^4.7.6",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~6.0.3",
+    "vite": "^7.3.7"
   }
 }
