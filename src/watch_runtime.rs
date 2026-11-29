@@ -3435,7 +3435,7 @@ mod ui_configuration_tests {
     }
 
     #[test]
-    fn dynamic_global_memory_writes_fall_back_to_ordered_execution() {
+    fn update_parallel_cannot_write_level_memory() {
         let (watch, level) = fixture(
             3,
             serde_json::json!([
@@ -3444,38 +3444,14 @@ mod ui_configuration_tests {
                 {"value":1},
                 {"func":"Set","args":[0,1,2]}
             ]),
-            256,
+            1,
         );
-        let mut serial = WatchRuntime::new(&watch, &level).unwrap();
-        serial.set_parallel_updates(false, None).unwrap();
-        let serial_report = serial.frame(0.0).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        runtime.set_parallel_updates(true, Some(3)).unwrap();
 
-        let mut parallel = WatchRuntime::new(&watch, &level).unwrap();
-        parallel.set_parallel_updates(true, Some(3)).unwrap();
-        parallel.set_profiling(true);
-        let parallel_report = parallel.frame(0.0).unwrap();
-
-        assert_eq!(
-            parallel.global_memory.get(2000, 0),
-            serial.global_memory.get(2000, 0)
-        );
-        assert_eq!(parallel_report.callbacks, serial_report.callbacks);
-        assert_eq!(
-            parallel_report.function_counts,
-            serial_report.function_counts
-        );
-        assert_eq!(parallel_report.vm_evaluations, serial_report.vm_evaluations);
-        assert_eq!(parallel_report.display_list, serial_report.display_list);
-        assert!(
-            parallel_report
-                .runtime_profile
-                .parallel_speculative_callbacks
-                > 0
-        );
-        assert_eq!(
-            parallel_report.runtime_profile.parallel_ordered_callbacks,
-            256
-        );
+        let error = runtime.frame(0.0).unwrap_err();
+        assert!(format!("{error:#}").contains("Level Memory"));
+        assert_eq!(runtime.global_memory.get(2000, 0), 0.0);
     }
 
     #[test]

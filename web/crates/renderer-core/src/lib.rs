@@ -19,13 +19,20 @@ pub mod watch_diagnostics;
 #[path = "upstream/watch_runtime.rs"]
 pub mod watch_runtime;
 
+#[path = "../../../../src/watch_block_policy.rs"]
+pub(crate) mod watch_block_policy;
+#[path = "../../../../src/watch_memory_address.rs"]
+pub(crate) mod watch_memory_address;
+#[path = "../../../../src/watch_numeric.rs"]
+pub(crate) mod watch_numeric;
+
 mod export_control;
 mod export_progress;
 mod performance;
 mod sono_gcc;
 
-mod browser_formats;
 mod browser_export_end;
+mod browser_formats;
 mod browser_gpu;
 mod browser_presentation;
 mod renderer;

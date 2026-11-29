@@ -2369,7 +2369,7 @@ fn obvious_validation(config: &RenderConfig) -> Result<()> {
 fn friendly_beginner_error(details: &str) -> String {
     let lower = details.to_ascii_lowercase();
     if lower.contains("ffmpeg") || lower.contains("ffprobe") {
-        "Video encoding could not use FFmpeg. Check the FFmpeg and output details below, then retry. On Windows, the renderer can provision its pinned FFmpeg on first export; `ffmpeg-info` shows the resolved tools.".into()
+        "Video encoding could not use FFmpeg. Check the FFmpeg and output details below, then retry. Windows can provision its pinned FFmpeg on first export; Linux uses matching `ffmpeg` and `ffprobe` programs on PATH. `ffmpeg-info` shows the resolved tools.".into()
     } else if lower.contains("engine input") || lower.contains("engine:") {
         "Choose a readable Sonolus engine ZIP. The engine defines how the level behaves and renders.".into()
     } else if lower.contains("level input") || lower.contains("level:") {

@@ -6,16 +6,24 @@
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
 use std::{
-    fs::{self, File, OpenOptions, TryLockError},
-    io::Write,
+    fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Command,
+};
+
+#[cfg(windows)]
+use std::{
+    fs::{File, OpenOptions, TryLockError},
+    io::Write,
+    process::Output,
     thread,
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
 const DISTRIBUTION_URL: &str =
     "https://github.com/GyanD/codexffmpeg/releases/download/8.1/ffmpeg-8.1-full_build.zip";
+#[cfg(windows)]
 const DISTRIBUTION_SHA256: &str =
     "587B1C37DE29C5003D01CF65DA10001BAC43A58B88E61AF0FC77C61DAFF04761";
 const MANAGED_VERSION: &str = "8.1";
@@ -25,6 +33,7 @@ const MANAGED_VERSION: &str = "8.1";
 pub enum FfmpegSource {
     SharedAddons,
     Managed,
+    SystemPath,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,8 +43,8 @@ pub struct FfmpegInstallation {
     pub ffprobe: PathBuf,
 }
 
-/// Find a validated app-local installation, otherwise use or provision the
-/// per-user managed installation. PATH is deliberately never consulted.
+/// Find a validated app-local or managed installation. On non-Windows systems,
+/// a matching FFmpeg/FFprobe pair on PATH is also supported.
 pub fn resolve() -> Result<FfmpegInstallation> {
     resolve_controlled(&crate::export_control::ExportControl::default())
 }
@@ -66,7 +75,10 @@ pub(crate) fn resolve_controlled(
         .join("dependencies")
         .join("ffmpeg")
         .join(MANAGED_VERSION);
+    #[cfg(windows)]
     let mut managed_directories = vec![managed.as_path()];
+    #[cfg(not(windows))]
+    let managed_directories = vec![managed.as_path()];
     #[cfg(windows)]
     let legacy_managed = app_root
         .join("dependencies")
@@ -85,10 +97,25 @@ pub(crate) fn resolve_controlled(
         }
     }
 
+    #[cfg(not(windows))]
+    if let Some((ffmpeg, ffprobe)) =
+        std::env::var_os("PATH").and_then(|path| system_path_pair_from(&path))
+    {
+        if let Ok(installation) = validate_pair(FfmpegSource::SystemPath, ffmpeg, ffprobe) {
+            control.check()?;
+            return Ok(installation);
+        }
+    }
+
+    #[cfg(windows)]
     install_managed_controlled(&managed, control).with_context(|| {
         format!(
-            "Sono-Renderer needs FFmpeg 8.1 for MP4 export. The first export downloads the pinned Windows build from Gyan at {DISTRIBUTION_URL} into the current user's application data; check the network connection and retry. The renderer will not use an unvalidated executable from PATH"
+            "Sono-Renderer needs FFmpeg 8.1 for MP4 export. The first export downloads the pinned Windows build from Gyan at {DISTRIBUTION_URL} into the current user's application data; check the network connection and retry."
         )
+    })?;
+    #[cfg(not(windows))]
+    install_managed_controlled(&managed, control).with_context(|| {
+        "Sono-Renderer needs matching ffmpeg and ffprobe executables for media export. Install them with your Linux distribution package manager and ensure both are on PATH. Automatic provisioning is not available on this platform.".to_owned()
     })?;
     validate_pair(
         FfmpegSource::Managed,
@@ -121,7 +148,10 @@ pub fn inspect_existing() -> Result<Option<FfmpegInstallation>> {
         .join("dependencies")
         .join("ffmpeg")
         .join(MANAGED_VERSION);
+    #[cfg(windows)]
     let mut managed_directories = vec![managed.as_path()];
+    #[cfg(not(windows))]
+    let managed_directories = vec![managed.as_path()];
     #[cfg(windows)]
     let legacy_managed = app_root
         .join("dependencies")
@@ -138,7 +168,25 @@ pub fn inspect_existing() -> Result<Option<FfmpegInstallation>> {
             return Ok(Some(installation));
         }
     }
+    #[cfg(not(windows))]
+    if let Some((ffmpeg, ffprobe)) =
+        std::env::var_os("PATH").and_then(|path| system_path_pair_from(&path))
+    {
+        if let Ok(installation) = validate_pair(FfmpegSource::SystemPath, ffmpeg, ffprobe) {
+            return Ok(Some(installation));
+        }
+    }
     Ok(None)
+}
+
+#[cfg(not(windows))]
+fn system_path_pair_from(path: &std::ffi::OsStr) -> Option<(PathBuf, PathBuf)> {
+    let (ffmpeg_name, ffprobe_name) = binary_names();
+    std::env::split_paths(path).find_map(|directory| {
+        let ffmpeg = directory.join(ffmpeg_name);
+        let ffprobe = directory.join(ffprobe_name);
+        (ffmpeg.is_file() && ffprobe.is_file()).then_some((ffmpeg, ffprobe))
+    })
 }
 
 #[cfg(windows)]
@@ -388,36 +436,34 @@ fn install_managed_controlled(
     bail!("automatic managed FFmpeg provisioning is not yet available on this platform")
 }
 
+#[cfg(windows)]
 fn verify_archive_controlled(
     path: &Path,
     control: &crate::export_control::ExportControl,
 ) -> Result<()> {
-    #[cfg(windows)]
-    {
-        let escaped = path.to_string_lossy().replace('\'', "''");
-        let command = format!(
-            "$ErrorActionPreference='Stop'; (Get-FileHash -Algorithm SHA256 -LiteralPath '{escaped}').Hash"
-        );
-        let output = control
+    let escaped = path.to_string_lossy().replace('\'', "''");
+    let command = format!(
+        "$ErrorActionPreference='Stop'; (Get-FileHash -Algorithm SHA256 -LiteralPath '{escaped}').Hash"
+    );
+    let output =
+        control
             .output(
                 crate::export_control::hide_child_window(&mut Command::new("powershell.exe"))
                     .args(["-NoProfile", "-NonInteractive", "-Command", &command]),
             )
             .context("calculating managed FFmpeg archive SHA-256")?;
-        let result = ensure_success(output, "calculating managed FFmpeg archive SHA-256")?;
-        let actual = String::from_utf8_lossy(&result.stdout)
-            .trim()
-            .to_ascii_uppercase();
-        if actual != DISTRIBUTION_SHA256 {
-            let _ = fs::remove_file(path);
-            bail!("managed FFmpeg archive SHA-256 mismatch (got {actual})");
-        }
-        return Ok(());
+    let result = ensure_success(output, "calculating managed FFmpeg archive SHA-256")?;
+    let actual = String::from_utf8_lossy(&result.stdout)
+        .trim()
+        .to_ascii_uppercase();
+    if actual != DISTRIBUTION_SHA256 {
+        let _ = fs::remove_file(path);
+        bail!("managed FFmpeg archive SHA-256 mismatch (got {actual})");
     }
-    #[cfg(not(windows))]
-    bail!("managed FFmpeg archive verification is currently supported on Windows only")
+    Ok(())
 }
 
+#[cfg(windows)]
 fn extract_executables_controlled(
     archive_path: &Path,
     destination: &Path,
@@ -456,6 +502,7 @@ fn extract_executables_controlled(
     Ok(())
 }
 
+#[cfg(windows)]
 fn ensure_success(output: Output, action: &str) -> Result<Output> {
     if !output.status.success() {
         bail!(
@@ -470,6 +517,25 @@ fn ensure_success(output: Output, action: &str) -> Result<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn system_path_resolution_requires_a_matching_pair() {
+        let incomplete = tempfile::tempdir().expect("temporary PATH directory");
+        let complete = tempfile::tempdir().expect("second temporary PATH directory");
+        let (ffmpeg_name, ffprobe_name) = binary_names();
+        fs::write(incomplete.path().join(ffmpeg_name), b"ffmpeg").unwrap();
+        fs::write(complete.path().join(ffmpeg_name), b"ffmpeg").unwrap();
+        fs::write(complete.path().join(ffprobe_name), b"ffprobe").unwrap();
+
+        let search_path = std::env::join_paths([incomplete.path(), complete.path()]).unwrap();
+        let (ffmpeg, ffprobe) = system_path_pair_from(&search_path).unwrap();
+        assert_eq!(ffmpeg, complete.path().join(ffmpeg_name));
+        assert_eq!(ffprobe, complete.path().join(ffprobe_name));
+
+        let incomplete_path = std::env::join_paths([incomplete.path()]).unwrap();
+        assert!(system_path_pair_from(&incomplete_path).is_none());
+    }
 
     #[cfg(windows)]
     #[test]

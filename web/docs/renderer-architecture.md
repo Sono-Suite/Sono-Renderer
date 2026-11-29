@@ -23,7 +23,12 @@ flowchart TD
 
 `src/upstream` vendors Watch interpreter/lifecycle, formats, skin modes, particles,
 diagnostics, desktop HUD composition and Sono-Overlay scoring. Native Sono-GCC
-is explicitly disabled. `UPSTREAM.md` records licensing and browser adaptations.
+is explicitly disabled. Both crates also compile the shared root modules
+`src/watch_block_policy.rs` and `src/watch_memory_address.rs`, including the
+pointed-memory address expansion; the rest of the Watch evaluator and
+lifecycle are still duplicated/adapted. Those shared helpers reduce specific
+drift points but do not constitute a shared renderer core. `UPSTREAM.md`
+records licensing and browser adaptations.
 
 `BrowserRenderer::evaluate_frame` advances one authoritative runtime and builds
 a `FramePacket`. CPU `rasterize_packet` and GPU preparation consume that state.

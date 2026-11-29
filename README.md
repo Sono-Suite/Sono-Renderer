@@ -1,95 +1,72 @@
-# Sono Renderer
+# Sono-Renderer
 
-Please scroll down to find the AI disclosure section.
+Sono-Renderer renders Sonolus **Watch** mode from engine, LevelData, and
+resource packages. It does not implement the Sonolus client's interactive Play
+or Preview modes.
 
-This is a basic Sonolus renderer, with compatibility suited for Next Sekai, Next Rush, and Horizon charts.
+## Features
 
-This project has a basic GUI to help you navigate it easier.
+- Windows desktop rendering with CPU or WGPU, audio, particles, video
+  backgrounds, brightness controls, and MP4 export.
+- Mandatory native Linux x86-64 support. Ubuntu 24.04.5 LTS build and release
+  packaging have been exercised in WSL2; desktop feature parity is still under
+  validation.
+- A browser renderer using WebAssembly, CPU/WebGPU, local packages, and offline
+  video export. Its tested coverage and known gaps are listed in the
+  [browser compatibility report](web/docs/compatibility-status.md).
+- Render jobs, profiles, diagnostics, and reproducible render records.
 
-SCP files and engine files are either included or in Sono-Server.
+## Platform status
 
-## What it does
+- **Windows x86-64:** existing native release target.
+- **Linux x86-64:** mandatory support work is in progress. Ubuntu 24.04.5 LTS
+  build and package commands were exercised in WSL2; GitHub CI has not run and
+  runtime feature parity remains to be verified.
+- **Browser:** implementation exists; parity is limited to the workloads and
+  environments documented in the browser compatibility report.
+- **macOS:** not currently supported.
 
-- Renders a MP4 file.
-- Supports BGM, engine sound effects, particles, optional video backgrounds,
-  gameplay UI profiles, and watermark settings.
-- Supports WGPU natively. CPU rendering is left as a failsafe.
-- Two types of renderers are supported: Sono-GCC and Sono-VM. Sono-GCC is the native compiled renderer.
-- Provides render jobs, history, profiles, configuration files, diagnostics,
-  and content-based render manifests.
-- Preview is included, which renders a specific frame.
+See [installation status](docs/INSTALLATION.md) and
+[build instructions](docs/BUILDING.md).
 
-## Requirements and platform status
+## Quick start
 
-- Windows x86-64 is natively supported.
-- A web implementation is currently in the works...
+For the current Windows workflow, open **Quick Render**, choose an engine ZIP,
+a Sonolus LevelData chart and its resource package, set the output and range,
+then use **Check inputs** before queueing the render. Music, projects, and
+profiles are optional. See [Getting Started](docs/GETTING_STARTED.md).
 
-## Build and launch
-
-From a source checkout on Windows:
+Build and launch from a Windows source checkout:
 
 ```powershell
-cargo build --release --offline
-cargo run --release -- gui
+cargo build --locked --release
+cargo run --locked --release -- gui
 ```
 
-See [Installation](docs/INSTALLATION.md) for release availability, portable installs, FFmpeg, data storage, and updates.
+The CLI exposes `render-video`, inspection, validation, and configuration
+commands. Run `cargo run --release -- --help` for current options; see
+[workspace commands](docs/WORKSPACE_COMMANDS.md) and
+[user configuration](docs/USER_CONFIGURATION.md).
 
-## Quick Start
+## Sonolus compatibility
 
-1. Open **Quick Render**.
-2. Select an engine ZIP, a Sonolus LevelData chart, and its resource package.
-   The renderer accepts standalone JSON or gzip-compressed JSON LevelData and
-   legacy level ZIP packages; resources are supplied as SCP/ZIP packages.
-3. Choose music when **Include music** is on, then set the output MP4, range,
-   resolution, and frame rate.
-4. Select **Check inputs** and review any compatibility findings.
-5. Select **Queue render**. Follow progress in **Jobs & History**, then open
-   the completed video or its output folder.
-
-Projects and saved render profiles are optional. Dropping files or a folder
-can discover input roles; ambiguous matches require a choice. See
-[Getting Started](docs/GETTING_STARTED.md) for the full workflow.
-
-## CLI rendering
-
-This project supports command line inputs:
-
-```text
-cargo run --release -- render-video <engine.zip> <resources.scp> <level.json.gz> <music.ogg> <output.mp4> --whole-chart
-```
-
-If you need more fine tuning: Use `cargo run --release -- --help` and the command-specific `--help` for the
-current options.
-
-See [shared configuration](docs/USER_CONFIGURATION.md) and
-[workspaces and commands](docs/WORKSPACE_COMMANDS.md).
-
-## Rendering and compatibility scope
-
-See these files:
-- [compatibility analyzer](docs/COMPATIBILITY_ANALYZER.md)
-- [current limitations](docs/KNOWN_LIMITATIONS.md)
-- [coverage matrix](docs/development/sono-gcc/SONO_GCC_COVERAGE.md)
-
-TL:DR, This renderer uses the Sonolus Watch data for chart rendering, does not implement play or preview modes. Sonolus v1.1.5 features are technically implemented, but may not work correctly.
+Sonolus 1.1.5 is released. Sono-Renderer was initially built and tested against
+1.1.4; 1.1.5 support and engine compatibility remain under audit. See the
+[official 1.1.5 release notes](https://wiki.sonolus.com/release-notes/versions/1.1.5),
+[conformance matrix](docs/CONFORMANCE.md),
+[package compatibility matrix](docs/COMPATIBILITY.md), and
+[current limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Documentation
 
-The [documentation index](docs/README.md) organizes user guides, technical
-references, development and testing material, compatibility notes, and
-historical reports. The Chart Studio and Presentation Studio implementation
-guides are marked as retained references because those routes are hidden from
-the default desktop navigation.
+Start at the [documentation index](docs/README.md). It links the current
+architecture, build and test guides, conformance sources, compatibility
+matrices, feature guides, and preserved historical reports. The code is
+licensed under the [MIT License](LICENSE); repository artwork and media may
+have separate distribution terms.
 
-## Contributing, attribution, and license
+## AI disclosure and attribution
 
-For development context, start with the [architecture guide](docs/ARCHITECTURE.md)
-and [workspace guide](docs/WORKSPACE_COMMANDS.md). The code is licensed under
-the [MIT License](LICENSE). Repository artwork and media may have separate
-distribution terms; see [installation notes](docs/INSTALLATION.md).
-
-legal jargan lol:
 
 I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much much quicker.
 
@@ -107,5 +84,3 @@ Being mentioned here does not necessarily mean that they have endorsed this proj
 Credit is given to acknowledge the people who made related works that contribute to its testing.
 
 All developers whose code was provided to AI as a development reference were made explicitly aware and gave permission for my use case of their code. Again, this permission does not imply endorsement of Sono-Renderer.
-
-This program was built and tested against Sonolus v1.1.4. There is limited support for Sonolus v1.1.5, as it's not yet out.

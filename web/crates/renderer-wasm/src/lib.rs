@@ -42,6 +42,16 @@ impl RendererSession {
         self.renderer.load_resources(bytes).map_err(js_error)
     }
 
+    pub fn load_resources_with_skin_name(
+        &mut self,
+        bytes: &[u8],
+        skin_name: &str,
+    ) -> Result<(), JsValue> {
+        self.renderer
+            .load_resources_with_skin_name(bytes, (!skin_name.is_empty()).then_some(skin_name))
+            .map_err(js_error)
+    }
+
     pub fn set_mv_frame_rgba(
         &mut self,
         width: u32,

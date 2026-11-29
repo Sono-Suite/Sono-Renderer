@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-11-29",
+  "requirement": "Verify each pointed Set arithmetic and increment/decrement operation resolves the documented pointer pair, updates the selected location, preserves neighboring cells, and returns the documented value.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-11-29",
+    "version_scope": "Pinned official Engine Specs revision; pages are versionless and historical applicability remains undetermined."
+  },
+  "pointer_fixture": {
+    "block": 10000,
+    "index": 0,
+    "pointer_block_cell": 10000,
+    "pointer_index_cell": 4,
+    "offset": 2,
+    "resolved_block": 10000,
+    "resolved_index": 6,
+    "neighbor_index": 5,
+    "neighbor_before": 71,
+    "neighbor_after": 71
+  },
+  "functions": [
+    {
+      "name": "SetAddPointed",
+      "page": "set-add-pointed",
+      "blob": "1dad90c95add5f62c6afbe4d0a617216cba457cc",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Add(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 9,
+      "operand": 3,
+      "returned": 12,
+      "stored": 12,
+      "native_test": "watch_set_add_pointed_matches_documented_expansion",
+      "browser_test": "set_add_pointed_matches_documented_expansion"
+    },
+    {
+      "name": "SetSubtractPointed",
+      "page": "set-subtract-pointed",
+      "blob": "80ad7c0b06911896b06590a3105cc0c7aab44b12",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Subtract(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 9,
+      "operand": 3,
+      "returned": 6,
+      "stored": 6,
+      "native_test": "watch_set_subtract_pointed_matches_documented_expansion",
+      "browser_test": "set_subtract_pointed_matches_documented_expansion"
+    },
+    {
+      "name": "SetMultiplyPointed",
+      "page": "set-multiply-pointed",
+      "blob": "c0b5d842b79e8c428556aa72ce04dd68d82972d0",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Multiply(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 9,
+      "operand": 3,
+      "returned": 27,
+      "stored": 27,
+      "native_test": "watch_set_multiply_pointed_matches_documented_expansion",
+      "browser_test": "set_multiply_pointed_matches_documented_expansion"
+    },
+    {
+      "name": "SetDividePointed",
+      "page": "set-divide-pointed",
+      "blob": "3b754093014fbe0d6f7325cfdccdd12caeea199b",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Divide(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 12,
+      "operand": 3,
+      "returned": 4,
+      "stored": 4,
+      "native_test": "watch_set_divide_pointed_matches_documented_expansion",
+      "browser_test": "set_divide_pointed_matches_documented_expansion"
+    },
+    {
+      "name": "SetModPointed",
+      "page": "set-mod-pointed",
+      "blob": "96893eb452cc44548e5b0d9f7b155cf05108c782",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Mod(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 11,
+      "operand": 4,
+      "returned": 3,
+      "stored": 3,
+      "native_test": "watch_set_mod_pointed_matches_documented_expansion_for_positive_values",
+      "browser_test": "set_mod_pointed_matches_documented_expansion_for_positive_values"
+    },
+    {
+      "name": "SetRemPointed",
+      "page": "set-rem-pointed",
+      "blob": "75dafdc31b5e469d15234acc51ff079525e8e2ac",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Rem(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 11,
+      "operand": 4,
+      "returned": 3,
+      "stored": 3,
+      "native_test": "watch_set_rem_pointed_matches_documented_expansion_for_positive_values",
+      "browser_test": "set_rem_pointed_matches_documented_expansion_for_positive_values"
+    },
+    {
+      "name": "SetPowerPointed",
+      "page": "set-power-pointed",
+      "blob": "b4b5362301d622f57a771ce364baffeb5633fb81",
+      "formula": "Set(Get(id, index), Get(id, index) + offset, Power(Get(Get(id, index), Get(id, index) + offset), value))",
+      "old": 3,
+      "operand": 2,
+      "returned": 9,
+      "stored": 9,
+      "native_test": "watch_set_power_pointed_matches_documented_expansion",
+      "browser_test": "set_power_pointed_matches_documented_expansion"
+    },
+    {
+      "name": "IncrementPrePointed",
+      "page": "increment-pre-pointed",
+      "blob": "92fb16a5a020dc08506572e8b33bc7c15b76e35c",
+      "formula": "IncrementPre(Get(id, index), Get(id, index + 1) + offset)",
+      "old": 40,
+      "returned": 40,
+      "stored": 41,
+      "native_test": "watch_increment_pre_pointed_returns_before_and_writes_incremented_value",
+      "browser_test": "increment_pre_pointed_returns_before_and_writes_incremented_value"
+    },
+    {
+      "name": "IncrementPostPointed",
+      "page": "increment-post-pointed",
+      "blob": "65e6dedbb5474636b58e6bccb737dd3d8b585361",
+      "formula": "IncrementPost(Get(id, index), Get(id, index + 1) + offset)",
+      "old": 40,
+      "returned": 41,
+      "stored": 41,
+      "native_test": "watch_increment_post_pointed_returns_incremented_value",
+      "browser_test": "increment_post_pointed_returns_incremented_value"
+    },
+    {
+      "name": "DecrementPrePointed",
+      "page": "decrement-pre-pointed",
+      "blob": "114c997806adc60d46b4cf683b84ee317719292c",
+      "formula": "DecrementPre(Get(id, index), Get(id, index + 1) + offset)",
+      "old": 40,
+      "returned": 40,
+      "stored": 39,
+      "native_test": "watch_decrement_pre_pointed_returns_before_and_writes_decremented_value",
+      "browser_test": "decrement_pre_pointed_returns_before_and_writes_decremented_value"
+    },
+    {
+      "name": "DecrementPostPointed",
+      "page": "decrement-post-pointed",
+      "blob": "bd82627da3c8722e2fd7ad6ab4c3507642667c81",
+      "formula": "DecrementPost(Get(id, index), Get(id, index + 1) + offset)",
+      "old": 40,
+      "returned": 39,
+      "stored": 39,
+      "native_test": "watch_decrement_post_pointed_returns_decremented_value",
+      "browser_test": "decrement_post_pointed_returns_decremented_value"
+    }
+  ],
+  "test_group_runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --test m0 pointed_ -- --nocapture",
+      "selected": 16,
+      "passed": 16,
+      "failed": 0,
+      "new_function_cases": 11,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pointed_ -- --nocapture --test-threads=1",
+      "selected": 14,
+      "passed": 14,
+      "failed": 0,
+      "new_function_cases": 11,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "native desktop VM",
+      "command": "cargo test --locked --target x86_64-unknown-linux-gnu --test m0 pointed_ -- --nocapture",
+      "selected": 16,
+      "passed": 16,
+      "failed": 0,
+      "new_function_cases": 11,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "browser renderer-core VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core pointed_ -- --nocapture --test-threads=1",
+      "selected": 14,
+      "passed": 14,
+      "failed": 0,
+      "new_function_cases": 11,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "SetModPointed and SetRemPointed use positive operands only; negative operand and zero-divisor behavior is not covered.",
+    "Invalid pointer cells, out-of-range writes, block-specific permissions, fractional/non-finite pointer conversion, and side-effect evaluation frequency remain unverified.",
+    "Historical version applicability and differential comparison against an official client remain open."
+  ],
+  "status": "PARTIAL"
+}

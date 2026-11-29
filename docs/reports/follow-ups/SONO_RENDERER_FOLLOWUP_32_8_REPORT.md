@@ -129,7 +129,8 @@ seek, sustained playback, and memory monitoring was not run.
 
 The real fixture renders and FFprobe-validates 1080x1920 H.264/AAC output from
 landscape media. I inspected
-[`standalone-vertical-1080x1920.png`](../../../artifacts/nle-validation/standalone-vertical-1080x1920.png).
+`standalone-vertical-1080x1920.png` (not retained in the current checkout; see
+the [artifact README](../../../artifacts/nle-validation/README.md)).
 It contains the expected reframed landscape layer over a blurred/color-treated
 fill. The frame is intentionally a synthetic diagnostic composition, not a
 polished creator edit. The project was not assembled through the desktop UI.
@@ -173,10 +174,11 @@ nested output, and proxy original-only export also have production pixel/frame
 assertions. These are semantic/pixel checks on representative fixtures; they do
 not establish parity for every filter, font, codec, or real-world source.
 
-The new inspected image is
-[`transition-trimmed-retimed-preview.png`](../../../artifacts/nle-validation/transition-trimmed-retimed-preview.png),
-640x360 at timeline time 1.5 seconds, SHA-256
+The new inspected image was `transition-trimmed-retimed-preview.png`, 640x360
+at timeline time 1.5 seconds, SHA-256
 `FFC18F33CD78A266D5CAD98A4D970ED9DE24F3EF971E6E01048751D137D6D396`.
+The image is not retained in the current checkout; its recorded hash has not
+been revalidated here. See the [artifact README](../../../artifacts/nle-validation/README.md).
 The source test-pattern clock reads approximately 0.63 seconds, as expected
 from its 0.25-second source in-point plus 0.5 seconds at 0.75x. The frame shows
 the intended dissolve and no canvas-edge clipping.

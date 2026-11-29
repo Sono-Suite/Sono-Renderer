@@ -19,6 +19,8 @@ target/
 
 TestingSuite/
 artifacts/*
+!artifacts/conformance/
+!artifacts/conformance/*.json
 !artifacts/nle-validation/
 artifacts/nle-validation/*
 !artifacts/nle-validation/*.png

@@ -12,6 +12,7 @@ type RendererWorkerRequest = {
   width?: number;
   height?: number;
   name?: string;
+  skinName?: string;
   backend?: 'auto' | 'cpu' | 'webgpu';
   enabled?: boolean;
   animate?: boolean;
@@ -27,6 +28,7 @@ type RendererSession = {
   load_engine(bytes: Uint8Array): void;
   load_level(bytes: Uint8Array): void;
   load_resources(bytes: Uint8Array): void;
+  load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
   render_frame(frameIndex: number, fps: number, width: number, height: number): Uint8Array;
   evaluate_frame(frameIndex: number, fps: number, width: number, height: number): void;
   rasterize_last_frame(): Uint8Array;
@@ -117,7 +119,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         lastFrame = undefined;
         break;
       case 'load_resources':
-        requireSession().load_resources(new Uint8Array(requireBytes(request)));
+        requireSession().load_resources_with_skin_name(new Uint8Array(requireBytes(request)), request.skinName ?? '');
         result = true;
         lastFrame = undefined;
         gpu?.clearTextures();
