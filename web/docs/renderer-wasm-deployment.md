@@ -23,7 +23,13 @@ frontend/WASM version mismatch is confirmed. Replacing only web source files
 does not rebuild ignored generated files or replace a retained production
 build. `npm run build:full` regenerates the Rust/WASM bindings. The regular
 `npm run build` stays Node-only and refuses to build unless the generated pair
-has a matching integrity manifest for the current Rust inputs.
+has a valid integrity manifest. The manifest's source digest is build
+provenance: the WASM generator captures it before compilation and checks that
+the Rust inputs did not change during generation. The standard build does not
+recompute this digest or read anything outside `web/`, so it works from a
+standalone copy of that directory. It verifies the manifest format and
+provenance digest shape, the Cargo.lock-pinned wasm-bindgen version, the
+`RendererSession` interface, and SHA-256 hashes for all generated files.
 
 No service-worker registration or service-worker source was found in this
 application. `web/server.js` uses `Cache-Control: no-cache` for stable assets
@@ -55,10 +61,13 @@ npm start
 ```
 
 This is the Pterodactyl/Node production path. It does not spawn Cargo and keeps
-the existing Node server startup command. The build verifies that the manifest
-matches the current Rust source digest, Cargo.lock, wasm-bindgen version, and
-the hashes of every generated artifact before Vite runs; it repeats the check
-on the production copy. Missing or stale artifacts stop the build.
+the existing Node server startup command. The build checks the manifest,
+Cargo.lock-pinned wasm-bindgen version, worker interface, and hashes of every
+generated artifact before Vite runs; it repeats the artifact and interface
+checks on the production copy. Missing, corrupt, or incompatible artifacts
+stop the build. For source freshness, regenerate artifacts with
+`npm run build:full` from the full checkout or download the CI artifact made
+from the same commit as the frontend.
 
 ## Reproducible WASM generation
 
