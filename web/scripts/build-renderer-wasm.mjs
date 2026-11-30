@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createRendererArtifactManifest } from './renderer-artifact-integrity.mjs';
+import { createRendererArtifactManifest, rendererSourceDigest } from './renderer-artifact-integrity.mjs';
 
 const webRoot = fileURLToPath(new URL('../', import.meta.url));
 const targetDir = process.env.RENDERER_WASM_TARGET_DIR
@@ -13,6 +13,7 @@ mkdirSync(scratchDir, { recursive: true });
 const wasmPath = path.join(targetDir, 'wasm32-unknown-unknown', 'release', 'renderer_wasm.wasm');
 const outputDir = path.join(webRoot, 'static', 'renderer-wasm');
 mkdirSync(outputDir, { recursive: true });
+const sourceDigestBeforeBuild = rendererSourceDigest(webRoot);
 
 function run(command, args) {
   const result = spawnSync(command, args, {
@@ -49,7 +50,12 @@ if (version.status !== 0) process.exit(version.status ?? 1);
 const bindgenVersion = version.stdout.match(/wasm-bindgen\s+(\S+)/)?.[1];
 if (!bindgenVersion) throw new Error(`Could not parse wasm-bindgen version from: ${version.stdout.trim()}`);
 
-const manifest = createRendererArtifactManifest(outputDir, webRoot, bindgenVersion);
+const sourceDigestAfterBuild = rendererSourceDigest(webRoot);
+if (sourceDigestAfterBuild !== sourceDigestBeforeBuild) {
+  throw new Error('Renderer Rust sources or build configuration changed while WASM artifacts were being generated. Rerun npm run build:full from a clean source state.');
+}
+
+const manifest = createRendererArtifactManifest(outputDir, webRoot, bindgenVersion, sourceDigestAfterBuild);
 writeFileSync(
   path.join(outputDir, 'sono_renderer_renderer.manifest.json'),
   `${JSON.stringify(manifest, null, 2)}\n`

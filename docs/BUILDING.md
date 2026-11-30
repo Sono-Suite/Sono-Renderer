@@ -68,13 +68,16 @@ npm run build
 ```
 
 `npm run build` validates the generated JavaScript methods and binary exports
-against the worker interface, checks the artifact manifest against current Rust
-sources and artifact hashes, builds the frontend, then validates the copied
-production artifacts under `web/build/renderer-wasm/`. It fails if the
-precompiled artifact set is missing, incomplete, mismatched, or stale. CI
-generates the `sono-renderer-wasm` artifact and uses it for both Windows and
-Linux frontend builds. Node-only deployments can download that CI artifact and
-place its complete contents in `web/static/renderer-wasm/`.
+against the worker interface, verifies artifact hashes, the locked
+wasm-bindgen version, and the presence of the build-time source provenance
+digest recorded in the manifest, builds the frontend, then validates the
+copied production artifacts under `web/build/renderer-wasm/`. It reads only
+files under `web/`, so a standalone `web/` deployment with precompiled
+artifacts needs no parent repository or Rust toolchain. Source freshness is
+checked when generating WASM, not during the standard frontend build. CI generates the
+`sono-renderer-wasm` artifact and uses it for both Windows and Linux frontend
+builds. Node-only deployments can download that CI artifact and place its
+complete contents in `web/static/renderer-wasm/`.
 
 To regenerate locally, install Rust with the `wasm32-unknown-unknown` target
 and the `wasm-bindgen-cli` version pinned by `web/Cargo.lock` (currently

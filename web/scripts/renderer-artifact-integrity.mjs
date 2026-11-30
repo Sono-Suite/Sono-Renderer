@@ -28,6 +28,8 @@ function canonicalContents(file) {
   return Buffer.from(bytes.toString('utf8').replace(/\r\n?/g, '\n'), 'utf8');
 }
 
+// Build-time only. Production validation must remain usable from a standalone
+// web/ directory and must not inspect the repository parent.
 export function rendererSourceDigest(webRoot) {
   const absoluteWebRoot = path.resolve(webRoot);
   const repositoryRoot = path.resolve(absoluteWebRoot, '..');
@@ -82,20 +84,23 @@ export function expectedWasmBindgenVersion(webRoot) {
   return versions[0];
 }
 
-export function createRendererArtifactManifest(artifactDir, webRoot, bindgenVersion) {
+export function createRendererArtifactManifest(artifactDir, webRoot, bindgenVersion, buildSourceDigest) {
   const expectedVersion = expectedWasmBindgenVersion(webRoot);
   if (bindgenVersion !== expectedVersion) {
     throw new Error(`wasm-bindgen CLI ${bindgenVersion} does not match Cargo.lock version ${expectedVersion}.`);
+  }
+  if (!/^[a-f0-9]{64}$/.test(buildSourceDigest ?? '')) {
+    throw new Error('A valid build-time renderer source digest is required to create the artifact manifest.');
   }
   const artifacts = Object.fromEntries(RENDERER_ARTIFACT_FILES.map((name) => [
     name,
     sha256File(path.join(artifactDir, name))
   ]));
   return {
-    formatVersion: 1,
+    formatVersion: 2,
     crate: 'renderer-wasm',
     bindgenVersion,
-    sourceDigest: rendererSourceDigest(webRoot),
+    buildSourceDigest,
     rendererSessionInterfaceDigest: rendererSessionInterfaceDigest(webRoot),
     artifacts
   };
@@ -113,13 +118,12 @@ export function validateRendererArtifactManifest(artifactDir, webRoot) {
   } catch (error) {
     throw new Error(`Renderer artifact manifest is invalid JSON: ${manifestPath}`, { cause: error });
   }
-  if (manifest.formatVersion !== 1 || manifest.crate !== 'renderer-wasm') {
+  if (manifest.formatVersion !== 2 || manifest.crate !== 'renderer-wasm') {
     throw new Error(`Unsupported renderer artifact manifest at ${manifestPath}; regenerate the WASM artifact set.`);
   }
 
-  const currentSourceDigest = rendererSourceDigest(webRoot);
-  if (manifest.sourceDigest !== currentSourceDigest) {
-    throw new Error('Renderer WASM artifacts are stale for the current Rust sources or Cargo lockfile. Run npm run build:full or install the CI artifact from this commit.');
+  if (!/^[a-f0-9]{64}$/.test(manifest.buildSourceDigest ?? '')) {
+    throw new Error(`Renderer artifact manifest has no valid build provenance digest: ${manifestPath}`);
   }
   const expectedVersion = expectedWasmBindgenVersion(webRoot);
   if (manifest.bindgenVersion !== expectedVersion) {
