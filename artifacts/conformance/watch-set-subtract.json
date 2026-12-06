@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit SetSubtract against its official argument, return, read-modify-write, side-effect, and evaluation semantics in native and browser-shared Watch execution.",
+  "official_sources": [
+    {
+      "repository": "Sonolus/wiki-engine-specs",
+      "path": "docs/functions/set-subtract.md",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "5fd33547f6d11872528f3b04c8804ba1b136edfa",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "id (Block identifier), index (Index), value (Value).",
+        "Return": "Value.",
+        "Remarks": "Equivalent to Set(id, index, Subtract(Get(id, index), value))."
+      },
+      "version_scope": "Pinned versionless Engine Specs page; historical engine/client applicability is not established."
+    },
+    {
+      "repository": "Sonolus/runtime-metadata",
+      "path": "Runtime/Functions.json",
+      "commit": "8da7fab2580701fdff82e10224f428db05add4bc",
+      "blob": "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+      "record": "SetSubtract",
+      "metadata": {
+        "parameters": ["id", "index", "value"],
+        "sideEffects": true,
+        "pure": false,
+        "controlFlow": false
+      }
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "Evaluates id and index in argument order, reads the current cell before evaluating the value expression, computes old - value, writes the result when the resolved address is valid, and returns that result.",
+    "browser_source": "web/crates/renderer-core imports the same repository-root src/runtime.rs evaluator.",
+    "sono_gcc_boundary": "SetSubtract is classified as a Watch VM cut so the optimizer does not bypass interpreter memory handling.",
+    "test_scope": "Level Memory block 10000, index 7; old value 9, operand 3, expected value 6. The adjacent index 6 contains a sentinel value of 71."
+  },
+  "regressions": {
+    "test_module": "runtime::watch_set_subtract_tests",
+    "tests": [
+      {
+        "name": "set_subtract_matches_documented_expansion_and_preserves_neighbor",
+        "checks": [
+          "SetSubtract(10000, 7, 3) with old memory value 9 returns 6.",
+          "The selected memory cell stores 6.",
+          "The adjacent sentinel cell remains 71."
+        ]
+      },
+      {
+        "name": "set_subtract_evaluates_block_index_and_value_once_in_order",
+        "checks": [
+          "DebugLog side effects identify argument values in order: block 10000, index 7, operand 3.",
+          "Exactly three DebugLog events are present, showing one evaluation per argument in this fixture.",
+          "The operation returns 6."
+        ]
+      },
+      {
+        "name": "direct_set_read_modify_write_matches_expansion_with_mutating_operand",
+        "checks": [
+          "SetSubtract is compared with Set(id,index,Subtract(Get(id,index),value)) when the value expression mutates the target cell.",
+          "Both forms read the original value before the mutating operand and produce equal returns and final memory."
+        ]
+      },
+      {
+        "name": "watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc",
+        "checks": [
+          "SetSubtract remains classified as a VM cut and is evaluated by WatchVm memory handling."
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_set_subtract_tests -- --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_set_subtract_tests -- --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --target x86_64-unknown-linux-gnu --lib watch_set_subtract_tests -- --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core --lib watch_set_subtract_tests -- --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Sono-GCC optimizer boundary test",
+      "command": "cargo test --locked --lib watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc -- --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Sono-GCC optimizer boundary test",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --target x86_64-unknown-linux-gnu --lib watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc -- --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The official function page is versionless and does not establish historical engine/client applicability.",
+    "No official Sonolus client differential was run.",
+    "Invalid-address read/write effects, lifecycle-specific memory permissions, and behavior across all Watch blocks remain unaudited for this operation.",
+    "Subtraction exceptional values and numeric edge behavior are not specified by the SetSubtract page and remain separate open semantics.",
+    "Browser renderer-core tests run the shared evaluator on the host; they are not execution in browser WASM."
+  ]
+}

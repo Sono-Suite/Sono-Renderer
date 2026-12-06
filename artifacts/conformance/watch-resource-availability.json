@@ -1,0 +1,95 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PARTIAL",
+    "functions":  [
+                      {
+                          "name":  "HasEffectClip",
+                          "url":  "https://wiki.sonolus.com/engine-specs/functions/has-effect-clip",
+                          "official_contract":  "One clip identifier; returns 1 if the clip is available, otherwise 0."
+                      },
+                      {
+                          "name":  "HasParticleEffect",
+                          "url":  "https://wiki.sonolus.com/engine-specs/functions/has-particle-effect",
+                          "official_contract":  "One effect identifier; returns 1 if the effect is available, otherwise 0."
+                      },
+                      {
+                          "name":  "HasSkinSprite",
+                          "url":  "https://wiki.sonolus.com/engine-specs/functions/has-skin-sprite",
+                          "official_contract":  "One sprite identifier; returns 1 if the sprite is available, otherwise 0."
+                      }
+                  ],
+    "source_scope":  "The three live Engine Specs pages were checked 2026-12-05. They are versionless and do not define identifier conversion for fractional/non-finite values.",
+    "implementation":  {
+                           "shared_dispatch":  "src/runtime.rs::WatchVm::eval_function",
+                           "behavior":  "Each operation now rejects any argument count other than one, evaluates the identifier expression once, converts it with the existing integer helper, checks its operation-specific VmContext resource set, and returns 1 or 0.",
+                           "sets":  {
+                                        "HasEffectClip":  "VmContext.effect_clips",
+                                        "HasParticleEffect":  "VmContext.particle_effects",
+                                        "HasSkinSprite":  "VmContext.skin_sprites"
+                                    },
+                           "shared_by":  [
+                                             "Windows native renderer",
+                                             "Windows browser renderer-core",
+                                             "Ubuntu 24.04.5 WSL2 native renderer",
+                                             "Ubuntu 24.04.5 WSL2 browser renderer-core"
+                                         ]
+                       },
+    "tests":  {
+                  "resource_availability":  {
+                                                "test":  "runtime::watch_resource_availability_tests::availability_functions_check_the_selected_resource_and_evaluate_id_once",
+                                                "coverage":  "For each function, checks an available ID returns 1, an absent ID returns 0, the correct resource set is queried, the ID expression\u0027s DebugLog side effect occurs once, and implementation inventory reports Supported.",
+                                                "passed":  1,
+                                                "failed":  0
+                                            },
+                  "arity":  {
+                                "test":  "runtime::watch_unary_arity_tests::fixed_unary_functions_reject_missing_and_extra_arguments",
+                                "coverage":  "Missing and extra arguments are rejected for all three availability operations as well as the existing fixed-unary operations.",
+                                "passed":  4,
+                                "failed":  0
+                            },
+                  "runs":  [
+                               {
+                                   "platform":  "Windows x86-64",
+                                   "implementation":  "Native shared Watch evaluator",
+                                   "resource_command":  "cargo test --locked --lib watch_resource_availability_tests -- --nocapture",
+                                   "arity_command":  "cargo test --locked --lib watch_unary_arity_tests -- --nocapture",
+                                   "resource_passed":  1,
+                                   "arity_passed":  4,
+                                   "result":  "PASS"
+                               },
+                               {
+                                   "platform":  "Windows x86-64",
+                                   "implementation":  "Browser renderer-core host tests",
+                                   "resource_command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_resource_availability_tests -- --nocapture",
+                                   "arity_command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_unary_arity_tests -- --nocapture",
+                                   "resource_passed":  1,
+                                   "arity_passed":  4,
+                                   "result":  "PASS"
+                               },
+                               {
+                                   "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                   "implementation":  "Native shared Watch evaluator",
+                                   "resource_command":  "cargo test --locked --lib watch_resource_availability_tests -- --nocapture",
+                                   "arity_command":  "cargo test --locked --lib watch_unary_arity_tests -- --nocapture",
+                                   "resource_passed":  1,
+                                   "arity_passed":  4,
+                                   "result":  "PASS"
+                               },
+                               {
+                                   "platform":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                   "implementation":  "Browser renderer-core host tests",
+                                   "resource_command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_resource_availability_tests -- --nocapture",
+                                   "arity_command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_unary_arity_tests -- --nocapture",
+                                   "resource_passed":  1,
+                                   "arity_passed":  4,
+                                   "result":  "PASS"
+                               }
+                           ]
+              },
+    "limitations":  [
+                        "The official pages do not identify a Sonolus version or define invalid/non-integer identifier conversion.",
+                        "No controlled differential run against an official Sonolus client has been performed.",
+                        "Tests directly exercise the shared evaluator\u0027s resource-ID sets; a full in-browser package-loading fixture was not part of this focused regression."
+                    ]
+}

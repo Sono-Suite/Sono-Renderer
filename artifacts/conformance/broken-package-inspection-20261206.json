@@ -1,0 +1,177 @@
+﻿{
+    "generated_utc":  "2026-12-06T17:34:45Z",
+    "status":  "PASS: all three original packages parsed by the current release CLI without mutation",
+    "renderer":  {
+                     "executable":  "target/release/renderer.exe",
+                     "version":  "Sono-Renderer 0.1.0"
+                 },
+    "inputs":  [
+                   {
+                       "path":  "TestingSuite\\Broken\\HoloDreams+.zip",
+                       "sha256":  "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be"
+                   },
+                   {
+                       "path":  "TestingSuite\\Broken\\Hololive.scp",
+                       "sha256":  "f69b46481ea9f077303631be54c9400ace4da104f6d3afdcdf1811bdbdcf0f19"
+                   },
+                   {
+                       "path":  "TestingSuite\\Broken\\Arrow.scp",
+                       "sha256":  "fbd98d884d5ee8406ad4be474e326f04c16828f2fee00f5818b7b8a24c535678"
+                   }
+               ],
+    "commands":  [
+                     "target/release/renderer.exe inspect-engine TestingSuite/Broken/HoloDreams+.zip",
+                     "target/release/renderer.exe inspect-resources TestingSuite/Broken/Hololive.scp",
+                     "target/release/renderer.exe inspect-resources TestingSuite/Broken/Arrow.scp"
+                 ],
+    "engine":  {
+                   "fixture":  "TestingSuite\\Broken\\HoloDreams+.zip",
+                   "sonolus_version":  13,
+                   "engine_manifest":  {
+                                            "title":  "HoloDreams+",
+                                            "skin_name":  "holodori-next-rush",
+                                            "background_name":  "holodori",
+                                            "effect_name":  "holodori",
+                                            "particle_name":  "next-sekai",
+                                            "description_source_url":  "https://github.com/UntitledCharts/sonolus-next-rush-engine",
+                                            "description_source_version_text":  "v2.4.0",
+                                            "source_revision_independently_verified":  false
+                                        },
+                   "archetype_count":  99,
+                   "function_operator_count":  110,
+                   "memory_block_count":  25,
+                   "required_resources":  [
+                                              "holodori",
+                                              "holodori-next-rush",
+                                              "next-sekai"
+                                          ],
+                   "support":  {
+                                   "parse":  "supported for recognized package envelopes; unknown fields retained",
+                                   "vm_runtime":  "operation support is reported per function; lifecycle and host behavior remain scope-dependent",
+                                   "rendering":  "partial SkinData, background, and ordinary/curved engine Watch Draw rendering; curved client pixel parity remains unverified",
+                                   "particles":  "partial ParticleData effects and atlas rendering; seeded randomness is deterministic host policy",
+                                   "audio":  "partial offline PCM16 mono/stereo effect mixing; real-time audio device playback is not implemented"
+                               },
+                   "currently_unsupported_runtime_features":  [
+                                                                  "Static graph presence does not prove callback reachability or execution",
+                                                                  "Sonolus engine format version acceptance is not explicitly range-gated",
+                                                                  "Stack operations, Random/RandomInteger, and StreamSet are supported with documented compatibility approximations; exact Sonolus client parity is unverified",
+                                                                  "Curved Draw has a tessellated renderer path, but client pixel parity is not validated"
+                                                              ]
+               },
+    "runtime_probe":  {
+                           "result":  "PASS: current Linux release executed and rendered one bounded Watch frame",
+                           "platform":  "Ubuntu 24.04.5 LTS under WSL2",
+                           "command":  "target/x86_64-unknown-linux-gnu/release/renderer run-watch TestingSuite/Broken/HoloDreams+.zip 'TestingSuite/Next Sekai Engine/levels/Nighthawk22 - Isolation (Limbo) - MEMORY CHART/LIMBO.json.gz' --resources TestingSuite/Broken/Hololive.scp --time 5 --single-threaded --no-ui --no-particles --no-sfx --no-bgm --width 640 --height 360 --output artifacts/conformance/holodreams-cross-engine-diagnostic-20261206.ppm --display-list-output artifacts/conformance/holodreams-cross-engine-diagnostic-20261206.json",
+                           "compatibility_boundary":  "The level is a Next Sekai fixture, not a confirmed HoloDreams+/Next RUSH chart. This is a cross-engine diagnostic and is not compatibility or official-client proof.",
+                           "root_cause_and_fix":  "The earlier package run missed uppercase ROM because the ZIP lookup matched only exact candidate casing. The shared src/formats.rs member_name_matches now compares package member basenames case-insensitively; the current probe uses the unchanged original ZIP.",
+                           "verification_dependencies":  {
+                                                             "source_files":  [
+                                                                                 "src/formats.rs: member_name_matches, zip_member_optional, load_engine",
+                                                                                 "src/watch_runtime.rs: Engine ROM Watch block binding",
+                                                                                 "src/runtime.rs: shared Watch evaluator"
+                                                                             ],
+                                                             "linux_executable":  {
+                                                                                     "path":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                                                                                     "sha256":  "aeac5f659ab20316f92d311f11e1d40340a55430765b0c50184400751dc054bc"
+                                                                                 },
+                                                             "input_sha256":  {
+                                                                                  "TestingSuite/Broken/HoloDreams+.zip":  "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be",
+                                                                                  "TestingSuite/Broken/Hololive.scp":  "f69b46481ea9f077303631be54c9400ace4da104f6d3afdcdf1811bdbdcf0f19",
+                                                                                  "TestingSuite/Next Sekai Engine/levels/Nighthawk22 - Isolation (Limbo) - MEMORY CHART/LIMBO.json.gz":  "cc2c3e238db5aba0ca61d4355eb91770658dca5b08e88854db840349685fe8e6"
+                                                                              }
+                                                         },
+                           "time_seconds":  5,
+                           "selected_resources":  {
+                                                      "skin":  "holodori-next-rush (144 sprites)",
+                                                      "effect":  "holodori (13 clips)",
+                                                      "particle":  "next-sekai (30 effects)",
+                                                      "background":  "holodori (2048x1024)"
+                                                  },
+                           "runtime":  {
+                                           "entities":  105,
+                                           "active_entities":  32,
+                                           "callbacks":  295,
+                                           "vm_node_evaluations":  361008,
+                                           "draw_commands":  67,
+                                           "resolved_entities":  "19/19",
+                                           "raw_draw_sha1":  "18b5d9bcde2c803b8152d22efa682ffa0c343f0d"
+                                       },
+                           "outputs":  [
+                                           {
+                                               "path":  "artifacts/conformance/holodreams-cross-engine-diagnostic-20261206.ppm",
+                                               "bytes":  691215,
+                                               "sha256":  "2fde8bef3ed479538cf003545f62c00964145984eb500073fe8782337bee163e"
+                                           },
+                                           {
+                                               "path":  "artifacts/conformance/holodreams-cross-engine-diagnostic-20261206.json",
+                                               "bytes":  45296,
+                                               "sprites":  67,
+                                               "sha256":  "bd990a63671d57da6eb67d9e13e52dd128fb3a490e34ced63bbc5508a4cf7ba9"
+                                           }
+                                       ]
+                       },
+    "resources":  {
+                      "hololive":  {
+                                       "fixture":  "TestingSuite\\Broken\\Hololive.scp",
+                                       "packages":  [
+                                                        {
+                                                            "category":  "skins",
+                                                            "name":  "holodori-next-rush",
+                                                            "version":  4,
+                                                            "file_types":  [
+                                                                               "data",
+                                                                               "texture",
+                                                                               "thumbnail"
+                                                                           ]
+                                                        },
+                                                        {
+                                                            "category":  "backgrounds",
+                                                            "name":  "holodori",
+                                                            "version":  2,
+                                                            "file_types":  [
+                                                                               "configuration",
+                                                                               "data",
+                                                                               "image",
+                                                                               "thumbnail"
+                                                                           ]
+                                                        },
+                                                        {
+                                                            "category":  "effects",
+                                                            "name":  "holodori",
+                                                            "version":  5,
+                                                            "file_types":  [
+                                                                               "audio",
+                                                                               "data",
+                                                                               "thumbnail"
+                                                                           ]
+                                                        },
+                                                        {
+                                                            "category":  "particles",
+                                                            "name":  "next-sekai",
+                                                            "version":  3,
+                                                            "file_types":  [
+                                                                               "data",
+                                                                               "texture",
+                                                                               "thumbnail"
+                                                                           ]
+                                                        }
+                                                    ]
+                                   },
+                      "arrow":  {
+                                    "fixture":  "TestingSuite\\Broken\\Arrow.scp",
+                                    "packages":  [
+                                                     {
+                                                         "category":  "skins",
+                                                         "name":  "coconut-next-sekai-1",
+                                                         "version":  4,
+                                                         "file_types":  [
+                                                                            "data",
+                                                                            "texture",
+                                                                            "thumbnail"
+                                                                        ]
+                                                     }
+                                                 ]
+                                }
+                  }
+}

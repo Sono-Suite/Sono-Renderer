@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit official Max and Min signatures and results, exact operand arity, evaluation order, edge values, and shared native/browser behavior.",
+  "official_sources": [
+    {
+      "function": "Max",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/max.md",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "336645176ba1e860258fb72d909b14e855de3046",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "x and y, each described as Value.",
+        "Return": "Maximum of x and y."
+      },
+      "watch_and_historical_version_applicability": "Not established by this versionless source."
+    },
+    {
+      "function": "Min",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/min.md",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "bac5e36f8ae5d084d63392e6f68b800831f107a5",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "x and y, each described as Value.",
+        "Return": "Minimum of x and y."
+      },
+      "watch_and_historical_version_applicability": "Not established by this versionless source."
+    }
+  ],
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "Max and Min use the common binary helper, which requires exactly two arguments and evaluates x before y.",
+    "native_semantics": "Max uses f64::max; Min uses f64::min.",
+    "browser_semantics": "web/crates/renderer-core/src/lib.rs imports the same src/runtime.rs evaluator.",
+    "sono_gcc_semantics": "src/sono_gcc.rs now validates Min and Max as exact binary operations and emits one x.min(y) or x.max(y) call rather than a variadic fold.",
+    "previous_mismatch": "Max and Min were grouped with Mod and Rem as nonempty variadic folds, accepting arities not specified by their official pages."
+  },
+  "regression": {
+    "test_module": "runtime::watch_min_max_tests",
+    "tests": [
+      "min_and_max_return_the_binary_extrema_for_finite_inputs",
+      "min_and_max_evaluate_both_operands_once_from_left_to_right",
+      "min_and_max_reject_arities_other_than_two",
+      "min_and_max_record_current_zero_infinity_and_nan_behavior"
+    ],
+    "cases": {
+      "finite_extrema": [
+        "Min(3,-2) = -2",
+        "Min(-2,3) = -2",
+        "Max(3,-2) = 3",
+        "Max(-2,3) = 3",
+        "equal finite operands return the shared value"
+      ],
+      "evaluation": "DebugLog side effects confirm x then y are each evaluated exactly once.",
+      "invalid_arities": [0, 1, 3],
+      "signed_zero_observation": "For both Min and Max, equal signed-zero operands select the right operand on the tested builds.",
+      "infinity_observations": [
+        "Min(+infinity,1) = 1",
+        "Max(-infinity,-1) = -1"
+      ],
+      "nan_observations": [
+        "A single NaN operand with finite 3 returns 3 in the tested order.",
+        "Two NaN operands return NaN."
+      ],
+      "native_compiler_differential": "The existing Windows adversarial Sono-GCC differential graph now assigns two operands to Min and Max and compares the native-compiled results, evaluation counts, function counts, and memory state with WatchVm over eight numeric cases."
+    },
+    "selected_per_implementation": 4,
+    "passed_per_implementation": 4,
+    "failed": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_min_max_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_min_max_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Sono-GCC native-compiled Watch differential",
+      "command": "cargo test --offline --lib sono_gcc::tests::native_regions_and_vm_cuts_match_watch_vm_over_adversarial_numbers -- --exact --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Sono-GCC native compiler arity guard",
+      "command": "cargo test --offline --lib sono_gcc::tests::min_max_native_compilation_requires_exactly_two_operands -- --exact --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_min_max_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_min_max_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "broader_windows_native_library": {
+    "command": "cargo test --offline --lib",
+    "selected": 588,
+    "passed": 543,
+    "failed": 34,
+    "ignored": 11,
+    "result": "FAIL_WITH_ENVIRONMENT_FIXTURE_MISSING",
+    "failure_context": "The 34 failures are in asset-backed chart, gameplay UI, renderer, and video tests that require assets/presentation-pack.json and its artwork, which are absent from this checkout. The pre-fix run also failed the Sono-GCC Max/Min differential because its synthetic graph gave those binary functions four operands; that implementation/test setup was repaired, and the exact differential passed afterward."
+  },
+  "limitations": [
+    "The versionless official sources do not establish Watch applicability or historical engine-version scope.",
+    "The official pages do not specify signed-zero, infinity, or NaN behavior; these are implementation observations.",
+    "No official Sonolus client differential has been run for Max or Min.",
+    "Browser renderer-core tests execute the shared evaluator on the host; they are not actual browser/WASM runtime tests."
+  ]
+}

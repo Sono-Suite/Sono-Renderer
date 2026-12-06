@@ -1,0 +1,183 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PASS for renderer enforcement regression; Sonolus client conformance remains PARTIAL",
+    "requirement":  "Execute Set against every currently enumerated Watch block at each callback stage; validate allowed writes and denied writes before mutation.",
+    "official_source":  {
+                            "title":  "Sonolus Engine Specs: Watch Blocks",
+                            "url":  "https://wiki.sonolus.com/engine-specs/watch-blocks/overview#write-access-table",
+                            "section":  "Write Access Table",
+                            "version_scope":  "Current live versionless table; historical applicability not established.",
+                            "accessed":  "2026-12-06"
+                        },
+    "implementation":  {
+                           "permission_source":  "src/watch_block_policy.rs::watch_block_write_allowed",
+                           "evaluator":  "src/runtime.rs::WatchVm::memory_set_untraced",
+                           "browser_evaluator":  "web/crates/renderer-core/src/upstream/watch_runtime.rs imports shared repository-root src/runtime.rs",
+                           "block_count":  29,
+                           "callback_stages":  [
+                                                   "preprocess",
+                                                   "spawnTime",
+                                                   "despawnTime",
+                                                   "updateSpawn",
+                                                   "initialize",
+                                                   "updateSequential",
+                                                   "updateParallel",
+                                                   "terminate"
+                                               ],
+                           "execution_cases":  232
+                       },
+    "native_inspection":  {
+                              "client_build":  "Sonolus Android 1.1.4 arm64-v8a",
+                              "source_files":  [
+                                                   "TestingSuite/Sonolus Inspection/1.1.4/findings/cpp2il-watch-native-map.json",
+                                                   "TestingSuite/Sonolus Inspection/1.1.4/raw/selected-extract/lib/arm64-v8a/libil2cpp.so",
+                                                   "TestingSuite/Sonolus Inspection/1.1.4/android/blockwrite-disassembly.txt",
+                                                   "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Level/Watch/LevelWatchContext.txt",
+                                                   "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/Set.txt"
+                                               ],
+                              "method":  "LevelWatchContext.BlockWrite(Int32, Int32, Single) (separately inspected)",
+                              "method_token":  "0x0600358D",
+                              "elf_virtual_address":  "0x25012C0",
+                              "observation":  "Relocation-applied radare2 inspection of Sonolus Android 1.1.4 ARM64 confirms the Watch Set.Interpret instance at ELF VA 0x2d34fb8 calls LevelWatchContext.CanOptimizeBlockWrite at 0x250105c. Its false branch skips the specialized path and reaches the common epilogue at 0x2d35040, which sets W0 to zero; whether this is an interpreter status or expression result, and whether a generic fallback follows, is unresolved. CanOptimizeBlockWrite checks selected writable-flag bytes among LevelWatchContext offsets 856-873 and returns true when a selected flag is zero (or the block id is outside its handled range). GetBlockWritableRange returns zero for a selected block whose corresponding flag is zero. The Watch Set range helper at 0x2bc7044 checks negative and out-of-range indices; those paths return 0.0 before the indirect BlockWrite call, while an in-range index dispatches BlockWrite. EarlyPreparationJob and PreprocessJob constructors initialize the writable-flag byte region; UpdateSequentialJob initializes a subset at offsets 857-859, 862, and 868. These static constructor observations have not been mapped to every denied entry in the official lifecycle table. The separate BlockWrite exception-construction branch does not prove that a lifecycle-denied Set throws.",
+                              "set_execute_trace":  "The separately inspected generic Instructions.Set.Execute helper requests GetBlockWritableRange, conditionally dispatches LevelWatchContext.BlockWrite after its range checks, and returns the input value on its no-write branch. Set.Interpret also has a flag-guarded path that skips the specialized write path when the guard is false. This narrows the result evidence but does not prove that every denied Watch callback/block case reaches the Set.Execute no-write branch; the interpreter fallback/dispatch relationship is still unverified.",
+                              "confidence_limit":  "Static Android 1.1.4 ARM64 control-flow and constructor evidence only; no live official-client differential. The trace confirms flag-controlled range checks, a no-BlockWrite path, and that the separate Set.Execute no-write branch returns its input value. It does not establish the dispatch/result behavior for every denied callback/block pair or inherited permission values at callback execution.",
+                              "set_interpret_elf_virtual_address":  "0x2d34fb8",
+                              "set_interpret_source_dump_method_address":  "0x2d30fb8",
+                              "source_dump_to_watch_instance_offset":  "The generic Set.txt method entry is 0x4000 below the relocation-applied Watch Set.Interpret instance inspected in the ARM64 binary; code and call targets were confirmed against the raw binary.",
+                              "can_optimize_guard_elf_virtual_address":  "0x250105c",
+                              "get_block_writable_range_elf_virtual_address":  "0x2501104",
+                              "set_range_write_helper_elf_virtual_address":  "0x2bc7044",
+                              "job_constructor_elf_virtual_addresses":  {
+                                                                          "EarlyPreparationJob":  "0x2513e24",
+                                                                          "PreprocessJob":  "0x2513e5c",
+                                                                          "UpdateSequentialJob":  "0x2518500"
+                                                                      },
+                              "update_sequential_writable_flag_offsets":  [
+                                                                              857,
+                                                                              858,
+                                                                              859,
+                                                                              862,
+                                                                              868
+                                                                          ],
+                              "update_sequential_official_table_mapping":  [
+                                                                              "857 IsRuntimeSkinTransformWritable: Runtime Skin Transform is writable during updateSequential",
+                                                                              "858 IsRuntimeParticleTransformWritable: Runtime Particle Transform is writable during updateSequential",
+                                                                              "859 IsRuntimeBackgroundWritable: Runtime Background is writable during updateSequential",
+                                                                              "862 IsLevelMemoryWritable: Level Memory is writable during updateSequential",
+                                                                              "868 IsEntitySharedMemoryWritable: Entity Shared Memory is writable during updateSequential"
+                                                                          ],
+                              "update_sequential_mapping_limit":  "These are the five writable flags explicitly initialized by this job constructor and their property/block mapping. The constructor first copies a context object, so this observation does not establish values inherited by other flags or explain other permitted blocks such as Entity Memory and Entity Input."
+                          },
+    "permission_flag_layout":  {
+                                    "source":  "Sonolus Android 1.1.4 ARM64 Cpp2IL LevelWatchContext getter/setter bodies and job constructor ISIL dumps",
+                                    "property_offsets":  [
+                                                            "856 IsRuntimeEnvironmentWritable",
+                                                            "857 IsRuntimeSkinTransformWritable",
+                                                            "858 IsRuntimeParticleTransformWritable",
+                                                            "859 IsRuntimeBackgroundWritable",
+                                                            "860 IsRuntimeUIWritable",
+                                                            "861 IsRuntimeUIConfigurationWritable",
+                                                            "862 IsLevelMemoryWritable",
+                                                            "863 IsLevelDataWritable",
+                                                            "864 IsLevelBucketWritable",
+                                                            "865 IsLevelScoreWritable",
+                                                            "866 IsLevelLifeWritable",
+                                                            "867 IsEntityDataWritable",
+                                                            "868 IsEntitySharedMemoryWritable",
+                                                            "869 IsEntityInputWritable",
+                                                            "870 IsEntityScoreWritable",
+                                                            "871 IsEntityLifeWritable",
+                                                            "872 IsArchetypeLifeWritable",
+                                                            "873 IsArchetypeScoreWritable"
+                                                        ],
+                                    "can_optimize_block_write_reads":  [
+                                                                           856,
+                                                                           860,
+                                                                           861,
+                                                                           863,
+                                                                           864,
+                                                                           865,
+                                                                           866,
+                                                                           867,
+                                                                           869,
+                                                                           870,
+                                                                           871,
+                                                                           872,
+                                                                           873
+                                                                       ],
+                                    "guard_excludes_update_sequential_fields":  [
+                                                                                    857,
+                                                                                    858,
+                                                                                    859,
+                                                                                    862,
+                                                                                    868
+                                                                                ],
+                                    "early_preparation_and_preprocess_initialization":  "The inspected constructors store 0x0101010101010101 at offsets 856-863 and 864-871, making each of those bytes 1. They do not initialize offsets 872 or 873 in these store sequences.",
+                                    "update_sequential_initialization":  "The inspected job constructor copies a context, sets the callback field to 5, and writes 1 to offsets 857, 858, 859, 862, and 868. This exactly maps the five flags to blocks the current official table marks writable during updateSequential.",
+                                    "interpretation_limit":  "This maps property storage, the selected guard reads, and explicit constructor stores. It does not establish inherited flag values at callback execution, complete Set fallback/result behavior, or denied-write side effects."
+                                },
+    "test":  {
+                 "name":  "runtime::watch_set_block_access_tests::set_enforces_official_block_permissions_before_any_write_for_every_stage",
+                 "behavior":  "For permitted pairs, Set returns the assigned value and a subsequent block read returns it. For denied pairs, Set errors at the permission gate and the previously readable value remains unchanged.",
+                 "runs":  [
+                              {
+                                  "environment":  "Windows x86-64",
+                                  "implementation":  "Native renderer",
+                                  "command":  "cargo test --locked --lib block_permissions -- --nocapture",
+                                  "passed":  1,
+                                  "failed":  0
+                              },
+                              {
+                                  "environment":  "Windows x86-64",
+                                  "implementation":  "Browser renderer-core",
+                                  "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib set_enforces_official_block_permissions_before_any_write_for_every_stage -- --nocapture",
+                                  "passed":  1,
+                                  "failed":  0
+                              },
+                              {
+                                  "environment":  "Ubuntu 24.04.5 WSL2 x86-64",
+                                  "implementation":  "Native renderer",
+                                  "command":  "cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/Cargo.toml --lib set_enforces_official_block_permissions_before_any_write_for_every_stage -- --nocapture",
+                                  "passed":  1,
+                                  "failed":  0
+                              },
+                              {
+                                  "environment":  "Ubuntu 24.04.5 WSL2 x86-64",
+                                  "implementation":  "Browser renderer-core",
+                                  "command":  "cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml -p renderer-core --lib set_enforces_official_block_permissions_before_any_write_for_every_stage -- --nocapture",
+                                  "passed":  1,
+                                  "failed":  0
+                              }
+                          ]
+             },
+    "limitations":  [
+                        "The official pages define the Watch block write access table and Set return value but do not define denied Set side effects. Static Android 1.1.4 disassembly identifies a CanOptimizeBlockWrite gate before a specialized Set path, but does not map false to each lifecycle-denied case or show the generic fallback result.",
+                        "No direct differential test against the official Sonolus client was run.",
+                        "The current Engine Specs pages are versionless; applicability to older engine/runtime versions remains unverified."
+                    ],
+    "official_function_source":  {
+                                     "title":  "Sonolus Engine Specs: Set",
+                                     "url":  "https://wiki.sonolus.com/engine-specs/functions/set",
+                                     "section":  "Arguments and Return",
+                                     "version_scope":  "Current live versionless page; historical applicability not established.",
+                                     "accessed":  "2026-12-06"
+                                 },
+    "client_trace":  {
+                         "binary":  "TestingSuite/Sonolus Inspection/1.1.4/raw/selected-extract/lib/arm64-v8a/libil2cpp.so",
+                         "binary_sha256":  "AFC135EF56FE99CCDAEF67DF4C80EDB071DC049A7D94F37926FD47C8DE76FBBA",
+                         "client":  "Sonolus Android 1.1.4 ARM64",
+                         "tool":  "radare2 6.2.2 +1 abi:142 @ windows-x86_64 with bin.relocs.apply=true",
+                          "commands":  [
+                                          "pd 40 @ 0x2d34fb8",
+                                          "pd 12 @ 0x250105c",
+                                          "pd 30 @ 0x2501104",
+                                          "pd 44 @ 0x2bc7044",
+                                          "pd 20 @ 0x2513e24",
+                                          "pd 20 @ 0x2513e5c",
+                                          "pd 18 @ 0x2518500",
+                                          "px 32 @ 0xe6a467"
+                                      ],
+                         "result":  "The flag-controlled guard and specialized range/write path are statically traced. A zero writable range and the helper's invalid-index path avoid the indirect BlockWrite call; valid indices reach it. Constructor traces show early-preparation/preprocess initialization and a narrower updateSequential flag subset. This does not resolve all denied-write behavior because Set's complete fallback/result path and an official-client differential remain unverified."
+                     }
+}

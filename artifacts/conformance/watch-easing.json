@@ -1,0 +1,165 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PARTIAL",
+    "requirement":  "Audit the official Sonolus Watch easing catalog, dispatch, formulas, arity, side effects, edge inputs, and shared native/browser behavior.",
+    "official_sources":  [
+                             {
+                                 "authority":  "Sonolus Wiki Engine Specs",
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
+                                 "checked_date":  "2026-12-06",
+                                 "version_scope":  "Live, versionless page; applicability to historical Sonolus engine versions is not specified.",
+                                 "normative_content":  {
+                                                           "arguments":  [
+                                                                             "value"
+                                                                         ],
+                                                           "return":  "Eased value at value.",
+                                                           "directions":  [
+                                                                              "In",
+                                                                              "Out",
+                                                                              "InOut",
+                                                                              "OutIn"
+                                                                          ],
+                                                           "families":  [
+                                                                            "Sine",
+                                                                            "Quad",
+                                                                            "Cubic",
+                                                                            "Quart",
+                                                                            "Quint",
+                                                                            "Expo",
+                                                                            "Circ",
+                                                                            "Back",
+                                                                            "Elastic"
+                                                                        ],
+                                                           "named_variants":  36,
+                                                           "linked_reference":  "https://easings.net/"
+                                                       }
+                             },
+                             {
+                                 "authority":  "easings.net, linked by the official Sonolus page",
+                                 "page_url":  "https://easings.net/",
+                                 "source_url":  "https://github.com/ai/easings.net/blob/master/src/easings/easingsFunctions.ts",
+                                 "checked_date":  "2026-12-06",
+                                 "source_revision":  "master as served on access date; the web tool did not expose a commit SHA.",
+                                 "source_scope":  "Defines progress x in [0,1] and equations for In, Out, and InOut for the nine families. It does not define Sonolus OutIn variants."
+                             }
+                         ],
+    "implementation":  {
+                           "shared_native_browser":  "src/runtime.rs::is_supported_easing, WatchVm::eval_function, and ease_curve; renderer-core imports the shared runtime.",
+                           "defect_found":  "InOutBack and InOutElastic were computed by composing ordinary In and Out halves. The linked reference specifies dedicated family-specific InOut equations for both.",
+                           "repair":  "ease_curve now uses the referenced InOutBack equation with c2 = 1.70158 * 1.525 and the dedicated InOutElastic period/phase equation with c5 = 2*pi/4.5.",
+                           "out_in_status":  "Implemented as Out on the first half and In on the second. This is an explicit mathematical derivation from the name, not an equation present in the official linked reference; official-client confirmation remains outstanding."
+                       },
+    "regression_suite":  {
+                             "test_module":  "runtime::easing_tests",
+                             "tests":  [
+                                           "documented_easings_preserve_nan_instead_of_clamping",
+                                           "all_36_documented_names_match_independent_easing_reference_vectors",
+                                           "every_easing_rejects_wrong_arity_before_evaluating_arguments",
+                                           "every_easing_evaluates_its_single_argument_once"
+                                       ],
+                             "comparisons":  324,
+                             "progress_samples_per_variant":  [
+                                                                  0,
+                                                                  0.125,
+                                                                  0.25,
+                                                                  0.375,
+                                                                  0.5,
+                                                                  0.625,
+                                                                  0.75,
+                                                                  0.875,
+                                                                  1
+                                                              ],
+                             "coverage":  [
+                                              "All 36 official names are accepted by the shared runtime dispatch and compared against independently transcribed reference equations or the separately labeled OutIn composition derivation.",
+                                              "All 36 variants preserve NaN through the current shared evaluator.",
+                                              "All 36 reject two arguments before evaluating nested DebugLog side effects.",
+                                              "All 36 evaluate a single nested side-effect operand exactly once.",
+                                              "The two corrected InOut equations have interior samples and endpoint coverage."
+                                          ],
+                             "results":  [
+                                             {
+                                                 "environment":  "Windows x86-64 native",
+                                                 "command":  "cargo test --locked --lib easing_tests -- --nocapture",
+                                                 "result":  "PASS",
+                                                 "tests":  4
+                                             },
+                                             {
+                                                 "environment":  "Windows x86-64 browser renderer-core",
+                                                 "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib easing_tests -- --nocapture",
+                                                 "result":  "PASS",
+                                                 "tests":  4
+                                             },
+                                             {
+                                                 "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
+                                                 "command":  "cargo test --locked --lib easing_tests -- --nocapture",
+                                                 "result":  "PASS",
+                                                 "tests":  4
+                                             },
+                                             {
+                                                 "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
+                                                 "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib easing_tests -- --nocapture",
+                                                 "result":  "PASS",
+                                                 "tests":  4
+                                             }
+                                         ]
+                         },
+    "outstanding":  [
+                        "Determine the supported EngineItem.version range and historical applicability for each of the 36 variants.",
+                        "Compare the 36 variants against the official Sonolus client where controllable fixtures are available.",
+                        "Confirm Sonolus OutIn composition semantics; easings.net, linked by the official page, does not define OutIn.",
+                        "The official pages do not specify exceptional and out-of-[0,1] inputs; preserve observed behavior separately from normative claims."
+                    ],
+    "production_artifact_validation":  {
+                                           "source_digest":  "cb10b5d3cef72271af24d591d356401806ae53ca3e9d20480c43f81289b94743",
+                                           "wasm_bindgen_version":  "0.2.129",
+                                           "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                                           "artifact_sha256":  {
+                                                                   "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                                   "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                                   "sono_renderer_renderer_bg.wasm":  "4673570021e834440c5eece7d20a6e53f1a4bb1a8090c983176488fe77a8ea8c",
+                                                                   "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                                               },
+                                           "commands":  [
+                                                            {
+                                                                "command":  "npm.cmd run build:full",
+                                                                "directory":  "web/",
+                                                                "result":  "PASS",
+                                                                "notes":  "WASM source fingerprint passed before and after generation; static bindings passed 27-method validation. The initial Vite attempt hit the sandbox ancestor-metadata restriction; retrying npm.cmd run build with that read permitted passed and validated the production copy."
+                                                            },
+                                                            {
+                                                                "command":  "$env:SONO_BROWSER_TEST_OUTPUT_DIR = \u0027target/renderer-regression-20261206-audio-spawn\u0027; npm.cmd run renderer:browser-test",
+                                                                "directory":  "web/",
+                                                                "result":  "PASS",
+                                                                "browser":  "Headless Edge 158"
+                                                            },
+                                                            {
+                                                                "command":  "npm.cmd run test:standalone-build",
+                                                                "directory":  "web/",
+                                                                "result":  "PASS",
+                                                                "isolated_copy":  "%TEMP%/sono-renderer-web-Q8u1G8/web",
+                                                                "rust_tools_available":  false,
+                                                                "parent_repository_available":  false
+                                                            }
+                                                        ],
+                                           "production_browser_checks":  {
+                                                                             "raw_report":  "web/target/renderer-regression-20261206-audio-spawn/browser-verification.json",
+                                                                             "cpu_reference_frames":  10,
+                                                                             "cpu_frames_pixel_exact":  true,
+                                                                             "gpu_adapter":  "NVIDIA Ampere",
+                                                                             "gpu_comparisons":  5,
+                                                                             "gpu_max_channel_error":  2,
+                                                                             "gpu_pixels_over_two":  0,
+                                                                             "default_skin_draws":  40,
+                                                                             "custom_skin":  "coconut-horizon-1",
+                                                                             "custom_skin_draws":  40,
+                                                                             "offline_video_frames":  120,
+                                                                             "offline_video_audio":  true,
+                                                                             "trimmed_video_frames":  60,
+                                                                             "trimmed_video_audio":  true,
+                                                                             "synchronized_video_frames":  60,
+                                                                             "cancellation_recovery":  true,
+                                                                             "spa_export_survived":  true
+                                                                         }
+                                       }
+}

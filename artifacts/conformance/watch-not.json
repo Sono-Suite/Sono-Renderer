@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit the official Not function definition, argument arity, evaluation, edge inputs, and shared native/browser behavior.",
+  "official_source": {
+    "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/not.md",
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "file_blob": "d36f85de9f1ff0dded623bc15aba0262cd34f3b5",
+    "accessed_at": "2026-12-05",
+    "source_scope": "Official Engine Specs function page; versionless.",
+    "sections": {
+      "Arguments": "One argument named value, described as Value.",
+      "Return": "Returns 1 if value is 0, and 0 otherwise."
+    },
+    "watch_and_historical_version_applicability": "Not established by the source."
+  },
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "native_dispatch": "The fixed-unary branch requires exactly one argument and returns truth(value == 0.0).",
+    "browser_dispatch": "web/crates/renderer-core/src/lib.rs imports the same src/runtime.rs evaluator.",
+    "evaluation": "The operand is retrieved once through WatchVm::arg. The test observes one nested DebugLog event.",
+    "arity_scope": "watch_unary_arity_tests covers all 21 fixed numeric unary operations and protects separate If, Block, and easing arities."
+  },
+  "regression": {
+    "not_test_module": "runtime::watch_not_tests",
+    "not_cases": [
+      { "expression": "Not(+0.0)", "expected": 1.0, "basis": "Official zero rule." },
+      { "expression": "Not(-0.0)", "expected": 1.0, "basis": "IEEE negative zero compares equal to zero." },
+      { "expression": "Not(1.0)", "expected": 0.0, "basis": "Official nonzero rule." },
+      { "expression": "Not(-1.0)", "expected": 0.0, "basis": "Official nonzero rule." },
+      { "expression": "Not(+infinity)", "observed": 0.0, "basis": "Current equality implementation; exceptional values are not specified by the page." },
+      { "expression": "Not(-infinity)", "observed": 0.0, "basis": "Current equality implementation; exceptional values are not specified by the page." },
+      { "expression": "Not(NaN)", "observed": 0.0, "basis": "Current IEEE equality behavior; exceptional values are not specified by the page." },
+      { "expression": "Not(DebugLog(-7))", "expected_result": 1.0, "expected_side_effects": 1, "basis": "DebugLog returns zero in this runtime; the Not operand is evaluated once." }
+    ],
+    "unary_arity_test_module": "runtime::watch_unary_arity_tests",
+    "fixed_numeric_unary_functions_checked": 21,
+    "other_dispatch_regressions": [
+      "If rejects arities other than three, retains its three-value behavior, and does not evaluate the unselected branch.",
+      "Block retains exactly one argument.",
+      "EaseInSine retains exactly one argument."
+    ],
+    "selected": { "watch_not_tests": 2, "watch_unary_arity_tests": 4 },
+    "passed": { "watch_not_tests": 2, "watch_unary_arity_tests": 4 },
+    "failed": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "cargo test --offline --lib watch_not_tests -- --nocapture",
+        "cargo test --offline --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 6,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "commands": [
+        "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_not_tests -- --nocapture",
+        "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 6,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_not_tests -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 6,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_not_tests -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 6,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "broader_filter": {
+    "command": "cargo test --offline --lib watch_",
+    "result": "PARTIAL",
+    "passed": 79,
+    "failed": 2,
+    "failures": [
+      {
+        "test": "chart_studio::tests::structurally_edit_roundtrip_and_watch_preview_on_materially_different_real_engines",
+        "reason": "The local checkout lacks assets/presentation-pack.json."
+      },
+      {
+        "test": "video_export::tests::single_watch_export_audio_pipeline_offsets_and_failure_cleanup",
+        "reason": "The local checkout lacks assets/presentation-pack.json."
+      }
+    ]
+  },
+  "limitations": [
+    "The versionless official source does not establish Watch applicability or historical engine-version scope.",
+    "The official page does not specify NaN, infinity, or signed-zero behavior beyond the mathematical zero rule.",
+    "No official Sonolus client differential has been run for Not.",
+    "The browser renderer-core tests use host execution of the shared evaluator; they are not a browser/WASM runtime integration test."
+  ]
+}

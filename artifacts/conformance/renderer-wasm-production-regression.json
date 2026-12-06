@@ -1,0 +1,302 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PASS_WITH_DEPLOYMENT_SCOPE_LIMITATION",
+    "requirement":  "Prevent frontend/wasm-bindgen API mismatches for load_resources_with_skin_name and exercise production package loading, skin selection, preview rendering, and video export in a real browser.",
+    "root_cause":  {
+                       "confirmed_repository_failure_path":  "The normal frontend production build could bundle the current worker with an older ignored static/renderer-wasm JavaScript/WASM pair because npm run build did not regenerate or validate a matching artifact set.",
+                       "symptom":  "A current worker calling RendererSession.load_resources_with_skin_name against an older generated wasm-bindgen wrapper can throw load_resources_with_skin_name is not a function.",
+                       "original_deployed_artifact_hashes_available":  false,
+                       "production_protection":  "The standard build verifies the generated artifact-set SHA-256 manifest, Cargo.lock-pinned wasm-bindgen version, RendererSession interface digest, and all worker interface methods against generated declarations, JS callable methods, and exports from the actual WASM binary before bundling and again on the production copy. Source freshness hashing is build-only and is not required by a standalone web/ production copy."
+                   },
+    "artifact_set":  {
+                         "source_directory":  "web/static/renderer-wasm/",
+                         "production_directory":  "web/build/renderer-wasm/",
+                         "bindgen_version":  "0.2.129",
+                         "renderer_session_interface_methods":  26,
+                         "renderer_session_interface_digest":  "33c9d90ad8bb9bd2e87bac7046234347c265e6cb6995a6a7722b123dd6344550",
+                         "build_source_digest_provenance_only":  "c425fbf280c20473d3044133de095b1d620b4c80f624debc8d38c49d72ac1b38",
+                         "sha256":  {
+                                        "sono_renderer_renderer.js":  "c97e6a0747eec85cca364c7c1c9cf687cd8d7ebeba176624fb626e08ddb3fc81",
+                                        "sono_renderer_renderer.d.ts":  "8b18d344db2be67955a75295c33299c139db8b598995803bb630552617b34979",
+                                        "sono_renderer_renderer_bg.wasm.d.ts":  "611334ecfe34e0fd67514cb6fc6710c99d8279a8a8fede8b403c3063baf315fc",
+                                        "sono_renderer_renderer_bg.wasm":  "0b12d09ad0c8b97979fe7e7895a9729019c6cc84ab84f202c7e76afb59e2dd5c"
+                                    }
+                     },
+    "commands":  [
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run build:full",
+                         "result":  "PASS",
+                         "details":  "After adding Execute0 to shared Watch dispatch and the Sono-GCC VM cut inventory, npm run build:full passed. Source digest 08d96ffcd3a8afff79a5ca9870ed51c08e655876f2291ea65bf7b26cfa6288f4 was checked before and after compilation; wasm-bindgen 0.2.129 and all 26 RendererSession methods validated before Vite and on the production artifact copy. WASM SHA-256 42ea443f4df8dffb5d07ceeb8b44317e8e907870e7067c903e3944fcb0644631. The initial sandboxed Vite attempt was blocked by an ancestor metadata probe; the full command passed when retried with that probe permitted."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Copied only web/ to %TEMP%/sono-renderer-standalone-web-tIu8RP/web, with preinstalled Node dependencies and the matching precompiled renderer artifacts. The isolated parent contained no repository Rust sources or Cargo manifests; Cargo, rustup, and wasm-bindgen were unavailable on PATH. npm run prepare and standard npm run build passed; all 26 RendererSession methods validated before Vite and against the production artifact copy."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "$env:SONO_BROWSER_TEST_OUTPUT_DIR=\u0027target/renderer-regression-20261205-execute0\u0027; npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "The production build regenerated after the Execute0 shared-runtime change passed Headless Edge 158. Horizon packages loaded; default and coconut-horizon-1 skin previews drew 40 sprites each; ten CPU reference comparisons were pixel-exact; five NVIDIA Ampere WebGPU comparisons had maximum channel error 2 and zero pixels over two, with device-loss CPU fallback. Offline 120-frame and trimmed/UI 60-frame video exports included audio, and SPA route unmount did not cancel the UI export."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run build:full",
+                         "result":  "PASS",
+                         "details":  "Regenerated the shared runtime WASM and built the production frontend. Source digest e7224020aa928197784fb91bffb860887d689d0b324da33cc852dcc94fabda97; wasm-bindgen 0.2.129; WASM SHA-256 028130f198cfd860888d39a82d26addd722b98f872c042edd80e3b2248c4dfbf. All 26 interface checks passed before Vite and on build/renderer-wasm/. The first sandboxed Vite attempt was denied an ancestor metadata probe; the command passed on the permitted retry."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Copied only web/ to %TEMP%/sono-renderer-standalone-web-ggHtD8/web. The isolated parent had no repository Rust sources or Cargo manifests; Cargo, rustup, and wasm-bindgen were unavailable. npm run prepare and npm run build passed; the 26-method checks passed before Vite and on the production artifact copy. The sandbox denied esbuild metadata probes; the isolated build passed on the permitted retry."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Fresh isolated rerun copied only web/ to %TEMP%/sono-renderer-standalone-web-OjLCsx/web, with installed Node dependencies and matching precompiled renderer bindings. The isolated copy had no parent repository sources or Cargo manifests; cargo, rustup, and wasm-bindgen were unavailable on PATH. npm run prepare and npm run build passed, including artifact SHA-256, wasm-bindgen lockfile version, and all 26 RendererSession checks before Vite and against build/renderer-wasm/. The default sandbox denied esbuild ancestor metadata probes; the permitted retry completed successfully."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "$env:SONO_BROWSER_TEST_OUTPUT_DIR=target/renderer-regression-20261206-resources; npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "Headless Edge 158 loaded Horizon engine, level, resources, BGM, and presentation packages. Ten CPU reference frames were pixel-exact; five NVIDIA Ampere WebGPU comparisons had max channel error 2 and zero pixels over two; device-loss fell back to CPU. Default and custom skin previews drew 40 sprites each; 120-frame offline and trimmed/UI 60-frame video exports included audio, and SPA route unmount did not cancel export."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run renderer:wasm; npm.cmd run build",
+                         "result":  "PASS",
+                         "details":  "Regenerated shared Watch runtime WASM after counter-family arity validation. Full-checkout source digest 7916523236ee7f861a5ff89dba92b4563922c12f4525f817a39aed783b5f4249; wasm-bindgen 0.2.129; all 26 RendererSession checks passed for static and production artifacts. The initial Vite run was blocked by the filesystem sandbox ancestor probe; standard npm run build passed on the permitted retry. WASM SHA-256 6dea895654f8503b4910f76321ef58653b66237dccfb0e994e25730322d5c35c."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Against the regenerated bindings, copied only web/ to %TEMP%/sono-renderer-standalone-web-aNn0vX/web. No parent repository sources or Cargo manifests were present and Cargo, rustup, and wasm-bindgen were unavailable. npm run prepare and npm run build passed; artifact SHA-256, pinned wasm-bindgen, and all 26 interface checks passed before and after bundling."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "$env:SONO_BROWSER_TEST_OUTPUT_DIR=target/renderer-regression-20261206-counter; npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "Headless Edge 158 against regenerated web/build/ loaded the Horizon engine, level, resources, BGM, and presentation packages. Ten CPU frames were pixel-exact; five NVIDIA Ampere WebGPU comparisons had max channel error 2 and no pixels over two; simulated device loss fell back to CPU. Default and coconut-horizon-1 skins drew 40 sprites each. 120-frame offline and 60-frame trimmed/UI exports included audio, and UI export survived SPA unmount."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run renderer:wasm; npm.cmd run build",
+                         "result":  "PASS",
+                         "details":  "Regenerated shared Watch runtime WASM after the counter arity and Lerp-family repairs. Full-checkout source digest 2261272d5b83f938c27dae4f8ee5eda2defa64967a9f655116e949a892b413d5; wasm-bindgen 0.2.129; all 26 RendererSession checks passed for static and production artifacts. The initial Vite run was blocked by the filesystem sandbox ancestor probe; standard npm run build passed on the permitted retry. WASM SHA-256 a85764169c1bf32c9ed35489d0b22965a42edc413776c44d77a346404a82c473."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "The latest precompiled artifact set was copied with only web/ to %TEMP%/sono-renderer-standalone-web-TShmup/web. No parent source files or Rust tools were present; npm run prepare and npm run build passed, validating the artifact manifest and all 26 RendererSession declarations/JS methods/WASM exports before and after Vite."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "$env:SONO_BROWSER_TEST_OUTPUT_DIR=target/renderer-regression-20261206-interpolation; npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "Headless Edge 158 against the final web/build/ loaded Horizon packages and presentation data. Ten CPU reference frames were pixel-exact; five NVIDIA Ampere WebGPU comparisons had max channel error 2 and zero pixels over two; simulated device loss fell back to CPU. Default and coconut-horizon-1 skins drew 40 sprites each. Offline 120-frame and trimmed/UI 60-frame video exports included audio; UI export survived SPA unmount."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run renderer:wasm; npm.cmd run build",
+                         "result":  "PASS",
+                         "details":  "After the Remap and Unlerp shared-runtime fixed-arity repairs, WASM generation passed with source digest ab104b604d0f990f1bffbd524fb6c15489a59787b267bb3d8167ed832a70b621. wasm-bindgen 0.2.129 and all 26 interface checks passed. The first composite build stopped at Vite because the sandbox denied an ancestor metadata probe; the separate standard npm run build passed after the probe was permitted. WASM SHA-256 bd5c20ac8a813cfcd2b1526db15d14d9dce0f5eed8ba335d2e54385c277372b1."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Copied only web/ to %TEMP%/sono-renderer-standalone-web-3O29Ys/web with precompiled matching WASM/bindings. No parent sources or Cargo/rustup/wasm-bindgen tools were available. npm run prepare and npm run build passed with SHA-256, wasm-bindgen lockfile, and all 26 RendererSession checks."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "Headless Edge 158 exercised the freshly built web/build. Horizon engine, level, resource, BGM, and presentation packages loaded. Ten CPU reference comparisons were pixel exact; five NVIDIA Ampere WebGPU comparisons had maximum channel error 2 and zero pixels over 2; device-loss fallback selected CPU. Default and coconut-horizon-1 previews each drew 40 sprites. Offline 120-frame and UI/trimmed 60-frame exports included audio; UI export survived SPA unmount. Full report: artifacts/conformance/renderer-wasm-production-browser-run-20261206-remap-unlerp.json."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run build:full",
+                         "result":  "PASS",
+                         "details":  "Regenerated WASM after the shared stack conformance test and completed the standard production build. Full-checkout digest c425fbf280c20473d3044133de095b1d620b4c80f624debc8d38c49d72ac1b38; wasm-bindgen 0.2.129; 26 RendererSession methods validated before Vite and on the production artifact copy; WASM SHA-256 0b12d09ad0c8b97979fe7e7895a9729019c6cc84ab84f202c7e76afb59e2dd5c. The sandbox denied the first Vite ancestor probe; the permitted retry passed."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run test:standalone-build",
+                         "result":  "PASS",
+                         "details":  "Copied only web/ to %TEMP%/sono-renderer-standalone-web-jo8rRh/web with a deliberately unrelated valid build-source digest. Cargo, rustup, wasm-bindgen, and parent sources were absent; prepare and standard build passed with artifact SHA-256, bindgen version, and all 26 RendererSession checks."
+                     },
+                     {
+                         "directory":  "web/",
+                         "command":  "npm.cmd run renderer:browser-test",
+                         "result":  "PASS",
+                         "details":  "Headless Edge 158 exercised the refreshed production build: five package fixtures loaded; default/custom skin previews drew 40 sprites; ten CPU comparisons were pixel-exact; five NVIDIA Ampere WebGPU comparisons had max channel error 2 and zero pixels over two, with CPU device-loss fallback; 120-frame and 60-frame video exports included audio and the UI export survived SPA unmount. Evidence: artifacts/conformance/renderer-wasm-production-browser-run-20261206-stack-reads.json."
+                     }
+                 ],
+    "build_validation_separation":  {
+                                        "source_freshness":  {
+                                                                 "script":  "web/scripts/build-renderer-wasm.mjs",
+                                                                 "fingerprint_module":  "web/scripts/renderer-source-fingerprint.mjs",
+                                                                 "scope":  "Full-checkout WASM-generation inputs, including repository-root src/ and .cargo/ where present.",
+                                                                 "checks_before_and_after_compile":  true,
+                                                                 "production_build_dependency":  false
+                                                             },
+                                        "production_integrity_and_compatibility":  {
+                                                                                       "script":  "web/scripts/renderer-artifact-integrity.mjs",
+                                                                                       "compares_parent_repository_sources":  false,
+                                                                                       "checks":  [
+                                                                                                      "SHA-256 for generated JS, declarations, WASM, and WASM declarations",
+                                                                                                      "wasm-bindgen version against web/Cargo.lock",
+                                                                                                      "RendererSession interface digest from the web frontend",
+                                                                                                      "RendererSession declarations, callable generated JavaScript methods, and actual WASM exports"
+                                                                                                  ]
+                                                                                   }
+                                    },
+    "standalone_build_verification":  {
+                                          "result":  "PASS",
+                                          "date":  "2026-12-06",
+                                          "command":  "npm.cmd run test:standalone-build",
+                                          "isolated_copy":  "%TEMP%/sono-renderer-standalone-web-3O29Ys/web",
+                                          "source_scope":  "Only web/ was copied, including its precompiled static/renderer-wasm artifacts and installed npm dependencies; generated output/cache folders were omitted.",
+                                          "parent_repository_sources_present":  false,
+                                          "cargo_available":  false,
+                                          "rustup_available":  false,
+                                          "wasm_bindgen_cli_available":  false,
+                                          "build_commands":  [
+                                                                 "npm run prepare",
+                                                                 "npm run build"
+                                                             ],
+                                          "interface_checks":  "All 26 RendererSession methods passed before Vite and after the production artifact copy.",
+                                          "latest_rerun":  {
+                                                               "isolated_copy":  "%TEMP%/sono-renderer-standalone-web-jo8rRh/web",
+                                                               "only_web_directory_copied":  true,
+                                                               "parent_repository_sources_present":  false,
+                                                               "cargo_available":  false,
+                                                               "rustup_available":  false,
+                                                               "wasm_bindgen_cli_available":  false,
+                                                               "source_freshness_checked":  false,
+                                                               "copied_manifest_source_digest_changed":  true,
+                                                               "artifact_sha256_verified":  true,
+                                                               "wasm_bindgen_version_verified":  true,
+                                                               "renderer_session_methods_verified":  26,
+                                                               "integrity_manifest_verified":  true,
+                                                               "commands_passed":  [
+                                                                                       "npm run prepare",
+                                                                                       "npm run build"
+                                                                                   ],
+                                                               "sandboxed_attempt_limitation":  "The isolated build passed after Vite/esbuild ancestor metadata probes were permitted."
+                                                           },
+                                          "source_digest_mismatch_rerun":  {
+                                                                               "isolated_copy":  "%TEMP%/sono-renderer-standalone-web-jo8rRh/web",
+                                                                               "only_web_directory_copied":  true,
+                                                                               "parent_repository_sources_present":  false,
+                                                                               "cargo_available":  false,
+                                                                               "rustup_available":  false,
+                                                                               "wasm_bindgen_cli_available":  false,
+                                                                               "source_freshness_checked":  false,
+                                                                               "copied_manifest_source_digest_changed":  true,
+                                                                               "artifact_sha256_verified":  true,
+                                                                               "wasm_bindgen_version_verified":  true,
+                                                                               "renderer_session_methods_verified":  26,
+                                                                               "integrity_manifest_verified":  true,
+                                                                               "commands_passed":  [
+                                                                                                       "npm run prepare",
+                                                                                                       "npm run build"
+                                                                                                   ],
+                                                                               "sandboxed_attempt_limitation":  "The isolated build passed after Vite/esbuild ancestor metadata probes were permitted."
+                                                                           }
+                                      },
+    "browser_run":  {
+                        "browser":  "Microsoft Edge 158 headless, Windows x86-64",
+                        "production_asset_root":  "web/build/",
+                        "test_output_root":  "%TEMP%/sono-renderer-prod-refresh-20261206/",
+                        "packages_loaded":  [
+                                                "Horizon engine ZIP",
+                                                "dreamer LevelData gzip",
+                                                "Horizon resource SCP",
+                                                "background music MP3",
+                                                "presentation ZIP"
+                                            ],
+                        "skin_name_method_invoked_by_production_worker":  true,
+                        "default_skin_preview_draws":  40,
+                        "custom_skin_name":  "coconut-horizon-1",
+                        "custom_skin_preview_draws":  40,
+                        "cpu_reference_comparisons":  {
+                                                          "count":  10,
+                                                          "pixel_exact":  true,
+                                                          "mismatched_frames":  0
+                                                      },
+                        "webgpu_comparisons":  {
+                                                   "adapter":  "NVIDIA Ampere",
+                                                   "sampled_frames":  5,
+                                                   "maximum_channel_error":  2,
+                                                   "pixels_over_two":  0,
+                                                   "device_loss_cpu_fallback":  true
+                                               },
+                        "offline_video_export":  {
+                                                     "frames":  120,
+                                                     "duration_seconds":  2,
+                                                     "audio":  true,
+                                                     "codec":  "vp09.00.10.08"
+                                                 },
+                        "ui_video_export":  {
+                                                "frames":  60,
+                                                "duration_seconds":  1,
+                                                "audio":  true,
+                                                "survived_spa_route_unmount":  true
+                                            },
+                        "output_manifest":  "artifacts/conformance/renderer-wasm-production-browser-run-20261206-stack-reads.json",
+                        "persistent_evidence":  "artifacts/conformance/renderer-wasm-production-browser-run-20261206-stack-reads.json",
+                        "shared_runtime_repair_included":  "Direct, shifted, and pointed Set read-modify-write operations read the old target before side-effecting values. Plain GetPointed and SetPointed resolve pointer cells before side-effecting offset evaluation; plain SetPointed also resolves the target before value evaluation. Direct, pointed, and shifted counter operations now reject incorrect arity before evaluating operands. Test-first failures were reproduced, the shared implementation was repaired, and final WASM/browser production assets were regenerated and exercised.",
+                        "source_build_digest":  "c425fbf280c20473d3044133de095b1d620b4c80f624debc8d38c49d72ac1b38",
+                        "latest_run":  {
+                                           "browser":  "Microsoft Edge 158 headless, Windows x86-64",
+                                           "packages_loaded":  [
+                                                                   "Horizon engine ZIP",
+                                                                   "dreamer LevelData gzip",
+                                                                   "Horizon resource SCP",
+                                                                   "background music MP3",
+                                                                   "presentation ZIP"
+                                                               ],
+                                           "skin_name_method_invoked_by_production_worker":  true,
+                                           "default_skin_preview_draws":  40,
+                                           "custom_skin_name":  "coconut-horizon-1",
+                                           "custom_skin_preview_draws":  40,
+                                           "cpu_reference_comparisons":  {
+                                                                             "count":  10,
+                                                                             "all_pixel_exact":  true
+                                                                         },
+                                           "webgpu_comparisons":  {
+                                                                      "count":  5,
+                                                                      "adapter":  "NVIDIA Ampere",
+                                                                      "max_channel_error":  2,
+                                                                      "pixels_over_two":  0,
+                                                                      "device_loss_fallback":  "CPU"
+                                                                  },
+                                           "offline_video_export":  {
+                                                                        "frames":  120,
+                                                                        "duration_seconds":  2,
+                                                                        "audio":  true,
+                                                                        "codec":  "vp09.00.10.08"
+                                                                    },
+                                           "ui_video_export":  {
+                                                                   "frames":  60,
+                                                                   "duration_seconds":  1,
+                                                                   "audio":  true,
+                                                                   "spa_export_survived":  true
+                                                               },
+                                           "test_output_root":  "%TEMP%/sono-renderer-prod-refresh-20261206/"
+                                       }
+                    },
+    "limitations":  [
+                        "The originally deployed mismatched artifacts were not available to hash or replay; the confirmed repository failure path was stale ignored artifacts being accepted by the old build flow.",
+                        "Browser verification used the production output on Windows Edge; it is not Linux-browser parity evidence.",
+                        "Desktop renderer parity, physical Linux GPU/audio/MV, and official-client semantic parity are separate conformance requirements."
+                    ]
+}

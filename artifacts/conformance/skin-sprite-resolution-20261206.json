@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "behavior": "Unavailable EngineWatchData skin sprite Draws are skipped; malformed sprite data that is present remains an error.",
+  "conformance_status": "PARTIAL",
+  "official_sources": {
+    "draw_specification": "https://wiki.sonolus.com/engine-specs/functions/draw",
+    "engine_watch_data": "https://wiki.sonolus.com/engine-specs/resources/engine-watch-data",
+    "skin_sprite_data": "https://wiki.sonolus.com/skin-specs/resources/skin-data-sprite",
+    "historical_client_evidence": {
+      "version": "1.1.4",
+      "local_disassembly": "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/Draw.txt",
+      "sha256": "1f35ceb4ddd7ae83b6682217718dab5d5b9a403444fd0a5ab96f0e60a14ee049",
+      "observed_interpreter_flow": "ISIL line 110 calls NativeParallelHashMap<Single, Sprite>.TryGetValue; line 114 jumps to instruction 162 when the lookup result is false; the EngineTutorialContext.Draw call is at line 161.",
+      "qualification": "This is local disassembly evidence for client 1.1.4, not a live official-client differential run."
+    }
+  },
+  "implementation": {
+    "shared_resolver": "src/runtime.rs::resolve_skin_draws",
+    "native_cpu": "src/runtime.rs::DisplayList::render_skin_rgb_with_mode",
+    "native_gpu": "src/gpu_render.rs",
+    "browser_cpu": "web/crates/renderer-core/src/renderer.rs through shared src/runtime.rs",
+    "browser_gpu": "web/crates/renderer-core/src/browser_gpu.rs",
+    "engine_bindings": "Browser skin binding parsing retains every EngineWatchData sprite ID/name pair, including names absent from the selected SkinData, so Draw resolution can skip unavailable sprites consistently.",
+    "malformed_present_sprites": "The shared resolver rejects present sprites with zero dimensions, overflowed ranges, or rectangles outside the atlas."
+  },
+  "focused_tests": {
+    "windows_native": {
+      "command": "cargo test --locked --lib skin_sprite_availability_tests -- --nocapture",
+      "result": "PASS",
+      "passed": 2,
+      "failed": 0
+    },
+    "windows_browser_core": {
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib skin_ -- --nocapture",
+      "result": "PASS",
+      "passed": 9,
+      "failed": 0
+    },
+    "ubuntu_24_04_5_wsl2_native": {
+      "command": "cargo test --locked --lib skin_sprite_availability_tests --quiet",
+      "result": "PASS",
+      "passed": 2,
+      "failed": 0
+    },
+    "ubuntu_24_04_5_wsl2_browser_core": {
+      "command": "cargo test --locked -p renderer-core --lib skin_ --quiet",
+      "result": "PASS",
+      "passed": 9,
+      "failed": 0
+    },
+    "regressions": [
+      "Unbound sprite IDs are skipped.",
+      "Bound names absent from the selected SkinData are skipped.",
+      "A later valid Draw remains renderable and appears in CPU output and diagnostics.",
+      "Malformed atlas entries that are present still fail instead of being hidden."
+    ]
+  },
+  "package_render": {
+    "engine": "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip",
+    "engine_sha256": "91d7abca991b76bbfdea6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd",
+    "level": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
+    "level_sha256": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+    "arrow_skin": "TestingSuite/Broken/Arrow.scp",
+    "arrow_skin_sha256": "fbd98d884d5ee8406ad4be474e326f04c16828f2fcee00f5818b7b8a24c535678",
+    "generated_resource_collection": "target/arrow-investigation/next-sekai-arrow-resources.scp",
+    "generated_resource_collection_sha256": "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8",
+    "command_template": "target/debug/renderer.exe run-watch <Next Sekai Engine.zip> <larp 64x.json.gz> --resources <next-sekai-arrow-resources.scp> --skin-name coconut-next-sekai-1 --time <0|10|60> --single-threaded --output <frame.ppm>",
+    "result": "PASS",
+    "samples": [
+      {
+        "time_seconds": 0,
+        "entities": 647,
+        "active_entities": 140,
+        "callbacks": 1361,
+        "draw_commands": 47,
+        "frame_sha256": "3a7e3de86bbe259f23046a15ac44560430684da6e35cb4b7e8bb9512dbaba454",
+        "linux_frame_sha256": "3a7e3de86bbe259f23046a15ac44560430684da6e35cb4b7e8bb9512dbaba454",
+        "windows_linux_byte_equal": true
+      },
+      {
+        "time_seconds": 10,
+        "entities": 647,
+        "active_entities": 123,
+        "callbacks": 1348,
+        "draw_commands": 73,
+        "frame_sha256": "4384a95a22f93ca10e6f45e5a05f6d19fe24dfe9af30926ec3728df42ef3ba8d",
+        "linux_frame_sha256": "4384a95a22f93ca10e6f45e5a05f6d19fe24dfe9af30926ec3728df42ef3ba8d",
+        "windows_linux_byte_equal": true
+      },
+      {
+        "time_seconds": 60,
+        "entities": 647,
+        "active_entities": 81,
+        "callbacks": 1296,
+        "draw_commands": 37,
+        "frame_sha256": "975cf384c9b6171ba34192fbac6c21d54500899e152173f4615d335b68df3b6c",
+        "linux_frame_sha256": "975cf384c9b6171ba34192fbac6c21d54500899e152173f4615d335b68df3b6c",
+        "windows_linux_byte_equal": true
+      }
+    ],
+    "linux_execution": {
+      "environment": "Ubuntu 24.04.5 LTS x86_64 under WSL2",
+      "build_command": "cargo build --locked --bin renderer --quiet",
+      "execution_command": "./target/debug/renderer run-watch <engine.zip> <level.json.gz> --resources <next-sekai-arrow-resources.scp> --skin-name coconut-next-sekai-1 --time <0|10|60> --single-threaded --output <frame.ppm>",
+      "result": "PASS",
+      "windows_linux_ppms_byte_identical": true
+    },
+    "time_10_diagnostic": {
+      "display_list_draws": 73,
+      "resolved_skin_draws": 73,
+      "frame_size": "1280x720 PPM"
+    },
+    "original_fixture_files_modified": false
+  },
+  "wasm_production_artifacts": {
+    "regeneration_command": "npm.cmd run build:full",
+    "standard_build_command": "npm.cmd run build",
+    "wasm_bindgen_version": "0.2.129",
+    "build_source_digest": "10f672d2b4c21c460d2c7d53d4f2da952f4eb0cc483d718f72dfeaf3d0a4e515",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "renderer_session_methods": 27,
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "9df8f281df484afebb09a74ae7254626ab1793f9d5543e3e28126e2eea0929f9",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "production_browser_copy_validated": true,
+    "same_source_repeatability_observation": {
+      "source_digest": "10f672d2b4c21c460d2c7d53d4f2da952f4eb0cc483d718f72dfeaf3d0a4e515",
+      "first_wasm_sha256": "d8f652e671e553a23eb566cf4b31a09c0976cd91567a95de5df656638b9b1a41",
+      "second_wasm_sha256": "9df8f281df484afebb09a74ae7254626ab1793f9d5543e3e28126e2eea0929f9",
+      "javascript_and_declaration_hashes_unchanged": true,
+      "both_artifact_sets_passed_standalone_and_production_browser_checks": true,
+      "investigation_status": "UNRESOLVED"
+    }
+  },
+  "standalone_web_build": {
+    "command": "npm.cmd run test:standalone-build",
+    "result": "PASS",
+    "isolated_copy": "%TEMP%/sono-renderer-web-9ERM9u/web",
+    "copy_scope": "Only web/ source/configuration and matching precompiled static/renderer-wasm artifacts.",
+    "steps": ["npm ci", "npm run prepare", "npm run build"],
+    "cargo_available": false,
+    "rustup_available": false,
+    "wasm_bindgen_cli_available": false,
+    "parent_repository_sources_available": false,
+    "copied_build_source_digest_changed_to_zeroes": true,
+    "sha256_wasm_bindgen_and_27_method_checks_passed": true,
+    "new_production_dependency": false,
+    "temporary_copy_removed": true
+  },
+  "production_browser": {
+    "command": "$env:SONO_BROWSER_TEST_OUTPUT_DIR='target/skin-resolver-browser-20261206'; npm.cmd run renderer:browser-test",
+    "result": "PASS",
+    "report": "web/target/skin-resolver-browser-20261206-final/browser-verification.json",
+    "browser": "Microsoft Edge 158 headless",
+    "cpu_reference_frames": 10,
+    "cpu_pixel_mismatches": 0,
+    "gpu_adapter": "NVIDIA Ampere",
+    "gpu_reference_frames": 5,
+    "gpu_maximum_channel_error": 2,
+    "gpu_pixels_over_two": 0,
+    "device_loss_cpu_fallback": true,
+    "default_skin_preview_draws": 40,
+    "custom_skin_preview": "coconut-horizon-1",
+    "custom_skin_preview_draws": 40,
+    "offline_video": {
+      "frames": 120,
+      "duration_seconds": 2,
+      "audio": true
+    },
+    "trimmed_video_frames": 60,
+    "synchronized_video_frames": 60,
+    "cancelled_export_recovered": true,
+    "spa_navigation_export_survived": true
+  },
+  "remaining_gaps": [
+    "The 1.1.4 evidence is local interpreter disassembly, not a live official-client differential run.",
+    "The Arrow/Next Sekai fixture is a local candidate and is not confirmed against an official server or client.",
+    "Full relevant chart timeline and broad package, engine, GPU, and cross-platform visual parity remain open."
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PASS_WITH_PLATFORM_SCOPE_LIMITATION",
+  "command": "SONO_BROWSER_TEST_OUTPUT_DIR=%TEMP%/sono-renderer-prod-refresh-20261206 npm.cmd run renderer:browser-test",
+  "production_build": {
+    "directory": "web/build/",
+    "source_artifact_directory": "web/static/renderer-wasm/",
+    "build_source_digest": "c425fbf280c20473d3044133de095b1d620b4c80f624debc8d38c49d72ac1b38",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_methods_validated": 26,
+    "renderer_session_interface_digest": "33c9d90ad8bb9bd2e87bac7046234347c265e6cb6995a6a7722b123dd6344550",
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "c97e6a0747eec85cca364c7c1c9cf687cd8d7ebeba176624fb626e08ddb3fc81",
+      "sono_renderer_renderer.d.ts": "8b18d344db2be67955a75295c33299c139db8b598995803bb630552617b34979",
+      "sono_renderer_renderer_bg.wasm.d.ts": "611334ecfe34e0fd67514cb6fc6710c99d8279a8a8fede8b403c3063baf315fc",
+      "sono_renderer_renderer_bg.wasm": "0b12d09ad0c8b97979fe7e7895a9729019c6cc84ab84f202c7e76afb59e2dd5c"
+    }
+  },
+  "browser": "Microsoft Edge 158 headless, Windows x86-64",
+  "package_loading": {
+    "result": "PASS",
+    "inputs": [
+      "Horizon engine ZIP",
+      "dreamer LevelData gzip",
+      "Horizon resource SCP",
+      "background music MP3",
+      "presentation ZIP"
+    ],
+    "production_renderer_worker_used": true,
+    "load_resources_with_skin_name": "Default and custom skin loading completed without the missing-method exception."
+  },
+  "skin_preview": {
+    "default_skin_draws": 40,
+    "custom_skin_name": "coconut-horizon-1",
+    "custom_skin_draws": 40
+  },
+  "rendering": {
+    "cpu_reference_frames": 10,
+    "cpu_pixel_exact": true,
+    "cpu_mismatched_frames": 0,
+    "webgpu_adapter": "NVIDIA Ampere",
+    "webgpu_sampled_frames": 5,
+    "webgpu_maximum_channel_error": 2,
+    "webgpu_pixels_over_two": 0,
+    "device_loss_fallback": "CPU"
+  },
+  "video_export": {
+    "offline_frames": 120,
+    "offline_duration_seconds": 2,
+    "offline_audio": true,
+    "offline_codec": "vp09.00.10.08",
+    "trimmed_ui_frames": 60,
+    "trimmed_ui_duration_seconds": 1,
+    "trimmed_ui_audio": true,
+    "ui_export_survived_spa_route_unmount": true
+  },
+  "output_directory": "%TEMP%/sono-renderer-prod-refresh-20261206/",
+  "limitations": [
+    "This browser regression ran in Windows Edge and does not establish Linux-browser parity.",
+    "Package fixtures are the checked-in Horizon test fixture set; broader package/engine conformance remains in progress."
+  ]
+}

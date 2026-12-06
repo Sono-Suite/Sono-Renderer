@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Sonolus Subtract argument shape, fold order, argument evaluation, and numeric edge behavior in native and browser-shared Watch execution.",
+  "official_source": {
+    "url": "https://wiki.sonolus.com/engine-specs/functions/subtract",
+    "authority": "Sonolus Wiki Engine Specs",
+    "accessed_at": "2026-12-05",
+    "scope": "Current live page; no release version is specified.",
+    "sections": {
+      "Arguments": "value...; each argument is a Value.",
+      "Return": "Result of values subtracted from first to last."
+    },
+    "watch_and_historical_version_applicability": "Not established by this versionless page."
+  },
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "Subtract evaluates all arguments in ascending argument index, then folds from the first value by subtracting each subsequent value.",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "production_compiler": "Browser renderer production artifacts are generated from renderer-core and the shared evaluator; this audit's browser-core tests run the shared evaluator on the host, not through WASM."
+  },
+  "regressions": {
+    "test_module": "runtime::watch_subtract_tests",
+    "tests": [
+      {
+        "name": "subtract_folds_values_from_first_to_last_and_accepts_one_value",
+        "cases": [
+          "Subtract(20, 3, 2) = 15, distinguishing the documented left fold from right association.",
+          "Subtract(20) = 20."
+        ]
+      },
+      {
+        "name": "subtract_evaluates_each_operand_once_from_left_to_right",
+        "cases": [
+          "DebugLog side effects occur in value order 10, 3, 2.",
+          "Execute wrappers preserve the values as Subtract operands; the final result is 5.",
+          "Exactly three DebugLog events are emitted."
+        ]
+      },
+      {
+        "name": "subtract_records_current_signed_zero_and_infinity_observations",
+        "cases": [
+          "Subtract(-0, +0) currently returns -0.",
+          "Subtract(+0, -0) currently returns +0.",
+          "Subtract(+infinity, +infinity) currently returns NaN."
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_subtract_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_subtract_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_subtract_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_subtract_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The official page is versionless and does not establish Watch applicability or historical engine-version scope.",
+    "Zero-argument behavior is not specified by the page and remains unaudited against an official client.",
+    "The official source does not describe signed-zero, infinity, or NaN behavior; the tests record implementation observations only.",
+    "No official Sonolus client differential has been run.",
+    "Browser renderer-core tests execute the shared evaluator on the host; they are not actual browser/WASM runtime tests."
+  ]
+}

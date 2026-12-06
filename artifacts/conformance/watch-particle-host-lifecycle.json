@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "scope": "Watch host-function contracts and malformed-arity operand evaluation for SpawnParticleEffect, MoveParticleEffect, and DestroyParticleEffect.",
+  "official_sources": [
+    {
+      "name": "SpawnParticleEffect",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/spawn-particle-effect",
+      "pinned_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/spawn-particle-effect.md",
+      "blob": "c51d231f40eed977aec8b3d39133383ad28dc4ec",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability is undetermined.",
+      "contract": "11 arguments: effect ID, BL/TL/TR/BR corner X/Y pairs, duration, loop flag; returns a unique instance ID. Numeric handle origin is unspecified."
+    },
+    {
+      "name": "MoveParticleEffect",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/move-particle-effect",
+      "pinned_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/move-particle-effect.md",
+      "blob": "bb68c50490ce5b6e6e47af22420d9241601617f7",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability is undetermined.",
+      "contract": "9 arguments: particle instance ID, then BL/TL/TR/BR corner X/Y pairs; returns 0."
+    },
+    {
+      "name": "DestroyParticleEffect",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/destroy-particle-effect",
+      "pinned_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/destroy-particle-effect.md",
+      "blob": "b3d394fa0b2d809688a978ef8726aa676f214886",
+      "version_scope": "Live Engine Specs page is versionless; historical applicability is undetermined.",
+      "contract": "1 particle instance ID argument; returns 0."
+    },
+    {
+      "name": "Official compiler arity ordering corroboration",
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/shared/native.ts",
+      "commit": "9840015f023fc677db9e6afc0c71e3173b9eb218",
+      "statement": "createNative checks argument count before mapping operands through compiler value evaluation; the three particle natives are declared with 11, 9, and 1 parameters.",
+      "scope_limit": "This is compile-time validation evidence, not a direct malformed-runtime-graph client experiment."
+    }
+  ],
+  "implementation": {
+    "location": "src/runtime.rs::WatchVm::eval_function",
+    "change": "Each particle host function reads its serialized argument count and rejects a mismatch before calling all_args(), so nested operand side effects cannot run for malformed calls.",
+    "valid_call_behavior_changed": false,
+    "existing_lifecycle_behavior": "Spawn allocates a monotonic handle for a nonnegative ID and stores the evaluated call state; negative missing-effect sentinel returns 0 without allocation. Move replaces corners for a live instance and returns 0. Destroy removes a matching live instance and returns 0. Existing invalid/unbound handle behavior is unchanged."
+  },
+  "regression": {
+    "test": "runtime::watch_particle_host_arity_tests::particle_host_functions_reject_wrong_arity_before_operand_effects",
+    "fixture": "Synthetic EngineNode graphs with every operand wrapped in DebugLog; wrong arity is 10 for Spawn, 8 for Move, and 2 for Destroy.",
+    "assertions": [
+      "Each malformed host call errors.",
+      "No DebugLog operand side effects execute.",
+      "No particle events are emitted.",
+      "No particle instance is allocated."
+    ],
+    "before_fix": "Windows native focused test failed at SpawnParticleEffect because its malformed-call operands had already emitted DebugLog effects.",
+    "after_fix": [
+      {
+        "platform": "Windows native",
+        "command": "cargo test --locked --lib particle_host_functions_reject_wrong_arity_before_operand_effects",
+        "result": "PASS 1/1"
+      },
+      {
+        "platform": "Windows native integration",
+        "command": "cargo test --locked --test m0 particle",
+        "result": "PASS 10/10"
+      },
+      {
+        "platform": "Windows native integration",
+        "command": "cargo test --locked --test watch_scheduler particle_host_move_destroy_and_missing_id_preserve_handle_identity",
+        "result": "PASS 1/1"
+      },
+      {
+        "platform": "Windows browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib particle_host_functions_reject_wrong_arity_before_operand_effects",
+        "result": "PASS 1/1"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS WSL2 native",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-particle-native cargo test --locked --lib particle_host_functions_reject_wrong_arity_before_operand_effects",
+        "result": "PASS 1/1"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS WSL2 browser renderer-core",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-particle-native cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib particle_host_functions_reject_wrong_arity_before_operand_effects",
+        "result": "PASS 1/1"
+      }
+    ]
+  },
+  "client_evidence": {
+    "path": "artifacts/real-sonolus-oracles/watch-runtime-blockers/particle-handles/RESULT.md",
+    "client_version": "Sonolus 1.1.4",
+    "fixture": "oracle-particle-handles; recording TestingSuite/Test1.mp4",
+    "observation": "The spawn returned handle 0 and selected valid, invalid, and repeated Move/Destroy calls reached their after-markers.",
+    "limitations": "Platform, date, and fixture hash are unavailable. The recording does not establish invalid/repeated operation state effects, exact move visibility, destruction timing, or particle simulation/raster semantics."
+  },
+  "remaining": [
+    "Determine historical engine/version applicability for the three functions.",
+    "Compare invalid and repeated handle state effects and ordering against a controlled official-client observation.",
+    "Resolve unavailable positive effect-ID allocation behavior and numeric ID edge cases against authoritative evidence.",
+    "Verify particle visual lifecycle/timing separately from host-command dispatch."
+  ]
+}

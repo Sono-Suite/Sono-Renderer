@@ -561,6 +561,10 @@ mod package_compatibility_tests {
     }
 
     fn engine_archive() -> Vec<u8> {
+        engine_archive_with_rom(b"rom-payload")
+    }
+
+    fn engine_archive_with_rom(rom_payload: &[u8]) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, bytes) in [
             (
@@ -569,7 +573,7 @@ mod package_compatibility_tests {
             ),
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
-            ("nested/ROM", b"rom-payload".as_slice()),
+            ("nested/ROM", rom_payload),
         ] {
             archive
                 .start_file(name, SimpleFileOptions::default())
@@ -618,6 +622,35 @@ mod package_compatibility_tests {
     fn engine_loader_accepts_case_and_path_variants_for_members() {
         let engine = load_engine(&engine_archive()).unwrap();
         assert_eq!(engine.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn engine_loader_decompresses_gzip_rom_binary_payloads() {
+        use flate2::{write::GzEncoder, Compression};
+
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        let expected = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&expected).unwrap();
+        let compressed_rom = encoder.finish().unwrap();
+
+        let engine = load_engine(&engine_archive_with_rom(&compressed_rom)).unwrap();
+        assert_eq!(engine.rom, expected);
+        let decoded = engine
+            .rom
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(decoded[0], values[0]);
+        assert!(decoded[1].is_infinite() && decoded[1].is_sign_positive());
+        assert!(decoded[2].is_infinite() && decoded[2].is_sign_negative());
     }
 
     #[test]

@@ -4,8 +4,9 @@ use crate::{
     formats::LevelData,
     runtime::{
         AudioEffectEvent, DebugEvent, DestroyedParticleEffect, DisplayList, Memory,
-        ParticleEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
-        VmContext, WatchCompatibilityPolicy, WatchVm, WatchVmCallbackOutput,
+        ParticleEffectEvent, ScheduledEffect, ScheduledLifeChange, ScheduledLoopedEffect,
+        ScheduledLoopedEffectStop, VmContext, WatchCompatibilityPolicy, WatchVm,
+        WatchVmCallbackOutput,
     },
     sono_gcc::{SonoGccProgram, WatchExecutionMode},
     watch::{WatchArchetype, WatchData},
@@ -272,6 +273,9 @@ pub struct FrameReport {
     pub callbacks: Vec<CallbackRecord>,
     pub spawned: Vec<usize>,
     pub display_list: DisplayList,
+    /// All life changes scheduled during preprocessing, retained across frame
+    /// evaluation and backward/forward seeks.
+    pub scheduled_life_changes: Vec<ScheduledLifeChange>,
     pub scheduled_effects: Vec<ScheduledEffect>,
     pub scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     pub scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
@@ -742,6 +746,7 @@ pub struct WatchRuntime {
     pub context: VmContext,
     pub callback_log: Vec<CallbackRecord>,
     frame_display_list: DisplayList,
+    scheduled_life_changes: Vec<ScheduledLifeChange>,
     frame_scheduled_effects: Vec<ScheduledEffect>,
     frame_scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     frame_scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
@@ -1064,7 +1069,6 @@ impl WatchRuntime {
                         .enumerate()
                         .map(|(index, name)| serde_json::json!({"name": name, "index": index}))
                         .collect(),
-                    exports: Vec::new(),
                     has_input: false,
                     preprocess: None,
                     spawn_time: None,
@@ -1115,6 +1119,7 @@ impl WatchRuntime {
             },
             callback_log: Vec::new(),
             frame_display_list: DisplayList::default(),
+            scheduled_life_changes: Vec::new(),
             frame_scheduled_effects: Vec::new(),
             frame_scheduled_looped_effects: Vec::new(),
             frame_scheduled_looped_effect_stops: Vec::new(),
@@ -1173,6 +1178,11 @@ impl WatchRuntime {
                 .archetype
                 .as_str()
                 .with_context(|| format!("level entity {index} archetype must be a string"))?;
+            crate::runtime::validate_standard_timing_entity_data(
+                archetype_name,
+                &source.data,
+                index,
+            )?;
             let archetype_index = *runtime.archetypes.get(archetype_name).ok_or_else(|| {
                 anyhow!(
                     "level entity {index} references unknown Watch archetype {archetype_name:?}"
@@ -1243,19 +1253,9 @@ impl WatchRuntime {
             let archetype = &self.archetype_defs[entity.archetype_index];
             let beat = imported_value(entity, archetype, "#BEAT")?;
             let bpm = imported_value(entity, archetype, "#BPM")?;
-            if !beat.is_finite() || !bpm.is_finite() || bpm <= 0.0 {
-                bail!(
-                    "#BPM_CHANGE entity {} has invalid beat/BPM ({beat}, {bpm})",
-                    entity.id
-                );
-            }
             changes.push((beat, bpm, entity.id));
         }
-        changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
-        Ok(changes
-            .into_iter()
-            .map(|(beat, bpm, _)| (beat, bpm))
-            .collect())
+        crate::runtime::build_bpm_map(changes)
     }
 
     fn build_timescale_maps(&self) -> Result<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
@@ -1267,49 +1267,9 @@ impl WatchRuntime {
             let archetype = &self.archetype_defs[entity.archetype_index];
             let beat = imported_value(entity, archetype, "#BEAT")?;
             let scale = imported_value(entity, archetype, "#TIMESCALE")?;
-            if !beat.is_finite() || !scale.is_finite() {
-                bail!(
-                    "#TIMESCALE_CHANGE entity {} has invalid beat/timescale ({beat}, {scale})",
-                    entity.id
-                );
-            }
-            let time = self.context.beat_to_time(beat)?;
-            changes.push((time, scale, entity.id));
+            changes.push((beat, scale, entity.id));
         }
-        changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
-        let timescale_map = changes
-            .iter()
-            .map(|(time, scale, _)| (*time, *scale))
-            .collect::<Vec<_>>();
-
-        // Scaled time is the integral of the active timescale from time zero.
-        // Keep zero as an anchor so both positive and negative timestamps have
-        // a defined, deterministic value.
-        let scale_at_zero = timescale_map
-            .iter()
-            .rev()
-            .find(|(time, _)| *time <= 0.0)
-            .map(|(_, scale)| *scale)
-            .unwrap_or(1.0);
-        let mut points: Vec<(f64, f64)> = vec![(0.0, 0.0)];
-        let mut cursor_time = 0.0;
-        let mut cursor_scaled = 0.0;
-        let mut scale = scale_at_zero;
-        for (time, next_scale, _) in changes.iter().filter(|(time, _, _)| *time > 0.0) {
-            cursor_scaled += (*time - cursor_time) * scale;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-            scale = *next_scale;
-        }
-        cursor_time = 0.0;
-        cursor_scaled = 0.0;
-        for (time, scale_before, _) in changes.iter().rev().filter(|(time, _, _)| *time < 0.0) {
-            cursor_scaled -= (cursor_time - *time) * *scale_before;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-        }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok((points, timescale_map))
+        self.context.build_timescale_maps_from_beats(changes)
     }
 
     pub fn resolved_level_entity_count(&self) -> usize {
@@ -1520,7 +1480,7 @@ impl WatchRuntime {
             .write()
             .map_err(|_| anyhow!("Runtime Background lock was poisoned"))?;
         for (index, value) in quad.iter().flatten().enumerate() {
-            values[index] = *value;
+            values[index] = crate::watch_numeric::watch_single(*value);
         }
         Ok(())
     }
@@ -1586,6 +1546,7 @@ impl WatchRuntime {
         Ok(FrameReport {
             runtime_entity_count: self.entities.len(),
             callbacks: self.callback_log.clone(),
+            scheduled_life_changes: self.scheduled_life_changes.clone(),
             scheduled_effects: self.frame_scheduled_effects.clone(),
             scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
             scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
@@ -1722,6 +1683,7 @@ impl WatchRuntime {
             callbacks: self.callback_log.clone(),
             spawned: (initial_entity_count..self.entities.len()).collect(),
             display_list: self.frame_display_list.clone(),
+            scheduled_life_changes: self.scheduled_life_changes.clone(),
             scheduled_effects: self.frame_scheduled_effects.clone(),
             scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
             scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
@@ -1879,6 +1841,7 @@ impl WatchRuntime {
             return requires_order;
         }
         const ORDERED_FUNCTIONS: &[&str] = &[
+            "AddLifeScheduled",
             "PlayLooped",
             "PlayLoopedScheduled",
             "SpawnParticleEffect",
@@ -2272,6 +2235,8 @@ impl WatchRuntime {
             .extend(output.display_list.sprites);
         self.frame_scheduled_effects
             .extend(output.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(output.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(output.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2440,6 +2405,8 @@ impl WatchRuntime {
             .sprites
             .extend(vm.display_list.sprites);
         self.frame_scheduled_effects.extend(vm.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(vm.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(vm.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2536,6 +2503,8 @@ impl WatchRuntime {
             .sprites
             .extend(vm.display_list.sprites);
         self.frame_scheduled_effects.extend(vm.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(vm.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(vm.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2746,13 +2715,15 @@ fn map_imports(
         }
         if let Some(value) = values.get(name) {
             result[index] = match value {
-                ImportedValue::Number(value) => *value,
-                ImportedValue::Reference(reference) => *names.get(*reference).ok_or_else(|| {
-                    anyhow!("entity {entity_index} imported reference {name:?} -> {reference:?} does not resolve")
-                })? as f64,
+                ImportedValue::Number(value) => crate::watch_numeric::watch_single(*value),
+                ImportedValue::Reference(reference) => crate::watch_numeric::watch_single(
+                    *names.get(*reference).ok_or_else(|| {
+                        anyhow!("entity {entity_index} imported reference {name:?} -> {reference:?} does not resolve")
+                    })? as f64,
+                ),
             };
         } else if let Some(default) = import.get("def").and_then(Value::as_f64) {
-            result[index] = default;
+            result[index] = crate::watch_numeric::watch_single(default);
         }
     }
     Ok(result)
@@ -2825,6 +2796,37 @@ fn record_sono_gcc_callback_profile(
 #[cfg(test)]
 mod ui_configuration_tests {
     use super::*;
+
+    #[test]
+    fn scheduled_life_changes_survive_frames_and_backward_seeks() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes":[{"name":"Worker","preprocess":{"index":2}}],
+            "nodes":[
+                {"value":25.0}, {"value":4.0},
+                {"func":"AddLifeScheduled","args":[0,1]}
+            ]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities":[{"archetype":"Worker","data":[]}]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        let first = runtime.frame(0.0).unwrap();
+        assert_eq!(first.scheduled_life_changes.len(), 1);
+        assert_eq!(first.scheduled_life_changes[0].value, 25.0);
+        assert_eq!(first.scheduled_life_changes[0].time, 4.0);
+        assert_eq!(first.scheduled_life_changes[0].requested_at, 0.0);
+
+        let later = runtime.frame(8.0).unwrap();
+        let seek_back = runtime.frame(1.0).unwrap();
+        assert_eq!(later.scheduled_life_changes, first.scheduled_life_changes);
+        assert_eq!(
+            seek_back.scheduled_life_changes,
+            first.scheduled_life_changes
+        );
+    }
 
     fn replay_gzip(json: &serde_json::Value) -> Vec<u8> {
         use std::io::Write;
@@ -3385,7 +3387,18 @@ mod ui_configuration_tests {
             (0..10)
                 .map(|i| runtime.global_memory.get(RUNTIME_UI_CONFIGURATION, i))
                 .collect::<Vec<_>>(),
-            [0.5, 0.2, 0.6, 0.3, 0.7, 0.4, 0.8, 0.5, 0.9, 0.6]
+            [
+                f64::from(0.5f32),
+                f64::from(0.2f32),
+                f64::from(0.6f32),
+                f64::from(0.3f32),
+                f64::from(0.7f32),
+                f64::from(0.4f32),
+                f64::from(0.8f32),
+                f64::from(0.5f32),
+                f64::from(0.9f32),
+                f64::from(0.6f32),
+            ]
         );
         assert!(runtime
             .bind_engine_ui_configuration(
@@ -3482,5 +3495,211 @@ mod ui_configuration_tests {
         assert_eq!(ids, vec![0, 1, 2, 3, 4]);
         assert_eq!(report.runtime_profile.parallel_batches, 0);
         assert!(runtime.parallel_workers.is_none());
+    }
+}
+
+#[cfg(test)]
+mod watch_single_precision_import_tests {
+    use super::{map_imports, LevelData, WatchArchetype, WatchData, WatchRuntime};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn entity_imports_defaults_and_runtime_background_use_binary32_values() {
+        let archetype: WatchArchetype = serde_json::from_value(serde_json::json!({
+            "name": "Worker",
+            "imports": [
+                {"name": "observed", "index": 0},
+                {"name": "defaulted", "index": 1, "def": 1.0000000596046448}
+            ]
+        }))
+        .unwrap();
+        let imports = map_imports(
+            &archetype,
+            &serde_json::json!([{"name": "observed", "value": 16_777_217.0}]),
+            &BTreeMap::new(),
+            0,
+            2,
+        )
+        .unwrap();
+        assert_eq!(imports, [16_777_216.0, f64::from(1.0f32)]);
+
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({"entities": []})).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        runtime
+            .set_runtime_background_quad([
+                [1.0000000596046448, 0.0],
+                [0.0, 1.0],
+                [1.0, 1.0],
+                [1.0, 0.0],
+            ])
+            .unwrap();
+        assert_eq!(
+            runtime.context.runtime_background.read().unwrap()[0],
+            f64::from(1.0f32)
+        );
+    }
+}
+
+#[cfg(test)]
+mod engine_rom_binding_tests {
+    use super::*;
+
+    #[test]
+    fn engine_rom_binding_decodes_little_endian_f32_values_and_rejects_partial_values() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({"entities": []})).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            -0.0f32,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ];
+        let bytes = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+
+        runtime.bind_engine_rom(&bytes).unwrap();
+        let bound = runtime.context.engine_rom.clone();
+        assert_eq!(bound[0], f64::from(values[0]));
+        assert_eq!(bound[1].to_bits(), (-0.0f64).to_bits());
+        assert!(bound[2].is_infinite() && bound[2].is_sign_positive());
+        assert!(bound[3].is_infinite() && bound[3].is_sign_negative());
+        assert!(bound[4].is_nan());
+
+        assert!(runtime.bind_engine_rom(&[1, 2, 3]).is_err());
+        assert_eq!(runtime.context.engine_rom.len(), bound.len());
+        assert!(
+            runtime
+                .context
+                .engine_rom
+                .iter()
+                .zip(bound.iter())
+                .all(|(actual, expected)| actual == expected
+                    || (actual.is_nan() && expected.is_nan()))
+        );
+    }
+}
+
+#[cfg(test)]
+mod standard_timescale_level_entity_tests {
+    use super::*;
+
+    fn level() -> LevelData {
+        serde_json::from_value(serde_json::json!({
+            "entities": [
+                {"archetype":"#BPM_CHANGE","data":[
+                    {"name":"#BEAT","value":0.0},
+                    {"name":"#BPM","value":120.0}
+                ]},
+                {"archetype":"#BPM_CHANGE","data":[
+                    {"name":"#BEAT","value":4.0},
+                    {"name":"#BPM","value":60.0}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":-4.0},
+                    {"name":"#TIMESCALE","value":0.5}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":2.0},
+                    {"name":"#TIMESCALE","value":2.0}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":6.0},
+                    {"name":"#TIMESCALE","value":0.25}
+                ]}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn assert_standard_maps(watch: &WatchData) {
+        let level = level();
+        let runtime = WatchRuntime::new(watch, &level).unwrap();
+        assert_eq!(runtime.context.bpm_map, vec![(0.0, 120.0), (4.0, 60.0)]);
+        assert_eq!(
+            runtime.context.timescale_map,
+            vec![(-2.0, 0.5), (1.0, 2.0), (4.0, 0.25)]
+        );
+        assert_eq!(
+            runtime.context.time_map,
+            vec![(-2.0, -1.0), (0.0, 0.0), (1.0, 0.5), (4.0, 6.5)]
+        );
+        assert_eq!(runtime.context.scaled_time(3.0).unwrap(), 4.5);
+        assert_eq!(runtime.context.time_to_timescale(1.0).unwrap(), 2.0);
+        assert_eq!(runtime.context.time_to_timescale(4.0).unwrap(), 0.25);
+    }
+
+    #[test]
+    fn standard_level_entities_build_maps_without_watch_archetype_declarations() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        assert_standard_maps(&watch);
+    }
+
+    #[test]
+    fn standard_level_entities_resolve_reordered_watch_imports_by_name() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name":"#TIMESCALE_CHANGE",
+                "imports":[
+                    {"name":"#TIMESCALE","index":1},
+                    {"name":"#BEAT","index":0}
+                ]
+            }],
+            "nodes": []
+        }))
+        .unwrap();
+        assert_standard_maps(&watch);
+    }
+
+    #[test]
+    fn standard_timing_entities_reject_missing_or_nonnumeric_required_fields() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        for (archetype, data, expected) in [
+            (
+                "#BPM_CHANGE",
+                serde_json::json!([{"name":"#BPM","value":120.0}]),
+                "#BEAT",
+            ),
+            (
+                "#TIMESCALE_CHANGE",
+                serde_json::json!([{"name":"#BEAT","value":2.0}]),
+                "#TIMESCALE",
+            ),
+            (
+                "#TIMESCALE_CHANGE",
+                serde_json::json!([
+                    {"name":"#BEAT","value":2.0},
+                    {"name":"#TIMESCALE","ref":"Target"}
+                ]),
+                "numeric data field #TIMESCALE",
+            ),
+        ] {
+            let level: LevelData = serde_json::from_value(serde_json::json!({
+                "entities":[{"archetype":archetype,"data":data}]
+            }))
+            .unwrap();
+            let error = WatchRuntime::new(&watch, &level).err().unwrap().to_string();
+            assert!(error.contains(expected), "{archetype}: {error}");
+        }
     }
 }

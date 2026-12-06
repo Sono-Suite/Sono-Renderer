@@ -1,0 +1,66 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PASS",
+    "requirement":  "Produce and run a native Linux x86-64 release executable and reproducible packaged runtime under the Ubuntu 24.04 LTS baseline.",
+    "environment":  {
+                        "distribution":  "Ubuntu 24.04.5 LTS",
+                        "codename":  "noble",
+                        "architecture":  "x86_64",
+                        "execution_environment":  "WSL2",
+                        "kernel":  "6.18.33.2-microsoft-standard-WSL2"
+                    },
+    "build":  {
+                  "command":  "scripts/build-linux.sh target/linux-watch-single-precision-20261206",
+                  "cargo_command":  "cargo build --locked --release --target x86_64-unknown-linux-gnu --bin renderer",
+                  "result":  "PASS"
+              },
+    "executable":  {
+                       "path":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                       "bytes":  49515632,
+                       "format":  "ELF 64-bit LSB PIE, x86-64, dynamically linked",
+                       "sha256":  "6a6741aa2bb84de04de14559824b10545167f96fc3fd5a0a7e15b3aa55669ab6",
+                       "version":  "Sono-Renderer 0.1.0",
+                       "ldd":  "No unresolved shared libraries",
+                       "ffmpeg_info":  {
+                                           "ffmpeg":  "/usr/bin/ffmpeg",
+                                           "source":  "system PATH",
+                                           "ffprobe":  "/usr/bin/ffprobe"
+                                       }
+                   },
+    "package":  {
+                    "path":  "target/linux-watch-single-precision-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                    "bytes":  16223855,
+                    "sha256":  "8284a5f4fc16a4aa83f6755a90c359a1cd70cc100dd7dc521f787462b9c3efee",
+                    "sidecar":  "sha256sum -c passed",
+                    "included":  [
+                                     "renderer executable",
+                                     "assets",
+                                     "UI and watermark profiles",
+                                     "locales",
+                                     "LICENSE",
+                                     "LINUX_DEPENDENCIES.txt",
+                                     "README-LINUX.txt",
+                                     "THIRD_PARTY_NOTICES.md"
+                                 ]
+                },
+    "verification_commands":  [
+                                  "sha256sum -c target/linux-watch-single-precision-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz.sha256",
+                                  "file target/x86_64-unknown-linux-gnu/release/renderer",
+                                  "target/x86_64-unknown-linux-gnu/release/renderer --version",
+                                  "target/x86_64-unknown-linux-gnu/release/renderer ffmpeg-info",
+                                  "ldd target/x86_64-unknown-linux-gnu/release/renderer",
+                                  "tar -tzf target/linux-watch-single-precision-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz"
+                              ],
+    "limitations":  [
+                        "WSL2 is the actual Linux execution environment used for this validation; bare-metal Linux hardware/display and physical audio-device verification remain open.",
+                        "This release build validates packaging and executable startup, not the full desktop feature-parity acceptance criterion."
+                    ],
+    "reproducibility":  {
+                            "repeat_build_command":  "scripts/build-linux.sh target/linux-watch-single-precision-repeat-20261206",
+                            "repeat_archive":  "target/linux-watch-single-precision-repeat-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                            "first_archive_sha256":  "8284a5f4fc16a4aa83f6755a90c359a1cd70cc100dd7dc521f787462b9c3efee",
+                            "second_archive_sha256":  "8284a5f4fc16a4aa83f6755a90c359a1cd70cc100dd7dc521f787462b9c3efee",
+                            "byte_identical":  true
+                        }
+}

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "official_sources": [
+    {
+      "function": "Block",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/block.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "47af119f1a1bfc059b91023efea8fc942449c6a0",
+      "contract": "One body; return the body's result or a value supplied by Break.",
+      "version_scope": "Versionless source; Watch and historical applicability are unspecified."
+    },
+    {
+      "function": "Break",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/break.md",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "40b8afca1ed4ec4f7d7010b4d5b4526d3629f7df",
+      "contract": "Arguments are count and value; it does not return normally, instead terminates count execution blocks with value.",
+      "version_scope": "Versionless source; Watch and historical applicability are unspecified."
+    }
+  ],
+  "implementation": {
+    "shared_location": "src/runtime.rs::WatchVm::arg, WatchVm::finish_execution_block, and WatchVm::eval_function",
+    "browser_location": "web/crates/renderer-core/src/lib.rs includes the same repository-root src/runtime.rs evaluator",
+    "defects_found": [
+      "Block used early error propagation before decrementing block_depth, leaving stale active execution depth after body errors.",
+      "Break set a value and let callers continue; Set could commit a memory write after Break appeared in its value expression."
+    ],
+    "repair": "Break now sets its target/value and returns a private unwind error. Argument calls propagate immediately, aborting subsequent expressions and caller side effects. Block, While, and DoWhile restore their execution depth and consume the unwind only when the target depth matches; other errors and outer-target unwinds continue propagating.",
+    "implementation_defined_edges": "Break outside any execution block and zero/out-of-range counts produce diagnostics. The official pages do not define these invalid-input results."
+  },
+  "regression_tests": {
+    "shared_module": "runtime::watch_block_break_tests",
+    "test_count": 8,
+    "coverage": [
+      "Ordinary Block body value and a Break that unwinds one nested block.",
+      "Break count unwinds two nested blocks and suppresses a later sibling DebugLog operand.",
+      "Break aborts the enclosing Set before it commits memory.",
+      "Break from While condition and DoWhile test returns the Break value and skips later body work.",
+      "Block decrements active depth when its body returns a non-Break error.",
+      "Break count and value expressions evaluate once in order.",
+      "Break rejects zero, one, and three arguments.",
+      "Break unwinds through JumpLoop and restores the loop trace."
+    ],
+    "windows_native": "8 focused tests passed; existing m0 Block and While Break integration tests passed 2/2.",
+    "windows_browser_renderer_core": "8 focused tests passed; existing shared control-flow tests passed 5/5.",
+    "ubuntu_24_04_5_wsl2_native": "8 focused tests passed.",
+    "ubuntu_24_04_5_wsl2_browser_renderer_core": "8 focused tests passed."
+  },
+  "outstanding": [
+    "Determine the exact supported Watch and historical engine-version scope.",
+    "Compare nested Break, loop execution-block counts, invalid counts, and side-effect order against the official Sonolus client.",
+    "Determine whether all loop/control-flow constructs that create execution blocks are modeled with the required count semantics."
+  ]
+}

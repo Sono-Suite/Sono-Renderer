@@ -1,0 +1,101 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "VERIFIED",
+    "requirement":  "Produce a native Linux x86-64 release executable and reproducible release package on the Ubuntu 24.04 LTS baseline.",
+    "source_revision":  "f8fd53a61a3f3107d581ebd53497d774b521f155",
+    "source_state":  "Working tree changes present; latest Ubuntu target build and package include current src/gui.rs diagnostics.",
+    "environment":  {
+                        "distribution":  "Ubuntu 24.04.5 LTS",
+                        "kernel_environment":  "WSL2",
+                        "architecture":  "x86_64",
+                        "target":  "x86_64-unknown-linux-gnu"
+                    },
+    "commands":  {
+                     "release_build":  "bash scripts/build-linux.sh /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target/linux-current-gui-20261206",
+                     "working_directory":  "/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer",
+                     "host_invocation":  "wsl.exe -d Ubuntu-24.04 -- bash -lc \u0027\u003crelease_build command\u003e\u0027",
+                     "reproducibility_build":  "bash scripts/build-linux.sh /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target/linux-current-gui-repeat-20261206",
+                     "previous_reproducibility_build":  "bash scripts/build-linux.sh /tmp/sono-renderer-linux-current-20261206-repeat",
+                     "gui_probe":  "unset WAYLAND_DISPLAY WAYLAND_SOCKET; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe WINIT_UNIX_BACKEND=x11 XDG_SESSION_TYPE=x11; xvfb-run -a target/x86_64-unknown-linux-gnu/release/renderer gui"
+                 },
+    "outputs":  {
+                    "executable":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                    "executable_bytes":  49473904,
+                    "executable_sha256":  "aeac5f659ab20316f92d311f11e1d40340a55430765b0c50184400751dc054bc",
+                    "executable_format":  "ELF 64-bit LSB PIE x86-64, dynamically linked, GNU/Linux 3.2.0 ABI",
+                    "archive":  "target/linux-current-gui-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                    "archive_bytes":  16212233,
+                    "archive_sha256":  "d193d5ced73ccf889967db17d04ecd8a29ea7750636a8bf000b2170c295a9ac5",
+                    "checksum_sidecar":  "target/linux-current-gui-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz.sha256",
+                    "repeat_archive_sha256":  "d193d5ced73ccf889967db17d04ecd8a29ea7750636a8bf000b2170c295a9ac5",
+                    "byte_identical_repeated_build":  true
+                },
+    "validation":  {
+                       "archive_sha256sum_check":  "PASS; current archive sidecar verifies",
+                       "version_command":  "current renderer --version =\u003e Sono-Renderer 0.1.0",
+                       "help_command":  "current renderer --help exited 0 and listed CLI commands",
+                       "system_media_tools":  "current renderer ffmpeg-info resolved /usr/bin/ffmpeg and /usr/bin/ffprobe from system PATH",
+                       "shared_library_check":  "ldd found no missing libraries; current executable resolved libc, libm, libgcc_s, and libasound",
+                       "gui_start_attempt":  {
+                                                 "command":  "timeout --signal=TERM 15s renderer gui",
+                                                 "environment":  "WSLg exposed DISPLAY=:0, WAYLAND_DISPLAY=wayland-0, PulseAudio at /mnt/wslg/PulseServer, and /dev/dxg.",
+                                                 "result":  "FAIL in this WSLg guest: Mesa EGL reported that Zink could not choose a pdev; process exited 1 before startup.",
+                                                 "software_retry":  "LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=llvmpipe also exited 1.",
+                                                 "interpretation":  "WSLg GL startup failed because Mesa EGL/Zink could not select a pdev. This was specific to the WSLg graphics path; the current release GUI was subsequently verified under Xvfb/llvmpipe with inherited Wayland variables unset."
+                                             },
+                       "archive_contents":  [
+                                                "renderer executable",
+                                                "LICENSE",
+                                                "LINUX_DEPENDENCIES.txt",
+                                                "README-LINUX.txt",
+                                                "THIRD_PARTY_NOTICES.md",
+                                                "runtime assets, locales, UI profiles, and watermark profiles"
+                                            ],
+                       "current_binary_package_inspection":  "inspect-engine loaded TestingSuite/Broken/HoloDreams+.zip unchanged and reported Sonolus format version 13 with expected metadata and resource requirements."
+                   },
+    "xvfb_llvmpipe_gui_probe":  {
+                                    "checked_date":  "2026-12-06",
+                                    "environment":  "Ubuntu 24.04.5 LTS WSL2; Xvfb 1280x720x24; llvmpipe LLVM 20.1.2; WINIT_UNIX_BACKEND=x11; LIBGL_ALWAYS_SOFTWARE=1.",
+                                    "command":  "xvfb-run -a -s \u0027-screen 0 1280x720x24\u0027 renderer gui",
+                                    "process_result":  "Renderer remained alive through the four-second capture and exited only when the probe terminated it (143/SIGTERM); startup log was empty.",
+                                    "x11_window_tree":  "Only one unnamed 1x1 child appeared under the X root; no visible Sono-Renderer application window was identified.",
+                                    "screenshot":  "artifacts/conformance/linux-xvfb-gui-startup-20261206.png",
+                                    "screenshot_sha256":  "173bd67c404b350a93268ba2541fe4df1acd5cfa166ddef3c1dd403c6fd2e9c6",
+                                    "screenshot_result":  "Black 1280x720 Xvfb screen with the X cursor; no application UI visible.",
+                                    "interpretation":  "The initial Xvfb probe inherited WSLg WAYLAND_DISPLAY/WAYLAND_SOCKET and did not bind the app to the test X server. Its 1x1-only tree and black capture are superseded by current_release_gui_probe, which unsets those variables and confirms the named application window."
+                                },
+    "limitations":  [
+                        "WSL2 validates Linux process execution and packaging but does not establish behavior with physical Linux display, GPU, or audio hardware.",
+                        "The earlier Xvfb probe inherited WSLg Wayland variables and targeted the wrong display. The corrected current-release probe unsets them and verifies a visible 1000x790 window with llvmpipe; native physical GPU/audio and broader feature parity remain unverified.",
+                        "Full desktop feature parity and Windows/Linux rendering/audio/MV/export parity remain PARTIAL in the conformance records.",
+                        "The GitHub Windows/Linux CI workflows are configured but hosted execution has not been observed."
+                    ],
+    "build_warnings":  "Linux release compilation emitted 36 existing unused-code/import warnings, concentrated in Windows-only and desktop-unused implementations; build and packaging succeeded.",
+    "previous_release_package":  {
+                                     "executable":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                                     "executable_bytes":  49474136,
+                                     "executable_sha256":  "4d8b308e1ac657798ac1563b96bf742efe553ae27a217b9d57f5008339bbba79",
+                                     "archive":  "target/linux-current-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                                     "archive_bytes":  16208205,
+                                     "archive_sha256":  "ea8eb57a1c7298d53d1aa3cbb2fa161f939863c07afd7fa42cd5a11ff261c2f9",
+                                     "checksum_sidecar":  "target/linux-current-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz.sha256",
+                                     "repeat_archive_sha256":  "ea8eb57a1c7298d53d1aa3cbb2fa161f939863c07afd7fa42cd5a11ff261c2f9",
+                                     "byte_identical_repeated_build":  true
+                                 },
+    "current_release_gui_probe":  {
+                                      "checked_date":  "2026-12-06",
+                                      "binary":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                                      "package":  "target/linux-current-gui-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                                      "environment":  "Ubuntu 24.04.5 LTS WSL2; Xvfb :99; Mesa llvmpipe LLVM 20.1.2; LIBGL_ALWAYS_SOFTWARE=1; GALLIUM_DRIVER=llvmpipe; WINIT_UNIX_BACKEND=x11; WAYLAND_DISPLAY and WAYLAND_SOCKET unset.",
+                                      "command":  "unset WAYLAND_DISPLAY WAYLAND_SOCKET; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe WINIT_UNIX_BACKEND=x11 XDG_SESSION_TYPE=x11; xvfb-run -a target/x86_64-unknown-linux-gnu/release/renderer gui",
+                                      "window_tree":  "xwininfo identified a window named Sono-Renderer at 1000x790+40+40.",
+                                      "process_result":  "Window remained visible for the eight-second capture; timeout returned 124 after sending SIGTERM.",
+                                      "screenshot":  "artifacts/conformance/linux-xvfb-gui-current-release-20261206.png",
+                                      "screenshot_bytes":  48837,
+                                      "screenshot_sha256":  "4118abe82621091e483477545148cc707a5aebce6ec3a5791893cdf2dd0b0c25",
+                                      "screenshot_result":  "FFmpeg x11grab captured the 1280x1024 Xvfb screen with the rendered welcome UI visible.",
+                                      "status":  "PASS for Linux GUI startup and first-frame software rendering; physical GPU/audio and desktop feature parity remain unverified."
+                                  },
+    "repeat_archive":  "target/linux-current-gui-repeat-20261206/sono-renderer-0.1.0-linux-x86_64.tar.gz"
+}
