@@ -53,6 +53,31 @@ behavior on a physical Linux host. Do not infer complete Linux support from
 compiling or launching the binary alone. The remaining acceptance run must
 verify the desktop features listed in [Installation](INSTALLATION.md) and
 [Conformance](CONFORMANCE.md), then compare Windows and Linux behavior.
+The WSLg launch itself failed because Mesa EGL/Zink could not select a graphics
+device. The Xvfb probe initially inherited WSLg's `WAYLAND_DISPLAY` and did not
+bind to the test display. Unsetting `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` and
+setting `WINIT_UNIX_BACKEND=x11` corrected the probe. The current
+`x86_64-unknown-linux-gnu` release then created and rendered a named
+`Sono-Renderer` window at 1000×790 under Ubuntu 24.04.5 WSL2/Xvfb with Mesa
+llvmpipe. The captured welcome screen is
+[`linux-xvfb-gui-current-release-20261206.png`](../artifacts/conformance/linux-xvfb-gui-current-release-20261206.png);
+its build, window tree, and checksum are in
+[`linux-current-release-build-20261206.json`](../artifacts/conformance/linux-current-release-build-20261206.json).
+This verifies software-rendered GUI startup and first-frame drawing. Physical
+Linux GPU/audio and full desktop feature parity remain unverified.
+
+To repeat the visible-window check from the repository root in Ubuntu 24.04,
+run:
+
+```bash
+unset WAYLAND_DISPLAY WAYLAND_SOCKET
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+export WINIT_UNIX_BACKEND=x11 XDG_SESSION_TYPE=x11
+xvfb-run -a target/x86_64-unknown-linux-gnu/release/renderer gui
+```
+
+The check used Xvfb, llvmpipe, and the existing system FFmpeg `x11grab` input
+to capture the screen; these are validation tools, not runtime dependencies.
 
 ## Browser renderer
 
@@ -68,20 +93,23 @@ npm run build
 ```
 
 `npm run build` validates the generated JavaScript methods and binary exports
-against the worker interface, verifies artifact hashes, the locked
-wasm-bindgen version, and the presence of the build-time source provenance
-digest recorded in the manifest, builds the frontend, then validates the
-copied production artifacts under `web/build/renderer-wasm/`. It reads only
-files under `web/`, so a standalone `web/` deployment with precompiled
-artifacts needs no parent repository or Rust toolchain. Source freshness is
-checked when generating WASM, not during the standard frontend build. CI generates the
+against the worker interface, verifies artifact hashes and the locked
+wasm-bindgen version, builds the frontend, then validates the copied
+production artifacts under `web/build/renderer-wasm/`. The manifest's source
+digest is build provenance; the standard build does not compare it against the
+Rust sources. The standard production build reads only files under `web/`, so
+a standalone `web/` deployment with precompiled artifacts needs no parent
+repository or Rust toolchain. Source freshness is checked before and after
+WASM generation using the full set of compiler inputs in the full checkout,
+including the shared root `src/runtime.rs`. CI generates the
 `sono-renderer-wasm` artifact and uses it for both Windows and Linux frontend
 builds. Node-only deployments can download that CI artifact and place its
 complete contents in `web/static/renderer-wasm/`.
 
-To regenerate locally, install Rust with the `wasm32-unknown-unknown` target
-and the `wasm-bindgen-cli` version pinned by `web/Cargo.lock` (currently
-0.2.129), then run `npm run build:full` from `web/`. Set
+To regenerate locally, use the full repository checkout, install Rust with the
+`wasm32-unknown-unknown` target and the `wasm-bindgen-cli` version pinned by
+`web/Cargo.lock` (currently 0.2.129), then run `npm run build:full` from
+`web/`. Set
 `RENDERER_WASM_TARGET_DIR` to a new directory for an isolated clean Cargo
 build. Do not deploy the `web/static/` source directory or a frontend bundle
 without the complete matching artifact set.

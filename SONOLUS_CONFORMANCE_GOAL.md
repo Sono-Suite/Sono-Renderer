@@ -571,3 +571,51 @@ Report which documents were merged, relocated, archived, updated, or removed, an
 Do not weaken or replace any existing renderer repair, specification conformance, Linux support, or regression-testing requirements.
 
 Continue executing the expanded goal.
+
+## 11. Mandatory browser renderer regression repair
+
+The production browser renderer has reported this regression:
+
+`Error: te().load_resources_with_skin_name is not a function`
+
+Replacing the `web/` directory alone did not resolve the error, while desktop rendering continued to work. Treat this as a mandatory production browser regression within the conformance goal. Do not declare success from compilation alone, remove skin-name functionality, or add a workaround that hides the underlying mismatch.
+
+- Trace every `load_resources_with_skin_name` reference from the frontend through the generated JavaScript bindings to the Rust implementation.
+- Verify the method is exported correctly through wasm-bindgen.
+- Inspect the actual generated JavaScript and WASM artifacts, not only Rust source.
+- Determine whether the production build contains outdated or mismatched generated artifacts.
+- Investigate build scripts, artifact paths, service workers, browser caching, and deployment configuration.
+- Perform a clean WASM and frontend production build.
+- Reproduce the issue using the production build in a real browser.
+- Verify package loading, default skin loading, custom skin selection, preview rendering, and video export.
+- Add an automated frontend/WASM interface compatibility check that prevents future mismatches.
+- Document the root cause and exact commands and directories needed for a correct production deployment.
+- Preserve the existing conformance goal and all unrelated changes.
+
+This regression is not closed until production-browser evidence demonstrates the required package, skin, preview, and export behavior against the generated production assets and the deployment instructions identify the correct artifact set.
+
+## 12. Mandatory Node-only standard frontend build and artifact separation
+
+The production npm build must remain usable by the existing Node.js-only Pterodactyl deployment, which can fail with `spawnSync cargo ENOENT` when Rust compilation is made an implicit part of the standard frontend build. Preserve the existing Express deployment workflow and do not add an unnecessary production dependency.
+
+- Separate WASM compilation from the standard frontend build.
+- Keep interface compatibility validation mandatory in the standard build.
+- Allow `npm run build` to consume precompiled, matching WASM and JavaScript binding artifacts without requiring Cargo, rustup, or wasm-bindgen-cli.
+- Provide `npm run build:full` to regenerate WASM artifacts and then perform the standard production build.
+- Ensure CI generates and distributes the precompiled artifacts required by the standard build.
+- Ensure production builds fail on missing, corrupt, stale, or frontend-incompatible bindings instead of silently bundling them.
+- Preserve the artifact SHA-256 checks, wasm-bindgen version checks, and `RendererSession` interface validation.
+- Preserve the existing Express deployment workflow.
+
+## 13. Mandatory standalone `web/` artifact validation
+
+Production deployments contain the complete `web/` directory and do not contain the parent Sono-Renderer repository. Therefore build-time source freshness verification and production artifact integrity/interface verification have distinct scopes.
+
+- Keep `rendererSourceDigest()` and its checks confined to full-checkout WASM generation/source-freshness verification. Its inputs may include parent-repository files such as `src/` and `.cargo/` that do not exist in a production `web/` deployment.
+- The standard `npm run build` must succeed from an isolated copy containing only `web/`, its installed Node dependencies, and matching precompiled WASM/JavaScript bindings; it must not need Rust or access to the parent repository.
+- Production artifact validation must not hash or require files outside `web/`.
+- Retain generated artifact SHA-256 verification, the wasm-bindgen version check against the web workspace lockfile, and `RendererSession` interface compatibility validation against generated declarations, JavaScript, and WASM exports.
+- Test by copying only `web/` to an isolated directory and running the standard build with no access to the parent repository.
+- Do not introduce another mandatory production dependency.
+
+Record this separation, the isolated-copy command and result, and the required CI artifact workflow in the deployment documentation and consolidated progress evidence. These addenda extend the acceptance criteria above and do not replace or narrow any earlier renderer repair, Sonolus semantics, Linux, regression, or documentation requirement.

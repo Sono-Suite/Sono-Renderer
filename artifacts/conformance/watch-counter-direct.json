@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Direct increment and decrement operations apply a one-step mutation, return the documented before/after value, evaluate their fixed block/index operands once in order, and reject malformed arity before running operands.",
+  "official_sources": {
+    "increment_post": {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/increment-post",
+      "checked_sections": ["Arguments", "Return"],
+      "checked_date": "2026-12-06",
+      "contract": "Takes block identifier and index, increments the value by 1, and returns the value after increment."
+    },
+    "increment_pre": {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/increment-pre",
+      "checked_sections": ["Arguments", "Return"],
+      "checked_date": "2026-12-06",
+      "contract": "Takes block identifier and index, increments the value by 1, and returns the value before increment."
+    },
+    "decrement_post": {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/decrement-post",
+      "checked_date": "2026-12-06",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "48d0cccc04299cbdc8dcf79f6f1c5140de97b429",
+      "contract": "Arguments id (block identifier), index; decrement by 1; return the value after decrement."
+    },
+    "decrement_pre": {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/decrement-pre",
+      "checked_date": "2026-12-06",
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "168c9ad5ffc646b723721d57a1c636d4c592fece",
+      "contract": "Arguments id (block identifier), index; decrement by 1; return the value before decrement."
+    },
+    "release_notes": {
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.7.0",
+      "contract": "Sonolus 0.7.0 added increment and decrement functions to engines."
+    },
+    "version_scope": "Increment/decrement availability is documented by 0.7.0. The direct increment pages are versionless; historical Watch applicability is not established."
+  },
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "shared_by": [
+      "Windows native renderer",
+      "Windows browser renderer-core",
+      "Ubuntu 24.04.5 WSL2 native renderer",
+      "Ubuntu 24.04.5 WSL2 browser renderer-core"
+    ],
+    "behavior": "Direct operations require exactly two arguments and evaluate block then index once. Pointed variants require exactly three arguments, shifted variants exactly four; all twelve reject wrong arity before any operand evaluation."
+  },
+  "tests": {
+    "module": "runtime::watch_counter_function_tests",
+    "cases": [
+      {
+        "test": "direct_counters_return_the_named_state_and_update_only_the_target",
+        "coverage": "IncrementPre/Post and DecrementPre/Post verify the expected returned value, one-step memory mutation, and preservation of an adjacent sentinel."
+      },
+      {
+        "test": "direct_counters_evaluate_block_and_index_once_from_left_to_right",
+        "coverage": "DebugLog observations verify that direct block and index operands run exactly once in the documented argument order."
+      },
+      {
+        "test": "all_counter_variants_reject_missing_or_extra_operands_before_evaluation",
+        "coverage": "Each of the twelve direct, pointed, and shifted counter operations rejects both one missing and one extra argument before a side-effecting operand can execute."
+      }
+    ],
+    "run_result": "All three tests passed in each of the four platform/implementation configurations listed above.",
+    "commands": [
+      "cargo test --locked --lib runtime::watch_counter_function_tests -- --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_counter_function_tests -- --nocapture"
+    ]
+  },
+  "limitations": [
+    "The direct decrement specifications were fetched from the pinned official repository after the live-page browser route failed; their source text is now recorded, but exact historical release applicability remains open.",
+    "No controlled differential comparison against an official Sonolus client has been run.",
+    "Invalid block/index conversion, invalid write behavior, exceptional numeric values, callback write permissions, and historical applicability remain under audit."
+  ]
+}

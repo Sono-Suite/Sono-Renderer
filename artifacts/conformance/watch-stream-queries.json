@@ -1,0 +1,134 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PARTIAL",
+    "requirement":  "Audit Watch stream query functions against official Sonolus semantics, including signatures, lookup behavior, side effects, numeric edge cases, version scope, and platform parity.",
+    "official_sources":  [
+                             {
+                                 "title":  "Sonolus Engine Specs: StreamHas",
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stream-has",
+                                 "sections":  [
+                                                  "Arguments",
+                                                  "Return"
+                                              ],
+                                 "verified_claim":  "Arguments are id and key; returns 1 if the key exists in the stream and 0 otherwise.",
+                                 "version_scope":  "Current page is versionless.",
+                                 "accessed":  "2026-12-06"
+                             },
+                             {
+                                 "title":  "Sonolus Engine Specs: StreamGetValue",
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stream-get-value",
+                                 "sections":  [
+                                                  "Arguments",
+                                                  "Return"
+                                              ],
+                                 "verified_claim":  "Arguments are id and key; returns the first value before the first key, last value after the last key, interpolated value between two keys, or 0 otherwise.",
+                                 "version_scope":  "Current page is versionless.",
+                                 "accessed":  "2026-12-06"
+                             },
+                             {
+                                 "title":  "Sonolus Engine Specs: StreamGetPreviousKey",
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stream-get-previous-key",
+                                 "sections":  [
+                                                  "Arguments",
+                                                  "Return"
+                                              ],
+                                 "verified_claim":  "Arguments are id and key; returns the previous stream key if it exists, otherwise the query key.",
+                                 "version_scope":  "Current page is versionless.",
+                                 "accessed":  "2026-12-06"
+                             },
+                             {
+                                 "title":  "Sonolus Engine Specs: StreamGetNextKey",
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stream-get-next-key",
+                                 "sections":  [
+                                                  "Arguments",
+                                                  "Return"
+                                              ],
+                                 "verified_claim":  "Arguments are id and key; returns the next stream key if it exists, otherwise the query key.",
+                                 "version_scope":  "Current page is versionless.",
+                                 "accessed":  "2026-12-06"
+                             },
+                             {
+                                 "title":  "Sonolus release notes 0.9.0",
+                                 "url":  "https://wiki.sonolus.com/release-notes/versions/0.9.0",
+                                 "section":  "Changelog",
+                                 "verified_claim":  "Stream functions were added to the engine runtime in 0.9.0.",
+                                 "version_scope":  "0.9.0",
+                                 "accessed":  "2026-12-06"
+                             }
+                         ],
+    "implementation":  {
+                           "shared_source":  "src/runtime.rs::WatchVm::eval_function, StreamHas/StreamGetValue/StreamGetPreviousKey/StreamGetNextKey branch",
+                           "browser_path":  "web/crates/renderer-core/src/upstream/watch_runtime.rs imports the same shared runtime evaluator",
+                           "current_behavior":  "Requires exactly two operands before evaluation; reads streams stored under (id, 0); StreamHas compares keys by floating-point equality; StreamGetValue interpolates between neighboring keys and returns endpoint values outside the range; previous/next lookup uses strict less-than/greater-than and returns the query key if no match exists.",
+                           "normative_status":  "Official pages establish the two-argument signatures and documented lookup results. Static Sonolus Android 1.1.4 ARM64 instruction inspection additionally supports StreamGetValue key/endpoints and strict previous/next key equality behavior; no live-client differential was performed. Numeric corner cases and historical applicability remain unverified."
+                       },
+    "client_native_inspection":  {
+                                     "client_build":  "Sonolus Android 1.1.4 arm64-v8a",
+                                     "binary":  "TestingSuite/Sonolus Inspection/1.1.4/raw/selected-extract/lib/arm64-v8a/libil2cpp.so",
+                                     "instruction_dump":  "artifacts/conformance/watch-stream-getvalue-native-disassembly.txt",
+                                     "instruction_dump_sha256":  "89402b05f8a46511e1f3001cde7577d421047d8d465d7a243d994a2408a2d7aa",
+                                     "method_dump":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StreamGetValue.txt",
+                                     "method":  "Sonolus.Runtimes.Instructions.StreamGetValue.Execute(ref context, Single id, Single key)",
+                                     "entry_address":  "0x02D6BAF4",
+                                     "observed_control_flow":  "The method returns 0 when the stream count is zero. After a search helper returns an index, a negative result reads stream value index 0; an index at or beyond count-1 reads the last value. For an interior index it compares the stored key with the query and directly reads that index on equality; otherwise it reads adjacent values and linearly interpolates.",
+                                     "disassembly_command":  "radare2 -q -e bin.relocs.apply=true -c 'pd 140 @ 0x2d6ba00' <path-to-libil2cpp.so>",
+                                     "confidence_limit":  "Static inspection of the Android 1.1.4 binary, not a live execution differential; other client builds and historical applicability remain unverified."
+                                 },
+    "neighbor_key_inspection":  {
+                                    "client_build":  "Sonolus Android 1.1.4 arm64-v8a",
+                                    "binary":  "TestingSuite/Sonolus Inspection/1.1.4/raw/selected-extract/lib/arm64-v8a/libil2cpp.so",
+                                    "instruction_dump":  "artifacts/conformance/watch-stream-neighbor-keys-native-disassembly.txt",
+                                    "instruction_dump_sha256":  "ceaa79f8abdd7ca48dec1b99f278d8a4670dbccd46d1dbb9298c492065dead08",
+                                    "method_dump":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StreamGetPreviousKey.txt; TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StreamGetNextKey.txt",
+                                    "observed_control_flow":  "StreamGetPreviousKey obtains a lower-bound search result and subtracts one; a negative index returns the query key, otherwise it reads the preceding key. StreamGetNextKey obtains the last index not greater than the query, adds one, and returns the query key if that index is outside the stream, otherwise it reads that next key. Thus exact-key queries use strict less-than/greater-than neighbors.",
+                                    "confidence_limit":  "Static ARM64 control-flow reconstruction; internal helper symbols are not recovered. This is not a live client differential and does not establish other client versions.",
+                                    "disassembly_command":  "radare2 -q -e bin.relocs.apply=true -c 'pd 32 @ 0x2d6ada4; pd 55 @ 0x2d6a030; pd 45 @ 0x2d6df38; pd 48 @ 0x2d6e414' <path-to-libil2cpp.so>"
+                                },
+    "tests":  {
+                  "status":  "PASS",
+                  "cases":  [
+                                "stream_queries_match_documented_lookup_cases_and_validate_arity: covers present/missing keys; value lookup before, between, after and on a missing stream; previous/next lookup before, between, after, and at exact first/interior/last keys; once-only argument effects; and rejection of missing/extra operands before effects.",
+                                "stream_get_value_returns_stored_values_for_exact_keys_and_endpoints: checks stored values at the exact first, interior, and last keys; the expected branches agree with the archived Android 1.1.4 native disassembly."
+                            ],
+                  "runs":  [
+                               {
+                                   "environment":  "Windows x86-64",
+                                   "implementation":  "Native renderer",
+                                   "command":  "cargo test --locked --lib stream_",
+                                   "passed":  7,
+                                   "failed":  0
+                               },
+                               {
+                                   "environment":  "Windows x86-64",
+                                   "implementation":  "Browser renderer-core",
+                                   "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib stream_",
+                                   "passed":  6,
+                                   "failed":  0
+                               },
+                               {
+                                   "environment":  "Ubuntu 24.04.5 WSL2 x86-64",
+                                   "implementation":  "Native renderer",
+                                   "command":  "CARGO_TARGET_DIR=/tmp/sono-stream-audit-20261206 cargo test --locked --lib stream_",
+                                   "passed":  7,
+                                   "failed":  0
+                               },
+                               {
+                                   "environment":  "Ubuntu 24.04.5 WSL2 x86-64",
+                                   "implementation":  "Browser renderer-core",
+                                   "command":  "CARGO_TARGET_DIR=/tmp/sono-stream-audit-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib stream_",
+                                   "passed":  6,
+                                   "failed":  0
+                               }
+                           ]
+              },
+    "limitations":  [
+                        "NaN/infinite query keys, interpolation overflow, and concurrency semantics remain unverified.",
+                        "Static Android 1.1.4 code inspection is not a live differential run; behavior in other official client builds remains unverified.",
+                        "Pre-0.9.0 behavior and historical engine applicability remain unverified."
+                    ],
+    "next_actions":  [
+                         "Compare strict previous/next equality and floating-point corner-case fixtures against a live official Sonolus client.",
+                         "Establish supported engine-version boundaries and verify historical behavior before 0.9.0."
+                     ]
+}

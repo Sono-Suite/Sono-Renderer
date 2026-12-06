@@ -7,7 +7,9 @@ use crate::watch_memory_address::{
     index_of, integer, pointed_values, shifted_index, watch_memory_index,
 };
 use crate::watch_numeric::{
-    add_values, ceil, floor, mathematical_modulus, multiply_values, remainder, round, trunc,
+    add_values, ceil, divide_values, floor, mathematical_modulus, modulus_values, multiply_values,
+    power_values, remainder, remainder_values, round, single_add, single_divide, single_multiply,
+    single_subtract, subtract_values, trunc, watch_single,
 };
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,23 @@ const TEMPORARY_MEMORY_BLOCK: i64 = 10000;
 const TEMPORARY_MEMORY_SLOTS: usize = 4096;
 pub(crate) const MAX_RUNTIME_STREAM_ENTRIES: usize = 1_000_000;
 pub const DEFAULT_WATCH_RANDOM_SEED: u64 = 0x6a09_e667_f3bc_c909;
+
+#[derive(Debug)]
+struct BreakUnwind;
+
+impl std::fmt::Display for BreakUnwind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Watch Break unwinding")
+    }
+}
+
+impl std::error::Error for BreakUnwind {}
+
+fn is_break_unwind(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.downcast_ref::<BreakUnwind>().is_some())
+}
 
 /// Delegate official Watch write permissions to the source shared with the
 /// browser VM.
@@ -68,9 +87,7 @@ pub enum WatchCompatibilityPolicy {
 }
 
 pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementation {
-    use WatchOperationImplementation::{
-        Approximate as Approx, Supported as Yes, Unknown, Unsupported as No,
-    };
+    use WatchOperationImplementation::{Approximate as Approx, Supported as Yes, Unknown};
     match name {
         "Abs"
         | "Add"
@@ -111,6 +128,7 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         | "DrawCurvedT"
         | "Equal"
         | "Execute"
+        | "Execute0"
         | "Floor"
         | "Frac"
         | "Get"
@@ -128,6 +146,8 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         | "IncrementPre"
         | "IncrementPrePointed"
         | "IncrementPreShifted"
+        | "Judge"
+        | "JudgeSimple"
         | "JumpLoop"
         | "Lerp"
         | "LerpClamped"
@@ -221,7 +241,6 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         | "StackSetPointer"
         | "StackGetFramePointer"
         | "StackSetFramePointer" => Approx,
-        "Execute0" => No,
         _ => Unknown,
     }
 }
@@ -430,6 +449,120 @@ mod curved_draw_tests {
         }
     }
 
+    fn reference_bilinear(corners: [[f64; 2]; 4], u: f64, v: f64) -> [f64; 2] {
+        let [bl, tl, tr, br] = corners;
+        let weights = [(1.0 - u) * (1.0 - v), (1.0 - u) * v, u * v, u * (1.0 - v)];
+        std::array::from_fn(|axis| {
+            weights[0] * bl[axis]
+                + weights[1] * tl[axis]
+                + weights[2] * tr[axis]
+                + weights[3] * br[axis]
+        })
+    }
+
+    fn reference_bezier(start: [f64; 2], control: [f64; 2], end: [f64; 2], t: f64) -> [f64; 2] {
+        let inverse = 1.0 - t;
+        std::array::from_fn(|axis| {
+            inverse * inverse * start[axis] + 2.0 * inverse * t * control[axis] + t * t * end[axis]
+        })
+    }
+
+    fn reference_control(corners: [[f64; 2]; 4], control: [f64; 2]) -> [f64; 2] {
+        reference_bilinear(corners, (control[0] + 1.0) * 0.5, (control[1] + 1.0) * 0.5)
+    }
+
+    fn assert_close_point(actual: [f64; 2], expected: [f64; 2], name: &str) {
+        for axis in 0..2 {
+            assert!(
+                (actual[axis] - expected[axis]).abs() <= 1e-12,
+                "{name} axis {axis}: expected {}, got {}",
+                expected[axis],
+                actual[axis]
+            );
+        }
+    }
+
+    #[test]
+    fn every_curved_variant_matches_documented_bilinear_control_and_bezier_sampling() {
+        // This skew quad makes bilinear (p, q) placement distinguishable from
+        // applying p/q as raw Cartesian coordinates or lerping only one edge.
+        let corners = [[-2.0, -1.0], [-3.0, 2.0], [2.0, 3.0], [4.0, -2.0]];
+        let controls = [[0.25, -0.5], [-0.5, 0.75]];
+        let segments = 4;
+
+        for name in [
+            "DrawCurvedB",
+            "DrawCurvedBT",
+            "DrawCurvedL",
+            "DrawCurvedLR",
+            "DrawCurvedR",
+            "DrawCurvedT",
+        ] {
+            let horizontal = matches!(name, "DrawCurvedB" | "DrawCurvedBT" | "DrawCurvedT");
+            let edge = |edge: &str, t: f64| {
+                let (start, end, control_index) = match edge {
+                    "bottom" if matches!(name, "DrawCurvedB" | "DrawCurvedBT") => {
+                        (corners[0], corners[3], Some(0))
+                    }
+                    "top" if matches!(name, "DrawCurvedT") => (corners[1], corners[2], Some(0)),
+                    "top" if name == "DrawCurvedBT" => (corners[1], corners[2], Some(1)),
+                    "left" if matches!(name, "DrawCurvedL" | "DrawCurvedLR") => {
+                        (corners[0], corners[1], Some(0))
+                    }
+                    "right" if name == "DrawCurvedR" => (corners[3], corners[2], Some(0)),
+                    "right" if name == "DrawCurvedLR" => (corners[3], corners[2], Some(1)),
+                    _ => {
+                        let (u, v) = match edge {
+                            "bottom" => (t, 0.0),
+                            "top" => (t, 1.0),
+                            "left" => (0.0, t),
+                            "right" => (1.0, t),
+                            _ => unreachable!(),
+                        };
+                        return reference_bilinear(corners, u, v);
+                    }
+                };
+                reference_bezier(
+                    start,
+                    reference_control(corners, controls[control_index.unwrap()]),
+                    end,
+                    t,
+                )
+            };
+
+            let patches = curved_sprite_patches(name, corners, controls, segments);
+            assert_eq!(patches.len(), segments, "{name}");
+            for (index, (actual_corners, actual_uv)) in patches.iter().enumerate() {
+                let t0 = index as f64 / segments as f64;
+                let t1 = (index + 1) as f64 / segments as f64;
+                let expected_corners = if horizontal {
+                    [
+                        edge("bottom", t0),
+                        edge("top", t0),
+                        edge("top", t1),
+                        edge("bottom", t1),
+                    ]
+                } else {
+                    [
+                        edge("left", t0),
+                        edge("left", t1),
+                        edge("right", t1),
+                        edge("right", t0),
+                    ]
+                };
+                for corner in 0..4 {
+                    assert_close_point(actual_corners[corner], expected_corners[corner], name);
+                }
+                let expected_uv = if horizontal {
+                    [t0, 0.0, t1, 1.0]
+                } else {
+                    [0.0, t0, 1.0, t1]
+                };
+                assert_eq!(*actual_uv, expected_uv, "{name} patch {index} UV");
+            }
+        }
+    }
+
     #[test]
     fn ordinary_draw_json_keeps_legacy_shape_and_defaults_to_full_source() {
         let draw: super::SpriteDraw = serde_json::from_value(serde_json::json!({
@@ -530,6 +663,14 @@ pub struct DisplayList {
     pub sprites: Vec<SpriteDraw>,
 }
 
+pub(crate) struct ResolvedSkinDraw<'draw, 'skin> {
+    pub display_list_index: usize,
+    pub render_order: usize,
+    pub draw: &'draw SpriteDraw,
+    pub sprite_name: &'skin str,
+    pub sprite: &'skin crate::formats::SkinSpriteAsset,
+}
+
 /// Per-command observations for auditing the skin-backed rendering pipeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkinDrawDiagnostic {
@@ -586,6 +727,15 @@ pub struct ScheduledEffect {
     pub minimum_distance: f64,
     pub requested_at: f64,
     pub has_required_lead_time: bool,
+}
+
+/// Deferred life change requested by Watch preprocessing. The host applies it
+/// on the level timeline, allowing seeks to reconstruct the scheduled value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduledLifeChange {
+    pub value: f64,
+    pub time: f64,
+    pub requested_at: f64,
 }
 
 /// Deferred request to start a looping effect clip on the BGM timeline.
@@ -758,29 +908,16 @@ impl DisplayList {
         if skin.width == 0 || skin.height == 0 || skin.rgba.len() != expected_texture_bytes {
             bail!("skin atlas dimensions do not match its RGBA pixel buffer");
         }
-        let mut order: Vec<_> = self.sprites.iter().enumerate().collect();
-        order.sort_by(|(_, a), (_, b)| compare_z_tuples(&a.z, &b.z));
-        let mut diagnostics = Vec::with_capacity(order.len());
-        for (render_order, (display_list_index, draw)) in order.into_iter().enumerate() {
-            let sprite_name = bindings.get(&draw.sprite_id).with_context(|| {
-                format!("Draw references unbound skin sprite ID {}", draw.sprite_id)
-            })?;
-            let sprite = skin
-                .sprites
-                .get(sprite_name)
-                .with_context(|| format!("skin does not contain bound sprite {sprite_name:?}"))?;
-            let right = sprite
-                .x
-                .checked_add(sprite.width)
-                .context("sprite x range overflow")?;
-            let bottom = sprite
-                .y
-                .checked_add(sprite.height)
-                .context("sprite y range overflow")?;
-            if sprite.width == 0 || sprite.height == 0 || right > skin.width || bottom > skin.height
-            {
-                bail!("skin sprite {sprite_name:?} has an invalid atlas rectangle");
-            }
+        let resolved = resolve_skin_draws(self, skin, bindings)?;
+        let mut diagnostics = Vec::with_capacity(resolved.len());
+        for resolved in resolved {
+            let display_list_index = resolved.display_list_index;
+            let render_order = resolved.render_order;
+            let draw = resolved.draw;
+            let sprite_name = resolved.sprite_name;
+            let sprite = resolved.sprite;
+            let right = sprite.x + sprite.width;
+            let bottom = sprite.y + sprite.height;
             let runtime_transformed_corners =
                 transform_runtime_skin_corners(draw, runtime_transform);
             let transformed_corners = transform_skin_corners(runtime_transformed_corners, sprite);
@@ -868,7 +1005,7 @@ impl DisplayList {
                 render_order,
                 provenance: draw.provenance.clone(),
                 sprite_id: draw.sprite_id,
-                sprite_name: sprite_name.clone(),
+                sprite_name: sprite_name.to_owned(),
                 atlas_size: [skin.width, skin.height],
                 atlas_interpolation: skin.interpolation,
                 sprite_transform: sprite.transform,
@@ -1081,25 +1218,9 @@ impl DisplayList {
         if let Some((background, quad)) = background {
             render_background(&mut rgb, width, height, aspect_ratio, background, quad)?;
         }
-        let mut order: Vec<_> = self.sprites.iter().collect();
-        order.sort_by(|a, b| compare_z_tuples(&a.z, &b.z));
-        for draw in order {
-            let sprite_name = bindings.get(&draw.sprite_id).with_context(|| {
-                format!("Draw references unbound skin sprite ID {}", draw.sprite_id)
-            })?;
-            let sprite = skin
-                .sprites
-                .get(sprite_name)
-                .with_context(|| format!("skin does not contain bound sprite {sprite_name:?}"))?;
-            let sprite_right = sprite.x.checked_add(sprite.width);
-            let sprite_bottom = sprite.y.checked_add(sprite.height);
-            if sprite.width == 0
-                || sprite.height == 0
-                || sprite_right.is_none_or(|right| right > skin.width)
-                || sprite_bottom.is_none_or(|bottom| bottom > skin.height)
-            {
-                bail!("skin sprite {sprite_name:?} has an invalid atlas rectangle");
-            }
+        for resolved in resolve_skin_draws(self, skin, bindings)? {
+            let draw = resolved.draw;
+            let sprite = resolved.sprite;
             if !draw.alpha.is_finite()
                 || !draw.corners.iter().flatten().all(|value| value.is_finite())
                 || !draw.z.iter().all(|value| value.is_finite())
@@ -1298,6 +1419,139 @@ impl DisplayList {
             }
         }
         Ok(())
+    }
+}
+
+/// Resolve the EngineWatchData sprite identifier against the selected skin.
+/// Sonolus 1.1.4's Draw interpreter uses `TryGetValue` and jumps past the draw
+/// when no Sprite is available; absent identifiers and absent SkinData names
+/// therefore contribute no draw, while malformed present atlas entries fail.
+pub(crate) fn resolve_skin_draws<'draw, 'skin>(
+    display_list: &'draw DisplayList,
+    skin: &'skin crate::formats::SkinAssets,
+    bindings: &'skin BTreeMap<u32, String>,
+) -> Result<Vec<ResolvedSkinDraw<'draw, 'skin>>> {
+    let mut order: Vec<_> = display_list.sprites.iter().enumerate().collect();
+    order.sort_by(|(_, left), (_, right)| compare_z_tuples(&left.z, &right.z));
+    let mut resolved = Vec::with_capacity(order.len());
+    for (render_order, (display_list_index, draw)) in order.into_iter().enumerate() {
+        let Some(sprite_name) = bindings.get(&draw.sprite_id) else {
+            continue;
+        };
+        let Some(sprite) = skin.sprites.get(sprite_name) else {
+            continue;
+        };
+        let right = sprite
+            .x
+            .checked_add(sprite.width)
+            .context("sprite x range overflow")?;
+        let bottom = sprite
+            .y
+            .checked_add(sprite.height)
+            .context("sprite y range overflow")?;
+        if sprite.width == 0 || sprite.height == 0 || right > skin.width || bottom > skin.height {
+            bail!("skin sprite {sprite_name:?} has an invalid atlas rectangle");
+        }
+        resolved.push(ResolvedSkinDraw {
+            display_list_index,
+            render_order,
+            draw,
+            sprite_name,
+            sprite,
+        });
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod skin_sprite_availability_tests {
+    use super::{resolve_skin_draws, DisplayList, SpriteDraw};
+    use crate::formats::{SkinAssets, SkinSpriteAsset};
+    use std::collections::BTreeMap;
+
+    fn skin() -> SkinAssets {
+        SkinAssets {
+            width: 1,
+            height: 1,
+            interpolation: false,
+            rgba: vec![220, 30, 10, 255],
+            sprites: BTreeMap::from([(
+                "Present".to_owned(),
+                SkinSpriteAsset {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                    transform: std::array::from_fn(|row| {
+                        std::array::from_fn(|column| if row == column { 1.0 } else { 0.0 })
+                    }),
+                },
+            )]),
+        }
+    }
+
+    fn draw(sprite_id: u32, z: f64) -> SpriteDraw {
+        SpriteDraw {
+            sprite_id,
+            corners: [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]],
+            z: [z; 4],
+            alpha: 1.0,
+            source_uv: [0.0, 0.0, 1.0, 1.0],
+            provenance: None,
+            trace: None,
+        }
+    }
+
+    #[test]
+    fn unavailable_draw_sprites_are_skipped_and_later_draws_remain_renderable() {
+        let skin = skin();
+        let bindings = BTreeMap::from([
+            (0, "Present".to_owned()),
+            (1, "Absent From SkinData".to_owned()),
+        ]);
+        let display_list = DisplayList {
+            sprites: vec![draw(1, 0.0), draw(99, 1.0), draw(0, 2.0)],
+        };
+        let resolved = resolve_skin_draws(&display_list, &skin, &bindings).unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].display_list_index, 2);
+        assert_eq!(resolved[0].render_order, 2);
+        assert_eq!(resolved[0].sprite_name, "Present");
+
+        let actual = display_list
+            .render_skin_rgb_with_runtime_transform_and_background(
+                2,
+                2,
+                1.0,
+                &skin,
+                &bindings,
+                &super::identity_skin_transform(),
+                None,
+            )
+            .unwrap();
+        assert_eq!(actual, [220, 30, 10].repeat(4));
+
+        let diagnostics = display_list
+            .skin_render_diagnostics(2, 2, 1.0, &skin, &bindings)
+            .unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].display_list_index, 2);
+        assert_eq!(diagnostics[0].sprite_name, "Present");
+    }
+
+    #[test]
+    fn malformed_present_skin_sprites_remain_errors() {
+        let mut skin = skin();
+        skin.sprites.get_mut("Present").unwrap().width = 0;
+        let bindings = BTreeMap::from([(0, "Present".to_owned())]);
+        let display_list = DisplayList {
+            sprites: vec![draw(0, 0.0)],
+        };
+
+        let error = resolve_skin_draws(&display_list, &skin, &bindings)
+            .err()
+            .expect("malformed present sprite should be rejected");
+        assert!(error.to_string().contains("invalid atlas rectangle"));
     }
 }
 
@@ -1869,6 +2123,7 @@ impl Memory {
     }
 
     pub fn set(&mut self, block: i64, index: usize, value: f64) {
+        let value = watch_single(value);
         if self
             .values
             .get(&(block, index))
@@ -2178,6 +2433,17 @@ fn same_entry(left: Option<&f64>, right: Option<&f64>) -> bool {
     }
 }
 
+fn random_integer_bound(value: f64, label: &str) -> Result<i32> {
+    if !value.is_finite() {
+        bail!("{label} must be finite, got {value}");
+    }
+
+    // Engine 1.1.4's Watch instruction passes Single bounds through an
+    // ARM64 float-to-int32 conversion before calling its random context.
+    // Preserve that precision and toward-zero conversion on both VMs.
+    Ok((value as f32) as i32)
+}
+
 pub struct WatchVm<'a> {
     nodes: &'a [crate::watch::EngineNode],
     pub memory: Memory,
@@ -2186,6 +2452,7 @@ pub struct WatchVm<'a> {
     /// spawning-system boundary.
     pub spawn_queue: Vec<SpawnRequest>,
     pub scheduled_effects: Vec<ScheduledEffect>,
+    pub scheduled_life_changes: Vec<ScheduledLifeChange>,
     pub scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     pub scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
     pub audio_events: Vec<AudioEffectEvent>,
@@ -2240,6 +2507,7 @@ pub(crate) struct WatchVmCallbackOutput {
     pub display_list: DisplayList,
     pub spawn_queue: Vec<SpawnRequest>,
     pub scheduled_effects: Vec<ScheduledEffect>,
+    pub scheduled_life_changes: Vec<ScheduledLifeChange>,
     pub scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     pub scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
     pub audio_events: Vec<AudioEffectEvent>,
@@ -2387,6 +2655,7 @@ impl<'a> WatchVm<'a> {
             display_list: DisplayList::default(),
             spawn_queue: Vec::new(),
             scheduled_effects: Vec::new(),
+            scheduled_life_changes: Vec::new(),
             scheduled_looped_effects: Vec::new(),
             scheduled_looped_effect_stops: Vec::new(),
             audio_events: Vec::new(),
@@ -2578,6 +2847,7 @@ impl<'a> WatchVm<'a> {
             display_list: self.display_list,
             spawn_queue: self.spawn_queue,
             scheduled_effects: self.scheduled_effects,
+            scheduled_life_changes: self.scheduled_life_changes,
             scheduled_looped_effects: self.scheduled_looped_effects,
             scheduled_looped_effect_stops: self.scheduled_looped_effect_stops,
             audio_events: self.audio_events,
@@ -2806,7 +3076,7 @@ impl<'a> WatchVm<'a> {
 
     fn eval(&mut self, index: usize) -> Result<f64> {
         if let Some(result) = self.try_sono_gcc_region(index) {
-            return result;
+            return result.map(watch_single);
         }
         self.evaluations += 1;
         if self.evaluations > self.max_evaluations {
@@ -2819,7 +3089,12 @@ impl<'a> WatchVm<'a> {
             .nodes
             .get(index)
             .with_context(|| format!("Watch node index {index} is out of bounds"))?;
-        if let Some(value) = node.value.as_ref().and_then(serde_json::Value::as_f64) {
+        if let Some(value) = node
+            .value
+            .as_ref()
+            .and_then(serde_json::Value::as_f64)
+            .map(watch_single)
+        {
             if self.capture_draw_argument_values {
                 self.draw_argument_values.insert(index, value);
                 self.draw_argument_value_texts
@@ -2845,7 +3120,7 @@ impl<'a> WatchVm<'a> {
         }
         self.depth += 1;
         let particle_event_count = self.particle_events.len();
-        let result = self.eval_function(index, function);
+        let result = self.eval_function(index, function).map(watch_single);
         self.depth -= 1;
         if self.context.execution_trace.is_some() {
             let (_, arguments) = self.execution_trace_frames.pop().unwrap();
@@ -2859,6 +3134,8 @@ impl<'a> WatchVm<'a> {
                     | "StopLoopedScheduled"
             ) {
                 "audio"
+            } else if function == "AddLifeScheduled" {
+                "life"
             } else if matches!(
                 function,
                 "SpawnParticleEffect" | "MoveParticleEffect" | "DestroyParticleEffect"
@@ -2880,6 +3157,9 @@ impl<'a> WatchVm<'a> {
                     }
                     _ => serde_json::to_value(self.audio_events.last())?,
                 };
+            }
+            if kind == "life" && result.is_ok() {
+                data["event"] = serde_json::to_value(self.scheduled_life_changes.last())?;
             }
             if kind == "particle_host" && result.is_ok() {
                 data["event"] = if self.particle_events.len() > particle_event_count {
@@ -3032,6 +3312,19 @@ impl<'a> WatchVm<'a> {
         Ok(value)
     }
 
+    fn finish_execution_block(&mut self, depth: usize, result: Result<f64>) -> Result<f64> {
+        match result {
+            Err(error) if is_break_unwind(&error) => match self.break_signal {
+                Some((target, value)) if target == depth => {
+                    self.break_signal = None;
+                    Ok(value)
+                }
+                _ => Err(error),
+            },
+            result => result,
+        }
+    }
+
     fn record_execution_trace(
         &self,
         node: usize,
@@ -3153,20 +3446,22 @@ impl<'a> WatchVm<'a> {
     /// `GetPointed(id, index, offset)` is specified as
     /// `Get(Get(id, index), Get(id, index + 1) + offset)`; pointed writes use
     /// the same two-cell pointer representation before applying Set.
-    fn pointed_location_values(
+    fn pointed_base_values(&self, block_value: f64, index_value: f64) -> (f64, f64) {
+        // Read the documented nested-Get pointer pair separately from offset
+        // evaluation so callers can preserve the expansion's argument order.
+        pointed_values(block_value, index_value, 0.0, |block, slot| {
+            self.memory_get(block, slot)
+        })
+    }
+
+    fn pointed_location_from_base(
         &self,
-        block_value: f64,
-        index_value: f64,
+        pointed_block_value: f64,
+        target_index_base: f64,
         offset: f64,
         writing: bool,
     ) -> Result<Option<(i64, usize)>> {
-        // The shared helper applies the documented nested-Get pointer-pair
-        // calculation. The final operation then follows this VM's Get/Set
-        // address behavior.
-        let (pointed_block_value, target_index_value) =
-            pointed_values(block_value, index_value, offset, |block, slot| {
-                self.memory_get(block, slot)
-            });
+        let target_index_value = target_index_base + offset;
         if writing {
             let target_block = integer(pointed_block_value, "block id")?;
             Ok(watch_memory_index(target_block, target_index_value)?
@@ -3176,6 +3471,18 @@ impl<'a> WatchVm<'a> {
             let target_index = index_of(target_index_value).ok();
             Ok(target_block.zip(target_index))
         }
+    }
+
+    fn pointed_location_values(
+        &self,
+        block_value: f64,
+        index_value: f64,
+        offset: f64,
+        writing: bool,
+    ) -> Result<Option<(i64, usize)>> {
+        let (pointed_block_value, target_index_base) =
+            self.pointed_base_values(block_value, index_value);
+        self.pointed_location_from_base(pointed_block_value, target_index_base, offset, writing)
     }
 
     fn allocate_looped_effect_id(&self) -> Result<i64> {
@@ -3209,6 +3516,7 @@ impl<'a> WatchVm<'a> {
         value: f64,
         node: usize,
     ) -> Result<()> {
+        let value = watch_single(value);
         // Enforce the official Watch write-access table before modifying the
         // memory overlay. Some blocks still have additional storage/bounds
         // rules below.
@@ -3501,8 +3809,17 @@ impl<'a> WatchVm<'a> {
             *self.function_counts.entry(name.to_owned()).or_default() += 1;
         }
         let count = self.nodes[index].args.len();
-        let unary = |this: &mut Self| this.arg(index, 0);
+        let unary = |this: &mut Self| -> Result<f64> { this.arg(index, 0) };
+        let fixed_unary = |this: &mut Self| -> Result<f64> {
+            if count != 1 {
+                bail!("{name} requires exactly one argument");
+            }
+            this.arg(index, 0)
+        };
         let binary = |this: &mut Self| -> Result<(f64, f64)> {
+            if count != 2 {
+                bail!("{name} requires exactly two arguments");
+            }
             Ok((this.arg(index, 0)?, this.arg(index, 1)?))
         };
         match name {
@@ -3545,7 +3862,16 @@ impl<'a> WatchVm<'a> {
                 }
                 Ok(result)
             }
+            "Execute0" => {
+                for arg in 0..count {
+                    self.arg(index, arg)?;
+                }
+                Ok(0.0)
+            }
             "If" => {
+                if count != 3 {
+                    bail!("If requires exactly three arguments");
+                }
                 let test = unary(self)?;
                 let selected = if test == 0.0 { 2 } else { 1 };
                 self.record_diagnostic(|| {
@@ -3554,6 +3880,9 @@ impl<'a> WatchVm<'a> {
                 self.arg(index, selected)
             }
             "HasSkinSprite" | "HasEffectClip" | "HasParticleEffect" => {
+                if count != 1 {
+                    bail!("{name} requires exactly one argument, got {count}");
+                }
                 let resource = integer(self.arg(index, 0)?, "resource id")?;
                 let exists = match name {
                     "HasSkinSprite" => self
@@ -3580,35 +3909,35 @@ impl<'a> WatchVm<'a> {
                 Ok(truth(exists))
             }
             "TimeToTimeScale" => {
-                let time = self.arg(index, 0)?;
+                let time = fixed_unary(self)?;
                 self.context.time_to_timescale(time)
             }
             "TimeToScaledTime" => {
-                let time = self.arg(index, 0)?;
+                let time = fixed_unary(self)?;
                 self.context.scaled_time(time)
             }
             "TimeToStartingTime" => {
-                let time = self.arg(index, 0)?;
+                let time = fixed_unary(self)?;
                 self.context.time_to_starting_time(time)
             }
             "TimeToStartingScaledTime" => {
-                let time = self.arg(index, 0)?;
+                let time = fixed_unary(self)?;
                 self.context.time_to_starting_scaled_time(time)
             }
             "BeatToTime" => {
-                let beat = self.arg(index, 0)?;
+                let beat = fixed_unary(self)?;
                 self.context.beat_to_time(beat)
             }
             "BeatToStartingTime" => {
-                let beat = self.arg(index, 0)?;
+                let beat = fixed_unary(self)?;
                 self.context.beat_to_starting_time(beat)
             }
             "BeatToStartingBeat" => {
-                let beat = self.arg(index, 0)?;
+                let beat = fixed_unary(self)?;
                 self.context.beat_to_starting_beat(beat)
             }
             "BeatToBPM" => {
-                let beat = self.arg(index, 0)?;
+                let beat = fixed_unary(self)?;
                 self.context.bpm_at_beat(beat)
             }
             "Random" => {
@@ -3632,13 +3961,12 @@ impl<'a> WatchVm<'a> {
                 if count != 2 {
                     bail!("RandomInteger requires exactly two arguments, got {count}");
                 }
-                let min = integer(self.arg(index, 0)?, "RandomInteger minimum")?;
-                let max = integer(self.arg(index, 1)?, "RandomInteger maximum")?;
-                const EXACT_F64_INTEGER_LIMIT: i64 = 9_007_199_254_740_992;
-                if min < -EXACT_F64_INTEGER_LIMIT || max > EXACT_F64_INTEGER_LIMIT || min >= max {
-                    bail!("RandomInteger bounds must form a non-empty half-open range within the exactly representable integer range [-2^53, 2^53], got [{min}, {max})");
+                let min = random_integer_bound(self.arg(index, 0)?, "RandomInteger minimum")?;
+                let max = random_integer_bound(self.arg(index, 1)?, "RandomInteger maximum")?;
+                if min >= max {
+                    bail!("RandomInteger bounds must form a non-empty int32 half-open range, got [{min}, {max})");
                 }
-                let width = (max - min) as u64;
+                let width = (i64::from(max) - i64::from(min)) as u64;
                 let threshold = 0_u64.wrapping_sub(width) % width;
                 let sample = loop {
                     let sample = self.next_random_u64();
@@ -3646,9 +3974,12 @@ impl<'a> WatchVm<'a> {
                         break sample % width;
                     }
                 };
-                Ok((i128::from(min) + i128::from(sample)) as f64)
+                Ok((i64::from(min) + sample as i64) as f64)
             }
             "StreamHas" | "StreamGetValue" | "StreamGetPreviousKey" | "StreamGetNextKey" => {
+                if count != 2 {
+                    bail!("{name} requires exactly two arguments, got {count}");
+                }
                 let stream = integer(self.arg(index, 0)?, "stream id")?;
                 let time = self.arg(index, 1)?;
                 let streams = self
@@ -3926,55 +4257,55 @@ impl<'a> WatchVm<'a> {
                     iteration: 0,
                     branch: selected,
                 });
-                loop {
-                    if let Some(frame) = self.loop_trace.last_mut() {
-                        frame.iteration += 1;
-                        frame.branch = selected;
-                    }
-                    let iteration = self
-                        .loop_trace
-                        .last()
-                        .map(|frame| frame.iteration)
-                        .unwrap_or_default();
-                    let branch_node = self.nodes[index]
-                        .args
-                        .get(selected)
-                        .and_then(serde_json::Value::as_u64)
-                        .map(|value| value as usize)
-                        .unwrap_or(usize::MAX);
-                    self.record_diagnostic(|| {
+                let result = (|| -> Result<f64> {
+                    loop {
+                        if let Some(frame) = self.loop_trace.last_mut() {
+                            frame.iteration += 1;
+                            frame.branch = selected;
+                        }
+                        let iteration = self
+                            .loop_trace
+                            .last()
+                            .map(|frame| frame.iteration)
+                            .unwrap_or_default();
+                        let branch_node = self.nodes[index]
+                            .args
+                            .get(selected)
+                            .and_then(serde_json::Value::as_u64)
+                            .map(|value| value as usize)
+                            .unwrap_or(usize::MAX);
+                        self.record_diagnostic(|| {
                         format!(
                             "JumpLoop node={index} iteration={iteration} selected_branch={selected} branch_node={branch_node}"
                         )
                     });
-                    let result = self.arg(index, selected)?;
-                    if self.context.execution_trace.is_some() {
-                        self.record_execution_trace(index, "JumpLoop", "route", serde_json::json!({"slot":selected,"child":branch_node,"next":trace_value(result),"last":selected == count-1,"break":self.break_signal}));
-                    }
-                    self.record_diagnostic(|| {
-                        format!(
+                        let result = self.arg(index, selected)?;
+                        if self.context.execution_trace.is_some() {
+                            self.record_execution_trace(index, "JumpLoop", "route", serde_json::json!({"slot":selected,"child":branch_node,"next":trace_value(result),"last":selected == count-1,"break":self.break_signal}));
+                        }
+                        self.record_diagnostic(|| {
+                            format!(
                             "JumpLoop node={index} iteration={iteration} branch_result={result}"
                         )
-                    });
-                    if self.break_signal.is_some() {
-                        self.loop_trace.pop();
-                        return Ok(result);
+                        });
+                        if self.break_signal.is_some() {
+                            return Ok(result);
+                        }
+                        if selected == count - 1 {
+                            return Ok(result);
+                        }
+                        if !result.is_finite()
+                            || result.fract() != 0.0
+                            || result < 0.0
+                            || result >= count as f64
+                        {
+                            return Ok(0.0);
+                        }
+                        selected = result as usize;
                     }
-                    if selected == count - 1 {
-                        self.loop_trace.pop();
-                        return Ok(result);
-                    }
-                    let Some(next) = usize::try_from(integer(result, "JumpLoop branch")?).ok()
-                    else {
-                        self.loop_trace.pop();
-                        return Ok(0.0);
-                    };
-                    if next >= count {
-                        self.loop_trace.pop();
-                        return Ok(0.0);
-                    }
-                    selected = next;
-                }
+                })();
+                self.loop_trace.pop();
+                result
             }
             "While" => {
                 if count != 1 && count != 2 {
@@ -3984,27 +4315,17 @@ impl<'a> WatchVm<'a> {
                 self.block_depth += 1;
                 let loop_depth = self.block_depth;
                 let result = (|| -> Result<f64> {
-                    let mut last_result = 0.0;
                     loop {
                         if let Some(condition) = condition {
                             if self.arg(index, condition)? == 0.0 {
-                                return Ok(last_result);
+                                return Ok(0.0);
                             }
                         }
-                        last_result = self.arg(index, body)?;
-                        if let Some((target, value)) = self.break_signal {
-                            if target == loop_depth {
-                                self.break_signal = None;
-                                return Ok(value);
-                            }
-                            if target < loop_depth {
-                                return Ok(value);
-                            }
-                        }
+                        self.arg(index, body)?;
                     }
                 })();
                 self.block_depth -= 1;
-                result
+                self.finish_execution_block(loop_depth, result)
             }
             "DoWhile" => {
                 if count != 2 {
@@ -4015,35 +4336,23 @@ impl<'a> WatchVm<'a> {
                 let result = (|| -> Result<f64> {
                     loop {
                         self.arg(index, 0)?;
-                        if let Some((target, value)) = self.break_signal {
-                            if target == loop_depth {
-                                self.break_signal = None;
-                                return Ok(value);
-                            }
-                            if target < loop_depth {
-                                return Ok(value);
-                            }
-                        }
                         if self.arg(index, 1)? == 0.0 {
                             return Ok(0.0);
                         }
                     }
                 })();
                 self.block_depth -= 1;
-                result
+                self.finish_execution_block(loop_depth, result)
             }
             "Block" => {
-                self.block_depth += 1;
-                let result = unary(self)?;
-                let depth = self.block_depth;
-                self.block_depth -= 1;
-                if let Some((target, value)) = self.break_signal {
-                    if target == depth {
-                        self.break_signal = None;
-                        return Ok(value);
-                    }
+                if count != 1 {
+                    bail!("Block requires exactly one argument");
                 }
-                Ok(result)
+                self.block_depth += 1;
+                let depth = self.block_depth;
+                let result = self.arg(index, 0);
+                self.block_depth -= 1;
+                self.finish_execution_block(depth, result)
             }
             "Break" => {
                 if count != 2 {
@@ -4061,7 +4370,7 @@ impl<'a> WatchVm<'a> {
                     );
                 }
                 self.break_signal = Some((self.block_depth - count + 1, value));
-                Ok(value)
+                Err(anyhow::Error::new(BreakUnwind))
             }
             "Get" => {
                 let block = self.arg(index, 0)?;
@@ -4101,12 +4410,25 @@ impl<'a> WatchVm<'a> {
                 Ok(value)
             }
             "GetPointed" => {
-                let args = self.all_args(index)?;
-                if args.len() < 3 {
+                let count = self
+                    .nodes
+                    .get(index)
+                    .with_context(|| format!("Watch node index {index} is out of bounds"))?
+                    .args
+                    .len();
+                if count < 3 {
                     bail!("GetPointed requires at least three arguments");
                 }
+                let block = self.arg(index, 0)?;
+                let pointer_index = self.arg(index, 1)?;
+                let (pointed_block, target_index_base) =
+                    self.pointed_base_values(block, pointer_index);
+                let offset = self.arg(index, 2)?;
+                for arg_index in 3..count {
+                    self.arg(index, arg_index)?;
+                }
                 let value = self
-                    .pointed_location_values(args[0], args[1], args[2], false)?
+                    .pointed_location_from_base(pointed_block, target_index_base, offset, false)?
                     .map(|(block, slot)| self.memory_get(block, slot))
                     .unwrap_or(0.0);
                 self.record_diagnostic(|| format!("GetPointed node={index} value={value}"));
@@ -4133,8 +4455,17 @@ impl<'a> WatchVm<'a> {
             | "SetRem" | "SetPower" => {
                 let block = integer(self.arg(index, 0)?, "block id")?;
                 let slot = watch_memory_index(block, self.arg(index, 1)?)?;
+                // The documented Set* read-modify-write expansions evaluate
+                // Get(id,index) before their value expression. Preserve that
+                // order when the value argument itself has memory side effects.
+                let old = if name == "Set" {
+                    None
+                } else {
+                    Some(slot.map_or(0.0, |slot| self.memory_get(block, slot)))
+                };
                 let value = self.arg(index, 2)?;
-                let old = slot.map_or(0.0, |slot| self.memory_get(block, slot));
+                let old =
+                    old.unwrap_or_else(|| slot.map_or(0.0, |slot| self.memory_get(block, slot)));
                 let result = match name {
                     "Set" => value,
                     "SetAdd" => old + value,
@@ -4173,9 +4504,17 @@ impl<'a> WatchVm<'a> {
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
                 let stride = self.arg(index, 3)?;
-                let value = self.arg(index, 4)?;
                 let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
-                let old = slot.map_or(0.0, |slot| self.memory_get(block, slot));
+                // The documented Set*Shifted expansions read the old cell
+                // before evaluating their side-effecting value expression.
+                let old = if name == "SetShifted" {
+                    None
+                } else {
+                    Some(slot.map_or(0.0, |slot| self.memory_get(block, slot)))
+                };
+                let value = self.arg(index, 4)?;
+                let old =
+                    old.unwrap_or_else(|| slot.map_or(0.0, |slot| self.memory_get(block, slot)));
                 let result = match name {
                     "SetShifted" => value,
                     "SetAddShifted" => old + value,
@@ -4198,13 +4537,48 @@ impl<'a> WatchVm<'a> {
             }
             "SetPointed" | "SetAddPointed" | "SetSubtractPointed" | "SetMultiplyPointed"
             | "SetDividePointed" | "SetModPointed" | "SetRemPointed" | "SetPowerPointed" => {
-                let args = self.all_args(index)?;
-                if args.len() < 4 {
+                let count = self
+                    .nodes
+                    .get(index)
+                    .with_context(|| format!("Watch node index {index} is out of bounds"))?
+                    .args
+                    .len();
+                if count < 4 {
                     bail!("{name} requires at least four arguments");
                 }
-                let address = self.pointed_location_values(args[0], args[1], args[2], true)?;
-                let value = args[3];
-                let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
+                let (address, old, value) = if name == "SetPointed" {
+                    let block = self.arg(index, 0)?;
+                    let pointer_index = self.arg(index, 1)?;
+                    let (pointed_block, target_index_base) =
+                        self.pointed_base_values(block, pointer_index);
+                    let offset = self.arg(index, 2)?;
+                    let address = self.pointed_location_from_base(
+                        pointed_block,
+                        target_index_base,
+                        offset,
+                        true,
+                    )?;
+                    let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
+                    let value = self.arg(index, 3)?;
+                    for arg_index in 4..count {
+                        self.arg(index, arg_index)?;
+                    }
+                    (address, old, value)
+                } else {
+                    let block = self.arg(index, 0)?;
+                    let pointer_index = self.arg(index, 1)?;
+                    let offset = self.arg(index, 2)?;
+                    let address =
+                        self.pointed_location_values(block, pointer_index, offset, true)?;
+                    // The documented Set*Pointed expansion reads through the
+                    // pointer before evaluating its side-effecting value.
+                    let old = address.map_or(0.0, |(block, slot)| self.memory_get(block, slot));
+                    let value = self.arg(index, 3)?;
+                    for arg_index in 4..count {
+                        self.arg(index, arg_index)?;
+                    }
+                    (address, old, value)
+                };
                 let result = match name {
                     "SetPointed" => value,
                     "SetAddPointed" => old + value,
@@ -4233,11 +4607,15 @@ impl<'a> WatchVm<'a> {
             | "DecrementPrePointed"
             | "DecrementPostPointed" => {
                 let pointed = name.ends_with("Pointed");
+                let required_arguments = if pointed { 3 } else { 2 };
+                let argument_count = self.nodes[index].args.len();
+                if argument_count != required_arguments {
+                    bail!(
+                        "{name} requires exactly {required_arguments} arguments, got {argument_count}"
+                    );
+                }
                 let address = if pointed {
                     let args = self.all_args(index)?;
-                    if args.len() < 3 {
-                        bail!("{name} requires at least three arguments");
-                    }
                     self.pointed_location_values(args[0], args[1], args[2], true)?
                 } else {
                     let block = integer(self.arg(index, 0)?, "block id")?;
@@ -4263,6 +4641,10 @@ impl<'a> WatchVm<'a> {
             | "IncrementPostShifted"
             | "DecrementPreShifted"
             | "DecrementPostShifted" => {
+                let argument_count = self.nodes[index].args.len();
+                if argument_count != 4 {
+                    bail!("{name} requires exactly 4 arguments, got {argument_count}");
+                }
                 let block = integer(self.arg(index, 0)?, "block id")?;
                 let x = self.arg(index, 1)?;
                 let y = self.arg(index, 2)?;
@@ -4285,16 +4667,16 @@ impl<'a> WatchVm<'a> {
             }
             "DrawCurvedB" | "DrawCurvedBT" | "DrawCurvedL" | "DrawCurvedLR" | "DrawCurvedR"
             | "DrawCurvedT" => {
-                let args = self.all_args(index)?;
                 let two_edges = matches!(name, "DrawCurvedBT" | "DrawCurvedLR");
                 let required = if two_edges { 16 } else { 14 };
-                if args.len() != required && args.len() != required + 3 {
+                if count != required && count != required + 3 {
                     bail!(
                         "{name} requires {required} or {} arguments, got {}",
                         required + 3,
-                        args.len()
+                        count
                     );
                 }
+                let args = self.all_args(index)?;
                 // Match Draw's exact no-sprite sentinel after eager argument
                 // evaluation; other negative IDs still fail normal validation.
                 if args[0] == -1.0 {
@@ -4377,10 +4759,10 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "Draw" => {
-                let args = self.all_args(index)?;
-                if args.len() != 11 && args.len() != 14 {
-                    bail!("Draw requires 11 or 14 arguments, got {}", args.len());
+                if count != 11 && count != 14 {
+                    bail!("Draw requires 11 or 14 arguments, got {count}");
                 }
+                let args = self.all_args(index)?;
                 // A controlled Sonolus v1.1.4 Watch oracle showed that the
                 // exact sprite sentinel -1 draws nothing and execution
                 // continues. Keep this narrowly scoped; other negative IDs
@@ -4453,6 +4835,22 @@ impl<'a> WatchVm<'a> {
                 self.spawn_queue.push(SpawnRequest {
                     archetype_id,
                     data: args.collect(),
+                });
+                Ok(0.0)
+            }
+            "AddLifeScheduled" => {
+                if count != 2 {
+                    bail!("AddLifeScheduled requires 2 arguments, got {count}");
+                }
+                if self.context.lifecycle_stage != Some(0) {
+                    bail!("AddLifeScheduled may only be called during Watch preprocessing");
+                }
+                let value = self.arg(index, 0)?;
+                let time = self.arg(index, 1)?;
+                self.scheduled_life_changes.push(ScheduledLifeChange {
+                    value,
+                    time,
+                    requested_at: self.context.time,
                 });
                 Ok(0.0)
             }
@@ -4556,13 +4954,11 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "DestroyParticleEffect" => {
-                let args = self.all_args(index)?;
-                if args.len() != 1 {
-                    bail!(
-                        "DestroyParticleEffect requires 1 argument, got {}",
-                        args.len()
-                    );
+                let count = self.nodes[index].args.len();
+                if count != 1 {
+                    bail!("DestroyParticleEffect requires 1 argument, got {}", count);
                 }
+                let args = self.all_args(index)?;
                 let particle_id = integer(args[0], "particle effect instance id")?;
                 self.context
                     .particle_instances
@@ -4578,13 +4974,11 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "MoveParticleEffect" => {
-                let args = self.all_args(index)?;
-                if args.len() != 9 {
-                    bail!(
-                        "MoveParticleEffect requires 9 arguments, got {}",
-                        args.len()
-                    );
+                let count = self.nodes[index].args.len();
+                if count != 9 {
+                    bail!("MoveParticleEffect requires 9 arguments, got {}", count);
                 }
+                let args = self.all_args(index)?;
                 let instance_id = integer(args[0], "particle effect instance id")?;
                 let corners = [
                     [args[1], args[2]],
@@ -4609,13 +5003,11 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "SpawnParticleEffect" => {
-                let args = self.all_args(index)?;
-                if args.len() != 11 {
-                    bail!(
-                        "SpawnParticleEffect requires 11 arguments, got {}",
-                        args.len()
-                    );
+                let count = self.nodes[index].args.len();
+                if count != 11 {
+                    bail!("SpawnParticleEffect requires 11 arguments, got {}", count);
                 }
+                let args = self.all_args(index)?;
                 let effect_id = integer(args[0], "particle effect id")?;
                 if effect_id < 0 {
                     // A missing particle binding is represented by -1 in
@@ -4727,41 +5119,33 @@ impl<'a> WatchVm<'a> {
                     _ => unreachable!(),
                 }
             }
-            "Min" | "Max" | "Mod" | "Rem" => {
+            "Min" | "Max" => {
+                let (lhs, rhs) = binary(self)?;
+                Ok(if name == "Min" {
+                    lhs.min(rhs)
+                } else {
+                    lhs.max(rhs)
+                })
+            }
+            "Mod" | "Rem" => {
                 let args = self.all_args(index)?;
-                let first = *args
-                    .first()
-                    .context("variadic function requires an argument")?;
                 Ok(match name {
-                    "Min" => args.iter().copied().fold(first, f64::min),
-                    "Max" => args.iter().copied().fold(first, f64::max),
-                    "Mod" => args
-                        .windows(2)
-                        .try_fold(first, |a, pair| mathematical_modulus(a, pair[1]))?,
-                    "Rem" => args.windows(2).fold(first, |a, pair| remainder(a, pair[1])),
+                    "Mod" => modulus_values(&args)?,
+                    "Rem" => remainder_values(&args)?,
                     _ => unreachable!(),
                 })
             }
             "Subtract" => {
                 let args = self.all_args(index)?;
-                let first = *args
-                    .first()
-                    .context("variadic function requires an argument")?;
-                Ok(args
-                    .iter()
-                    .skip(1)
-                    .fold(first, |result, value| result - value))
+                subtract_values(&args)
             }
             "Divide" | "Power" => {
                 let args = self.all_args(index)?;
-                let first = *args
-                    .first()
-                    .context("variadic function requires an argument")?;
-                Ok(args.iter().skip(1).fold(first, |result, value| match name {
-                    "Divide" => result / value,
-                    "Power" => result.powf(*value),
+                match name {
+                    "Divide" => divide_values(&args),
+                    "Power" => power_values(&args),
                     _ => unreachable!(),
-                }))
+                }
             }
             "Equal" | "NotEqual" | "Greater" | "GreaterOr" | "Less" | "LessOr" => {
                 let (left, right) = binary(self)?;
@@ -4775,6 +5159,34 @@ impl<'a> WatchVm<'a> {
                     _ => unreachable!(),
                 })
             }
+            "Judge" | "JudgeSimple" => {
+                let expected_count = if name == "Judge" { 8 } else { 5 };
+                if count != expected_count {
+                    bail!("{name} requires exactly {expected_count} arguments, got {count}");
+                }
+                let args = self.all_args(index)?;
+                let distance = args[0] - args[1];
+                let (perfect, great, good) = if name == "Judge" {
+                    ((args[2], args[3]), (args[4], args[5]), (args[6], args[7]))
+                } else {
+                    (
+                        (-args[2], args[2]),
+                        (-args[3], args[3]),
+                        (-args[4], args[4]),
+                    )
+                };
+                let in_range =
+                    |(minimum, maximum): (f64, f64)| distance >= minimum && distance <= maximum;
+                Ok(if in_range(perfect) {
+                    1.0
+                } else if in_range(great) {
+                    2.0
+                } else if in_range(good) {
+                    3.0
+                } else {
+                    0.0
+                })
+            }
             "Arctan2" => {
                 if count != 2 {
                     bail!("Arctan2 requires exactly two arguments");
@@ -4785,7 +5197,7 @@ impl<'a> WatchVm<'a> {
             "Abs" | "Arctan" | "Ceil" | "Cos" | "Floor" | "Log" | "Negate" | "Not" | "Round"
             | "Sin" | "Trunc" | "Frac" | "Sign" | "Radian" | "Degree" | "Arcsin" | "Arccos"
             | "Tan" | "Cosh" | "Sinh" | "Tanh" => {
-                let value = unary(self)?;
+                let value = fixed_unary(self)?;
                 Ok(match name {
                     "Abs" => value.abs(),
                     "Arctan" => value.atan(),
@@ -4813,45 +5225,67 @@ impl<'a> WatchVm<'a> {
             }
             "Clamp" | "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped" | "Remap"
             | "RemapClamped" => {
+                if matches!(name, "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped") {
+                    let argument_count = self.nodes[index].args.len();
+                    if argument_count != 3 {
+                        bail!("{name} requires exactly 3 arguments, got {argument_count}");
+                    }
+                }
+                if matches!(name, "Remap" | "RemapClamped") {
+                    let argument_count = self.nodes[index].args.len();
+                    if argument_count != 5 {
+                        bail!("{name} requires exactly 5 arguments, got {argument_count}");
+                    }
+                }
                 let args = self.all_args(index)?;
+                if name == "Clamp" && args.len() != 3 {
+                    bail!("Clamp requires exactly three arguments, got {}", args.len());
+                }
                 if args.len() < 3 {
                     bail!("{name} requires at least three arguments");
                 }
                 let (x, a, b) = (args[0], args[1], args[2]);
                 let result = match name {
-                    "Clamp" => x.clamp(a.min(b), a.max(b)),
-                    "Lerp" | "LerpClamped" => {
-                        if args.len() != 3 {
-                            bail!("{name} requires three arguments");
+                    "Clamp" => {
+                        if a.is_nan() || b.is_nan() || a > b {
+                            bail!("Clamp bounds must be ordered and not NaN");
                         }
+                        x.clamp(a, b)
+                    }
+                    "Lerp" | "LerpClamped" => {
                         let t = if name == "LerpClamped" {
                             b.clamp(0.0, 1.0)
                         } else {
                             b
                         };
-                        x + (a - x) * t
+                        single_add(x, single_multiply(single_subtract(a, x), t))
                     }
                     // Sonolus orders Unlerp arguments as (minimum, maximum, value),
                     // matching Lerp's endpoint-first convention.
-                    "Unlerp" => (b - x) / (a - x),
-                    "UnlerpClamped" => ((b - x) / (a - x)).clamp(0.0, 1.0),
+                    "Unlerp" => single_divide(single_subtract(b, x), single_subtract(a, x)),
+                    "UnlerpClamped" => {
+                        single_divide(single_subtract(b, x), single_subtract(a, x)).clamp(0.0, 1.0)
+                    }
                     "Remap" | "RemapClamped" if args.len() == 5 => {
                         let (from_min, from_max, to_min, to_max, value) =
                             (args[0], args[1], args[2], args[3], args[4]);
-                        let t = (value - from_min) / (from_max - from_min);
+                        let t = single_divide(
+                            single_subtract(value, from_min),
+                            single_subtract(from_max, from_min),
+                        );
                         let t = if name == "RemapClamped" {
                             t.clamp(0.0, 1.0)
                         } else {
                             t
                         };
-                        to_min + (to_max - to_min) * t
+                        single_add(to_min, single_multiply(single_subtract(to_max, to_min), t))
                     }
                     _ => bail!("{name} requires five arguments"),
                 };
                 Ok(result)
             }
             name if name.starts_with("Ease") => {
-                let value = unary(self)?;
+                let value = fixed_unary(self)?;
                 let suffix = name.strip_prefix("Ease").unwrap_or_default();
                 let (direction, family) = ["InOut", "OutIn", "In", "Out"]
                     .into_iter()
@@ -4882,8 +5316,10 @@ impl<'a> WatchVm<'a> {
     }
 }
 
-/// Evaluate the documented Sonolus easing families. Compound curves compose
-/// the corresponding In/Out halves and preserve extrapolation outside [0, 1].
+/// Evaluate the documented Sonolus easing families. The easings.net reference
+/// distinguishes its InOutBack and InOutElastic curves from simple half-curve
+/// composition. OutIn is composed from the listed Out and In curves; extrapolation
+/// outside [0, 1] follows these formulas without clamping.
 pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
     fn ease_in(family: &str, x: f64) -> f64 {
         match family {
@@ -4957,13 +5393,40 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
     match direction {
         "In" => ease_in(family, value),
         "Out" => ease_out(family, value),
-        "InOut" => {
-            if value < 0.5 {
-                ease_in(family, value * 2.0) / 2.0
-            } else {
-                ease_out(family, value * 2.0 - 1.0) / 2.0 + 0.5
+        "InOut" => match family {
+            "Back" => {
+                const C1: f64 = 1.70158;
+                let c2 = C1 * 1.525;
+                if value < 0.5 {
+                    let doubled = 2.0 * value;
+                    doubled * doubled * ((c2 + 1.0) * doubled - c2) / 2.0
+                } else {
+                    let shifted = 2.0 * value - 2.0;
+                    (shifted * shifted * ((c2 + 1.0) * shifted + c2) + 2.0) / 2.0
+                }
             }
-        }
+            "Elastic" => {
+                if value == 0.0 {
+                    0.0
+                } else if value == 1.0 {
+                    1.0
+                } else {
+                    let c5 = 2.0 * std::f64::consts::PI / 4.5;
+                    if value < 0.5 {
+                        -((2.0_f64).powf(20.0 * value - 10.0)
+                            * ((20.0 * value - 11.125) * c5).sin())
+                            / 2.0
+                    } else {
+                        ((2.0_f64).powf(-20.0 * value + 10.0)
+                            * ((20.0 * value - 11.125) * c5).sin())
+                            / 2.0
+                            + 1.0
+                    }
+                }
+            }
+            _ if value < 0.5 => ease_in(family, value * 2.0) / 2.0,
+            _ => ease_out(family, value * 2.0 - 1.0) / 2.0 + 0.5,
+        },
         "OutIn" => {
             if value < 0.5 {
                 ease_out(family, value * 2.0) / 2.0
@@ -4977,14 +5440,184 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
 
 #[cfg(test)]
 mod easing_tests {
-    use super::ease_curve;
+    use super::{ease_curve, is_supported_easing, DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    const FAMILIES: [&str; 9] = [
+        "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic",
+    ];
+    const DIRECTIONS: [&str; 4] = ["In", "Out", "InOut", "OutIn"];
+
+    fn reference_in(family: &str, x: f64) -> f64 {
+        let pi = std::f64::consts::PI;
+        match family {
+            "Sine" => 1.0 - (x * pi / 2.0).cos(),
+            "Quad" => x * x,
+            "Cubic" => x * x * x,
+            "Quart" => x.powi(4),
+            "Quint" => x.powi(5),
+            "Expo" => {
+                if x == 0.0 {
+                    0.0
+                } else {
+                    (2.0_f64).powf(10.0 * x - 10.0)
+                }
+            }
+            "Circ" => 1.0 - (1.0 - x * x).sqrt(),
+            "Back" => {
+                const C1: f64 = 1.70158;
+                (C1 + 1.0) * x * x * x - C1 * x * x
+            }
+            "Elastic" => {
+                if x == 0.0 {
+                    0.0
+                } else if x == 1.0 {
+                    1.0
+                } else {
+                    -((2.0_f64).powf(10.0 * x - 10.0)
+                        * ((10.0 * x - 10.75) * (2.0 * pi / 3.0)).sin())
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn reference_out(family: &str, x: f64) -> f64 {
+        let pi = std::f64::consts::PI;
+        match family {
+            "Sine" => (x * pi / 2.0).sin(),
+            "Quad" => 1.0 - (1.0 - x) * (1.0 - x),
+            "Cubic" => 1.0 - (1.0 - x).powi(3),
+            "Quart" => 1.0 - (1.0 - x).powi(4),
+            "Quint" => 1.0 - (1.0 - x).powi(5),
+            "Expo" => {
+                if x == 1.0 {
+                    1.0
+                } else {
+                    1.0 - (2.0_f64).powf(-10.0 * x)
+                }
+            }
+            "Circ" => (1.0 - (x - 1.0) * (x - 1.0)).sqrt(),
+            "Back" => {
+                const C1: f64 = 1.70158;
+                1.0 + (C1 + 1.0) * (x - 1.0).powi(3) + C1 * (x - 1.0).powi(2)
+            }
+            "Elastic" => {
+                if x == 0.0 {
+                    0.0
+                } else if x == 1.0 {
+                    1.0
+                } else {
+                    (2.0_f64).powf(-10.0 * x) * ((10.0 * x - 0.75) * (2.0 * pi / 3.0)).sin() + 1.0
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn reference_in_out(family: &str, x: f64) -> f64 {
+        let pi = std::f64::consts::PI;
+        match family {
+            "Sine" => -((pi * x).cos() - 1.0) / 2.0,
+            "Quad" => {
+                if x < 0.5 {
+                    2.0 * x * x
+                } else {
+                    1.0 - (-2.0 * x + 2.0).powi(2) / 2.0
+                }
+            }
+            "Cubic" => {
+                if x < 0.5 {
+                    4.0 * x.powi(3)
+                } else {
+                    1.0 - (-2.0 * x + 2.0).powi(3) / 2.0
+                }
+            }
+            "Quart" => {
+                if x < 0.5 {
+                    8.0 * x.powi(4)
+                } else {
+                    1.0 - (-2.0 * x + 2.0).powi(4) / 2.0
+                }
+            }
+            "Quint" => {
+                if x < 0.5 {
+                    16.0 * x.powi(5)
+                } else {
+                    1.0 - (-2.0 * x + 2.0).powi(5) / 2.0
+                }
+            }
+            "Expo" => {
+                if x == 0.0 {
+                    0.0
+                } else if x == 1.0 {
+                    1.0
+                } else if x < 0.5 {
+                    (2.0_f64).powf(20.0 * x - 10.0) / 2.0
+                } else {
+                    (2.0 - (2.0_f64).powf(-20.0 * x + 10.0)) / 2.0
+                }
+            }
+            "Circ" => {
+                if x < 0.5 {
+                    (1.0 - (1.0 - (2.0 * x).powi(2)).sqrt()) / 2.0
+                } else {
+                    ((1.0 - (-2.0 * x + 2.0).powi(2)).sqrt() + 1.0) / 2.0
+                }
+            }
+            "Back" => {
+                const C1: f64 = 1.70158;
+                let c2 = C1 * 1.525;
+                if x < 0.5 {
+                    (2.0 * x).powi(2) * ((c2 + 1.0) * 2.0 * x - c2) / 2.0
+                } else {
+                    ((2.0 * x - 2.0).powi(2) * ((c2 + 1.0) * (2.0 * x - 2.0) + c2) + 2.0) / 2.0
+                }
+            }
+            "Elastic" => {
+                if x == 0.0 {
+                    0.0
+                } else if x == 1.0 {
+                    1.0
+                } else {
+                    let c5 = 2.0 * pi / 4.5;
+                    if x < 0.5 {
+                        -((2.0_f64).powf(20.0 * x - 10.0) * ((20.0 * x - 11.125) * c5).sin()) / 2.0
+                    } else {
+                        ((2.0_f64).powf(-20.0 * x + 10.0) * ((20.0 * x - 11.125) * c5).sin()) / 2.0
+                            + 1.0
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn reference_out_in(family: &str, x: f64) -> f64 {
+        if x < 0.5 {
+            reference_out(family, x * 2.0) / 2.0
+        } else {
+            reference_in(family, x * 2.0 - 1.0) / 2.0 + 0.5
+        }
+    }
+
+    fn reference(family: &str, direction: &str, x: f64) -> f64 {
+        match direction {
+            "In" => reference_in(family, x),
+            "Out" => reference_out(family, x),
+            "InOut" => reference_in_out(family, x),
+            // Sonolus lists OutIn but links its easing guide to a reference
+            // that does not define that variant; derive it as Out then In.
+            "OutIn" => reference_out_in(family, x),
+            _ => unreachable!(),
+        }
+    }
 
     #[test]
     fn documented_easings_preserve_nan_instead_of_clamping() {
-        for family in [
-            "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic",
-        ] {
-            for direction in ["In", "Out", "InOut", "OutIn"] {
+        for family in FAMILIES {
+            for direction in DIRECTIONS {
                 assert!(
                     ease_curve(family, direction, f64::NAN).is_nan(),
                     "{direction}{family}"
@@ -4992,6 +5625,141 @@ mod easing_tests {
             }
         }
     }
+
+    #[test]
+    fn all_36_documented_names_match_independent_easing_reference_vectors() {
+        let samples = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0];
+        let mut encoded_nodes = Vec::<Value>::new();
+        let mut cases = Vec::new();
+        for family in FAMILIES {
+            for direction in DIRECTIONS {
+                let name = format!("Ease{direction}{family}");
+                assert!(
+                    is_supported_easing(&name),
+                    "catalog entry {name} is not dispatched"
+                );
+                for value in samples {
+                    let input_node = encoded_nodes.len();
+                    encoded_nodes.push(json!({"value": value}));
+                    let function_node = encoded_nodes.len();
+                    encoded_nodes.push(json!({"func": name, "args": [input_node]}));
+                    cases.push((function_node, family, direction, value));
+                }
+            }
+        }
+        assert_eq!(cases.len(), 36 * samples.len());
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(Value::Array(encoded_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        for (node, family, direction, input) in cases {
+            let expected = f64::from(reference(family, direction, input) as f32);
+            let actual = vm.execute(node).unwrap();
+            assert!(
+                actual == expected,
+                "Ease{direction}{family}({input}) produced {actual}, binary32 reference gives {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_easing_rejects_wrong_arity_before_evaluating_arguments() {
+        for family in FAMILIES {
+            for direction in DIRECTIONS {
+                let name = format!("Ease{direction}{family}");
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0},
+                    {"func": "DebugLog", "args": [0]},
+                    {"value": 0.5},
+                    {"func": name, "args": [1, 2]}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(3).unwrap_err();
+                assert!(
+                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                    "{name} returned unexpected arity error: {error:#}"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} evaluated an operand before rejecting arity"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_easing_evaluates_its_single_argument_once() {
+        for family in FAMILIES {
+            for direction in DIRECTIONS {
+                let name = format!("Ease{direction}{family}");
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 0.375},
+                    {"func": "DebugLog", "args": [0]},
+                    {"func": name, "args": [1]}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let result = vm.execute(2).unwrap();
+                let expected = reference(family, direction, 0.0);
+                assert_eq!(result, expected, "{name} result");
+                assert!(
+                    matches!(
+                        vm.debug_events.as_slice(),
+                        [DebugEvent::Log { value, .. }] if *value == 0.375
+                    ),
+                    "{name} did not evaluate its only argument exactly once"
+                );
+            }
+        }
+    }
+}
+
+/// Validate the required numeric level fields for Sonolus' automatic timing
+/// archetypes before import defaults can turn absent fields into zeroes.
+pub(crate) fn validate_standard_timing_entity_data(
+    archetype: &str,
+    data: &serde_json::Value,
+    entity_index: usize,
+) -> Result<()> {
+    let required = match archetype {
+        "#BPM_CHANGE" => &["#BEAT", "#BPM"][..],
+        "#TIMESCALE_CHANGE" => &["#BEAT", "#TIMESCALE"][..],
+        _ => return Ok(()),
+    };
+    let Some(data) = data.as_array() else {
+        // The general level-data importer reports the invalid data shape.
+        return Ok(());
+    };
+    for name in required {
+        let value = data
+            .iter()
+            .find(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(name))
+            .and_then(|entry| entry.get("value"))
+            .and_then(serde_json::Value::as_f64);
+        if value.is_none() {
+            bail!(
+                "level entity {entity_index} ({archetype}) must provide numeric data field {name}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Build the beat-keyed BPM map shared by the native and browser Watch hosts.
+pub(crate) fn build_bpm_map(
+    changes: impl IntoIterator<Item = (f64, f64, usize)>,
+) -> Result<Vec<(f64, f64)>> {
+    let mut changes = changes.into_iter().collect::<Vec<_>>();
+    for (beat, bpm, entity_id) in &changes {
+        if !beat.is_finite() || !bpm.is_finite() || *bpm <= 0.0 {
+            bail!("#BPM_CHANGE entity {entity_id} has invalid beat/BPM ({beat}, {bpm})");
+        }
+    }
+    changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    Ok(changes
+        .into_iter()
+        .map(|(beat, bpm, _)| (beat, bpm))
+        .collect())
 }
 
 impl VmContext {
@@ -5033,6 +5801,57 @@ impl VmContext {
             .map(|(at, _)| *at)
             .unwrap_or(0.0);
         self.scaled_time(starting_time)
+    }
+    /// Build the time-keyed scale and integrated scaled-time maps from the
+    /// standard beat-valued level entities. This transformation is shared by
+    /// both Watch hosts so their timeline semantics cannot drift.
+    pub(crate) fn build_timescale_maps_from_beats(
+        &self,
+        changes: impl IntoIterator<Item = (f64, f64, usize)>,
+    ) -> Result<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
+        let mut converted = Vec::new();
+        for (beat, scale, entity_id) in changes {
+            if !beat.is_finite() || !scale.is_finite() {
+                bail!(
+                    "#TIMESCALE_CHANGE entity {entity_id} has invalid beat/timescale ({beat}, {scale})"
+                );
+            }
+            converted.push((self.beat_to_time(beat)?, scale, entity_id));
+        }
+        converted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+        let timescale_map = converted
+            .iter()
+            .map(|(time, scale, _)| (*time, *scale))
+            .collect::<Vec<_>>();
+
+        // Scaled time is the integral of the active timescale from time zero.
+        // Keep zero as an anchor so both positive and negative timestamps have
+        // a defined, deterministic value.
+        let scale_at_zero = timescale_map
+            .iter()
+            .rev()
+            .find(|(time, _)| *time <= 0.0)
+            .map(|(_, scale)| *scale)
+            .unwrap_or(1.0);
+        let mut points: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+        let mut cursor_time = 0.0;
+        let mut cursor_scaled = 0.0;
+        let mut scale = scale_at_zero;
+        for (time, next_scale, _) in converted.iter().filter(|(time, _, _)| *time > 0.0) {
+            cursor_scaled += (*time - cursor_time) * scale;
+            points.push((*time, cursor_scaled));
+            cursor_time = *time;
+            scale = *next_scale;
+        }
+        cursor_time = 0.0;
+        cursor_scaled = 0.0;
+        for (time, scale_before, _) in converted.iter().rev().filter(|(time, _, _)| *time < 0.0) {
+            cursor_scaled -= (cursor_time - *time) * *scale_before;
+            points.push((*time, cursor_scaled));
+            cursor_time = *time;
+        }
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Ok((points, timescale_map))
     }
     pub(crate) fn beat_to_time(&self, beat: f64) -> Result<f64> {
         if self.bpm_map.is_empty() {
@@ -5414,7 +6233,10 @@ mod memory_partition_tests {
 
 #[cfg(test)]
 mod approximate_watch_operation_tests {
-    use super::{WatchCompatibilityPolicy, WatchOperationImplementation, WatchVm};
+    use super::{
+        random_integer_bound, DebugEvent, WatchCompatibilityPolicy, WatchOperationImplementation,
+        WatchVm, TEMPORARY_MEMORY_BLOCK,
+    };
     use crate::watch::EngineNode;
     use serde_json::json;
     use std::sync::{atomic::AtomicU64, Arc};
@@ -5440,6 +6262,20 @@ mod approximate_watch_operation_tests {
         format!("{error:#}")
     }
 
+    fn effectful_value(nodes: &mut Vec<EngineNode>, value: f64) -> usize {
+        let input = nodes.len();
+        nodes.push(serde_json::from_value(json!({"value": value})).unwrap());
+        let logged = nodes.len();
+        nodes.push(serde_json::from_value(json!({"func": "DebugLog", "args": [input]})).unwrap());
+        let result = nodes.len();
+        nodes.push(serde_json::from_value(json!({"value": value})).unwrap());
+        let execute = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "Execute", "args": [logged, result]})).unwrap(),
+        );
+        execute
+    }
+
     #[test]
     fn every_stack_operation_uses_bounded_temporary_memory_and_balanced_frames() {
         let mut nodes = Vec::new();
@@ -5449,7 +6285,11 @@ mod approximate_watch_operation_tests {
         let get = call(&mut nodes, "StackGet", &[0.0]);
         let set = call(&mut nodes, "StackSet", &[0.0, 18.0]);
         let pop = call(&mut nodes, "StackPop", &[]);
-        let grow = call(&mut nodes, "StackGrow", &[2.0]);
+        let grow_size = effectful_value(&mut nodes, 2.0);
+        let grow = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "StackGrow", "args": [grow_size]})).unwrap(),
+        );
         let set_pointer = call(&mut nodes, "StackSetPointer", &[4096.0]);
         let enter = call(&mut nodes, "StackEnter", &[3.0]);
         let frame_pointer = call(&mut nodes, "StackGetFramePointer", &[]);
@@ -5469,6 +6309,7 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(pop).unwrap(), 18.0);
         assert!(error_chain(vm.execute(pop).unwrap_err()).contains("underflow"));
         assert_eq!(vm.execute(grow).unwrap(), 4094.0);
+        assert_eq!(vm.debug_events.len(), 1, "StackGrow evaluates size once");
         assert_eq!(vm.execute(set_pointer).unwrap(), 0.0);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
         assert_eq!(vm.execute(frame_pointer).unwrap(), 4093.0);
@@ -5508,6 +6349,187 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
+    fn stack_operations_reject_wrong_arity_before_operand_effects() {
+        let cases: &[(&str, &[usize])] = &[
+            ("StackInit", &[1]),
+            ("StackEnter", &[0, 2]),
+            ("StackLeave", &[1]),
+            ("StackGrow", &[0, 2]),
+            ("StackPush", &[0, 2]),
+            ("StackPop", &[1]),
+            ("StackGet", &[0, 2]),
+            ("StackGetFrame", &[0, 2]),
+            ("StackSet", &[1, 3]),
+            ("StackSetFrame", &[1, 3]),
+            ("StackGetPointer", &[1]),
+            ("StackSetPointer", &[0, 2]),
+            ("StackGetFramePointer", &[1]),
+            ("StackSetFramePointer", &[0, 2]),
+        ];
+
+        for (name, invalid_counts) in cases {
+            for &count in *invalid_counts {
+                let mut nodes = Vec::new();
+                let args: Vec<_> = (0..count)
+                    .map(|operand| effectful_value(&mut nodes, operand as f64))
+                    .collect();
+                let operation = nodes.len();
+                nodes.push(serde_json::from_value(json!({"func": name, "args": args})).unwrap());
+                let mut vm = WatchVm::new(&nodes);
+
+                assert!(
+                    vm.execute(operation).is_err(),
+                    "{name} must reject {count} operands"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} must validate arity before evaluating {count} operands"
+                );
+                assert_eq!(
+                    vm.stack.stack_pointer, 4096,
+                    "{name} must not change the stack pointer on invalid arity"
+                );
+                assert_eq!(
+                    vm.memory.get(TEMPORARY_MEMORY_BLOCK, 4095),
+                    0.0,
+                    "{name} must not write stack memory on invalid arity"
+                );
+                assert!(
+                    vm.stack.frames.is_empty(),
+                    "{name} must not change frame state on invalid arity"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stack_push_pop_match_documented_values_and_reject_wrong_arity_before_effects() {
+        let mut nodes = Vec::new();
+        let init = call(&mut nodes, "StackInit", &[]);
+        let pointer_before = call(&mut nodes, "StackGetPointer", &[]);
+        let pushed_value = effectful_value(&mut nodes, 23.5);
+        let push = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "StackPush", "args": [pushed_value]})).unwrap(),
+        );
+        let pointer_after_push = call(&mut nodes, "StackGetPointer", &[]);
+        let pop = call(&mut nodes, "StackPop", &[]);
+        let pointer_after_pop = call(&mut nodes, "StackGetPointer", &[]);
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(init).unwrap(), 0.0);
+        let initial_pointer = vm.execute(pointer_before).unwrap();
+        let pushed_pointer = vm.execute(push).unwrap();
+        assert_eq!(pushed_pointer, vm.execute(pointer_after_push).unwrap());
+        assert_eq!(vm.execute(pop).unwrap(), 23.5);
+        assert_eq!(vm.execute(pointer_after_pop).unwrap(), initial_pointer);
+        assert_eq!(vm.debug_events.len(), 1, "StackPush evaluates value once");
+
+        for (name, count) in [("StackPush", 0), ("StackPush", 2), ("StackPop", 1)] {
+            let mut malformed = Vec::new();
+            let mut args = Vec::new();
+            for operand in 0..count {
+                args.push(effectful_value(&mut malformed, operand as f64));
+            }
+            let operation = malformed.len();
+            malformed.push(serde_json::from_value(json!({"func": name, "args": args})).unwrap());
+            let mut malformed_vm = WatchVm::new(&malformed);
+            assert!(
+                malformed_vm.execute(operation).is_err(),
+                "{name} must reject {count} operands"
+            );
+            assert!(
+                malformed_vm.debug_events.is_empty(),
+                "{name} must reject malformed arity before evaluating operands"
+            );
+        }
+    }
+
+    #[test]
+    fn stack_init_get_and_pointer_contracts_are_checked_in_shared_runtime() {
+        let mut nodes = Vec::new();
+        let init = call(&mut nodes, "StackInit", &[]);
+        let pointer_before = call(&mut nodes, "StackGetPointer", &[]);
+        let push_first = call(&mut nodes, "StackPush", &[10.0]);
+        let push_second = call(&mut nodes, "StackPush", &[20.0]);
+        let get_top_offset = effectful_value(&mut nodes, 0.0);
+        let get_top = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "StackGet", "args": [get_top_offset]})).unwrap(),
+        );
+        let get_next = call(&mut nodes, "StackGet", &[1.0]);
+        let pointer_after_push = call(&mut nodes, "StackGetPointer", &[]);
+        let enter = call(&mut nodes, "StackEnter", &[2.0]);
+        let frame_pointer = call(&mut nodes, "StackGetFramePointer", &[]);
+        let set_frame_offset = nodes.len();
+        nodes.push(serde_json::from_value(json!({"value": 1.0})).unwrap());
+        let set_frame_value = effectful_value(&mut nodes, 31.0);
+        let set_frame = nodes.len();
+        nodes.push(
+            serde_json::from_value(
+                json!({"func": "StackSetFrame", "args": [set_frame_offset, set_frame_value]}),
+            )
+            .unwrap(),
+        );
+        let get_frame_offset = effectful_value(&mut nodes, 1.0);
+        let get_frame = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "StackGetFrame", "args": [get_frame_offset]}))
+                .unwrap(),
+        );
+        let leave = call(&mut nodes, "StackLeave", &[]);
+        let reset = call(&mut nodes, "StackInit", &[]);
+        let pointer_after_reset = call(&mut nodes, "StackGetPointer", &[]);
+
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(init).unwrap(), 0.0);
+        assert_eq!(vm.execute(pointer_before).unwrap(), 4096.0);
+        assert_eq!(vm.execute(push_first).unwrap(), 4095.0);
+        assert_eq!(vm.execute(push_second).unwrap(), 4094.0);
+        assert_eq!(vm.execute(get_top).unwrap(), 20.0);
+        assert_eq!(vm.execute(get_next).unwrap(), 10.0);
+        assert_eq!(vm.execute(pointer_after_push).unwrap(), 4094.0);
+        assert_eq!(vm.execute(enter).unwrap(), 0.0);
+        assert_eq!(vm.execute(frame_pointer).unwrap(), 4092.0);
+        assert_eq!(vm.execute(set_frame).unwrap(), 0.0);
+        assert_eq!(vm.execute(get_frame).unwrap(), 31.0);
+        assert_eq!(vm.execute(leave).unwrap(), 0.0);
+        assert_eq!(vm.execute(reset).unwrap(), 0.0);
+        assert_eq!(vm.execute(pointer_after_reset).unwrap(), 4096.0);
+        assert_eq!(
+            vm.debug_events.len(),
+            3,
+            "read/write operands evaluate once"
+        );
+
+        for (name, count) in [
+            ("StackInit", 1),
+            ("StackGetPointer", 1),
+            ("StackGet", 0),
+            ("StackGet", 2),
+            ("StackGetFrame", 0),
+            ("StackGetFrame", 2),
+        ] {
+            let mut malformed = Vec::new();
+            let mut args = Vec::new();
+            for operand in 0..count {
+                args.push(effectful_value(&mut malformed, operand as f64));
+            }
+            let operation = malformed.len();
+            malformed.push(serde_json::from_value(json!({"func": name, "args": args})).unwrap());
+            let mut malformed_vm = WatchVm::new(&malformed);
+            assert!(
+                malformed_vm.execute(operation).is_err(),
+                "{name} must reject {count} operands"
+            );
+            assert!(
+                malformed_vm.debug_events.is_empty(),
+                "{name} must reject malformed arity before evaluating operands"
+            );
+        }
+    }
+
+    #[test]
     fn cached_stack_floor_preserves_the_graph_analysis_result() {
         let mut nodes = Vec::new();
         let _set = call(&mut nodes, "Set", &[10000.0, 73.0, 1.0]);
@@ -5543,6 +6565,111 @@ mod approximate_watch_operation_tests {
         let mut invalid_vm = WatchVm::new(&invalid);
         assert!(error_chain(invalid_vm.execute(reversed).unwrap_err()).contains("ordered"));
         assert!(invalid_vm.execute(empty_integer).is_err());
+    }
+
+    #[test]
+    fn random_functions_evaluate_bounds_once_in_order_and_reject_wrong_arity_before_evaluation() {
+        fn effectful_value(nodes: &mut Vec<EngineNode>, value: f64) -> usize {
+            let input = nodes.len();
+            nodes.push(serde_json::from_value(json!({"value": value})).unwrap());
+            let logged = nodes.len();
+            nodes.push(
+                serde_json::from_value(json!({"func": "DebugLog", "args": [input]})).unwrap(),
+            );
+            let result = nodes.len();
+            nodes.push(serde_json::from_value(json!({"value": value})).unwrap());
+            let execute = nodes.len();
+            nodes.push(
+                serde_json::from_value(json!({"func": "Execute", "args": [logged, result]}))
+                    .unwrap(),
+            );
+            execute
+        }
+
+        for (name, minimum, maximum) in [("Random", -2.5, 8.25), ("RandomInteger", -2.0, 9.0)] {
+            let mut nodes = Vec::new();
+            let min = effectful_value(&mut nodes, minimum);
+            let max = effectful_value(&mut nodes, maximum);
+            let operation = nodes.len();
+            nodes.push(serde_json::from_value(json!({"func": name, "args": [min, max]})).unwrap());
+
+            let mut vm = vm_with_seed(&nodes, 0x1234_5678);
+            let result = vm.execute(operation).unwrap();
+            if name == "Random" {
+                assert!(result >= minimum && result <= maximum);
+            } else {
+                assert!(result >= minimum && result < maximum);
+                assert_eq!(result.fract(), 0.0);
+            }
+            assert!(matches!(
+                vm.debug_events.as_slice(),
+                [
+                    DebugEvent::Log { value: actual_min, .. },
+                    DebugEvent::Log { value: actual_max, .. }
+                ] if *actual_min == minimum && *actual_max == maximum
+            ));
+
+            for count in [0, 1, 3] {
+                let mut malformed = Vec::new();
+                let mut args = Vec::new();
+                for operand in 0..count {
+                    args.push(effectful_value(&mut malformed, operand as f64));
+                }
+                let malformed_operation = malformed.len();
+                malformed
+                    .push(serde_json::from_value(json!({"func": name, "args": args})).unwrap());
+                let mut malformed_vm = WatchVm::new(&malformed);
+                let error = malformed_vm.execute(malformed_operation).unwrap_err();
+                assert!(
+                    error_chain(error).contains(&format!(
+                        "{name} requires exactly two arguments, got {count}"
+                    )),
+                    "{name} must reject {count} operands"
+                );
+                assert!(
+                    malformed_vm.debug_events.is_empty(),
+                    "{name} must reject malformed arity before evaluating operands"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn random_functions_cover_singleton_and_unit_integer_ranges() {
+        let mut nodes = Vec::new();
+        let random_singleton = call(&mut nodes, "Random", &[-7.25, -7.25]);
+        let integer_singleton = call(&mut nodes, "RandomInteger", &[11.0, 12.0]);
+        let mut vm = vm_with_seed(&nodes, 0xfeed_beef);
+
+        assert_eq!(vm.execute(random_singleton).unwrap(), -7.25);
+        assert_eq!(vm.execute(integer_singleton).unwrap(), 11.0);
+    }
+
+    #[test]
+    fn random_integer_bounds_match_single_to_int32_toward_zero_conversion() {
+        assert_eq!(random_integer_bound(1.75, "minimum").unwrap(), 1);
+        assert_eq!(random_integer_bound(-1.75, "minimum").unwrap(), -1);
+        assert_eq!(
+            random_integer_bound(2_147_483_648.0, "maximum").unwrap(),
+            i32::MAX
+        );
+        assert_eq!(
+            random_integer_bound(-2_147_483_672.0, "minimum").unwrap(),
+            i32::MIN
+        );
+        assert!(random_integer_bound(f64::INFINITY, "maximum").is_err());
+        assert!(random_integer_bound(f64::NAN, "maximum").is_err());
+    }
+
+    #[test]
+    fn random_integer_vm_uses_truncated_fractional_bounds() {
+        let mut nodes = Vec::new();
+        let positive = call(&mut nodes, "RandomInteger", &[1.75, 2.75]);
+        let negative = call(&mut nodes, "RandomInteger", &[-1.75, -0.25]);
+        let mut vm = vm_with_seed(&nodes, 0x3344_5566);
+
+        assert_eq!(vm.execute(positive).unwrap(), 1.0);
+        assert_eq!(vm.execute(negative).unwrap(), -1.0);
     }
 
     #[test]
@@ -5596,6 +6723,154 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
+    fn stream_set_evaluates_each_operand_once_and_rejects_wrong_arity_before_effects() {
+        let mut nodes = Vec::new();
+        let id = effectful_value(&mut nodes, 7.0);
+        let key = effectful_value(&mut nodes, 1.0);
+        let value = effectful_value(&mut nodes, 12.0);
+        let operation = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func":"StreamSet", "args":[id, key, value]})).unwrap(),
+        );
+
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(operation).unwrap(), 0.0);
+        let mut logged_values = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        logged_values.sort_by(f64::total_cmp);
+        assert_eq!(logged_values, vec![1.0, 7.0, 12.0]);
+
+        for argument_count in [2, 4] {
+            let mut malformed_nodes = Vec::new();
+            let arguments = (0..argument_count)
+                .map(|index| effectful_value(&mut malformed_nodes, index as f64))
+                .collect::<Vec<_>>();
+            let malformed = malformed_nodes.len();
+            malformed_nodes.push(
+                serde_json::from_value(json!({"func":"StreamSet", "args":arguments})).unwrap(),
+            );
+            let mut malformed_vm = WatchVm::new(&malformed_nodes);
+            assert!(error_chain(malformed_vm.execute(malformed).unwrap_err())
+                .contains("requires exactly three arguments"));
+            assert!(malformed_vm.debug_events.is_empty());
+        }
+    }
+
+    #[test]
+    fn stream_queries_match_documented_lookup_cases_and_validate_arity() {
+        let mut nodes = Vec::new();
+        let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
+        let set_middle = call(&mut nodes, "StreamSet", &[7.0, 2.0, 20.0]);
+        let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
+        let has_exact = call(&mut nodes, "StreamHas", &[7.0, 1.0]);
+        let has_missing = call(&mut nodes, "StreamHas", &[7.0, 2.5]);
+        let value_before = call(&mut nodes, "StreamGetValue", &[7.0, 0.0]);
+        let value_between = call(&mut nodes, "StreamGetValue", &[7.0, 2.5]);
+        let value_after = call(&mut nodes, "StreamGetValue", &[7.0, 4.0]);
+        let value_missing_stream = call(&mut nodes, "StreamGetValue", &[8.0, 2.0]);
+        let next_before = call(&mut nodes, "StreamGetNextKey", &[7.0, 0.0]);
+        let next_between = call(&mut nodes, "StreamGetNextKey", &[7.0, 2.5]);
+        let next_after = call(&mut nodes, "StreamGetNextKey", &[7.0, 4.0]);
+        let next_exact_first = call(&mut nodes, "StreamGetNextKey", &[7.0, 1.0]);
+        let next_exact_middle = call(&mut nodes, "StreamGetNextKey", &[7.0, 2.0]);
+        let next_exact_last = call(&mut nodes, "StreamGetNextKey", &[7.0, 3.0]);
+        let previous_before = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 0.0]);
+        let previous_between = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 2.5]);
+        let previous_after = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 4.0]);
+        let previous_exact_first = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 1.0]);
+        let previous_exact_middle = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 2.0]);
+        let previous_exact_last = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 3.0]);
+
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(set_late).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_middle).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_early).unwrap(), 0.0);
+        assert_eq!(vm.execute(has_exact).unwrap(), 1.0);
+        assert_eq!(vm.execute(has_missing).unwrap(), 0.0);
+        assert_eq!(vm.execute(value_before).unwrap(), 10.0);
+        assert_eq!(vm.execute(value_between).unwrap(), 25.0);
+        assert_eq!(vm.execute(value_after).unwrap(), 30.0);
+        assert_eq!(vm.execute(value_missing_stream).unwrap(), 0.0);
+        assert_eq!(vm.execute(next_before).unwrap(), 1.0);
+        assert_eq!(vm.execute(next_between).unwrap(), 3.0);
+        assert_eq!(vm.execute(next_after).unwrap(), 4.0);
+        assert_eq!(vm.execute(next_exact_first).unwrap(), 2.0);
+        assert_eq!(vm.execute(next_exact_middle).unwrap(), 3.0);
+        assert_eq!(vm.execute(next_exact_last).unwrap(), 3.0);
+        assert_eq!(vm.execute(previous_before).unwrap(), 0.0);
+        assert_eq!(vm.execute(previous_between).unwrap(), 2.0);
+        assert_eq!(vm.execute(previous_after).unwrap(), 3.0);
+        assert_eq!(vm.execute(previous_exact_first).unwrap(), 1.0);
+        assert_eq!(vm.execute(previous_exact_middle).unwrap(), 1.0);
+        assert_eq!(vm.execute(previous_exact_last).unwrap(), 2.0);
+
+        for name in [
+            "StreamHas",
+            "StreamGetValue",
+            "StreamGetPreviousKey",
+            "StreamGetNextKey",
+        ] {
+            let mut effectful_nodes = Vec::new();
+            let id = effectful_value(&mut effectful_nodes, 7.0);
+            let key = effectful_value(&mut effectful_nodes, 2.0);
+            let operation = effectful_nodes.len();
+            effectful_nodes
+                .push(serde_json::from_value(json!({"func":name, "args":[id, key]})).unwrap());
+            let mut effectful_vm = WatchVm::new(&effectful_nodes);
+            assert!(effectful_vm.execute(operation).is_ok());
+            let mut logged_values = effectful_vm
+                .debug_events
+                .iter()
+                .filter_map(|event| match event {
+                    DebugEvent::Log { value, .. } => Some(*value),
+                    DebugEvent::Pause { .. } => None,
+                })
+                .collect::<Vec<_>>();
+            logged_values.sort_by(f64::total_cmp);
+            assert_eq!(logged_values, vec![2.0, 7.0], "{name} operands");
+
+            for argument_count in [1, 3] {
+                let mut malformed_nodes = Vec::new();
+                let arguments = (0..argument_count)
+                    .map(|index| effectful_value(&mut malformed_nodes, index as f64))
+                    .collect::<Vec<_>>();
+                let malformed = malformed_nodes.len();
+                malformed_nodes
+                    .push(serde_json::from_value(json!({"func":name, "args":arguments})).unwrap());
+                let mut malformed_vm = WatchVm::new(&malformed_nodes);
+                assert!(error_chain(malformed_vm.execute(malformed).unwrap_err())
+                    .contains("requires exactly two arguments"));
+                assert!(malformed_vm.debug_events.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn stream_get_value_returns_stored_values_for_exact_keys_and_endpoints() {
+        let mut nodes = Vec::new();
+        let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
+        let set_middle = call(&mut nodes, "StreamSet", &[7.0, 2.0, 20.0]);
+        let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
+        let at_first = call(&mut nodes, "StreamGetValue", &[7.0, 1.0]);
+        let at_exact_middle = call(&mut nodes, "StreamGetValue", &[7.0, 2.0]);
+        let at_last = call(&mut nodes, "StreamGetValue", &[7.0, 3.0]);
+
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(set_late).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_middle).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_early).unwrap(), 0.0);
+        assert_eq!(vm.execute(at_first).unwrap(), 10.0);
+        assert_eq!(vm.execute(at_exact_middle).unwrap(), 20.0);
+        assert_eq!(vm.execute(at_last).unwrap(), 30.0);
+    }
+
+    #[test]
     fn approximate_operations_are_not_compiled_into_sono_gcc_regions() {
         let mut nodes = Vec::new();
         for name in [
@@ -5629,8 +6904,2161 @@ mod approximate_watch_operation_tests {
 }
 
 #[cfg(test)]
-mod watch_rounding_function_tests {
+mod watch_comparison_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    const COMPARISONS: [(&str, f64, f64, f64); 6] = [
+        ("Equal", 2.0, 2.0, 1.0),
+        ("NotEqual", 2.0, 2.0, 0.0),
+        ("Greater", 3.0, 2.0, 1.0),
+        ("GreaterOr", 3.0, 2.0, 1.0),
+        ("Less", 2.0, 3.0, 1.0),
+        ("LessOr", 2.0, 3.0, 1.0),
+    ];
+
+    fn execute_comparison(name: &str, lhs: f64, rhs: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": lhs},
+            {"value": rhs},
+            {"func": name, "args": [0, 1]}
+        ]))
+        .unwrap();
+        WatchVm::new(&nodes).execute(2).unwrap()
+    }
+
+    #[test]
+    fn comparisons_return_zero_or_one_for_ordered_finite_inputs() {
+        for (name, lhs, rhs, expected) in COMPARISONS {
+            assert_eq!(execute_comparison(name, lhs, rhs), expected, "{name}");
+        }
+
+        for (name, lhs, rhs, expected) in [
+            ("Equal", 1.0, 2.0, 0.0),
+            ("NotEqual", 1.0, 2.0, 1.0),
+            ("Greater", 1.0, 2.0, 0.0),
+            ("GreaterOr", 2.0, 2.0, 1.0),
+            ("GreaterOr", 1.0, 2.0, 0.0),
+            ("Less", 2.0, 1.0, 0.0),
+            ("LessOr", 2.0, 2.0, 1.0),
+            ("LessOr", 2.0, 1.0, 0.0),
+        ] {
+            assert_eq!(execute_comparison(name, lhs, rhs), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn comparisons_evaluate_each_argument_once_from_left_to_right() {
+        for (name, _, _, expected) in [
+            ("Equal", 0.0, 0.0, 1.0),
+            ("NotEqual", 0.0, 0.0, 0.0),
+            ("Greater", 0.0, 0.0, 0.0),
+            ("GreaterOr", 0.0, 0.0, 1.0),
+            ("Less", 0.0, 0.0, 0.0),
+            ("LessOr", 0.0, 0.0, 1.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": -3.0},
+                {"func": "DebugLog", "args": [0]},
+                {"value": 4.0},
+                {"func": "DebugLog", "args": [2]},
+                {"func": name, "args": [1, 3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(4).unwrap(), expected, "{name}");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: lhs, .. },
+                        DebugEvent::Log { value: rhs, .. }
+                    ] if *lhs == -3.0 && *rhs == 4.0
+                ),
+                "{name} must evaluate lhs and rhs once in order"
+            );
+        }
+    }
+
+    #[test]
+    fn comparisons_reject_arguments_other_than_the_two_documented_operands() {
+        for name in [
+            "Equal",
+            "NotEqual",
+            "Greater",
+            "GreaterOr",
+            "Less",
+            "LessOr",
+        ] {
+            for args in [&[0][..], &[0, 1, 2][..]] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0},
+                    {"value": 2.0},
+                    {"value": 3.0},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let error = WatchVm::new(&nodes).execute(3).unwrap_err();
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly two arguments")),
+                    "{name} must reject {} operands",
+                    args.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn comparison_results_for_signed_zero_infinities_and_nan_are_current_observations() {
+        fn execute_with_memory(name: &str, lhs: f64, rhs: f64) -> f64 {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+                {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [3, 4]},
+                {"func": name, "args": [2, 5]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 0, lhs);
+            vm.memory.set(10000, 1, rhs);
+            vm.execute(6).unwrap()
+        }
+
+        for (name, expected) in [
+            ("Equal", 1.0),
+            ("NotEqual", 0.0),
+            ("Greater", 0.0),
+            ("GreaterOr", 1.0),
+            ("Less", 0.0),
+            ("LessOr", 1.0),
+        ] {
+            assert_eq!(
+                execute_with_memory(name, -0.0, 0.0),
+                expected,
+                "{name} zeros"
+            );
+        }
+
+        assert_eq!(execute_with_memory("Greater", f64::INFINITY, 1.0), 1.0);
+        assert_eq!(execute_with_memory("GreaterOr", f64::INFINITY, 1.0), 1.0);
+        assert_eq!(execute_with_memory("Less", f64::NEG_INFINITY, 1.0), 1.0);
+        assert_eq!(execute_with_memory("LessOr", f64::NEG_INFINITY, 1.0), 1.0);
+        assert_eq!(execute_with_memory("Equal", f64::NAN, f64::NAN), 0.0);
+        assert_eq!(execute_with_memory("NotEqual", f64::NAN, f64::NAN), 1.0);
+        for name in ["Greater", "GreaterOr", "Less", "LessOr"] {
+            assert_eq!(execute_with_memory(name, f64::NAN, 1.0), 0.0, "{name} NaN");
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_min_max_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute(name: &str, lhs: f64, rhs: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [3, 4]},
+            {"func": name, "args": [2, 5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, lhs);
+        vm.memory.set(10000, 1, rhs);
+        vm.execute(6).unwrap()
+    }
+
+    #[test]
+    fn min_and_max_return_the_binary_extrema_for_finite_inputs() {
+        assert_eq!(execute("Min", 3.0, -2.0), -2.0);
+        assert_eq!(execute("Min", -2.0, 3.0), -2.0);
+        assert_eq!(execute("Max", 3.0, -2.0), 3.0);
+        assert_eq!(execute("Max", -2.0, 3.0), 3.0);
+        assert_eq!(execute("Min", 2.0, 2.0), 2.0);
+        assert_eq!(execute("Max", 2.0, 2.0), 2.0);
+    }
+
+    #[test]
+    fn min_and_max_evaluate_both_operands_once_from_left_to_right() {
+        for name in ["Min", "Max"] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": -3.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 4.0}, {"func": "DebugLog", "args": [2]},
+                {"func": name, "args": [1, 3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(4).unwrap(), 0.0, "{name}");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: lhs, .. },
+                        DebugEvent::Log { value: rhs, .. }
+                    ] if *lhs == -3.0 && *rhs == 4.0
+                ),
+                "{name} must evaluate x and y once in order"
+            );
+        }
+    }
+
+    #[test]
+    fn min_and_max_reject_arities_other_than_two() {
+        for name in ["Min", "Max"] {
+            for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let error = WatchVm::new(&nodes).execute(3).unwrap_err();
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly two arguments")),
+                    "{name} must reject {} operands",
+                    args.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn min_and_max_record_current_zero_infinity_and_nan_behavior() {
+        // Current min/max implementations select the right operand when the
+        // numeric values tie, which is observable for signed zero.
+        assert_eq!(execute("Min", -0.0, 0.0).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(execute("Min", 0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute("Max", -0.0, 0.0).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(execute("Max", 0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute("Min", f64::INFINITY, 1.0), 1.0);
+        assert_eq!(execute("Max", f64::NEG_INFINITY, -1.0), -1.0);
+        assert_eq!(execute("Min", f64::NAN, 3.0), 3.0);
+        assert_eq!(execute("Max", f64::NAN, 3.0), 3.0);
+        assert!(execute("Min", f64::NAN, f64::NAN).is_nan());
+        assert!(execute("Max", f64::NAN, f64::NAN).is_nan());
+    }
+}
+
+#[cfg(test)]
+mod watch_angle_conversion_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    fn execute(name: &str, input: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": input}, {"func": name, "args": [0]}
+        ]))
+        .unwrap();
+        WatchVm::new(&nodes).execute(1).unwrap()
+    }
+
+    #[test]
+    fn degree_and_radian_convert_finite_values_in_both_directions() {
+        for (name, input, _expected) in [
+            ("Radian", 0.0, 0.0),
+            ("Radian", 90.0, std::f64::consts::FRAC_PI_2),
+            ("Radian", -180.0, -std::f64::consts::PI),
+            ("Degree", 0.0, 0.0),
+            ("Degree", std::f64::consts::FRAC_PI_2, 90.0),
+            ("Degree", -std::f64::consts::PI, -180.0),
+        ] {
+            let single_input = f64::from(input as f32);
+            let expected = if name == "Radian" {
+                single_input.to_radians()
+            } else {
+                single_input.to_degrees()
+            };
+            assert_close(execute(name, input), expected, &format!("{name}({input})"));
+        }
+    }
+
+    #[test]
+    fn degree_and_radian_evaluate_their_operand_once() {
+        for (name, input, _expected) in [
+            ("Radian", 90.0, std::f64::consts::FRAC_PI_2),
+            ("Degree", std::f64::consts::PI, 180.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": input}, {"func": "DebugLog", "args": [0]},
+                {"value": input}, {"func": "Execute", "args": [1, 2]},
+                {"func": name, "args": [3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            let single_input = f64::from(input as f32);
+            let expected = if name == "Radian" {
+                single_input.to_radians()
+            } else {
+                single_input.to_degrees()
+            };
+            assert_close(vm.execute(4).unwrap(), expected, name);
+            assert!(matches!(
+                vm.debug_events.as_slice(),
+                [DebugEvent::Log { value, .. }] if *value == f64::from(input as f32)
+            ));
+        }
+    }
+
+    #[test]
+    fn degree_and_radian_record_current_zero_and_non_finite_observations() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Degree", "args": [2]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
+            {"func": "Radian", "args": [6]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [8, 9]},
+            {"func": "Degree", "args": [10]},
+            {"value": 10000.0}, {"value": 3.0}, {"func": "Get", "args": [12, 13]},
+            {"func": "Radian", "args": [14]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, -0.0);
+        vm.memory.set(10000, 1, f64::INFINITY);
+        vm.memory.set(10000, 2, f64::NAN);
+        vm.memory.set(10000, 3, f64::NEG_INFINITY);
+
+        // Exceptional-value behavior is observed here, not stated by the
+        // official function pages.
+        assert_eq!(vm.execute(3).unwrap().to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(vm.execute(7).unwrap(), f64::INFINITY);
+        assert!(vm.execute(11).unwrap().is_nan());
+        assert_eq!(vm.execute(15).unwrap(), f64::NEG_INFINITY);
+    }
+}
+
+#[cfg(test)]
+mod watch_frac_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn frac_returns_fractional_parts_for_positive_and_negative_finite_values() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 3.75}, {"func": "Frac", "args": [0]},
+            {"value": 4.0}, {"func": "Frac", "args": [2]},
+            {"value": -3.75}, {"func": "Frac", "args": [4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(1).unwrap(), 0.75);
+        assert_eq!(vm.execute(3).unwrap(), 0.0);
+        // The versionless official page does not define the sign convention
+        // for negative inputs; this records the current truncation-based result.
+        assert_eq!(vm.execute(5).unwrap(), -0.75);
+    }
+
+    #[test]
+    fn frac_evaluates_its_operand_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -3.75}, {"func": "DebugLog", "args": [0]},
+            {"value": -3.75}, {"func": "Execute", "args": [1, 2]},
+            {"func": "Frac", "args": [3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(4).unwrap(), -0.75);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -3.75
+        ));
+    }
+
+    #[test]
+    fn frac_records_current_zero_and_non_finite_observations() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Frac", "args": [2]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
+            {"func": "Frac", "args": [6]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [8, 9]},
+            {"func": "Frac", "args": [10]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, -0.0);
+        vm.memory.set(10000, 1, f64::INFINITY);
+        vm.memory.set(10000, 2, f64::NAN);
+
+        // These IEEE-754 cases are observations of the implementation, not
+        // behavior specified by the official Frac page.
+        assert_eq!(vm.execute(3).unwrap().to_bits(), 0.0_f64.to_bits());
+        assert!(vm.execute(7).unwrap().is_nan());
+        assert!(vm.execute(11).unwrap().is_nan());
+    }
+}
+
+#[cfg(test)]
+mod watch_trigonometric_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    fn execute(name: &str, input: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": input}, {"func": name, "args": [0]}
+        ]))
+        .unwrap();
+        WatchVm::new(&nodes).execute(1).unwrap()
+    }
+
+    fn execute_memory(name: &str, input: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": name, "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, input);
+        vm.execute(3).unwrap()
+    }
+
+    #[test]
+    fn trigonometric_functions_match_current_radian_reference_vectors() {
+        for (name, input, expected) in [
+            ("Sin", 0.0, 0.0),
+            ("Sin", std::f64::consts::FRAC_PI_6, 0.5),
+            ("Sin", -std::f64::consts::FRAC_PI_2, -1.0),
+            ("Cos", 0.0, 1.0),
+            ("Cos", std::f64::consts::FRAC_PI_3, 0.5),
+            ("Cos", std::f64::consts::PI, -1.0),
+            ("Tan", 0.0, 0.0),
+            ("Tan", std::f64::consts::FRAC_PI_4, 1.0),
+            ("Tan", -std::f64::consts::FRAC_PI_4, -1.0),
+            ("Arctan", -3.0_f64.sqrt(), -std::f64::consts::FRAC_PI_3),
+            ("Arctan", -1.0, -std::f64::consts::FRAC_PI_4),
+            ("Arctan", 1.0, std::f64::consts::FRAC_PI_4),
+            ("Arctan", 3.0_f64.sqrt(), std::f64::consts::FRAC_PI_3),
+        ] {
+            let single_input = f64::from(input as f32);
+            let single_expected = match name {
+                "Sin" => single_input.sin(),
+                "Cos" => single_input.cos(),
+                "Tan" => single_input.tan(),
+                "Arctan" => single_input.atan(),
+                _ => unreachable!(),
+            };
+            assert_close(
+                execute(name, input),
+                single_expected,
+                &format!("{name}({input}; mathematical={expected})"),
+            );
+        }
+    }
+
+    #[test]
+    fn trigonometric_functions_evaluate_their_operand_once() {
+        for (name, input, _expected) in [
+            ("Sin", std::f64::consts::FRAC_PI_6, 0.5),
+            ("Cos", std::f64::consts::FRAC_PI_3, 0.5),
+            ("Tan", std::f64::consts::FRAC_PI_4, 1.0),
+            ("Arctan", 1.0, std::f64::consts::FRAC_PI_4),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": input}, {"func": "DebugLog", "args": [0]},
+                {"value": input}, {"func": "Execute", "args": [1, 2]},
+                {"func": name, "args": [3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            let single_input = f64::from(input as f32);
+            let single_expected = match name {
+                "Sin" => single_input.sin(),
+                "Cos" => single_input.cos(),
+                "Tan" => single_input.tan(),
+                "Arctan" => single_input.atan(),
+                _ => unreachable!(),
+            };
+            assert_close(vm.execute(4).unwrap(), single_expected, name);
+            assert!(matches!(
+                vm.debug_events.as_slice(),
+                [DebugEvent::Log { value, .. }] if *value == f64::from(input as f32)
+            ));
+        }
+    }
+
+    #[test]
+    fn trigonometric_functions_record_current_zero_and_non_finite_observations() {
+        assert_eq!(execute("Sin", -0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute("Cos", -0.0), 1.0);
+        assert_eq!(execute("Tan", -0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute("Arctan", -0.0).to_bits(), (-0.0_f64).to_bits());
+
+        for name in ["Sin", "Cos", "Tan"] {
+            assert!(
+                execute_memory(name, f64::INFINITY).is_nan(),
+                "{name}(infinity)"
+            );
+            assert!(execute_memory(name, f64::NAN).is_nan(), "{name}(NaN)");
+        }
+        assert_close(
+            execute_memory("Arctan", f64::INFINITY),
+            std::f64::consts::FRAC_PI_2,
+            "atan(infinity)",
+        );
+        assert_close(
+            execute_memory("Arctan", f64::NEG_INFINITY),
+            -std::f64::consts::FRAC_PI_2,
+            "atan(-infinity)",
+        );
+        assert!(execute_memory("Arctan", f64::NAN).is_nan());
+    }
+}
+
+#[cfg(test)]
+mod watch_arctan2_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute(y: f64, x: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [3, 4]},
+            {"func": "Arctan2", "args": [2, 5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, y);
+        vm.memory.set(10000, 1, x);
+        vm.execute(6).unwrap()
+    }
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    #[test]
+    fn arctan2_uses_y_then_x_and_covers_quadrants_axes_and_zero_signs() {
+        for (y, x, expected) in [
+            (1.0, 1.0, std::f64::consts::FRAC_PI_4),
+            (1.0, -1.0, 3.0 * std::f64::consts::FRAC_PI_4),
+            (-1.0, -1.0, -3.0 * std::f64::consts::FRAC_PI_4),
+            (-1.0, 1.0, -std::f64::consts::FRAC_PI_4),
+            (1.0, 0.0, std::f64::consts::FRAC_PI_2),
+            (-1.0, 0.0, -std::f64::consts::FRAC_PI_2),
+            (0.0, 1.0, 0.0),
+            (0.0, -1.0, std::f64::consts::PI),
+            (0.0, 0.0, 0.0),
+        ] {
+            assert_close(execute(y, x), expected, &format!("atan2({y}, {x})"));
+        }
+
+        assert_eq!(execute(-0.0, 1.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute(-0.0, 0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_close(execute(0.0, -0.0), std::f64::consts::PI, "atan2(+0, -0)");
+        assert_close(execute(-0.0, -0.0), -std::f64::consts::PI, "atan2(-0, -0)");
+    }
+
+    #[test]
+    fn arctan2_matches_infinity_and_nan_reference_cases() {
+        for (y, x, expected) in [
+            (f64::INFINITY, f64::INFINITY, std::f64::consts::FRAC_PI_4),
+            (
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                3.0 * std::f64::consts::FRAC_PI_4,
+            ),
+            (
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                -std::f64::consts::FRAC_PI_4,
+            ),
+            (
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                -3.0 * std::f64::consts::FRAC_PI_4,
+            ),
+            (f64::INFINITY, 1.0, std::f64::consts::FRAC_PI_2),
+            (f64::NEG_INFINITY, 1.0, -std::f64::consts::FRAC_PI_2),
+            (1.0, f64::INFINITY, 0.0),
+            (-1.0, f64::INFINITY, -0.0),
+            (1.0, f64::NEG_INFINITY, std::f64::consts::PI),
+            (-1.0, f64::NEG_INFINITY, -std::f64::consts::PI),
+        ] {
+            let actual = execute(y, x);
+            if expected == 0.0 {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "atan2({y}, {x})");
+            } else {
+                assert_close(actual, expected, &format!("atan2({y}, {x})"));
+            }
+        }
+        assert!(execute(f64::NAN, 1.0).is_nan());
+        assert!(execute(1.0, f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn arctan2_evaluates_each_operand_once_from_y_to_x() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"func": "DebugLog", "args": [0]},
+            {"value": -1.0}, {"func": "DebugLog", "args": [2]},
+            {"func": "Arctan2", "args": [1, 3]},
+            {"func": "DebugLog", "args": [4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(5).unwrap(), 0.0);
+        let logged: Vec<f64> = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect();
+        assert_eq!(logged, [1.0, -1.0, 0.0]);
+    }
+
+    #[test]
+    fn arctan2_rejects_any_arity_other_than_two() {
+        for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"func": "Arctan2", "args": args}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(3).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("Arctan2 requires exactly two arguments"),
+                "Arctan2 must reject {} arguments",
+                args.len()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_beat_time_conversion_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    const BPM_MAP: [(f64, f64); 3] = [(0.0, 120.0), (4.0, 60.0), (8.0, 180.0)];
+
+    fn execute(name: &str, beat: f64) -> anyhow::Result<f64> {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": beat}, {"func": name, "args": [0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.bpm_map = BPM_MAP.to_vec();
+        vm.execute(1)
+    }
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    #[test]
+    fn beat_to_time_integrates_piecewise_constant_bpm_across_boundaries() {
+        for (beat, expected) in [
+            (-2.0, -1.0),
+            (0.0, 0.0),
+            (2.0, 1.0),
+            (4.0, 2.0),
+            (6.0, 4.0),
+            (8.0, 6.0),
+            (9.0, 6.0 + 1.0 / 3.0),
+        ] {
+            assert_close(
+                execute("BeatToTime", beat).unwrap(),
+                expected,
+                &format!("BeatToTime({beat})"),
+            );
+        }
+    }
+
+    #[test]
+    fn beat_queries_select_the_active_bpm_segment_and_its_anchor() {
+        for (beat, expected) in [
+            (-2.0, 120.0),
+            (0.0, 120.0),
+            (3.999, 120.0),
+            (4.0, 60.0),
+            (7.999, 60.0),
+            (8.0, 180.0),
+            (9.0, 180.0),
+        ] {
+            assert_eq!(
+                execute("BeatToBPM", beat).unwrap(),
+                expected,
+                "BeatToBPM({beat})"
+            );
+        }
+
+        for (beat, expected_beat, expected_time) in [
+            (-2.0, 0.0, 0.0),
+            (3.999, 0.0, 0.0),
+            (4.0, 4.0, 2.0),
+            (6.0, 4.0, 2.0),
+            (8.0, 8.0, 6.0),
+            (9.0, 8.0, 6.0),
+        ] {
+            assert_eq!(
+                execute("BeatToStartingBeat", beat).unwrap(),
+                expected_beat,
+                "BeatToStartingBeat({beat})"
+            );
+            assert_eq!(
+                execute("BeatToStartingTime", beat).unwrap(),
+                expected_time,
+                "BeatToStartingTime({beat})"
+            );
+        }
+    }
+
+    #[test]
+    fn beat_conversion_functions_evaluate_their_argument_once() {
+        for (name, expected) in [
+            ("BeatToTime", 0.0),
+            ("BeatToStartingTime", 0.0),
+            ("BeatToStartingBeat", 0.0),
+            ("BeatToBPM", 120.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 2.0}, {"func": "DebugLog", "args": [0]},
+                {"func": name, "args": [1]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.context.bpm_map = BPM_MAP.to_vec();
+
+            assert_eq!(vm.execute(2).unwrap(), expected, "{name}");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [DebugEvent::Log { value, .. }] if *value == 2.0
+                ),
+                "{name} must evaluate its beat argument once"
+            );
+        }
+    }
+
+    #[test]
+    fn beat_conversion_functions_reject_missing_or_extra_arguments() {
+        for name in [
+            "BeatToTime",
+            "BeatToStartingTime",
+            "BeatToStartingBeat",
+            "BeatToBPM",
+        ] {
+            for args in [&[][..], &[0, 1][..]] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0}, {"value": 2.0},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let error = WatchVm::new(&nodes).execute(2).unwrap_err();
+                assert!(
+                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                    "{name} must reject {} arguments",
+                    args.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn beat_conversion_functions_report_a_missing_bpm_map() {
+        for name in [
+            "BeatToTime",
+            "BeatToStartingTime",
+            "BeatToStartingBeat",
+            "BeatToBPM",
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"func": name, "args": [0]}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(1).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("BPM map"),
+                "{name} must explain that the BPM map is required"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_time_scale_conversion_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    const TIMESCALE_MAP: [(f64, f64); 3] = [(-4.0, 2.0), (2.0, 0.5), (6.0, 3.0)];
+    // Exact integral of the piecewise-constant TIMESCALE_MAP, anchored at 0.
+    const SCALED_TIME_MAP: [(f64, f64); 4] = [(-4.0, -8.0), (0.0, 0.0), (2.0, 4.0), (6.0, 6.0)];
+    const FUNCTIONS: [&str; 4] = [
+        "TimeToScaledTime",
+        "TimeToStartingScaledTime",
+        "TimeToStartingTime",
+        "TimeToTimeScale",
+    ];
+
+    fn execute(name: &str, time: f64) -> anyhow::Result<f64> {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": time}, {"func": name, "args": [0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.timescale_map = TIMESCALE_MAP.to_vec();
+        vm.context.time_map = SCALED_TIME_MAP.to_vec();
+        vm.execute(1)
+    }
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    #[test]
+    fn time_scale_queries_select_active_changes_at_boundaries() {
+        for (time, expected) in [
+            (-5.0, 1.0),
+            (-4.0, 2.0),
+            (0.0, 2.0),
+            (1.999, 2.0),
+            (2.0, 0.5),
+            (5.999, 0.5),
+            (6.0, 3.0),
+            (7.0, 3.0),
+        ] {
+            assert_eq!(
+                execute("TimeToTimeScale", time).unwrap(),
+                expected,
+                "TimeToTimeScale({time})"
+            );
+        }
+
+        for (time, expected) in [
+            (-5.0, 0.0),
+            (-4.0, -4.0),
+            (0.0, -4.0),
+            (1.999, -4.0),
+            (2.0, 2.0),
+            (5.999, 2.0),
+            (6.0, 6.0),
+            (7.0, 6.0),
+        ] {
+            assert_eq!(
+                execute("TimeToStartingTime", time).unwrap(),
+                expected,
+                "TimeToStartingTime({time})"
+            );
+        }
+    }
+
+    #[test]
+    fn scaled_time_integrates_each_active_timescale_across_positive_and_negative_ranges() {
+        for (time, expected) in [
+            (-5.0, -9.0),
+            (-4.0, -8.0),
+            (-1.0, -2.0),
+            (0.0, 0.0),
+            (1.0, 2.0),
+            (2.0, 4.0),
+            (4.0, 5.0),
+            (6.0, 6.0),
+            (7.0, 9.0),
+        ] {
+            assert_close(
+                execute("TimeToScaledTime", time).unwrap(),
+                expected,
+                &format!("TimeToScaledTime({time})"),
+            );
+        }
+
+        for (time, expected) in [
+            (-5.0, 0.0),
+            (-4.0, -8.0),
+            (0.0, -8.0),
+            (1.999, -8.0),
+            (2.0, 4.0),
+            (5.999, 4.0),
+            (6.0, 6.0),
+            (7.0, 6.0),
+        ] {
+            assert_close(
+                execute("TimeToStartingScaledTime", time).unwrap(),
+                expected,
+                &format!("TimeToStartingScaledTime({time})"),
+            );
+        }
+    }
+
+    #[test]
+    fn time_scale_conversion_functions_evaluate_their_argument_once() {
+        for (name, expected) in [
+            ("TimeToScaledTime", 0.0),
+            ("TimeToStartingScaledTime", -8.0),
+            ("TimeToStartingTime", -4.0),
+            ("TimeToTimeScale", 2.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 2.0}, {"func": "DebugLog", "args": [0]},
+                {"func": name, "args": [1]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.context.timescale_map = TIMESCALE_MAP.to_vec();
+            vm.context.time_map = SCALED_TIME_MAP.to_vec();
+
+            assert_eq!(vm.execute(2).unwrap(), expected, "{name}");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [DebugEvent::Log { value, .. }] if *value == 2.0
+                ),
+                "{name} must evaluate its time argument once"
+            );
+        }
+    }
+
+    #[test]
+    fn time_scale_conversion_functions_reject_missing_or_extra_arguments_before_effects() {
+        for name in FUNCTIONS {
+            for args in [&[][..], &[1, 1][..]] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 2.0}, {"func": "DebugLog", "args": [0]},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                vm.context.timescale_map = TIMESCALE_MAP.to_vec();
+                vm.context.time_map = SCALED_TIME_MAP.to_vec();
+
+                let error = vm.execute(2).unwrap_err();
+                assert!(
+                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                    "{name} must reject {} arguments",
+                    args.len()
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} must reject invalid arity before evaluating argument nodes"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_arccos_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    #[test]
+    fn arccos_matches_principal_value_reference_vectors() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -1.0}, {"func": "Arccos", "args": [0]},
+            {"value": 0.0}, {"func": "Arccos", "args": [2]},
+            {"value": 1.0}, {"func": "Arccos", "args": [4]},
+            {"value": std::f64::consts::FRAC_1_SQRT_2}, {"func": "Arccos", "args": [6]},
+            {"value": -0.0}, {"func": "Arccos", "args": [8]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        for (node, expected, context) in [
+            (1, std::f64::consts::PI, "acos(-1)"),
+            (3, std::f64::consts::FRAC_PI_2, "acos(0)"),
+            (5, 0.0, "acos(1)"),
+            (
+                7,
+                f64::from(f64::from(std::f64::consts::FRAC_1_SQRT_2 as f32).acos() as f32),
+                "acos(sqrt(1/2))",
+            ),
+            (9, std::f64::consts::FRAC_PI_2, "acos(-0)"),
+        ] {
+            assert_close(vm.execute(node).unwrap(), expected, context);
+        }
+    }
+
+    #[test]
+    fn arccos_evaluates_its_operand_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 0.5}, {"func": "DebugLog", "args": [0]},
+            {"value": 0.5}, {"func": "Execute", "args": [1, 2]},
+            {"func": "Arccos", "args": [3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_close(
+            vm.execute(4).unwrap(),
+            std::f64::consts::FRAC_PI_3,
+            "acos(0.5)",
+        );
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == 0.5
+        ));
+    }
+
+    #[test]
+    fn arccos_records_current_out_of_domain_and_non_finite_behavior() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Arccos", "args": [2]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
+            {"func": "Arccos", "args": [6]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [8, 9]},
+            {"func": "Arccos", "args": [10]},
+            {"value": 10000.0}, {"value": 3.0}, {"func": "Get", "args": [12, 13]},
+            {"func": "Arccos", "args": [14]},
+            {"value": 10000.0}, {"value": 4.0}, {"func": "Get", "args": [16, 17]},
+            {"func": "Arccos", "args": [18]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 1.000_001);
+        vm.memory.set(10000, 1, -1.000_001);
+        vm.memory.set(10000, 2, f64::INFINITY);
+        vm.memory.set(10000, 3, f64::NEG_INFINITY);
+        vm.memory.set(10000, 4, f64::NAN);
+
+        for node in [3, 7, 11, 15, 19] {
+            assert!(vm.execute(node).unwrap().is_nan(), "Arccos node {node}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_arcsin_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    #[test]
+    fn arcsin_matches_principal_value_reference_vectors() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -1.0}, {"func": "Arcsin", "args": [0]},
+            {"value": -std::f64::consts::FRAC_1_SQRT_2}, {"func": "Arcsin", "args": [2]},
+            {"value": -0.0}, {"func": "Arcsin", "args": [4]},
+            {"value": 0.0}, {"func": "Arcsin", "args": [6]},
+            {"value": 0.5}, {"func": "Arcsin", "args": [8]},
+            {"value": 1.0}, {"func": "Arcsin", "args": [10]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        for (node, expected, context) in [
+            (1, -std::f64::consts::FRAC_PI_2, "asin(-1)"),
+            (
+                3,
+                f64::from(f64::from(-(std::f64::consts::FRAC_1_SQRT_2 as f32)).asin() as f32),
+                "asin(-sqrt(1/2))",
+            ),
+            (7, 0.0, "asin(0)"),
+            (9, std::f64::consts::FRAC_PI_6, "asin(0.5)"),
+            (11, std::f64::consts::FRAC_PI_2, "asin(1)"),
+        ] {
+            assert_close(vm.execute(node).unwrap(), expected, context);
+        }
+        assert_eq!(
+            vm.execute(5).unwrap().to_bits(),
+            (-0.0_f64).to_bits(),
+            "asin(-0) preserves the current signed-zero result"
+        );
+    }
+
+    #[test]
+    fn arcsin_evaluates_its_operand_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 0.5}, {"func": "DebugLog", "args": [0]},
+            {"value": 0.5}, {"func": "Execute", "args": [1, 2]},
+            {"func": "Arcsin", "args": [3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_close(
+            vm.execute(4).unwrap(),
+            std::f64::consts::FRAC_PI_6,
+            "asin(0.5)",
+        );
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == 0.5
+        ));
+    }
+
+    #[test]
+    fn arcsin_records_current_out_of_domain_and_non_finite_behavior() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Arcsin", "args": [2]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
+            {"func": "Arcsin", "args": [6]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [8, 9]},
+            {"func": "Arcsin", "args": [10]},
+            {"value": 10000.0}, {"value": 3.0}, {"func": "Get", "args": [12, 13]},
+            {"func": "Arcsin", "args": [14]},
+            {"value": 10000.0}, {"value": 4.0}, {"func": "Get", "args": [16, 17]},
+            {"func": "Arcsin", "args": [18]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 1.000_001);
+        vm.memory.set(10000, 1, -1.000_001);
+        vm.memory.set(10000, 2, f64::INFINITY);
+        vm.memory.set(10000, 3, f64::NEG_INFINITY);
+        vm.memory.set(10000, 4, f64::NAN);
+
+        for node in [3, 7, 11, 15, 19] {
+            assert!(vm.execute(node).unwrap().is_nan(), "Arcsin node {node}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_hyperbolic_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn assert_close(actual: f64, expected: f64, context: &str) {
+        let expected = f64::from(expected as f32);
+        assert!(
+            actual.to_bits() == expected.to_bits(),
+            "{context}: got {actual}, expected binary32 result {expected}"
+        );
+    }
+
+    fn execute(name: &str, input: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": input}, {"func": name, "args": [0]}
+        ]))
+        .unwrap();
+        WatchVm::new(&nodes).execute(1).unwrap()
+    }
+
+    fn execute_memory(name: &str, input: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": name, "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, input);
+        vm.execute(3).unwrap()
+    }
+
+    #[test]
+    fn hyperbolic_functions_match_current_finite_reference_vectors() {
+        for (name, input, expected) in [
+            ("Cosh", 0.0, 1.0),
+            ("Cosh", 1.0, 1.5430806348152437),
+            ("Cosh", -1.0, 1.5430806348152437),
+            ("Sinh", 0.0, 0.0),
+            ("Sinh", 1.0, 1.1752011936438014),
+            ("Sinh", -1.0, -1.1752011936438014),
+            ("Tanh", 0.0, 0.0),
+            ("Tanh", 1.0, 0.7615941559557649),
+            ("Tanh", -1.0, -0.7615941559557649),
+        ] {
+            assert_close(execute(name, input), expected, &format!("{name}({input})"));
+        }
+    }
+
+    #[test]
+    fn hyperbolic_functions_evaluate_their_operand_once() {
+        for (name, input, expected) in [
+            ("Cosh", 1.0, 1.5430806348152437),
+            ("Sinh", 1.0, 1.1752011936438014),
+            ("Tanh", 1.0, 0.7615941559557649),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": input}, {"func": "DebugLog", "args": [0]},
+                {"value": input}, {"func": "Execute", "args": [1, 2]},
+                {"func": name, "args": [3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_close(vm.execute(4).unwrap(), expected, name);
+            assert!(matches!(
+                vm.debug_events.as_slice(),
+                [DebugEvent::Log { value, .. }] if *value == input
+            ));
+        }
+    }
+
+    #[test]
+    fn hyperbolic_functions_record_current_zero_and_non_finite_observations() {
+        assert_eq!(execute("Cosh", -0.0), 1.0);
+        assert_eq!(execute("Sinh", -0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(execute("Tanh", -0.0).to_bits(), (-0.0_f64).to_bits());
+
+        assert_eq!(execute_memory("Cosh", f64::INFINITY), f64::INFINITY);
+        assert_eq!(execute_memory("Cosh", f64::NEG_INFINITY), f64::INFINITY);
+        assert_eq!(execute_memory("Sinh", f64::INFINITY), f64::INFINITY);
+        assert_eq!(execute_memory("Sinh", f64::NEG_INFINITY), f64::NEG_INFINITY);
+        assert_eq!(execute_memory("Tanh", f64::INFINITY), 1.0);
+        assert_eq!(execute_memory("Tanh", f64::NEG_INFINITY), -1.0);
+
+        for name in ["Cosh", "Sinh", "Tanh"] {
+            assert!(execute_memory(name, f64::NAN).is_nan(), "{name}(NaN)");
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_abs_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn abs_returns_the_absolute_value_for_finite_inputs() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -3.5},
+            {"func": "Abs", "args": [0]},
+            {"value": 4.25},
+            {"func": "Abs", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(1).unwrap(), 3.5);
+        assert_eq!(vm.execute(3).unwrap(), 4.25);
+    }
+
+    #[test]
+    fn abs_preserves_observed_ieee_classes_for_edge_inputs() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000}, {"value": 0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Abs", "args": [2]},
+            {"value": 1}, {"func": "Get", "args": [0, 4]},
+            {"func": "Abs", "args": [5]},
+            {"value": 2}, {"func": "Get", "args": [0, 7]},
+            {"func": "Abs", "args": [8]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, -0.0);
+        vm.memory.set(10000, 1, f64::NEG_INFINITY);
+        vm.memory.set(10000, 2, f64::NAN);
+
+        assert_eq!(vm.execute(3).unwrap().to_bits(), 0.0_f64.to_bits());
+        assert_eq!(vm.execute(6).unwrap(), f64::INFINITY);
+        assert!(vm.execute(9).unwrap().is_nan());
+    }
+
+    #[test]
+    fn abs_evaluates_its_argument_side_effect_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Abs", "args": [1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap(), 0.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -7.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_sign_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn sign_returns_expected_sign_for_finite_nonzero_values() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -3.5}, {"func": "Sign", "args": [0]},
+            {"value": 4.25}, {"func": "Sign", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(1).unwrap(), -1.0);
+        assert_eq!(vm.execute(3).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn sign_records_current_zero_and_non_finite_behavior() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000}, {"value": 0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Sign", "args": [2]},
+            {"value": 1}, {"func": "Get", "args": [0, 4]},
+            {"func": "Sign", "args": [5]},
+            {"value": 2}, {"func": "Get", "args": [0, 7]},
+            {"func": "Sign", "args": [8]},
+            {"value": 3}, {"func": "Get", "args": [0, 10]},
+            {"func": "Sign", "args": [11]},
+            {"value": 4}, {"func": "Get", "args": [0, 13]},
+            {"func": "Sign", "args": [14]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, -0.0);
+        vm.memory.set(10000, 1, f64::INFINITY);
+        vm.memory.set(10000, 2, f64::NEG_INFINITY);
+        vm.memory.set(10000, 3, f64::NAN);
+        vm.memory.set(10000, 4, 0.0);
+
+        assert_eq!(vm.execute(3).unwrap(), -1.0);
+        assert_eq!(vm.execute(6).unwrap(), 1.0);
+        assert_eq!(vm.execute(9).unwrap(), -1.0);
+        assert!(vm.execute(12).unwrap().is_nan());
+        assert_eq!(vm.execute(15).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn sign_evaluates_its_argument_side_effect_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Sign", "args": [1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap(), 1.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -7.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_negate_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute_with_memory(value: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": 0.0},
+            {"func": "Get", "args": [0, 1]},
+            {"func": "Negate", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, value);
+        vm.execute(3).unwrap()
+    }
+
+    #[test]
+    fn negate_returns_the_negated_value_for_finite_inputs() {
+        assert_eq!(execute_with_memory(-3.5), 3.5);
+        assert_eq!(execute_with_memory(4.25), -4.25);
+        let smallest_single = f64::from(f32::from_bits(1));
+        assert_eq!(execute_with_memory(smallest_single), -smallest_single);
+    }
+
+    #[test]
+    fn negate_flips_zero_and_infinity_signs() {
+        assert_eq!(execute_with_memory(0.0).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(execute_with_memory(-0.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(execute_with_memory(f64::INFINITY), f64::NEG_INFINITY);
+        assert_eq!(execute_with_memory(f64::NEG_INFINITY), f64::INFINITY);
+        assert!(execute_with_memory(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn negate_evaluates_its_operand_side_effect_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Negate", "args": [1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap().to_bits(), (-0.0f64).to_bits());
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -7.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_log_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute(value: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": 0.0},
+            {"func": "Get", "args": [0, 1]},
+            {"func": "Log", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, value);
+        vm.execute(3).unwrap()
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert_eq!(
+            actual.to_bits(),
+            expected.to_bits(),
+            "expected {expected:?}"
+        );
+    }
+
+    #[test]
+    fn log_returns_the_natural_log_for_positive_finite_inputs() {
+        assert_eq!(execute(1.0), 0.0);
+        for input in [std::f64::consts::E, 0.5, f64::from(f32::from_bits(1))] {
+            assert_close(execute(input), f64::from((input as f32).ln()));
+        }
+    }
+
+    #[test]
+    fn log_records_current_zero_negative_and_non_finite_behavior() {
+        assert_eq!(execute(0.0), f64::NEG_INFINITY);
+        assert_eq!(execute(-0.0), f64::NEG_INFINITY);
+        assert!(execute(-1.0).is_nan());
+        assert_eq!(execute(f64::INFINITY), f64::INFINITY);
+        assert!(execute(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn log_evaluates_its_operand_side_effect_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Log", "args": [1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap(), f64::NEG_INFINITY);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -7.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_not_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute_with_memory(value: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"func": "Not", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, value);
+        vm.execute(3).unwrap()
+    }
+
+    #[test]
+    fn not_returns_one_only_for_positive_or_negative_zero() {
+        assert_eq!(execute_with_memory(0.0), 1.0);
+        assert_eq!(execute_with_memory(-0.0), 1.0);
+        assert_eq!(execute_with_memory(1.0), 0.0);
+        assert_eq!(execute_with_memory(-1.0), 0.0);
+
+        // The official rule says only that zero returns 1 and all other values
+        // return 0; these exceptional inputs confirm that implementation path.
+        assert_eq!(execute_with_memory(f64::INFINITY), 0.0);
+        assert_eq!(execute_with_memory(f64::NEG_INFINITY), 0.0);
+        assert_eq!(execute_with_memory(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn not_evaluates_its_operand_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Not", "args": [1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap(), 1.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == -7.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_unary_arity_tests {
     use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    const FIXED_UNARY_FUNCTIONS: [&str; 28] = [
+        "Abs",
+        "Arctan",
+        "Ceil",
+        "Cos",
+        "Floor",
+        "Log",
+        "Negate",
+        "Not",
+        "Round",
+        "Sin",
+        "Trunc",
+        "Frac",
+        "Sign",
+        "Radian",
+        "Degree",
+        "Arcsin",
+        "Arccos",
+        "Tan",
+        "Cosh",
+        "Sinh",
+        "Tanh",
+        "BeatToBPM",
+        "BeatToStartingBeat",
+        "BeatToStartingTime",
+        "BeatToTime",
+        "HasEffectClip",
+        "HasParticleEffect",
+        "HasSkinSprite",
+    ];
+
+    #[test]
+    fn fixed_unary_functions_reject_missing_and_extra_arguments() {
+        for name in FIXED_UNARY_FUNCTIONS {
+            for args in [&[][..], &[0, 1][..]] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 1.0},
+                    {"value": 2.0},
+                    {"func": name, "args": args}
+                ]))
+                .unwrap();
+                let error = WatchVm::new(&nodes).execute(2).unwrap_err();
+                assert!(
+                    format!("{error:#}").contains(&format!("{name} requires exactly one argument")),
+                    "{name} must reject {} arguments",
+                    args.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn other_unary_dispatches_keep_their_own_arities() {
+        for (name, args, expected_error) in [
+            ("If", &[][..], "If requires exactly three arguments"),
+            ("If", &[0, 1][..], "If requires exactly three arguments"),
+            (
+                "If",
+                &[0, 1, 2, 3][..],
+                "If requires exactly three arguments",
+            ),
+            ("Block", &[][..], "Block requires exactly one argument"),
+            ("Block", &[0, 1][..], "Block requires exactly one argument"),
+            (
+                "EaseInSine",
+                &[][..],
+                "EaseInSine requires exactly one argument",
+            ),
+            (
+                "EaseInSine",
+                &[0, 1][..],
+                "EaseInSine requires exactly one argument",
+            ),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0},
+                {"value": 2.0},
+                {"value": 3.0},
+                {"value": 4.0},
+                {"func": name, "args": args}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(4).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(expected_error),
+                "{name} with {} arguments should fail with `{expected_error}`",
+                args.len()
+            );
+        }
+    }
+
+    #[test]
+    fn if_preserves_three_argument_short_circuit_behavior() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"value": 17.0},
+            {"value": -7.0},
+            {"func": "DebugLog", "args": [2]},
+            {"func": "If", "args": [0, 1, 3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(4).unwrap(), 17.0);
+        assert!(
+            vm.debug_events.is_empty(),
+            "If must not evaluate the unselected branch"
+        );
+    }
+
+    #[test]
+    fn block_preserves_its_single_argument_behavior() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 9.0},
+            {"func": "Block", "args": [0]}
+        ]))
+        .unwrap();
+
+        assert_eq!(WatchVm::new(&nodes).execute(1).unwrap(), 9.0);
+    }
+}
+
+#[cfg(test)]
+mod watch_resource_availability_tests {
+    use super::{
+        watch_operation_implementation, DebugEvent, WatchOperationImplementation, WatchVm,
+    };
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn availability_functions_check_the_selected_resource_and_evaluate_id_once() {
+        for (function, add_id) in [
+            ("HasEffectClip", 41),
+            ("HasParticleEffect", 42),
+            ("HasSkinSprite", 43),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": add_id as f64},
+                {"func": "DebugLog", "args": [0]},
+                {"value": add_id as f64},
+                {"func": "Execute", "args": [1, 2]},
+                {"func": function, "args": [3]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            match function {
+                "HasEffectClip" => {
+                    vm.context.effect_clips.insert(add_id);
+                }
+                "HasParticleEffect" => {
+                    vm.context.particle_effects.insert(add_id);
+                }
+                "HasSkinSprite" => {
+                    vm.context.skin_sprites.insert(add_id);
+                }
+                _ => unreachable!(),
+            }
+
+            assert_eq!(vm.execute(4).unwrap(), 1.0, "{function} loaded resource");
+            assert_eq!(
+                vm.skin_checks.len(),
+                usize::from(function == "HasSkinSprite")
+            );
+            assert_eq!(
+                vm.debug_events,
+                [DebugEvent::Log {
+                    value: add_id as f64,
+                    value_text: DebugEvent::display_value(add_id as f64),
+                    entity_id: None,
+                    archetype: None,
+                    callback: None,
+                    callback_node: None,
+                    node: 1,
+                }],
+                "{function} evaluates its id expression once"
+            );
+
+            let absent_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": (add_id + 100) as f64},
+                {"func": function, "args": [0]}
+            ]))
+            .unwrap();
+            let mut absent_vm = WatchVm::new(&absent_nodes);
+            match function {
+                "HasEffectClip" => {
+                    absent_vm.context.effect_clips.insert(add_id);
+                }
+                "HasParticleEffect" => {
+                    absent_vm.context.particle_effects.insert(add_id);
+                }
+                "HasSkinSprite" => {
+                    absent_vm.context.skin_sprites.insert(add_id);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                absent_vm.execute(1).unwrap(),
+                0.0,
+                "{function} absent resource"
+            );
+            assert_eq!(
+                watch_operation_implementation(function),
+                WatchOperationImplementation::Supported
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_draw_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn draw_maps_documented_corner_order_alpha_return_and_optional_depths() {
+        let base = [
+            17.0, // sprite id
+            1.0, 2.0, // bottom-left
+            3.0, 4.0, // top-left
+            5.0, 6.0, // top-right
+            7.0, 8.0,  // bottom-right
+            9.0,  // z1
+            0.25, // alpha
+        ];
+
+        for (values, expected_z) in [
+            (base.to_vec(), [9.0; 4]),
+            (
+                [base.as_slice(), &[10.0, 11.0, 12.0]].concat(),
+                [9.0, 10.0, 11.0, 12.0],
+            ),
+        ] {
+            let mut raw_nodes = values
+                .iter()
+                .map(|value| json!({"value": value}))
+                .collect::<Vec<_>>();
+            raw_nodes.push(json!({
+                "func": "Draw",
+                "args": (0..values.len()).collect::<Vec<_>>()
+            }));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(values.len()).unwrap(), 0.0);
+            assert_eq!(vm.display_list.sprites.len(), 1);
+            let draw = &vm.display_list.sprites[0];
+            assert_eq!(draw.sprite_id, 17);
+            assert_eq!(
+                draw.corners,
+                [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]]
+            );
+            assert_eq!(draw.z, expected_z);
+            assert_eq!(draw.alpha, 0.25);
+            assert_eq!(draw.source_uv, [0.0, 0.0, 1.0, 1.0]);
+        }
+    }
+
+    #[test]
+    fn draw_evaluates_valid_arguments_once_from_left_to_right() {
+        let argument_values = (1..=11).map(f64::from).collect::<Vec<_>>();
+        let mut raw_nodes = Vec::new();
+        let mut args = Vec::new();
+        for value in &argument_values {
+            let value_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": value}));
+            let log_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+            args.push(log_node);
+        }
+        let draw_node = raw_nodes.len();
+        raw_nodes.push(json!({"func": "Draw", "args": args}));
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(draw_node).unwrap(), 0.0);
+        let logged = vm
+            .debug_events
+            .iter()
+            .map(|event| match event {
+                DebugEvent::Log { value, .. } => *value,
+                DebugEvent::Pause { .. } => panic!("Draw emitted an unexpected pause"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(logged, argument_values);
+        assert_eq!(vm.display_list.sprites.len(), 1);
+    }
+
+    fn assert_invalid_arity_has_no_operand_effects(function: &str, argument_count: usize) {
+        let mut raw_nodes = Vec::new();
+        let mut args = Vec::new();
+        for ordinal in 0..argument_count {
+            let value_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": ordinal as f64 + 1.0}));
+            let log_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+            args.push(log_node);
+        }
+        let draw_node = raw_nodes.len();
+        raw_nodes.push(json!({"func": function, "args": args}));
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert!(
+            vm.execute(draw_node).is_err(),
+            "{function} accepted {argument_count} arguments"
+        );
+        assert!(
+            vm.debug_events.is_empty(),
+            "{function} evaluated operands before rejecting {argument_count} arguments"
+        );
+        assert!(vm.display_list.sprites.is_empty());
+    }
+
+    #[test]
+    fn malformed_draw_arities_are_rejected_before_operand_evaluation() {
+        let operations = [
+            ("Draw", 11, 14),
+            ("DrawCurvedB", 14, 17),
+            ("DrawCurvedBT", 16, 19),
+            ("DrawCurvedL", 14, 17),
+            ("DrawCurvedLR", 16, 19),
+            ("DrawCurvedR", 14, 17),
+            ("DrawCurvedT", 14, 17),
+        ];
+        for (function, minimum, maximum) in operations {
+            for invalid_count in [minimum - 1, minimum + 1, maximum + 1] {
+                assert_invalid_arity_has_no_operand_effects(function, invalid_count);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_switch_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    fn append_value(nodes: &mut Vec<Value>, value: f64) -> usize {
+        let index = nodes.len();
+        nodes.push(json!({"value": value}));
+        index
+    }
+
+    fn append_logged_value(nodes: &mut Vec<Value>, value: f64) -> usize {
+        let value_node = append_value(nodes, value);
+        let log_node = nodes.len();
+        nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+        let execute_node = nodes.len();
+        nodes.push(json!({"func": "Execute", "args": [log_node, value_node]}));
+        execute_node
+    }
+
+    fn event_values(vm: &WatchVm<'_>) -> Vec<f64> {
+        vm.debug_events
+            .iter()
+            .map(|event| match event {
+                DebugEvent::Log { value, .. } => *value,
+                other => panic!("unexpected debug event: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn explicit_switches_test_in_order_and_evaluate_only_the_selected_consequent() {
+        for (function, has_default) in [("Switch", false), ("SwitchWithDefault", true)] {
+            let mut nodes = vec![json!({"value": 42.0})];
+            let test_0 = append_logged_value(&mut nodes, 10.0);
+            let consequent_0 = append_logged_value(&mut nodes, 100.0);
+            let test_1 = append_logged_value(&mut nodes, 42.0);
+            let consequent_1 = append_logged_value(&mut nodes, 101.0);
+            let test_2 = append_logged_value(&mut nodes, 30.0);
+            let consequent_2 = append_logged_value(&mut nodes, 102.0);
+            let default = append_logged_value(&mut nodes, 103.0);
+
+            let mut args = vec![
+                0,
+                test_0,
+                consequent_0,
+                test_1,
+                consequent_1,
+                test_2,
+                consequent_2,
+            ];
+            if has_default {
+                args.push(default);
+            }
+            let root = nodes.len();
+            nodes.push(json!({"func": function, "args": args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(root).unwrap(), 101.0, "{function}");
+            assert_eq!(event_values(&vm), [10.0, 42.0, 101.0], "{function}");
+        }
+    }
+
+    #[test]
+    fn integer_switches_select_one_branch_or_the_documented_fallback() {
+        for function in ["SwitchInteger", "SwitchIntegerWithDefault"] {
+            let mut nodes = vec![];
+            let discriminant = append_logged_value(&mut nodes, 1.0);
+            let branch_0 = nodes.len();
+            nodes.push(json!({"func": "UnselectedSwitchBranchMustRemainLazy"}));
+            let branch_1 = append_logged_value(&mut nodes, 20.0);
+            let branch_2 = nodes.len();
+            nodes.push(json!({"func": "AnotherUnselectedSwitchBranchMustRemainLazy"}));
+            let mut args = vec![discriminant, branch_0, branch_1, branch_2];
+            if function == "SwitchIntegerWithDefault" {
+                args.push(append_logged_value(&mut nodes, 99.0));
+            }
+            let root = nodes.len();
+            nodes.push(json!({"func": function, "args": args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(root).unwrap(), 20.0, "{function}");
+            assert_eq!(event_values(&vm), [1.0, 20.0], "{function}");
+
+            let mut nodes = vec![];
+            let discriminant = append_logged_value(&mut nodes, 4.5);
+            let branch_0 = nodes.len();
+            nodes.push(json!({"func": "UnmatchedSwitchBranchMustRemainLazy"}));
+            let branch_1 = nodes.len();
+            nodes.push(json!({"func": "AnotherUnmatchedSwitchBranchMustRemainLazy"}));
+            let branch_2 = nodes.len();
+            nodes.push(json!({"func": "ThirdUnmatchedSwitchBranchMustRemainLazy"}));
+            let mut args = vec![discriminant, branch_0, branch_1, branch_2];
+            if function == "SwitchIntegerWithDefault" {
+                args.push(append_logged_value(&mut nodes, 99.0));
+            }
+            let root = nodes.len();
+            nodes.push(json!({"func": function, "args": args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            let expected = if function == "SwitchIntegerWithDefault" {
+                99.0
+            } else {
+                0.0
+            };
+            assert_eq!(vm.execute(root).unwrap(), expected, "{function} fallback");
+            let expected_events = if function == "SwitchIntegerWithDefault" {
+                vec![4.5, 99.0]
+            } else {
+                vec![4.5]
+            };
+            assert_eq!(event_values(&vm), expected_events, "{function} fallback");
+        }
+    }
+
+    #[test]
+    fn switch_functions_reject_missing_discriminants_and_malformed_pair_shapes() {
+        for (function, args) in [
+            ("Switch", vec![]),
+            ("Switch", vec![0, 1]),
+            ("SwitchWithDefault", vec![]),
+            ("SwitchWithDefault", vec![0]),
+            ("SwitchWithDefault", vec![0, 1, 2]),
+            ("SwitchInteger", vec![]),
+            ("SwitchIntegerWithDefault", vec![]),
+            ("SwitchIntegerWithDefault", vec![0]),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 7.0}, {"value": 9.0}, {"value": 11.0},
+                {"func": function, "args": args}
+            ]))
+            .unwrap();
+
+            assert!(
+                WatchVm::new(&nodes).execute(3).is_err(),
+                "{function} must reject argument shape {args:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_execute_function_tests {
+    use super::{
+        watch_operation_implementation, DebugEvent, WatchOperationImplementation, WatchVm,
+    };
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn event_values(vm: &WatchVm<'_>) -> Vec<f64> {
+        vm.debug_events
+            .iter()
+            .map(|event| match event {
+                DebugEvent::Log { value, .. } => *value,
+                other => panic!("unexpected debug event: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn execute_runs_each_argument_once_in_order_and_returns_the_last_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 4.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 9.0}, {"func": "DebugLog", "args": [2]},
+            {"value": 7.0}, {"func": "Execute", "args": [1, 3, 4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(5).unwrap(), 7.0);
+        assert_eq!(event_values(&vm), [4.0, 9.0]);
+    }
+
+    #[test]
+    fn execute0_runs_each_argument_once_in_order_and_returns_zero() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 4.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 9.0}, {"func": "DebugLog", "args": [2]},
+            {"value": 7.0}, {"func": "Execute0", "args": [1, 3, 4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(5).unwrap(), 0.0);
+        assert_eq!(event_values(&vm), [4.0, 9.0]);
+    }
+
+    #[test]
+    fn execute0_accepts_zero_arguments_and_is_reported_as_implemented() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"func": "Execute0", "args": []}
+        ]))
+        .unwrap();
+
+        assert_eq!(WatchVm::new(&nodes).execute(0).unwrap(), 0.0);
+        assert_eq!(
+            watch_operation_implementation("Execute0"),
+            WatchOperationImplementation::Supported
+        );
+    }
+
+    #[test]
+    fn execute0_propagates_break_before_evaluating_later_arguments() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 42.0}, {"func": "Break", "args": [0, 1]},
+            {"value": 9.0}, {"func": "DebugLog", "args": [3]},
+            {"func": "Execute0", "args": [2, 4]}, {"func": "Block", "args": [5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(6).unwrap(), 42.0);
+        assert!(vm.debug_events.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod watch_single_precision_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn numeric_watch_constants_are_represented_as_binary32_values() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 16_777_217.0},
+            {"func": "DebugLog", "args": [0]},
+            {"func": "Execute", "args": [1, 0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(2).unwrap(), 16_777_216.0);
+        assert!(matches!(
+            &vm.debug_events[..],
+            [DebugEvent::Log { value, .. }] if *value == 16_777_216.0
+        ));
+    }
+
+    #[test]
+    fn each_watch_addition_rounds_its_result_to_binary32() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 16_777_216.0},
+            {"value": 1.0},
+            {"value": -16_777_216.0},
+            {"func": "Add", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(3).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn watch_memory_stores_binary32_values() {
+        let mut memory = super::Memory::new();
+        memory.set(10000, 0, 1.000_000_059_604_644_8);
+
+        assert_eq!(memory.get(10000, 0), f64::from(1.0f32));
+    }
+}
+
+#[cfg(test)]
+mod watch_rounding_function_tests {
+    use super::{DebugEvent, WatchVm};
     use crate::watch::EngineNode;
     use serde_json::json;
 
@@ -5655,6 +9083,128 @@ mod watch_rounding_function_tests {
             .unwrap();
             let mut vm = WatchVm::new(&nodes);
             assert_eq!(vm.execute(1).unwrap(), expected, "{name}({input})");
+        }
+    }
+
+    #[test]
+    fn round_evaluates_its_single_argument_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.4}, {"func": "DebugLog", "args": [0]},
+            {"func": "Execute", "args": [1, 0]}, {"func": "Round", "args": [2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(3).unwrap(), 2.0);
+        let logged_values = vm
+            .debug_events
+            .iter()
+            .map(|event| match event {
+                DebugEvent::Log { value, .. } => *value,
+                other => panic!("unexpected debug event: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(logged_values, [f64::from(2.4f32)]);
+    }
+}
+
+#[cfg(test)]
+mod watch_clamp_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute(x: f64, minimum: f64, maximum: f64) -> f64 {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [3, 4]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [6, 7]},
+            {"func": "Clamp", "args": [2, 5, 8]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, x);
+        vm.memory.set(10000, 1, minimum);
+        vm.memory.set(10000, 2, maximum);
+        vm.execute(9).unwrap()
+    }
+
+    #[test]
+    fn clamp_matches_documented_value_minimum_maximum_order() {
+        for (x, expected) in [
+            (-1.0, 0.0),
+            (0.0, 0.0),
+            (5.0, 5.0),
+            (10.0, 10.0),
+            (11.0, 10.0),
+        ] {
+            assert_eq!(execute(x, 0.0, 10.0), expected, "Clamp({x}, 0, 10)");
+        }
+    }
+
+    #[test]
+    fn clamp_evaluates_each_argument_once_in_order() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.5}, {"func": "DebugLog", "args": [0]},
+            {"value": 2.5}, {"func": "Execute", "args": [1, 2]},
+            {"value": -1.0}, {"func": "DebugLog", "args": [4]},
+            {"value": -1.0}, {"func": "Execute", "args": [5, 6]},
+            {"value": 4.0}, {"func": "DebugLog", "args": [8]},
+            {"value": 4.0}, {"func": "Execute", "args": [9, 10]},
+            {"func": "Clamp", "args": [3, 7, 11]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(12).unwrap(), 2.5);
+        let values = vm
+            .debug_events
+            .iter()
+            .map(|event| match event {
+                DebugEvent::Log { value, .. } => *value,
+                other => panic!("unexpected debug event: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(values, [2.5, -1.0, 4.0]);
+    }
+
+    #[test]
+    fn clamp_rejects_argument_counts_other_than_three() {
+        for args in [&[][..], &[0, 1][..], &[0, 1, 2, 3][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0}, {"value": 3.0}, {"value": 4.0},
+                {"func": "Clamp", "args": args}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(4).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("Clamp requires exactly three arguments"),
+                "Clamp must reject {} arguments",
+                args.len()
+            );
+        }
+    }
+
+    #[test]
+    fn clamp_non_finite_values_and_invalid_bounds_are_observed_without_panicking() {
+        assert_eq!(execute(f64::NEG_INFINITY, 0.0, 10.0), 0.0);
+        assert_eq!(execute(f64::INFINITY, 0.0, 10.0), 10.0);
+        assert!(execute(f64::NAN, 0.0, 10.0).is_nan());
+
+        for (minimum, maximum) in [(10.0, 0.0), (f64::NAN, 10.0), (0.0, f64::NAN)] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 5.0}, {"value": 10000.0}, {"value": 0.0},
+                {"func": "Get", "args": [1, 2]},
+                {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
+                {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [7, 8]},
+                {"func": "Clamp", "args": [0, 3, 6]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 0, minimum);
+            vm.memory.set(10000, 1, maximum);
+            let error = vm.execute(10).unwrap_err();
+            assert!(format!("{error:#}").contains("Clamp bounds must be ordered and not NaN"));
         }
     }
 }
@@ -5715,6 +9265,1265 @@ mod watch_variadic_arithmetic_tests {
         // The documented first-to-last fold is (120 / 4) / 3 = 10.
         assert_eq!(vm.execute(3).unwrap(), 10.0);
         assert_eq!(vm.execute(4).unwrap(), 120.0);
+    }
+}
+
+#[cfg(test)]
+mod watch_power_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn memory_power_nodes() -> Vec<EngineNode> {
+        serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [0, 1]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [3, 4]},
+            {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [6, 7]},
+            {"func": "Power", "args": [2, 5, 8]},
+            {"func": "Power", "args": [2, 5]},
+            {"func": "Power", "args": [2]},
+            {"func": "Power", "args": []}
+        ]))
+        .unwrap()
+    }
+
+    #[test]
+    fn power_folds_values_from_first_to_last_and_accepts_one_value() {
+        let nodes = memory_power_nodes();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 2.0);
+        vm.memory.set(10000, 1, 3.0);
+        vm.memory.set(10000, 2, 2.0);
+
+        // The official fold rule gives (2 ^ 3) ^ 2 = 64, not 2 ^ (3 ^ 2).
+        assert_eq!(vm.execute(9).unwrap(), 64.0);
+        assert_eq!(vm.execute(10).unwrap(), 8.0);
+        assert_eq!(vm.execute(11).unwrap(), 2.0);
+
+        vm.memory.set(10000, 0, -0.0);
+        assert_eq!(vm.execute(11).unwrap().to_bits(), (-0.0_f64).to_bits());
+        assert!(format!("{:#}", vm.execute(12).unwrap_err())
+            .contains("variadic function requires an argument"));
+    }
+
+    #[test]
+    fn power_evaluates_each_operand_once_from_left_to_right() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 2.0}, {"func": "Execute", "args": [1, 2]},
+            {"value": 3.0}, {"func": "DebugLog", "args": [4]},
+            {"value": 3.0}, {"func": "Execute", "args": [5, 6]},
+            {"value": 2.0}, {"func": "DebugLog", "args": [8]},
+            {"value": 2.0}, {"func": "Execute", "args": [9, 10]},
+            {"func": "Power", "args": [3, 7, 11]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(12).unwrap(), 64.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [
+                DebugEvent::Log { value: first, .. },
+                DebugEvent::Log { value: second, .. },
+                DebugEvent::Log { value: third, .. }
+            ] if *first == 2.0 && *second == 3.0 && *third == 2.0
+        ));
+    }
+
+    #[test]
+    fn power_records_current_ieee_observations() {
+        let nodes = memory_power_nodes();
+        let mut vm = WatchVm::new(&nodes);
+
+        vm.memory.set(10000, 0, 0.0);
+        vm.memory.set(10000, 1, 0.0);
+        assert_eq!(vm.execute(10).unwrap(), 1.0);
+
+        vm.memory.set(10000, 0, -2.0);
+        vm.memory.set(10000, 1, 0.5);
+        assert!(vm.execute(10).unwrap().is_nan());
+
+        vm.memory.set(10000, 0, 2.0);
+        vm.memory.set(10000, 1, 1024.0);
+        assert_eq!(vm.execute(10).unwrap(), f64::INFINITY);
+
+        vm.memory.set(10000, 0, 0.0);
+        vm.memory.set(10000, 1, -1.0);
+        assert_eq!(vm.execute(10).unwrap(), f64::INFINITY);
+    }
+}
+
+#[cfg(test)]
+mod watch_subtract_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn subtract_folds_values_from_first_to_last_and_accepts_one_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 20.0},
+            {"value": 3.0},
+            {"value": 2.0},
+            {"func": "Subtract", "args": [0, 1, 2]},
+            {"value": 20.0},
+            {"func": "Subtract", "args": [4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        // Official Return text specifies subtracting each following value
+        // from the first to the last: (20 - 3) - 2 = 15.
+        assert_eq!(vm.execute(3).unwrap(), 15.0);
+        assert_eq!(vm.execute(5).unwrap(), 20.0);
+    }
+
+    #[test]
+    fn subtract_evaluates_each_operand_once_from_left_to_right() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 10.0}, {"func": "Execute", "args": [1, 2]},
+            {"value": 3.0}, {"func": "DebugLog", "args": [4]},
+            {"value": 3.0}, {"func": "Execute", "args": [5, 6]},
+            {"value": 2.0}, {"func": "DebugLog", "args": [8]},
+            {"value": 2.0}, {"func": "Execute", "args": [9, 10]},
+            {"func": "Subtract", "args": [3, 7, 11]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(12).unwrap(), 5.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [
+                DebugEvent::Log { value: first, .. },
+                DebugEvent::Log { value: second, .. },
+                DebugEvent::Log { value: third, .. }
+            ] if *first == 10.0 && *second == 3.0 && *third == 2.0
+        ));
+    }
+
+    #[test]
+    fn subtract_records_current_signed_zero_and_infinity_observations() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": -0.0}, {"value": 0.0}, {"func": "Subtract", "args": [0, 1]},
+            {"value": 0.0}, {"value": -0.0}, {"func": "Subtract", "args": [3, 4]},
+            {"value": 10000.0}, {"value": 0.0}, {"func": "Get", "args": [6, 7]},
+            {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [9, 10]},
+            {"func": "Subtract", "args": [8, 11]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, f64::INFINITY);
+        vm.memory.set(10000, 1, f64::INFINITY);
+
+        // The official page does not specify exceptional-value behavior.
+        assert_eq!(vm.execute(2).unwrap().to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(vm.execute(5).unwrap().to_bits(), 0.0_f64.to_bits());
+        assert!(vm.execute(12).unwrap().is_nan());
+    }
+}
+
+#[cfg(test)]
+mod watch_set_subtract_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn set_subtract_matches_documented_expansion_and_preserves_neighbor() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 7.0}, {"value": 3.0},
+            {"func": "SetSubtract", "args": [0, 1, 2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 7, 9.0);
+        vm.memory.set(10000, 6, 71.0);
+
+        // Official SetSubtract is Set(id,index,Subtract(Get(id,index),value)).
+        assert_eq!(vm.execute(3).unwrap(), 6.0);
+        assert_eq!(vm.memory.get(10000, 7), 6.0);
+        assert_eq!(vm.memory.get(10000, 6), 71.0);
+    }
+
+    #[test]
+    fn set_subtract_evaluates_block_index_and_value_once_in_order() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 10000.0}, {"func": "Execute", "args": [1, 2]},
+            {"value": 7.0}, {"func": "DebugLog", "args": [4]},
+            {"value": 7.0}, {"func": "Execute", "args": [5, 6]},
+            {"value": 3.0}, {"func": "DebugLog", "args": [8]},
+            {"value": 3.0}, {"func": "Execute", "args": [9, 10]},
+            {"func": "SetSubtract", "args": [3, 7, 11]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 7, 9.0);
+
+        assert_eq!(vm.execute(12).unwrap(), 6.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [
+                DebugEvent::Log { value: block, .. },
+                DebugEvent::Log { value: index, .. },
+                DebugEvent::Log { value: operand, .. }
+            ] if *block == 10000.0 && *index == 7.0 && *operand == 3.0
+        ));
+    }
+}
+
+#[cfg(test)]
+mod watch_set_arithmetic_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn direct_set_arithmetic_matches_documented_expansions() {
+        for (name, old, operand, expected) in [
+            ("SetAdd", 9.0, 3.0, 12.0),
+            ("SetDivide", 12.0, 3.0, 4.0),
+            ("SetMultiply", 9.0, 3.0, 27.0),
+            ("SetPower", 3.0, 2.0, 9.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 7.0}, {"value": operand},
+                {"func": name, "args": [0, 1, 2]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 7, old);
+            vm.memory.set(10000, 6, 71.0);
+
+            assert_eq!(vm.execute(3).unwrap(), expected, "{name} return");
+            assert_eq!(vm.memory.get(10000, 7), expected, "{name} target write");
+            assert_eq!(vm.memory.get(10000, 6), 71.0, "{name} preserves neighbor");
+        }
+    }
+
+    #[test]
+    fn direct_set_arithmetic_evaluates_each_argument_once_in_order() {
+        for (name, expected) in [
+            ("SetAdd", 12.0),
+            ("SetDivide", 3.0),
+            ("SetMultiply", 27.0),
+            ("SetPower", 729.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 10000.0}, {"func": "Execute", "args": [1, 2]},
+                {"value": 7.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 7.0}, {"func": "Execute", "args": [5, 6]},
+                {"value": 3.0}, {"func": "DebugLog", "args": [8]},
+                {"value": 3.0}, {"func": "Execute", "args": [9, 10]},
+                {"func": name, "args": [3, 7, 11]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 7, 9.0);
+
+            assert_eq!(vm.execute(12).unwrap(), expected, "{name} result");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: block, .. },
+                        DebugEvent::Log { value: index, .. },
+                        DebugEvent::Log { value: operand, .. }
+                    ] if *block == 10000.0 && *index == 7.0 && *operand == 3.0
+                ),
+                "{name} argument effects must occur once from left to right"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_set_read_modify_write_matches_expansion_with_mutating_operand() {
+        for (direct, arithmetic) in [
+            ("SetAdd", "Add"),
+            ("SetDivide", "Divide"),
+            ("SetMod", "Mod"),
+            ("SetMultiply", "Multiply"),
+            ("SetPower", "Power"),
+            ("SetRem", "Rem"),
+            ("SetSubtract", "Subtract"),
+        ] {
+            let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 7.0},
+                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
+                {"func": "Set", "args": [2, 3, 4]},
+                {"func": direct, "args": [0, 1, 5]}
+            ]))
+            .unwrap();
+            let mut direct_vm = WatchVm::new(&direct_nodes);
+            direct_vm.memory.set(10000, 7, 9.0);
+            let direct_result = direct_vm.execute(6).unwrap();
+
+            // Each official page defines the direct operation as an expansion
+            // whose Get reads the old value before its value expression runs.
+            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 7.0},
+                {"func": "Get", "args": [0, 1]},
+                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
+                {"func": "Set", "args": [3, 4, 5]},
+                {"func": arithmetic, "args": [2, 6]},
+                {"func": "Set", "args": [0, 1, 7]}
+            ]))
+            .unwrap();
+            let mut expansion_vm = WatchVm::new(&expansion_nodes);
+            expansion_vm.memory.set(10000, 7, 9.0);
+            let expansion_result = expansion_vm.execute(8).unwrap();
+
+            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(
+                direct_vm.memory.get(10000, 7),
+                expansion_vm.memory.get(10000, 7),
+                "{direct} final memory"
+            );
+        }
+    }
+
+    #[test]
+    fn shifted_set_read_modify_write_matches_expansion_with_mutating_operand() {
+        for (direct, arithmetic) in [
+            ("SetAddShifted", "Add"),
+            ("SetDivideShifted", "Divide"),
+            ("SetModShifted", "Mod"),
+            ("SetMultiplyShifted", "Multiply"),
+            ("SetPowerShifted", "Power"),
+            ("SetRemShifted", "Rem"),
+            ("SetSubtractShifted", "Subtract"),
+        ] {
+            let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
+                {"func": "Set", "args": [4, 5, 6]},
+                {"func": direct, "args": [0, 1, 2, 3, 7]}
+            ]))
+            .unwrap();
+            let mut direct_vm = WatchVm::new(&direct_nodes);
+            direct_vm.memory.set(10000, 7, 9.0);
+            let direct_result = direct_vm.execute(8).unwrap();
+
+            // GetShifted in the official expansion reads the original cell
+            // before the side-effecting value expression runs.
+            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"func": "GetShifted", "args": [0, 1, 2, 3]},
+                {"value": 10000.0}, {"value": 7.0}, {"value": 14.0},
+                {"func": "Set", "args": [5, 6, 7]},
+                {"func": arithmetic, "args": [4, 8]},
+                {"func": "SetShifted", "args": [0, 1, 2, 3, 9]}
+            ]))
+            .unwrap();
+            let mut expansion_vm = WatchVm::new(&expansion_nodes);
+            expansion_vm.memory.set(10000, 7, 9.0);
+            let expansion_result = expansion_vm.execute(10).unwrap();
+
+            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(
+                direct_vm.memory.get(10000, 7),
+                expansion_vm.memory.get(10000, 7),
+                "{direct} final memory"
+            );
+        }
+    }
+
+    #[test]
+    fn pointed_set_read_modify_write_matches_expansion_with_mutating_operand() {
+        for (direct, arithmetic) in [
+            ("SetAddPointed", "Add"),
+            ("SetDividePointed", "Divide"),
+            ("SetModPointed", "Mod"),
+            ("SetMultiplyPointed", "Multiply"),
+            ("SetPowerPointed", "Power"),
+            ("SetRemPointed", "Rem"),
+            ("SetSubtractPointed", "Subtract"),
+        ] {
+            let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 0.0}, {"value": 2.0},
+                {"value": 10000.0}, {"value": 6.0}, {"value": 14.0},
+                {"func": "Set", "args": [3, 4, 5]},
+                {"func": direct, "args": [0, 1, 2, 6]}
+            ]))
+            .unwrap();
+            let mut direct_vm = WatchVm::new(&direct_nodes);
+            direct_vm.memory.set(10000, 0, 10000.0);
+            direct_vm.memory.set(10000, 1, 4.0);
+            direct_vm.memory.set(10000, 6, 9.0);
+            let direct_result = direct_vm.execute(7).unwrap();
+
+            // GetPointed in the official expansion reads the original cell
+            // before the side-effecting value expression runs.
+            let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 0.0}, {"value": 2.0},
+                {"func": "GetPointed", "args": [0, 1, 2]},
+                {"value": 10000.0}, {"value": 6.0}, {"value": 14.0},
+                {"func": "Set", "args": [4, 5, 6]},
+                {"func": arithmetic, "args": [3, 7]},
+                {"func": "SetPointed", "args": [0, 1, 2, 8]}
+            ]))
+            .unwrap();
+            let mut expansion_vm = WatchVm::new(&expansion_nodes);
+            expansion_vm.memory.set(10000, 0, 10000.0);
+            expansion_vm.memory.set(10000, 1, 4.0);
+            expansion_vm.memory.set(10000, 6, 9.0);
+            let expansion_result = expansion_vm.execute(9).unwrap();
+
+            assert_eq!(direct_result, expansion_result, "{direct} return");
+            assert_eq!(
+                direct_vm.memory.get(10000, 6),
+                expansion_vm.memory.get(10000, 6),
+                "{direct} final memory"
+            );
+        }
+    }
+
+    #[test]
+    fn plain_pointed_set_evaluates_pointer_before_value_expression() {
+        let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"value": 0.0},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [3, 4, 5]},
+            {"func": "SetPointed", "args": [0, 1, 2, 6]}
+        ]))
+        .unwrap();
+        let mut direct_vm = WatchVm::new(&direct_nodes);
+        direct_vm.memory.set(10000, 0, 10000.0);
+        direct_vm.memory.set(10000, 1, 5.0);
+        direct_vm.memory.set(10000, 5, 9.0);
+        direct_vm.memory.set(10000, 7, 71.0);
+        let direct_result = direct_vm.execute(7).unwrap();
+
+        // SetPointed is specified as Set(Get(id,index), Get(id,index+1)+offset, value).
+        // The expansion resolves both pointer cells before evaluating `value`.
+        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0},
+            {"func": "Get", "args": [0, 1]},
+            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
+            {"func": "Get", "args": [0, 4]},
+            {"value": 0.0}, {"func": "Add", "args": [5, 6]},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [8, 9, 10]},
+            {"func": "Set", "args": [2, 7, 11]}
+        ]))
+        .unwrap();
+        let mut expansion_vm = WatchVm::new(&expansion_nodes);
+        expansion_vm.memory.set(10000, 0, 10000.0);
+        expansion_vm.memory.set(10000, 1, 5.0);
+        expansion_vm.memory.set(10000, 5, 9.0);
+        expansion_vm.memory.set(10000, 7, 71.0);
+        let expansion_result = expansion_vm.execute(12).unwrap();
+
+        assert_eq!(direct_result, expansion_result, "SetPointed return");
+        assert_eq!(
+            direct_vm.memory.get(10000, 1),
+            expansion_vm.memory.get(10000, 1)
+        );
+        assert_eq!(
+            direct_vm.memory.get(10000, 5),
+            expansion_vm.memory.get(10000, 5)
+        );
+        assert_eq!(
+            direct_vm.memory.get(10000, 7),
+            expansion_vm.memory.get(10000, 7)
+        );
+    }
+
+    #[test]
+    fn plain_pointed_set_resolves_pointer_before_offset_expression() {
+        let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [2, 3, 4]},
+            {"value": 99.0}, {"func": "SetPointed", "args": [0, 1, 5, 6]}
+        ]))
+        .unwrap();
+        let mut direct_vm = WatchVm::new(&direct_nodes);
+        direct_vm.memory.set(10000, 0, 10000.0);
+        direct_vm.memory.set(10000, 1, 4.0);
+        direct_vm.memory.set(10000, 11, 71.0);
+        direct_vm.memory.set(10000, 14, 72.0);
+        let direct_result = direct_vm.execute(7).unwrap();
+
+        // The SetPointed expansion computes its block and index arguments
+        // before evaluating the offset expression.
+        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0},
+            {"func": "Get", "args": [0, 1]},
+            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
+            {"func": "Get", "args": [0, 4]},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [6, 7, 8]},
+            {"func": "Add", "args": [5, 9]},
+            {"value": 99.0}, {"func": "Set", "args": [2, 10, 11]}
+        ]))
+        .unwrap();
+        let mut expansion_vm = WatchVm::new(&expansion_nodes);
+        expansion_vm.memory.set(10000, 0, 10000.0);
+        expansion_vm.memory.set(10000, 1, 4.0);
+        expansion_vm.memory.set(10000, 11, 71.0);
+        expansion_vm.memory.set(10000, 14, 72.0);
+        let expansion_result = expansion_vm.execute(12).unwrap();
+
+        assert_eq!(direct_result, expansion_result, "SetPointed return");
+        assert_eq!(
+            direct_vm.memory.get(10000, 1),
+            expansion_vm.memory.get(10000, 1)
+        );
+        assert_eq!(
+            direct_vm.memory.get(10000, 11),
+            expansion_vm.memory.get(10000, 11)
+        );
+        assert_eq!(
+            direct_vm.memory.get(10000, 14),
+            expansion_vm.memory.get(10000, 14)
+        );
+    }
+}
+
+#[cfg(test)]
+mod watch_get_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn get_evaluates_block_then_index_once_each() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2000.0}, {"func": "DebugLog", "args": [0]},
+            {"value": 2000.0}, {"func": "Add", "args": [1, 2]},
+            {"value": 5.0}, {"func": "DebugLog", "args": [4]},
+            {"value": 5.0}, {"func": "Add", "args": [5, 6]},
+            {"func": "Get", "args": [3, 7]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(2000, 5, 77.0);
+
+        assert_eq!(vm.execute(8).unwrap(), 77.0);
+        let evaluated_arguments: Vec<f64> = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect();
+        assert_eq!(evaluated_arguments, [2000.0, 5.0]);
+    }
+
+    #[test]
+    fn get_returns_documented_values_or_zero_for_selected_block_backends() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1004.0}, {"value": 2.0}, {"func": "Get", "args": [0, 1]},
+            {"value": 1004.0}, {"value": 8.0}, {"func": "Get", "args": [3, 4]},
+            {"value": 3000.0}, {"value": 1.0}, {"func": "Get", "args": [6, 7]},
+            {"value": 3000.0}, {"value": 2.0}, {"func": "Get", "args": [9, 10]},
+            {"value": 4001.0}, {"value": 1.0}, {"func": "Get", "args": [12, 13]},
+            {"value": 4001.0}, {"value": 2.0}, {"func": "Get", "args": [15, 16]},
+            {"value": 4101.0}, {"value": 2.0}, {"func": "Get", "args": [18, 19]},
+            {"value": 4101.0}, {"value": 4.0}, {"func": "Get", "args": [21, 22]},
+            {"value": 2000.0}, {"value": 0.0}, {"func": "Get", "args": [24, 25]},
+            {"value": 2000.0}, {"value": 1.0}, {"func": "Get", "args": [27, 28]},
+            {"value": 9999.0}, {"value": 0.0}, {"func": "Get", "args": [30, 31]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.runtime_background.write().unwrap()[2] = 13.5;
+        vm.context.engine_rom = Arc::new(vec![31.0, 32.0]);
+        vm.context.entity_data_array =
+            Arc::new(std::sync::RwLock::new(vec![10.0, 11.0, 20.0, 21.0]));
+        vm.context.entity_data_length = Some(2);
+        vm.context.entity_id = Some(1);
+        vm.context.has_entity_data = true;
+        vm.memory.set(2000, 0, 42.0);
+
+        for (node, expected) in [
+            (2, 13.5),  // Runtime Background, in range
+            (5, 0.0),   // Runtime Background, out of range
+            (8, 32.0),  // Engine ROM, in range
+            (11, 0.0),  // Engine ROM, out of range
+            (14, 21.0), // Entity Data row for entity 1
+            (17, 0.0),  // Entity Data, beyond the declared row length
+            (20, 20.0), // Entity Data Array, direct flattened index
+            (23, 0.0),  // Entity Data Array, out of range
+            (26, 42.0), // Renderer memory block, present
+            (29, 0.0),  // Renderer memory block, absent cell
+            (32, 0.0),  // Missing block
+        ] {
+            assert_eq!(vm.execute(node).unwrap(), expected, "Get node {node}");
+        }
+    }
+
+    #[test]
+    fn get_reads_every_currently_mapped_watch_block_backend() {
+        use serde_json::Value;
+
+        // These IDs are the Watch block families currently represented by the
+        // shared VM. Specialized host-backed blocks use their host storage;
+        // the remaining blocks use sparse callback memory.
+        let cases: &[(i64, usize, usize, f64)] = &[
+            (1000, 2, 3, 1000.25),
+            (1001, 2, 3, 1001.25),
+            (1002, 2, 3, 1002.25),
+            (1003, 2, 3, 1003.25),
+            (1004, 2, 8, 1004.25),
+            (1005, 2, 3, 1005.25),
+            (1007, 2, 3, 1007.25),
+            (2000, 2, 3, 2000.25),
+            (2001, 2, 3, 2001.25),
+            (2002, 2, 3, 2002.25),
+            (2003, 2, 3, 2003.25),
+            (2004, 2, 3, 2004.25),
+            (2005, 2, 3, 2005.25),
+            (3000, 1, 2, 3000.25),
+            (4000, 2, 5, 4000.25),
+            (4001, 1, 2, 4001.25),
+            (4002, 1, 2, 4002.25),
+            (4003, 2, 3, 4003.25),
+            (4004, 2, 3, 4004.25),
+            (4005, 2, 3, 4005.25),
+            (4006, 2, 3, 4006.25),
+            (4101, 2, 4, 4101.25),
+            (4102, 2, 4, 4102.25),
+            (4103, 2, 3, 4103.25),
+            (4104, 2, 3, 4104.25),
+            (4105, 2, 3, 4105.25),
+            (5000, 2, 3, 5000.25),
+            (5001, 2, 3, 5001.25),
+            (10000, 2, 3, 10000.25),
+        ];
+
+        let mut encoded_nodes = Vec::new();
+        let mut get_nodes = Vec::new();
+        for &(block, index, missing_index, _) in cases {
+            for requested_index in [index, missing_index] {
+                let block_node = encoded_nodes.len();
+                encoded_nodes.push(json!({"value": block}));
+                let index_node = encoded_nodes.len();
+                encoded_nodes.push(json!({"value": requested_index}));
+                let get_node = encoded_nodes.len();
+                encoded_nodes.push(json!({"func": "Get", "args": [block_node, index_node]}));
+                get_nodes.push(get_node);
+            }
+        }
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(Value::Array(encoded_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        for &(block, index, _, expected) in cases {
+            if block != 1004
+                && block != 3000
+                && !(4001..=4003).contains(&block)
+                && block != 4101
+                && block != 4102
+                && block != 4103
+            {
+                vm.memory.set(block, index, expected);
+            }
+        }
+
+        vm.context.runtime_background.write().unwrap()[2] = 1004.25;
+        vm.context.engine_rom = Arc::new(vec![0.0, 3000.25]);
+        vm.context.entity_data_array =
+            Arc::new(std::sync::RwLock::new(vec![0.0, 0.0, 4101.25, 4001.25]));
+        vm.context.entity_data_length = Some(2);
+        vm.context.entity_shared_memory_array =
+            Arc::new(std::sync::RwLock::new(vec![0.0, 0.0, 4102.25, 4002.25]));
+        vm.context.entity_shared_memory_length = Some(2);
+        vm.context.entity_info = Some([4003.0, 4003.1, 4003.25]);
+        vm.context.entity_info_array =
+            Arc::new(std::sync::RwLock::new(vec![4103.0, 4103.1, 4103.25]));
+        vm.context.entity_id = Some(1);
+        vm.context.has_entity_data = true;
+        vm.context.has_entity_shared_memory = true;
+        vm.context.entity_memory_length = Some(5);
+        for (case_index, &(block, index, missing_index, expected)) in cases.iter().enumerate() {
+            assert_eq!(
+                vm.execute(get_nodes[case_index * 2]).unwrap(),
+                expected,
+                "Get({block}, {index})"
+            );
+            assert_eq!(
+                vm.execute(get_nodes[case_index * 2 + 1]).unwrap(),
+                0.0,
+                "Get({block}, {missing_index}) for an absent/out-of-range value"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_set_block_access_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use crate::watch_block_policy::watch_block_write_allowed;
+    use crate::watch_runtime::LifecycleStage as Stage;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn set_enforces_official_block_permissions_before_any_write_for_every_stage() {
+        let blocks = [
+            1000, 1001, 1002, 1003, 1004, 1005, 1007, 2000, 2001, 2002, 2003, 2004, 2005, 3000,
+            4000, 4001, 4002, 4003, 4004, 4005, 4006, 4101, 4102, 4103, 4104, 4105, 5000, 5001,
+            10000,
+        ];
+        let stages = [
+            Stage::Preprocess,
+            Stage::SpawnTime,
+            Stage::DespawnTime,
+            Stage::UpdateSpawn,
+            Stage::Initialize,
+            Stage::UpdateSequential,
+            Stage::UpdateParallel,
+            Stage::Terminate,
+        ];
+        const VALUE: f64 = 17.25;
+        const BEFORE: f64 = -9.5;
+
+        for block in blocks {
+            for stage in stages {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": block}, {"value": 0.0}, {"value": VALUE},
+                    {"func": "Set", "args": [0, 1, 2]}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                vm.context.lifecycle_stage = Some(stage as u8);
+                vm.context.entity_id = Some(0);
+                vm.context.entity_memory_length = Some(1);
+                vm.context.entity_data_length = Some(1);
+                vm.context.entity_shared_memory_length = Some(1);
+                vm.context.has_entity_data = true;
+                vm.context.has_entity_shared_memory = true;
+                vm.context.entity_data_array_writable = true;
+                vm.context.runtime_background.write().unwrap()[0] = BEFORE;
+                vm.context.engine_rom = Arc::new(vec![BEFORE]);
+                vm.context.entity_data_array = Arc::new(std::sync::RwLock::new(vec![BEFORE]));
+                vm.context.entity_shared_memory_array =
+                    Arc::new(std::sync::RwLock::new(vec![BEFORE]));
+                vm.context.entity_info = Some([BEFORE; 3]);
+                vm.context.entity_info_array = Arc::new(std::sync::RwLock::new(vec![BEFORE]));
+                vm.memory.set(block, 0, BEFORE);
+
+                let old_value = vm.memory_get_untraced(block, 0);
+                let allowed = watch_block_write_allowed(block, Some(stage as u8))
+                    .expect("each official Watch block has a permission entry");
+                let result = vm.execute(3);
+
+                if allowed {
+                    assert_eq!(
+                        result.unwrap(),
+                        VALUE,
+                        "Set return for block {block} during {stage:?}"
+                    );
+                    assert_eq!(
+                        vm.memory_get_untraced(block, 0),
+                        VALUE,
+                        "Set storage for block {block} during {stage:?}"
+                    );
+                } else {
+                    let error = result.expect_err("a denied Watch block write must fail");
+                    assert!(
+                        format!("{error:#}").contains("writes are not permitted"),
+                        "block {block} during {stage:?} must be rejected by the access policy, got {error:#}"
+                    );
+                    assert_eq!(
+                        vm.memory_get_untraced(block, 0),
+                        old_value,
+                        "denied Set mutated block {block} during {stage:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_pointed_evaluation_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn get_pointed_resolves_pointer_before_offset_expression() {
+        let direct_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [2, 3, 4]},
+            {"func": "GetPointed", "args": [0, 1, 5]}
+        ]))
+        .unwrap();
+        let mut direct_vm = WatchVm::new(&direct_nodes);
+        direct_vm.memory.set(10000, 0, 10000.0);
+        direct_vm.memory.set(10000, 1, 4.0);
+        direct_vm.memory.set(10000, 11, 111.0);
+        direct_vm.memory.set(10000, 14, 114.0);
+        let direct_result = direct_vm.execute(6).unwrap();
+
+        // GetPointed is specified as Get(Get(id,index), Get(id,index+1)+offset).
+        // The pointer pair is read before the side-effecting offset expression.
+        let expansion_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0},
+            {"func": "Get", "args": [0, 1]},
+            {"value": 1.0}, {"func": "Add", "args": [1, 3]},
+            {"func": "Get", "args": [0, 4]},
+            {"value": 10000.0}, {"value": 1.0}, {"value": 7.0},
+            {"func": "Set", "args": [6, 7, 8]},
+            {"func": "Add", "args": [5, 9]},
+            {"func": "Get", "args": [2, 10]}
+        ]))
+        .unwrap();
+        let mut expansion_vm = WatchVm::new(&expansion_nodes);
+        expansion_vm.memory.set(10000, 0, 10000.0);
+        expansion_vm.memory.set(10000, 1, 4.0);
+        expansion_vm.memory.set(10000, 11, 111.0);
+        expansion_vm.memory.set(10000, 14, 114.0);
+        let expansion_result = expansion_vm.execute(11).unwrap();
+
+        assert_eq!(direct_result, expansion_result, "GetPointed result");
+        assert_eq!(
+            direct_vm.memory.get(10000, 1),
+            expansion_vm.memory.get(10000, 1)
+        );
+    }
+}
+
+#[cfg(test)]
+mod watch_counter_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn direct_counters_return_the_named_state_and_update_only_the_target() {
+        for (name, returned, stored) in [
+            ("IncrementPre", 40.0, 41.0),
+            ("IncrementPost", 41.0, 41.0),
+            ("DecrementPre", 40.0, 39.0),
+            ("DecrementPost", 39.0, 39.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"value": 0.0},
+                {"func": name, "args": [0, 1]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 0, 40.0);
+            vm.memory.set(10000, 1, 71.0);
+
+            assert_eq!(vm.execute(2).unwrap(), returned, "{name} return");
+            assert_eq!(vm.memory.get(10000, 0), stored, "{name} target");
+            assert_eq!(vm.memory.get(10000, 1), 71.0, "{name} neighbor");
+        }
+    }
+
+    #[test]
+    fn direct_counters_evaluate_block_and_index_once_from_left_to_right() {
+        for name in [
+            "IncrementPre",
+            "IncrementPost",
+            "DecrementPre",
+            "DecrementPost",
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10000.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 10000.0}, {"func": "Execute", "args": [1, 2]},
+                {"value": 0.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 0.0}, {"func": "Execute", "args": [5, 6]},
+                {"func": name, "args": [3, 7]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.memory.set(10000, 0, 12.0);
+
+            vm.execute(8).unwrap();
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: block, .. },
+                        DebugEvent::Log { value: index, .. }
+                    ] if *block == 10000.0 && *index == 0.0
+                ),
+                "{name} must evaluate each address operand once from left to right"
+            );
+        }
+    }
+
+    #[test]
+    fn all_counter_variants_reject_missing_or_extra_operands_before_evaluation() {
+        for (name, required) in [
+            ("IncrementPre", 2),
+            ("IncrementPost", 2),
+            ("DecrementPre", 2),
+            ("DecrementPost", 2),
+            ("IncrementPrePointed", 3),
+            ("IncrementPostPointed", 3),
+            ("DecrementPrePointed", 3),
+            ("DecrementPostPointed", 3),
+            ("IncrementPreShifted", 4),
+            ("IncrementPostShifted", 4),
+            ("DecrementPreShifted", 4),
+            ("DecrementPostShifted", 4),
+        ] {
+            for count in [required - 1, required + 1] {
+                let mut node_json = Vec::<Value>::new();
+                let mut args = Vec::new();
+                for operand in 0..count {
+                    let value = match operand {
+                        0 => 10000.0,
+                        1 => 0.0,
+                        _ => 1.0,
+                    };
+                    let constant = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let logged = node_json.len();
+                    node_json.push(json!({"func": "DebugLog", "args": [constant]}));
+                    let result = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let execute = node_json.len();
+                    node_json.push(json!({"func": "Execute", "args": [logged, result]}));
+                    args.push(execute);
+                }
+                let entry = node_json.len();
+                node_json.push(json!({"func": name, "args": args}));
+                let nodes: Vec<EngineNode> =
+                    serde_json::from_value(Value::Array(node_json)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(entry).unwrap_err();
+
+                assert!(
+                    format!("{error:#}").contains(&format!(
+                        "{name} requires exactly {required} arguments, got {count}"
+                    )),
+                    "{name} with {count} arguments should report its fixed arity"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} must reject malformed arity before evaluating operands"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_interpolation_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn lerp_family_matches_linear_interpolation_and_clamped_weight() {
+        for (name, weight, expected) in [
+            ("Lerp", -0.5, 5.0),
+            ("Lerp", 0.0, 10.0),
+            ("Lerp", 0.25, 12.5),
+            ("Lerp", 1.0, 20.0),
+            ("Lerp", 1.5, 25.0),
+            ("LerpClamped", -0.5, 10.0),
+            ("LerpClamped", 0.0, 10.0),
+            ("LerpClamped", 0.25, 12.5),
+            ("LerpClamped", 1.0, 20.0),
+            ("LerpClamped", 1.5, 20.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10.0}, {"value": 20.0}, {"value": weight},
+                {"func": name, "args": [0, 1, 2]}
+            ]))
+            .unwrap();
+
+            assert_eq!(
+                WatchVm::new(&nodes).execute(3).unwrap(),
+                expected,
+                "{name}({weight})"
+            );
+        }
+    }
+
+    #[test]
+    fn lerp_family_evaluates_arguments_once_from_left_to_right() {
+        for name in ["Lerp", "LerpClamped"] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 10.0}, {"func": "Execute", "args": [1, 2]},
+                {"value": 20.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 20.0}, {"func": "Execute", "args": [5, 6]},
+                {"value": 0.75}, {"func": "DebugLog", "args": [8]},
+                {"value": 0.75}, {"func": "Execute", "args": [9, 10]},
+                {"func": name, "args": [3, 7, 11]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(12).unwrap(), 17.5, "{name} result");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: x, .. },
+                        DebugEvent::Log { value: y, .. },
+                        DebugEvent::Log { value: s, .. }
+                    ] if *x == 10.0 && *y == 20.0 && *s == 0.75
+                ),
+                "{name} must evaluate x, y, and s once in order"
+            );
+        }
+    }
+
+    #[test]
+    fn lerp_family_rejects_wrong_arity_before_evaluating_operands() {
+        for name in ["Lerp", "LerpClamped"] {
+            for count in [2, 4] {
+                let mut node_json = Vec::<Value>::new();
+                let mut args = Vec::new();
+                for operand in 0..count {
+                    let value = 10.0 + operand as f64;
+                    let constant = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let logged = node_json.len();
+                    node_json.push(json!({"func": "DebugLog", "args": [constant]}));
+                    let result = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let execute = node_json.len();
+                    node_json.push(json!({"func": "Execute", "args": [logged, result]}));
+                    args.push(execute);
+                }
+                let entry = node_json.len();
+                node_json.push(json!({"func": name, "args": args}));
+                let nodes: Vec<EngineNode> =
+                    serde_json::from_value(Value::Array(node_json)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(entry).unwrap_err();
+
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly 3 arguments, got {count}")),
+                    "{name} should reject {count} operands"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} should validate arity before evaluating operands"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_unlerp_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn unlerp_family_returns_normalized_progress_and_clamps_it() {
+        for (name, minimum, maximum, value, expected) in [
+            ("Unlerp", 10.0, 20.0, 10.0, 0.0),
+            ("Unlerp", 10.0, 20.0, 15.0, 0.5),
+            ("Unlerp", 10.0, 20.0, 20.0, 1.0),
+            ("Unlerp", 10.0, 20.0, 5.0, -0.5),
+            ("Unlerp", 10.0, 20.0, 25.0, 1.5),
+            ("UnlerpClamped", 10.0, 20.0, 5.0, 0.0),
+            ("UnlerpClamped", 10.0, 20.0, 25.0, 1.0),
+            ("Unlerp", 20.0, 10.0, 15.0, 0.5),
+            ("UnlerpClamped", 20.0, 10.0, 25.0, 0.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": minimum}, {"value": maximum}, {"value": value},
+                {"func": name, "args": [0, 1, 2]}
+            ]))
+            .unwrap();
+
+            assert_eq!(
+                WatchVm::new(&nodes).execute(3).unwrap(),
+                expected,
+                "{name}({minimum}, {maximum}, {value})"
+            );
+        }
+    }
+
+    #[test]
+    fn unlerp_family_evaluates_each_argument_once_from_left_to_right() {
+        for name in ["Unlerp", "UnlerpClamped"] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 10.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 10.0}, {"func": "Execute", "args": [1, 2]},
+                {"value": 20.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 20.0}, {"func": "Execute", "args": [5, 6]},
+                {"value": 15.0}, {"func": "DebugLog", "args": [8]},
+                {"value": 15.0}, {"func": "Execute", "args": [9, 10]},
+                {"func": name, "args": [3, 7, 11]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(12).unwrap(), 0.5, "{name} result");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: a, .. },
+                        DebugEvent::Log { value: b, .. },
+                        DebugEvent::Log { value: x, .. }
+                    ] if *a == 10.0 && *b == 20.0 && *x == 15.0
+                ),
+                "{name} must evaluate a, b, and x once in order"
+            );
+        }
+    }
+
+    #[test]
+    fn unlerp_family_rejects_wrong_arity_before_evaluating_operands() {
+        for name in ["Unlerp", "UnlerpClamped"] {
+            for count in [2, 4] {
+                let mut node_json = Vec::<Value>::new();
+                let mut args = Vec::new();
+                for operand in 0..count {
+                    let value = 10.0 + operand as f64;
+                    let constant = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let logged = node_json.len();
+                    node_json.push(json!({"func": "DebugLog", "args": [constant]}));
+                    let result = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let execute = node_json.len();
+                    node_json.push(json!({"func": "Execute", "args": [logged, result]}));
+                    args.push(execute);
+                }
+                let entry = node_json.len();
+                node_json.push(json!({"func": name, "args": args}));
+                let nodes: Vec<EngineNode> =
+                    serde_json::from_value(Value::Array(node_json)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(entry).unwrap_err();
+
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly 3 arguments, got {count}")),
+                    "{name} should reject {count} operands"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} must validate arity before evaluating operands"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_remap_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn remap_family_maps_values_and_clamps_normalized_progress() {
+        for (name, from_min, from_max, to_min, to_max, value, expected) in [
+            ("Remap", 0.0, 10.0, 100.0, 200.0, 5.0, 150.0),
+            ("Remap", 0.0, 10.0, 100.0, 200.0, -5.0, 50.0),
+            ("Remap", 0.0, 10.0, 100.0, 200.0, 15.0, 250.0),
+            ("RemapClamped", 0.0, 10.0, 100.0, 200.0, -5.0, 100.0),
+            ("RemapClamped", 0.0, 10.0, 100.0, 200.0, 15.0, 200.0),
+            ("Remap", 10.0, 0.0, 0.0, 100.0, 5.0, 50.0),
+            ("RemapClamped", 10.0, 0.0, 0.0, 100.0, 15.0, 0.0),
+            ("RemapClamped", 10.0, 0.0, 0.0, 100.0, -5.0, 100.0),
+            ("Remap", 0.0, 10.0, 200.0, 100.0, 5.0, 150.0),
+        ] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": from_min}, {"value": from_max}, {"value": to_min},
+                {"value": to_max}, {"value": value},
+                {"func": name, "args": [0, 1, 2, 3, 4]}
+            ]))
+            .unwrap();
+
+            assert_eq!(
+                WatchVm::new(&nodes).execute(5).unwrap(),
+                expected,
+                "{name}({from_min}, {from_max}, {to_min}, {to_max}, {value})"
+            );
+        }
+    }
+
+    #[test]
+    fn remap_family_evaluates_each_argument_once_from_left_to_right() {
+        for name in ["Remap", "RemapClamped"] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 0.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 0.0}, {"func": "Execute", "args": [1, 2]},
+                {"value": 10.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 10.0}, {"func": "Execute", "args": [5, 6]},
+                {"value": 100.0}, {"func": "DebugLog", "args": [8]},
+                {"value": 100.0}, {"func": "Execute", "args": [9, 10]},
+                {"value": 200.0}, {"func": "DebugLog", "args": [12]},
+                {"value": 200.0}, {"func": "Execute", "args": [13, 14]},
+                {"value": 5.0}, {"func": "DebugLog", "args": [16]},
+                {"value": 5.0}, {"func": "Execute", "args": [17, 18]},
+                {"func": name, "args": [3, 7, 11, 15, 19]}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(vm.execute(20).unwrap(), 150.0, "{name} result");
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    [
+                        DebugEvent::Log { value: a, .. },
+                        DebugEvent::Log { value: b, .. },
+                        DebugEvent::Log { value: c, .. },
+                        DebugEvent::Log { value: d, .. },
+                        DebugEvent::Log { value: x, .. }
+                    ] if *a == 0.0 && *b == 10.0 && *c == 100.0 && *d == 200.0 && *x == 5.0
+                ),
+                "{name} must evaluate a, b, c, d, and x once in order"
+            );
+        }
+    }
+
+    #[test]
+    fn remap_family_rejects_wrong_arity_before_evaluating_operands() {
+        for name in ["Remap", "RemapClamped"] {
+            for count in [4, 6] {
+                let mut node_json = Vec::<Value>::new();
+                let mut args = Vec::new();
+                for operand in 0..count {
+                    let value = 10.0 + operand as f64;
+                    let constant = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let logged = node_json.len();
+                    node_json.push(json!({"func": "DebugLog", "args": [constant]}));
+                    let result = node_json.len();
+                    node_json.push(json!({"value": value}));
+                    let execute = node_json.len();
+                    node_json.push(json!({"func": "Execute", "args": [logged, result]}));
+                    args.push(execute);
+                }
+                let entry = node_json.len();
+                node_json.push(json!({"func": name, "args": args}));
+                let nodes: Vec<EngineNode> =
+                    serde_json::from_value(Value::Array(node_json)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(entry).unwrap_err();
+
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly 5 arguments, got {count}")),
+                    "{name} should reject {count} operands"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{name} must validate arity before evaluating operands"
+                );
+            }
+        }
     }
 }
 
@@ -5800,6 +10609,95 @@ mod watch_control_flow_tests {
     }
 
     #[test]
+    fn while_single_body_repeats_until_break_and_preserves_break_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"value": 1.0}, {"value": 3.0},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "Get", "args": [0, 1]},
+            {"func": "GreaterOr", "args": [5, 3]},
+            {"value": 1.0}, {"value": 99.0},
+            {"func": "Break", "args": [7, 8]},
+            {"func": "DebugLog", "args": [5]},
+            {"func": "If", "args": [6, 9, 10]},
+            {"func": "Execute", "args": [4, 11]},
+            {"func": "While", "args": [12]},
+            {"func": "Get", "args": [0, 1]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(13).unwrap(), 99.0);
+        assert_eq!(vm.memory.get(10000, 0), 3.0);
+        assert_eq!(vm.execute(14).unwrap(), 3.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [DebugEvent::Log { value: first, .. }, DebugEvent::Log { value: second, .. }]
+                if *first == 1.0 && *second == 2.0
+        ));
+    }
+
+    #[test]
+    fn while_condition_body_repeats_until_false_and_returns_zero() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0}, {"value": 0.0}, {"value": 1.0}, {"value": 3.0},
+            {"func": "Get", "args": [0, 1]},
+            {"func": "Less", "args": [4, 3]},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "While", "args": [5, 6]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(7).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(10000, 0), 3.0);
+        vm.memory.set(10000, 0, 3.0);
+        assert_eq!(vm.execute(7).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(10000, 0), 3.0);
+    }
+
+    #[test]
+    fn while_condition_body_preserves_break_value() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 1.0}, {"value": 73.0},
+            {"func": "Break", "args": [1, 2]},
+            {"func": "While", "args": [0, 3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(4).unwrap(), 73.0);
+    }
+
+    #[test]
+    fn while_rejects_other_arities_before_evaluating_operands() {
+        for count in [0, 3] {
+            let mut nodes = Vec::new();
+            let mut args = Vec::new();
+            for operand in 0..count {
+                let value = nodes.len();
+                nodes.push(serde_json::from_value(json!({"value": operand})).unwrap());
+                let log = nodes.len();
+                nodes.push(
+                    serde_json::from_value(json!({"func": "DebugLog", "args": [value]})).unwrap(),
+                );
+                args.push(log);
+            }
+            let operation = nodes.len();
+            nodes.push(serde_json::from_value(json!({"func": "While", "args": args})).unwrap());
+            let mut vm = WatchVm::new(&nodes);
+
+            assert!(
+                vm.execute(operation).is_err(),
+                "While must reject {count} operands"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "While must validate arity before evaluating operands"
+            );
+        }
+    }
+
+    #[test]
     fn do_while_executes_body_before_test_and_returns_zero() {
         let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 10000.0},
@@ -5843,8 +10741,507 @@ mod watch_control_flow_tests {
 }
 
 #[cfg(test)]
-mod watch_copy_tests {
+mod watch_scheduled_life_tests {
+    use super::{ScheduledLifeChange, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn add_life_scheduled_returns_zero_and_records_ordered_operands_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value":5000.0}, {"value":0.0}, {"value":1.0},
+            {"func":"Set","args":[0,1,2]},
+            {"value":2.0}, {"func":"SetAdd","args":[0,1,4]},
+            {"func":"AddLifeScheduled","args":[3,5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.lifecycle_stage = Some(0);
+        vm.context.time = 2.0;
+
+        assert_eq!(vm.execute(6).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(5000, 0), 3.0);
+        assert_eq!(
+            vm.scheduled_life_changes,
+            vec![ScheduledLifeChange {
+                value: 1.0,
+                time: 3.0,
+                requested_at: 2.0,
+            }]
+        );
+    }
+
+    #[test]
+    fn add_life_scheduled_checks_arity_and_preprocess_stage_before_operands() {
+        for args in [vec![], vec![3], vec![3, 3, 3]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value":5000.0}, {"value":0.0}, {"value":9.0},
+                {"func":"Set","args":[0,1,2]},
+                {"func":"AddLifeScheduled","args":args}
+            ]))
+            .unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            vm.context.lifecycle_stage = Some(0);
+            assert!(vm.execute(4).is_err());
+            assert_eq!(vm.memory.get(5000, 0), 0.0);
+            assert!(vm.scheduled_life_changes.is_empty());
+        }
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value":5000.0}, {"value":0.0}, {"value":9.0},
+            {"func":"Set","args":[0,1,2]}, {"value":10.0},
+            {"func":"AddLifeScheduled","args":[3,4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.lifecycle_stage = Some(4);
+        assert!(format!("{:#}", vm.execute(5).unwrap_err()).contains("preprocessing"));
+        assert_eq!(vm.memory.get(5000, 0), 0.0);
+        assert!(vm.scheduled_life_changes.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod watch_particle_host_arity_tests {
     use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn particle_host_functions_reject_wrong_arity_before_operand_effects() {
+        for (name, wrong_arity) in [
+            ("SpawnParticleEffect", 10),
+            ("MoveParticleEffect", 8),
+            ("DestroyParticleEffect", 2),
+        ] {
+            let mut nodes_value = Vec::new();
+            let mut args = Vec::new();
+            for index in 0..wrong_arity {
+                let value_index = nodes_value.len();
+                nodes_value.push(json!({"value": index}));
+                let log_index = nodes_value.len();
+                nodes_value.push(json!({"func":"DebugLog","args":[value_index]}));
+                args.push(log_index);
+            }
+            let function_index = nodes_value.len();
+            nodes_value.push(json!({"func":name,"args":args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes_value)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert!(
+                vm.execute(function_index).is_err(),
+                "accepted wrong arity for {name}"
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "{name} evaluated operand side effects before rejecting malformed arity"
+            );
+            assert!(
+                vm.particle_events.is_empty(),
+                "{name} emitted particle events after malformed arity"
+            );
+            assert!(vm
+                .context
+                .particle_instances
+                .read()
+                .unwrap()
+                .instances()
+                .is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_debug_function_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn debug_log_and_pause_return_zero_and_capture_ordered_callback_context() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 5000.0},
+            {"value": 0.0},
+            {"value": 1.0},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "DebugLog", "args": [3]},
+            {"func": "DebugPause", "args": []}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.entity_id = Some(17);
+        vm.context.entity_archetype = Some("DebugProbe".to_owned());
+        vm.context.callback_name = Some("UpdateSequential".to_owned());
+        vm.context.callback_node = Some(42);
+
+        assert_eq!(vm.execute(4).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(5000, 0), 1.0);
+        assert_eq!(vm.execute(5).unwrap(), 0.0);
+        assert_eq!(
+            vm.debug_events,
+            vec![
+                DebugEvent::Log {
+                    value: 1.0,
+                    value_text: "1".to_owned(),
+                    entity_id: Some(17),
+                    archetype: Some("DebugProbe".to_owned()),
+                    callback: Some("UpdateSequential".to_owned()),
+                    callback_node: Some(42),
+                    node: 4,
+                },
+                DebugEvent::Pause {
+                    entity_id: Some(17),
+                    archetype: Some("DebugProbe".to_owned()),
+                    callback: Some("UpdateSequential".to_owned()),
+                    callback_node: Some(42),
+                    node: 5,
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn debug_functions_reject_argument_counts_outside_the_documented_contract() {
+        let cases: [(serde_json::Value, usize); 3] = [
+            (json!([{"func": "DebugLog", "args": []}]), 0),
+            (
+                json!([{"value": 1.0}, {"func": "DebugLog", "args": [0, 0]}]),
+                1,
+            ),
+            (
+                json!([{"value": 1.0}, {"func": "DebugPause", "args": [0]}]),
+                1,
+            ),
+        ];
+
+        for (nodes, entry) in cases {
+            let nodes: Vec<EngineNode> = serde_json::from_value(nodes).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            assert!(vm.execute(entry).is_err());
+            assert!(vm.debug_events.is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_judge_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn execute(name: &str, values: &[f64]) -> anyhow::Result<f64> {
+        let mut nodes = values
+            .iter()
+            .map(|value| json!({"value": value}))
+            .collect::<Vec<_>>();
+        let args = (0..values.len()).collect::<Vec<_>>();
+        nodes.push(json!({"func": name, "args": args}));
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes))?;
+        WatchVm::new(&nodes).execute(values.len())
+    }
+
+    #[test]
+    fn judge_uses_signed_distance_and_returns_the_first_matching_grade() {
+        let bounds = [-1.0, 1.0, -2.0, 2.0, -3.0, 3.0];
+        for (distance, expected) in [
+            (-3.1, 0.0),
+            (-3.0, 3.0),
+            (-2.1, 3.0),
+            (-2.0, 2.0),
+            (-1.1, 2.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+            (1.1, 2.0),
+            (2.0, 2.0),
+            (2.1, 3.0),
+            (3.0, 3.0),
+            (3.1, 0.0),
+        ] {
+            let mut args = vec![100.0 + distance, 100.0];
+            args.extend(bounds);
+            assert_eq!(
+                execute("Judge", &args).unwrap(),
+                expected,
+                "distance {distance}"
+            );
+        }
+    }
+
+    #[test]
+    fn judge_simple_matches_judge_with_symmetric_windows() {
+        for (distance, expected) in [
+            (-3.1, 0.0),
+            (-3.0, 3.0),
+            (-2.0, 2.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+            (2.0, 2.0),
+            (3.0, 3.0),
+            (3.1, 0.0),
+        ] {
+            assert_eq!(
+                execute("JudgeSimple", &[distance, 0.0, 1.0, 2.0, 3.0]).unwrap(),
+                expected
+            );
+            assert_eq!(
+                execute("Judge", &[distance, 0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0]).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn judgment_functions_evaluate_each_argument_once_from_left_to_right() {
+        for (name, argument_count) in [("Judge", 8), ("JudgeSimple", 5)] {
+            let mut nodes = Vec::new();
+            for value in 0..argument_count {
+                nodes.push(json!({"value": value as f64}));
+                nodes.push(json!({"func": "DebugLog", "args": [nodes.len() - 1]}));
+            }
+            let args = (0..argument_count)
+                .map(|value| value * 2 + 1)
+                .collect::<Vec<_>>();
+            nodes.push(json!({"func": name, "args": args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            vm.execute(nodes.len() - 1).unwrap();
+            assert!(
+                matches!(
+                    vm.debug_events.as_slice(),
+                    events if events.len() == argument_count
+                        && events.iter().enumerate().all(|(index, event)| matches!(
+                            event,
+                            DebugEvent::Log { value, .. } if *value == index as f64
+                        ))
+                ),
+                "{name} must evaluate each argument once from left to right"
+            );
+        }
+    }
+
+    #[test]
+    fn judgment_functions_reject_missing_or_extra_arguments() {
+        for (name, expected_count) in [("Judge", 8), ("JudgeSimple", 5)] {
+            for actual_count in [expected_count - 1, expected_count + 1] {
+                let values = vec![0.0; actual_count];
+                let error = format!("{:#}", execute(name, &values).unwrap_err());
+                assert!(
+                    error.contains(&format!(
+                        "{name} requires exactly {expected_count} arguments"
+                    )),
+                    "{error}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_jump_loop_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn unmatched_branch_results_return_zero_without_running_another_branch() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.5}, {"value": 42.0}, {"func": "DebugLog", "args": [1]},
+            {"value": 123.0}, {"func": "JumpLoop", "args": [0, 2, 3]},
+            {"value": 0.0}, {"func": "Divide", "args": [5, 5]},
+            {"func": "JumpLoop", "args": [6, 2, 3]},
+            {"value": 1.0}, {"func": "Divide", "args": [8, 5]},
+            {"func": "JumpLoop", "args": [9, 2, 3]},
+            {"value": -1.0}, {"func": "Divide", "args": [11, 5]},
+            {"func": "JumpLoop", "args": [12, 2, 3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        for entry in [4, 7, 10, 13] {
+            assert_eq!(vm.execute(entry).unwrap(), 0.0, "entry {entry}");
+            assert!(
+                vm.debug_events.is_empty(),
+                "an unmatched branch result must not execute the following branch"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_block_break_tests {
+    use super::{DebugEvent, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn block_returns_body_value_and_break_unwinds_one_nested_block() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 7.0},
+            {"func": "Break", "args": [0, 1]},
+            {"func": "Block", "args": [2]},
+            {"value": 2.0}, {"func": "Add", "args": [3, 4]},
+            {"func": "Block", "args": [5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(6).unwrap(), 9.0);
+    }
+
+    #[test]
+    fn break_count_unwinds_requested_nested_blocks_and_skips_later_operands() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.0}, {"value": 77.0},
+            {"func": "Break", "args": [0, 1]},
+            {"func": "Block", "args": [2]},
+            {"value": 99.0}, {"func": "DebugLog", "args": [4]},
+            {"func": "Add", "args": [3, 5]},
+            {"func": "Block", "args": [6]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(7).unwrap(), 77.0);
+        assert!(
+            vm.debug_events.is_empty(),
+            "Break must stop evaluation of later arguments before the target block unwinds"
+        );
+    }
+
+    #[test]
+    fn break_aborts_side_effects_in_the_function_it_unwinds_through() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2000.0}, {"value": 0.0},
+            {"value": 1.0}, {"value": 11.0},
+            {"func": "Break", "args": [2, 3]},
+            {"func": "Set", "args": [0, 1, 4]},
+            {"func": "Block", "args": [5]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(2000, 0, 5.0);
+
+        assert_eq!(vm.execute(6).unwrap(), 11.0);
+        assert_eq!(
+            vm.memory.get(2000, 0),
+            5.0,
+            "Set must not commit after Break aborts its value argument"
+        );
+    }
+
+    #[test]
+    fn break_unwinds_through_jump_loop_and_restores_loop_trace() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 55.0},
+            {"func": "Break", "args": [0, 1]},
+            {"func": "JumpLoop", "args": [2]},
+            {"func": "Block", "args": [3]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(4).unwrap(), 55.0);
+        assert!(
+            vm.loop_trace.is_empty(),
+            "Break must pop the JumpLoop frame"
+        );
+    }
+
+    #[test]
+    fn while_and_do_while_catch_breaks_from_their_conditions_or_bodies() {
+        let while_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 31.0}, {"func": "Break", "args": [0, 1]},
+            {"func": "DebugPause", "args": []},
+            {"func": "While", "args": [2, 3]}
+        ]))
+        .unwrap();
+        let mut while_vm = WatchVm::new(&while_nodes);
+
+        assert_eq!(while_vm.execute(4).unwrap(), 31.0);
+        assert!(while_vm.debug_events.is_empty());
+
+        let do_while_nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 47.0}, {"func": "Break", "args": [0, 1]},
+            {"func": "DebugLog", "args": [1]},
+            {"func": "DoWhile", "args": [3, 2]}
+        ]))
+        .unwrap();
+        let mut do_while_vm = WatchVm::new(&do_while_nodes);
+
+        assert_eq!(do_while_vm.execute(4).unwrap(), 47.0);
+        assert!(matches!(
+            do_while_vm.debug_events.as_slice(),
+            [DebugEvent::Log { value, .. }] if *value == 47.0
+        ));
+    }
+
+    #[test]
+    fn block_restores_depth_when_its_body_returns_an_error() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"func": "Break", "args": [0]},
+            {"func": "Block", "args": [1]},
+            {"value": 1.0}, {"value": 42.0},
+            {"func": "Break", "args": [3, 4]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert!(vm.execute(2).is_err(), "the malformed body must fail");
+        let error = vm.execute(5).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("Break executed outside a Block"),
+            "a failed Block body must not leak its active depth: {error:#}"
+        );
+    }
+
+    #[test]
+    fn break_evaluates_count_then_value_once() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 10.0}, {"func": "DebugLog", "args": [1]},
+            {"func": "Add", "args": [0, 2]},
+            {"value": 42.0}, {"value": 99.0}, {"func": "DebugLog", "args": [5]},
+            {"func": "Add", "args": [4, 6]},
+            {"func": "Break", "args": [3, 7]},
+            {"func": "Block", "args": [8]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(9).unwrap(), 42.0);
+        assert!(matches!(
+            vm.debug_events.as_slice(),
+            [
+                DebugEvent::Log { value: first, .. },
+                DebugEvent::Log { value: second, .. }
+            ] if *first == 10.0 && *second == 99.0
+        ));
+    }
+
+    #[test]
+    fn break_rejects_missing_or_extra_arguments() {
+        for args in [&[][..], &[0][..], &[0, 1, 2][..]] {
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+                {"func": "Break", "args": args}
+            ]))
+            .unwrap();
+            let error = WatchVm::new(&nodes).execute(3).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("Break requires a block count and return value"),
+                "Break must reject {} arguments",
+                args.len()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_copy_tests {
+    use super::{DebugEvent, WatchVm};
     use crate::watch::EngineNode;
     use serde_json::json;
 
@@ -5879,5 +11276,323 @@ mod watch_copy_tests {
         let (result, memory) = execute_copy(0, 1);
         assert_eq!(result, 0.0);
         assert_eq!(memory, [10.0, 10.0, 20.0, 30.0, 40.0]);
+    }
+
+    #[test]
+    fn copy_evaluates_each_argument_once_in_order_and_checks_arity_before_effects() {
+        let mut raw_nodes = Vec::new();
+        let mut args = Vec::new();
+        for (logged_value, argument_value) in [
+            (11.0, 10000.0),
+            (22.0, 0.0),
+            (33.0, 10000.0),
+            (44.0, 2.0),
+            (55.0, 1.0),
+        ] {
+            let value_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": logged_value}));
+            let log_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+            let constant_node = raw_nodes.len();
+            raw_nodes.push(json!({"value": argument_value}));
+            let argument_node = raw_nodes.len();
+            raw_nodes.push(json!({"func": "Add", "args": [log_node, constant_node]}));
+            args.push(argument_node);
+        }
+        let copy_node = raw_nodes.len();
+        raw_nodes.push(json!({"func": "Copy", "args": args}));
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.memory.set(10000, 0, 77.0);
+        assert_eq!(vm.execute(copy_node).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(10000, 2), 77.0);
+        let logged: Vec<f64> = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect();
+        assert_eq!(logged, [11.0, 22.0, 33.0, 44.0, 55.0]);
+
+        for argument_count in [4, 6] {
+            let mut raw_nodes = Vec::new();
+            let mut args = Vec::new();
+            for value in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+                let value_node = raw_nodes.len();
+                raw_nodes.push(json!({"value": value}));
+                let log_node = raw_nodes.len();
+                raw_nodes.push(json!({"func": "DebugLog", "args": [value_node]}));
+                args.push(log_node);
+            }
+            raw_nodes.push(json!({
+                "func": "Copy",
+                "args": args.into_iter().take(argument_count).collect::<Vec<_>>()
+            }));
+            let entry = raw_nodes.len() - 1;
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+            assert!(vm.execute(entry).is_err());
+            assert!(vm.debug_events.is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_audio_function_tests {
+    use super::{
+        AudioEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
+        WatchVm,
+    };
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    fn invoke_audio_function(
+        name: &str,
+        increments: &[f64],
+    ) -> (
+        f64,
+        f64,
+        Vec<AudioEffectEvent>,
+        Vec<ScheduledEffect>,
+        Vec<ScheduledLoopedEffect>,
+        Vec<ScheduledLoopedEffectStop>,
+    ) {
+        let mut raw_nodes = vec![json!({"value": 5000.0}), json!({"value": 0.0})];
+        let args = increments
+            .iter()
+            .map(|increment| {
+                let value_node = raw_nodes.len();
+                raw_nodes.push(json!({"value": increment}));
+                let add_node = raw_nodes.len();
+                raw_nodes.push(json!({"func": "SetAdd", "args": [0, 1, value_node]}));
+                add_node
+            })
+            .collect::<Vec<_>>();
+        let entry = raw_nodes.len();
+        raw_nodes.push(json!({"func": name, "args": args}));
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.time = 10.0;
+        let result = vm.execute(entry).unwrap();
+
+        (
+            result,
+            vm.memory.get(5000, 0),
+            vm.audio_events,
+            vm.scheduled_effects,
+            vm.scheduled_looped_effects,
+            vm.scheduled_looped_effect_stops,
+        )
+    }
+
+    #[test]
+    fn audio_functions_preserve_documented_arguments_returns_order_and_timing() {
+        let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("Play", &[7.0, 0.25]);
+        assert_eq!(result, 0.0);
+        assert_eq!(side_effect_total, 7.25);
+        assert_eq!(
+            events,
+            [AudioEffectEvent::Play {
+                clip_id: 7,
+                minimum_distance: 7.25,
+                requested_at: 10.0,
+            }]
+        );
+        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+
+        let (handle, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("PlayLooped", &[8.0]);
+        assert_eq!(side_effect_total, 8.0);
+        assert_eq!(handle, handle.trunc());
+        assert_eq!(
+            events,
+            [AudioEffectEvent::StartLoop {
+                instance_id: handle as i64,
+                clip_id: 8,
+                requested_at: 10.0,
+            }]
+        );
+        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+
+        let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("StopLooped", &[12.0]);
+        assert_eq!(result, 0.0);
+        assert_eq!(side_effect_total, 12.0);
+        assert_eq!(
+            events,
+            [AudioEffectEvent::StopLoop {
+                instance_id: 12,
+                requested_at: 10.0,
+            }]
+        );
+        assert!(scheduled.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+
+        let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("PlayScheduled", &[9.0, 1.5, 0.125]);
+        assert_eq!(result, 0.0);
+        assert_eq!(side_effect_total, 10.625);
+        assert!(events.is_empty() && loop_starts.is_empty() && loop_stops.is_empty());
+        assert_eq!(
+            scheduled,
+            [ScheduledEffect {
+                clip_id: 9,
+                time: 10.5,
+                minimum_distance: 10.625,
+                requested_at: 10.0,
+                has_required_lead_time: true,
+            }]
+        );
+
+        let (handle, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("PlayLoopedScheduled", &[10.0, 0.5]);
+        assert_eq!(side_effect_total, 10.5);
+        assert_eq!(handle, handle.trunc());
+        assert!(events.is_empty() && scheduled.is_empty() && loop_stops.is_empty());
+        assert_eq!(
+            loop_starts,
+            [ScheduledLoopedEffect {
+                instance_id: handle as i64,
+                clip_id: 10,
+                start_time: 10.5,
+                requested_at: 10.0,
+                has_required_lead_time: true,
+            }]
+        );
+
+        let (result, side_effect_total, events, scheduled, loop_starts, loop_stops) =
+            invoke_audio_function("StopLoopedScheduled", &[10.0, 0.5]);
+        assert_eq!(result, 0.0);
+        assert_eq!(side_effect_total, 10.5);
+        assert!(events.is_empty() && scheduled.is_empty() && loop_starts.is_empty());
+        assert_eq!(
+            loop_stops,
+            [ScheduledLoopedEffectStop {
+                instance_id: 10,
+                end_time: 10.5,
+                requested_at: 10.0,
+                has_required_lead_time: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn looped_play_operations_allocate_distinct_handles() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 2.0},
+            {"func": "PlayLooped", "args": [0]},
+            {"value": 3.0},
+            {"func": "PlayLoopedScheduled", "args": [2, 0]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+        vm.context.time = 10.0;
+
+        let immediate = vm.execute(1).unwrap();
+        let scheduled = vm.execute(3).unwrap();
+
+        assert_eq!(immediate, immediate.trunc());
+        assert_eq!(scheduled, scheduled.trunc());
+        assert_ne!(immediate, scheduled);
+        let handles = vm
+            .audio_events
+            .iter()
+            .filter_map(|event| match event {
+                AudioEffectEvent::StartLoop { instance_id, .. } => Some(*instance_id),
+                AudioEffectEvent::Play { .. } | AudioEffectEvent::StopLoop { .. } => None,
+            })
+            .chain(
+                vm.scheduled_looped_effects
+                    .iter()
+                    .map(|event| event.instance_id),
+            )
+            .collect::<Vec<_>>();
+        assert_eq!(handles, [immediate as i64, scheduled as i64]);
+    }
+}
+
+#[cfg(test)]
+mod watch_mode_function_scope_tests {
+    use super::{watch_operation_implementation, WatchOperationImplementation, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn preview_and_tutorial_only_functions_are_not_accepted_by_watch() {
+        for (name, argument_count) in [("Paint", 7), ("Print", 14)] {
+            let mut raw_nodes = (0..argument_count)
+                .map(|value| json!({"value": value}))
+                .collect::<Vec<_>>();
+            let args = (0..argument_count).collect::<Vec<_>>();
+            let entry = raw_nodes.len();
+            raw_nodes.push(json!({"func": name, "args": args}));
+            let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+            let mut vm = WatchVm::new(&nodes);
+
+            assert_eq!(
+                watch_operation_implementation(name),
+                WatchOperationImplementation::Unknown
+            );
+            let error = vm.execute(entry).unwrap_err();
+            assert!(format!("{error:#}").contains("unsupported Watch function"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod watch_spawn_function_tests {
+    use super::{SpawnRequest, WatchVm};
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    #[test]
+    fn spawn_returns_zero_and_queues_ordered_data_once() {
+        let mut raw_nodes = vec![json!({"value": 5000.0}), json!({"value": 0.0})];
+        let args = [3.0, 0.5, 0.25]
+            .into_iter()
+            .map(|increment| {
+                let value_node = raw_nodes.len();
+                raw_nodes.push(json!({"value": increment}));
+                let add_node = raw_nodes.len();
+                raw_nodes.push(json!({"func": "SetAdd", "args": [0, 1, value_node]}));
+                add_node
+            })
+            .collect::<Vec<_>>();
+        let entry = raw_nodes.len();
+        raw_nodes.push(json!({"func": "Spawn", "args": args}));
+
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(entry).unwrap(), 0.0);
+        assert_eq!(vm.memory.get(5000, 0), 3.75);
+        assert_eq!(
+            vm.spawn_queue,
+            [SpawnRequest {
+                archetype_id: 3,
+                data: vec![3.5, 3.75],
+            }]
+        );
+    }
+
+    #[test]
+    fn spawn_without_an_archetype_does_not_evaluate_side_effects() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 5000.0},
+            {"value": 0.0},
+            {"value": 1.0},
+            {"func": "SetAdd", "args": [0, 1, 2]},
+            {"func": "Spawn", "args": []}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        assert!(vm.execute(4).is_err());
+        assert_eq!(vm.memory.get(5000, 0), 0.0);
+        assert!(vm.spawn_queue.is_empty());
     }
 }

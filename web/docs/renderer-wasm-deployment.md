@@ -24,12 +24,48 @@ does not rebuild ignored generated files or replace a retained production
 build. `npm run build:full` regenerates the Rust/WASM bindings. The regular
 `npm run build` stays Node-only and refuses to build unless the generated pair
 has a valid integrity manifest. The manifest's source digest is build
-provenance: the WASM generator captures it before compilation and checks that
-the Rust inputs did not change during generation. The standard build does not
-recompute this digest or read anything outside `web/`, so it works from a
-standalone copy of that directory. It verifies the manifest format and
-provenance digest shape, the Cargo.lock-pinned wasm-bindgen version, the
-`RendererSession` interface, and SHA-256 hashes for all generated files.
+provenance: the WASM generator captures it before and after compilation and
+checks that the Rust inputs did not change during generation. Because browser
+`renderer-core` imports the shared evaluator from repository-root
+`src/runtime.rs`, this build-time fingerprint includes that shared source, the
+`web/` Rust workspace, and applicable Cargo configuration/toolchain files in
+the full checkout. The fingerprint lives in
+`scripts/renderer-source-fingerprint.mjs` and is imported only by the WASM
+generator. Production validation does not import that module or calculate or
+compare this build-host fingerprint. `scripts/renderer-artifact-integrity.mjs`
+verifies the Cargo.lock-pinned wasm-bindgen version, the `RendererSession`
+interface, and SHA-256 hashes for all generated files.
+These checks work from a standalone copy of `web/` with precompiled artifacts
+and no Rust toolchain. Use the CI artifact built for the frontend's exact
+commit, or run `npm run build:full` in the full checkout, to keep the generated
+bindings current with the Rust sources. The source fingerprint explicitly
+requires the shared root `src/runtime.rs`, so a `build:full` attempt from an
+incomplete web-only deployment fails clearly instead of recording a partial
+freshness digest; regular production builds do not call it.
+
+An earlier standalone verification on 2026-12-06, before the binary32 Watch
+precision refresh below, copied only `web/` and the matching precompiled
+artifact set. `npm.cmd run test:standalone-build` copied only
+`web/` and its matching `static/renderer-wasm/` files to
+`%TEMP%/sono-renderer-web-zCfkre/web`; generated caches and `node_modules` were
+excluded, and the harness removed the copy after the build. The copied
+manifest's valid `buildSourceDigest` was kept unchanged and also survived into
+`build/renderer-wasm/`. Parent repository sources and Cargo configuration were
+absent, and Cargo, rustup, wasm-bindgen, and checkout Node binaries were
+unavailable to the build. `npm ci`, `npm run prepare`, and `npm run build`
+completed successfully. The 27-method interface check passed before Vite and
+against the production copy. Artifact SHA-256 checks, wasm-bindgen `0.2.129`,
+and actual WASM exports passed. The source digest is not consulted by the
+production validator: it remains full-checkout build provenance and a
+before/after freshness check during WASM generation. Thus the production build
+does not need, hash, or compare parent repository `src/` or `.cargo/` inputs.
+The default workspace sandbox first denied esbuild's read-only metadata probe
+on a temp-directory ancestor; the same isolated test completed after that
+probe was permitted. Full machine evidence is in the
+[standalone build record](../../artifacts/conformance/renderer-wasm-standalone-build-20261206-current.json),
+field `latest_isolated_web_only_verification`. The later current-source
+standalone result is recorded in
+[`watch-single-precision.json`](../../artifacts/conformance/watch-single-precision.json).
 
 No service-worker registration or service-worker source was found in this
 application. `web/server.js` uses `Cache-Control: no-cache` for stable assets
@@ -65,9 +101,33 @@ the existing Node server startup command. The build checks the manifest,
 Cargo.lock-pinned wasm-bindgen version, worker interface, and hashes of every
 generated artifact before Vite runs; it repeats the artifact and interface
 checks on the production copy. Missing, corrupt, or incompatible artifacts
-stop the build. For source freshness, regenerate artifacts with
-`npm run build:full` from the full checkout or download the CI artifact made
-from the same commit as the frontend.
+stop the build. CI also runs `npm run test:standalone-build`, which copies only
+`web/` and its matching precompiled renderer artifacts to an OS temporary
+directory outside the checkout, omits generated caches and `node_modules`,
+installs dependencies with `npm ci` from the copied lockfile, removes Cargo,
+rustup, wasm-bindgen, and the checkout's `node_modules/.bin` from `PATH`, then
+runs prepare and the standard build.
+The current artifact set after the binary32 Watch precision refresh uses source
+digest
+`a1923044fc0d66855c2c7fd3d638d2de0c6cf95a48a2973f6617a2aebcefa616`,
+wasm-bindgen `0.2.129`, and WASM SHA-256
+`7f809249521af6dd17c492661f78c7337cd9a27559f302081eab564ac511f3a5`. WASM
+generation and the standard frontend production build passed; the first
+combined `npm run build:full` invocation reached the Vite stage but the
+workspace sandbox denied esbuild's parent-directory metadata read. The same
+standard build passed when that access was permitted. The isolated Node-only
+build also passed with only `web/` and the matching artifacts available. The
+current production build was exercised in Headless Edge 158 against newly
+captured native references: ten CPU and four HUD frames matched pixel-exactly;
+five NVIDIA Ampere WebGPU comparisons had maximum channel error 1 with no
+pixels above 2; default and `coconut-horizon-1` previews each drew 40 sprites;
+and audio-bearing offline, trimmed, and UI exports completed, including an
+export surviving SPA unmount. The prior native reference directories were
+preserved in the evidence folder because the old ones predated the Watch
+precision change. See the [current build evidence](../../artifacts/conformance/watch-single-precision.json)
+and [browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261206-watch-single-precision-current-native/browser-verification.json).
+Earlier details from the sprite-resolution build remain in
+[the retained evidence](../../artifacts/conformance/skin-sprite-resolution-20261206.json).
 
 ## Reproducible WASM generation
 
@@ -107,7 +167,7 @@ required. The production build runs these steps in order:
    `web/build/renderer-wasm/`.
 5. Repeat the JS/WASM interface check on the copied production artifacts.
 
-`npm run renderer:wasm` performs steps 1–3 and can be used for development.
+`npm run renderer:wasm` performs steps 1 through 3 and can be used for development.
 `npm run build:full` performs all five steps. The normal `npm run build` starts
 with the manifest and interface checks and does not require a Rust toolchain.
 

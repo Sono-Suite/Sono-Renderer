@@ -1890,12 +1890,16 @@ mod engine_archive_case_tests {
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     fn engine_archive(rom_member: &str) -> Vec<u8> {
+        engine_archive_with_rom(rom_member, b"rom-payload")
+    }
+
+    fn engine_archive_with_rom(rom_member: &str, rom_payload: &[u8]) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, bytes) in [
             ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
-            (rom_member, b"rom-payload".as_slice()),
+            (rom_member, rom_payload),
         ] {
             archive
                 .start_file(name, SimpleFileOptions::default())
@@ -1913,6 +1917,43 @@ mod engine_archive_case_tests {
 
         let package = load_engine(&path).unwrap();
         assert_eq!(package.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn zip_engine_loader_decompresses_gzip_rom_binary_payloads() {
+        use flate2::{write::GzEncoder, Compression};
+
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        let expected = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&expected).unwrap();
+        let compressed_rom = encoder.finish().unwrap();
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("engine.zip");
+        fs::write(
+            &path,
+            engine_archive_with_rom("nested\\ROM", &compressed_rom),
+        )
+        .unwrap();
+
+        let package = load_engine(&path).unwrap();
+        assert_eq!(package.rom, expected);
+        let decoded = package
+            .rom
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(decoded[0], values[0]);
+        assert!(decoded[1].is_infinite() && decoded[1].is_sign_positive());
+        assert!(decoded[2].is_infinite() && decoded[2].is_sign_negative());
     }
 
     #[test]

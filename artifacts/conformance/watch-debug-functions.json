@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-05",
+  "audit_scope": "Documented Watch VM behavior and renderer-host handling for DebugLog and DebugPause.",
+  "official_sources": [
+    {
+      "function": "DebugLog",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/debug-log",
+      "accessed_at": "2026-12-05",
+      "version_scope": "Live, versionless Engine Specs page; release applicability is not stated.",
+      "arguments": "One Value argument.",
+      "return": "0.",
+      "remarks": [
+        "Available only in debug mode.",
+        "Logs to the lower-right UI and pause menu.",
+        "Not safe from race conditions in parallel callbacks."
+      ]
+    },
+    {
+      "function": "DebugPause",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/debug-pause",
+      "accessed_at": "2026-12-05",
+      "version_scope": "Live, versionless Engine Specs page; release applicability is not stated.",
+      "arguments": "None.",
+      "return": "0.",
+      "remarks": ["Triggers a pause; available only in debug mode."]
+    }
+  ],
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "debug_log": "Enforces exactly one argument, evaluates it once, returns 0, and records its value and VM callback provenance as a DebugEvent::Log.",
+    "debug_pause": "Enforces zero arguments, returns 0, and records VM callback provenance as a DebugEvent::Pause.",
+    "host_behavior": "The CLI Watch command prints diagnostic events. WatchRuntime merges callback-local events in callback order. There is no explicit Sonolus debug-mode gate, interactive pause, pause menu, or browser debug UI.",
+    "parallel_behavior": "The renderer deterministically merges per-callback event buffers. This is renderer-host behavior; it does not establish the official client's behavior, which the DebugLog page warns is race-unsafe in parallel callbacks."
+  },
+  "test_first": {
+    "new_shared_tests": [
+      "runtime::watch_debug_function_tests::debug_log_and_pause_return_zero_and_capture_ordered_callback_context",
+      "runtime::watch_debug_function_tests::debug_functions_reject_argument_counts_outside_the_documented_contract"
+    ],
+    "coverage": [
+      "DebugLog side-effect operand is evaluated once.",
+      "DebugLog and DebugPause return 0 and preserve event order plus entity/archetype/callback/node provenance.",
+      "DebugLog missing/extra arguments and DebugPause extra arguments fail without emitting an event.",
+      "Existing integration tests cover finite, NaN, infinity and signed-zero display, Execute continuation, callback-order aggregation, and serial/parallel event-report equality."
+    ]
+  },
+  "test_runs": [
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Native renderer shared runtime",
+      "command": "cargo test --locked --lib watch_debug_function_tests -- --nocapture",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_debug_function_tests -- --nocapture --test-threads=1",
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Native renderer integration tests",
+      "commands": [
+        "cargo test --locked --test m0 watch_vm_debug -- --nocapture",
+        "cargo test --locked --test m0 watch_runtime_collects_debug_events_in_callback_order_across_lifecycle -- --nocapture"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows x86-64",
+      "implementation": "Native and browser renderer-core parallel callback tests",
+      "commands": [
+        "cargo test --locked --lib parallel_update_matches_ordered_results_and_single_thread_opt_out_stays_lazy -- --nocapture",
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core parallel_update_matches_ordered_results -- --nocapture --test-threads=1"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native renderer shared runtime and integration tests",
+      "commands": [
+        "cargo test --locked --lib watch_debug_function_tests -- --nocapture",
+        "cargo test --locked --test m0 watch_vm_debug -- --nocapture",
+        "cargo test --locked --test m0 watch_runtime_collects_debug_events_in_callback_order_across_lifecycle -- --nocapture",
+        "cargo test --locked --lib parallel_update_matches_ordered_results_and_single_thread_opt_out_stays_lazy -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests",
+      "commands": [
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_debug_function_tests -- --nocapture --test-threads=1",
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core parallel_update_matches_ordered_results -- --nocapture --test-threads=1"
+      ],
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The public pages are versionless; historical engine/client applicability remains unverified.",
+    "The offline renderer does not gate debug events on an explicit debug-mode switch.",
+    "DebugPause currently records an event but does not halt frame progression or show an interactive pause menu.",
+    "The browser host does not present a DebugLog/DebugPause UI.",
+    "Serial/parallel renderer event equality is not a differential oracle for the official client's documented parallel DebugLog race behavior.",
+    "No differential run against an official Sonolus client has been performed."
+  ],
+  "status": "PARTIAL"
+}

@@ -132,6 +132,21 @@ Argument order, four-corner order, return values and unique-handle contract agre
 with [Spawn](https://wiki.sonolus.com/engine-specs/functions/spawn-particle-effect),
 [Move](https://wiki.sonolus.com/engine-specs/functions/move-particle-effect), and
 [Destroy](https://wiki.sonolus.com/engine-specs/functions/destroy-particle-effect).
+The pinned official Engine Specs sources at commit
+`f36988cfdbbd0c6fd5396a3e3c967025022ecb52` are Spawn blob
+`c51d231f40eed977aec8b3d39133383ad28dc4ec`, Move blob
+`bb68c50490ce5b6e6e47af22420d9241601617f7`, and Destroy blob
+`b3d394fa0b2d809688a978ef8726aa676f214886`. The official
+`sonolus.js-compiler` `createNative` implementation at commit
+`9840015f023fc677db9e6afc0c71e3173b9eb218` checks native argument count before
+mapping operands into evaluated compiler nodes. Sono-Renderer now likewise
+checks the serialized Watch node's exact arity before `all_args()` for all
+three host functions. A shared regression wraps every malformed operand in
+`DebugLog` and verifies that wrong arity produces no debug/particle events and
+allocates no instance. It passed in Windows native and browser renderer-core,
+and Ubuntu 24.04.5 WSL2 native and browser renderer-core. This establishes the
+renderer-side malformed-graph guard; it does not close version scope or the
+client's invalid/repeated-handle lifecycle behavior.
 Handles remain monotonic from zero. Invalid Move/Destroy handles remain nonfatal.
 The established negative missing-effect sentinel returns 0 without allocating;
 this compatibility behavior was preserved, not reinterpreted as a universal

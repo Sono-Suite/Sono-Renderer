@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Clamp argument order, interval behavior, arity, evaluation frequency, and edge behavior in native and shared browser Watch execution.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "path": "docs/functions/clamp.md",
+    "blob": "ac6e6cd9a827c6a889631fbec047b1137eb41d3b",
+    "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/clamp.md",
+    "accessed_at": "2026-12-05",
+    "version_scope": "The source is versionless and does not establish Watch or historical engine-version applicability.",
+    "arguments": [
+      { "name": "x", "description": "Value" },
+      { "name": "a", "description": "Minimum" },
+      { "name": "b", "description": "Maximum" }
+    ],
+    "return": "a if x is less than a; b if x is greater than b; x otherwise."
+  },
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "behavior": "Clamp requires exactly three arguments, evaluates the supplied arguments in node order, rejects NaN or reversed bounds with an error, and applies x.clamp(a, b) for valid ordered bounds.",
+    "change": "The prior implementation sorted a and b and accepted extra arguments. It now preserves the documented minimum/maximum order and rejects invalid arity. Reversed and NaN bound error behavior is defensive host-safety behavior, not an official semantic claim."
+  },
+  "regression": {
+    "test_module": "runtime::watch_clamp_tests",
+    "cases": [
+      { "expression": "Clamp(-1, 0, 10)", "expected": 0, "basis": "Official lower-bound return rule." },
+      { "expression": "Clamp(0, 0, 10)", "expected": 0, "basis": "Official return rule at lower boundary." },
+      { "expression": "Clamp(5, 0, 10)", "expected": 5, "basis": "Official in-range return rule." },
+      { "expression": "Clamp(10, 0, 10)", "expected": 10, "basis": "Official return rule at upper boundary." },
+      { "expression": "Clamp(11, 0, 10)", "expected": 10, "basis": "Official upper-bound return rule." },
+      { "expression": "Clamp(Execute(DebugLog(2.5), 2.5), Execute(DebugLog(-1), -1), Execute(DebugLog(4), 4))", "expected": 2.5, "observed_argument_evaluations": 3, "observed_order": [2.5, -1, 4], "basis": "Shared evaluator observation; function page does not specify side-effect order." },
+      { "expression": "Clamp with 0, 2, or 4 arguments", "expected": "error", "basis": "Official source lists three arguments." },
+      { "expression": "Clamp(-infinity, 0, 10)", "observed": 0, "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Clamp(+infinity, 0, 10)", "observed": 10, "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Clamp(NaN, 0, 10)", "observed": "NaN", "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Clamp(x, 10, 0) or Clamp(x, NaN, 10)", "observed": "diagnostic error without host panic", "basis": "Defensive renderer behavior; invalid-bound semantics are not specified." }
+    ],
+    "selected_tests": 4,
+    "passed_tests": 4,
+    "failed_tests": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_clamp_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_clamp_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "production_artifacts": {
+    "build_command": "npm.cmd run build:full",
+    "build_result": "PASS",
+    "build_source_digest": "503351b4ffdec403b21f414d46f7d2ca90b95915937b9f62d011e7fee19ed551",
+    "wasm_sha256": "e99ffe1e488399f77aafaaca0be86ac690a9a586f118e0ad45a7143c10d4b38c",
+    "renderer_session_interface_methods_verified": 26,
+    "node_only_standalone_build": "PASS",
+    "browser_regression": {
+      "command": "npm.cmd run renderer:browser-test",
+      "result": "PASS",
+      "browser": "Microsoft Edge 158 headless, Windows x86-64",
+      "cpu_reference_frames_pixel_exact": 10,
+      "default_and_custom_skin_previews": "PASS",
+      "video_export_frames_with_audio": [120, 60],
+      "scope_note": "This verifies the refreshed production bundle on a real package/export path; the Clamp numerical vectors are directly verified by shared native and browser renderer-core host tests, not a dedicated browser/WASM Clamp call."
+    }
+  },
+  "limitations": [
+    "No official Sonolus client differential has been run.",
+    "The pinned source is versionless and does not establish historical Watch applicability.",
+    "The official source does not define NaN, infinity, or reversed-bound behavior; those cases are recorded as implementation observations or defensive diagnostics.",
+    "Browser renderer-core host tests execute the shared evaluator and are not browser/WASM runtime integration tests."
+  ]
+}

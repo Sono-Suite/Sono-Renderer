@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Audit TimeToScaledTime, TimeToStartingScaledTime, TimeToStartingTime, and TimeToTimeScale against official Sonolus sources and verify piecewise time-scale boundaries, exact arity, and operand evaluation.",
+  "official_sources": [
+    {
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/time-to-scaled-time.md",
+      "accessed_at": "2026-12-06",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "bb5729cccaa0f014fb3d0de6977c0445d0c6346f",
+      "contract": "One time argument; returns scaled time at that time. The function page is versionless."
+    },
+    {
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/time-to-starting-scaled-time.md",
+      "accessed_at": "2026-12-06",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "38d0694d85ef43c0d405fdd3dbd05cc6ed08757c",
+      "contract": "One time argument; returns the starting scaled time of the time-scale change active at that time. The function page is versionless."
+    },
+    {
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/time-to-starting-time.md",
+      "accessed_at": "2026-12-06",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "a300ed3ec5615056d4c21d75c318b8b3151d7c21",
+      "contract": "One time argument; returns the starting time of the time-scale change active at that time. The function page is versionless."
+    },
+    {
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/time-to-time-scale.md",
+      "accessed_at": "2026-12-06",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "file_blob": "4caa7c61517ac4a45190bfd53f4e107d9a62184d",
+      "contract": "One time argument; returns the time scale active at that time. The function page is versionless."
+    },
+    {
+      "url": "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/release-notes/versions/0.7.0.md",
+      "accessed_at": "2026-12-06",
+      "version": "0.7.0",
+      "file_blob": "639764cc25dcc9a1dbd80a635095d15d8a6dcc1e",
+      "finding": "The release notes say time-scale functions were added to engines in 0.7.0; they do not enumerate the individual functions or define behavior before that release."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/resources/engine-watch-data-archetype",
+      "accessed_at": "2026-12-06",
+      "version": "Versionless current Engine Specs page",
+      "section": "name > special archetype names",
+      "finding": "The automatic #BPM_CHANGE entity must provide #BEAT and #BPM; #TIMESCALE_CHANGE must provide #BEAT and #TIMESCALE."
+    },
+    {
+      "url": "https://wiki.sonolus.com/sonolus.js-guide/play/20",
+      "accessed_at": "2026-12-06",
+      "version": "Versionless current Sonolus.js guide",
+      "section": "Play > 20 Time Scale > Time Scale Changes",
+      "finding": "Serializes each #TIMESCALE_CHANGE in LevelData with named #BEAT and #TIMESCALE numeric values."
+    },
+    {
+      "url": "https://wiki.sonolus.com/sonolus.js-guide/preview/10",
+      "accessed_at": "2026-12-06",
+      "version": "Versionless current Sonolus.js guide",
+      "section": "Preview > 10 Time Scale > Time Scale Change",
+      "finding": "Declares #BEAT and #TIMESCALE imported fields with type Number."
+    }
+  ],
+  "implementation_audit": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function is compiled by the native renderer and included by web/crates/renderer-core.",
+    "dispatch": "All four functions read VmContext::timescale_map; scaled-time functions also read VmContext::time_map. WatchRuntime builds the scaled-time map from #TIMESCALE_CHANGE entities and uses the active scale to integrate time.",
+    "repair": "The four dispatch branches previously evaluated argument zero without checking the serialized argument count. They now use the shared fixed_unary helper, which requires exactly one argument before evaluating it.",
+    "verified_map_model": "A synthetic map with changes at -4, 2, and 6 tests active values and boundaries. Expected scaled times are derived by integrating each piecewise-constant scale around the zero-time anchor.",
+    "observed_defaults_not_officially_specified": "The renderer defaults to scale 1 and segment start 0 before the first scale change, and anchors scaled time at zero. The pages do not define these defaults or negative-time behavior.",
+    "required_host_entity_fields": "The shared validator now requires explicit numeric #BEAT/#BPM or #BEAT/#TIMESCALE values before map_imports can apply its generic zero defaults. This follows the Engine Watch Data Archetype requirement and documented Number imports.",
+    "shared_host_map_builder": "Native and browser WatchRuntime hosts now delegate BPM ordering and time-scale beat conversion/integration to shared src/runtime.rs helpers, removing two duplicated map-building algorithms.",
+    "end_to_end_host_fixture": "A real WatchRuntime constructor fixture with BPM changes (beat 0 at 120 BPM; beat 4 at 60 BPM) and timescale changes (beat -4 at 0.5; beat 2 at 2; beat 6 at 0.25) yields time changes (-2,0.5), (1,2), (4,0.25), integrated map (-2,-1), (0,0), (1,0.5), (4,6.5), and scaled_time(3)=4.5. It runs once with host-synthesized special archetypes and once with an explicitly declared, reordered #TIMESCALE_CHANGE import list."
+  },
+  "tests": {
+    "status": "PASS",
+    "coverage": "Four shared tests cover active scale and start queries at boundaries, piecewise integration over negative and positive time, starting scaled-time values, exactly-once DebugLog operand evaluation, and rejection of missing/extra arguments before argument side effects.",
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Native renderer",
+        "command": "cargo test --locked --lib watch_time_scale_conversion_tests",
+        "passed": 4,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_time_scale_conversion_tests",
+        "passed": 4,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Native renderer",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-time-scale-20261206 cargo test --locked --lib watch_time_scale_conversion_tests",
+        "passed": 4,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Browser renderer-core",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-time-scale-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_time_scale_conversion_tests",
+        "passed": 4,
+        "failed": 0
+      }
+    ],
+    "host_map_construction": {
+      "status": "PASS",
+      "coverage": "Three WatchRuntime integration tests verify level-entity import and map construction, automatic host archetypes, explicitly reordered imports, nonuniform BPM, negative and positive event times, and rejection of missing or nonnumeric required special timing fields.",
+      "runs": [
+        {
+          "environment": "Windows x86-64",
+          "implementation": "Native renderer",
+          "command": "cargo test --locked --lib standard_timescale_level_entity_tests",
+          "passed": 3,
+          "failed": 0
+        },
+        {
+          "environment": "Windows x86-64",
+          "implementation": "Browser renderer-core",
+          "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib standard_timescale_level_entity_tests",
+          "passed": 3,
+          "failed": 0
+        },
+        {
+          "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+          "implementation": "Native renderer",
+          "command": "CARGO_TARGET_DIR=/tmp/sono-timescale-host-20261206 cargo test --locked --lib standard_timescale_level_entity_tests",
+          "passed": 3,
+          "failed": 0
+        },
+        {
+          "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+          "implementation": "Browser renderer-core",
+          "command": "CARGO_TARGET_DIR=/tmp/sono-timescale-host-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib standard_timescale_level_entity_tests",
+          "passed": 3,
+          "failed": 0
+        }
+      ]
+    },
+    "host_runtime_regression_suites": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Native renderer WatchRuntime test module",
+        "command": "cargo test --locked --lib watch_runtime::",
+        "passed": 24,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Browser renderer-core WatchRuntime test module",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_runtime::",
+        "passed": 23,
+        "failed": 0
+      }
+    ],
+    "format_check": {
+      "command": "cargo fmt --all -- --check",
+      "result": "PASS"
+    }
+  },
+  "limitations": [
+    "The official function pages describe the inputs and returns but do not specify default scale, negative-time behavior, exact integration and anchor conventions, duplicate changes at one time, invalid/non-finite inputs, or floating-point precision.",
+    "The four function-focused tests inject maps directly; the separate host-construction suite now covers standard entity imports and map generation. Neither test group compares against official client output.",
+    "The individual pages are versionless. The 0.7.0 release notes establish that time-scale functions were added in that release but do not establish earlier engine behavior or list each individual function.",
+    "The official Engine Watch Data Archetype page requires the named standard timing fields, but does not specify time-scale default, negative-time conventions, duplicate-time ordering, non-finite values, or floating-point precision. Those behaviors remain unverified against the official client."
+  ],
+  "next_actions": [
+    "Probe default, negative-time, duplicate-time, and non-finite time-scale cases in an official client, recording the client version.",
+    "Verify exact segment-boundary return behavior in an official client.",
+    "Investigate prior-release behavior before claiming compatibility earlier than 0.7.0."
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Execute and Execute0 result semantics, argument evaluation, Break interaction, and historical availability.",
+  "official_sources": [
+    {
+      "function": "Execute",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/execute",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "value...; each argument is a Value.",
+        "Return": "Result of the last value."
+      },
+      "version_scope": "The current function page is versionless."
+    },
+    {
+      "function": "Execute0",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/execute0",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "value...; each argument is a Value.",
+        "Return": "0."
+      },
+      "version_scope": "The current function page is versionless."
+    },
+    {
+      "source_type": "official_release_notes",
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.6.0",
+      "accessed_at": "2026-12-05",
+      "version": "0.6.0",
+      "finding": "Execute0 was removed. The note does not identify its introduction or exact prior support range."
+    }
+  ],
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "execute": "Evaluates each supplied argument once in order and returns the last argument result; an empty argument list currently returns 0.",
+    "execute0": "Evaluates each supplied argument once in order and returns 0; an empty argument list returns 0.",
+    "break_behavior": "Break's unwind error propagates immediately, so later Execute/Execute0 arguments are not evaluated.",
+    "sono_gcc": "Execute0 is a VM_CUT_FUNCTIONS entry so optimization routes it through the shared Watch evaluator.",
+    "implementation_inventory": "watch_operation_implementation(\"Execute0\") reports Supported for backward compatibility; the VM does not gate this function by release version.",
+    "shared_by": [
+      "native renderer",
+      "browser renderer-core",
+      "WASM renderer"
+    ]
+  },
+  "tests": {
+    "shared_test_module": "runtime::watch_execute_function_tests",
+    "new_regressions": [
+      {
+        "test": "execute_runs_each_argument_once_in_order_and_returns_the_last_value",
+        "coverage": "Execute returns its last value after ordered one-time DebugLog effects."
+      },
+      {
+        "test": "execute0_runs_each_argument_once_in_order_and_returns_zero",
+        "coverage": "Execute0 evaluates multiple arguments in order exactly once and returns 0 regardless of the last value."
+      },
+      {
+        "test": "execute0_accepts_zero_arguments_and_is_reported_as_implemented",
+        "coverage": "An empty Execute0 node returns 0 and the static implementation inventory reports the implemented dispatch."
+      },
+      {
+        "test": "execute0_propagates_break_before_evaluating_later_arguments",
+        "coverage": "Break's return value reaches its enclosing Block and a later Execute0 argument's DebugLog does not run."
+      }
+    ],
+    "optimizer_regression": {
+      "test": "sono_gcc::tests::vm_cut_inventory_covers_runtime_operations_and_all_easings",
+      "coverage": "Execute0 is included in the VM cut inventory so native optimization delegates its evaluation to the shared Watch VM.",
+      "runs": [
+        {
+          "platform": "Windows x86-64",
+          "command": "cargo test --locked --lib vm_cut_inventory_covers_runtime_operations_and_all_easings -- --nocapture",
+          "passed": 1,
+          "failed": 0,
+          "result": "PASS"
+        },
+        {
+          "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+          "command": "cargo test --locked --lib vm_cut_inventory_covers_runtime_operations_and_all_easings -- --nocapture",
+          "passed": 1,
+          "failed": 0,
+          "result": "PASS"
+        }
+      ]
+    },
+    "runs": [
+      {
+        "platform": "Windows x86-64",
+        "implementation": "Native shared Watch evaluator",
+        "command": "cargo test --locked --lib watch_execute_function_tests -- --nocapture",
+        "passed": 4,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Windows x86-64",
+        "implementation": "Browser renderer-core host tests",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_execute_function_tests -- --nocapture",
+        "passed": 4,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "implementation": "Native shared Watch evaluator",
+        "command": "cargo test --locked --lib watch_execute_function_tests -- --nocapture",
+        "passed": 4,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "implementation": "Browser renderer-core host tests",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_execute_function_tests -- --nocapture",
+        "passed": 4,
+        "failed": 0,
+        "result": "PASS"
+      }
+    ]
+  },
+  "limitations": [
+    "The function pages do not state argument evaluation order or frequency; tests establish the renderer's behavior, not official-client parity.",
+    "The 0.6.0 release notes establish Execute0 removal but not its introduction, the last version that used it, or whether current archived engine packages require it.",
+    "No controlled differential run against an official Sonolus client has been performed.",
+    "The browser renderer-core tests execute the shared host evaluator; no dedicated in-browser Execute0 fixture has been run."
+  ]
+}

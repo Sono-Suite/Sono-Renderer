@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Implement and verify AddLifeScheduled, including its documented argument/return/lifecycle contract and timeline behavior.",
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/add-life-scheduled",
+      "accessed_at": "2026-12-06",
+      "statement": "Schedules a life addition at a future time; arguments are value then time; returns 0; callable only during preprocess in Play and Watch mode.",
+      "version_scope": "Live versionless Engine Specs page; historical applicability is undetermined."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/watch-blocks/level-life",
+      "accessed_at": "2026-12-06",
+      "statement": "Watch Level Life block (2005) exposes consecutive Perfect, Great, and Good life increment/step configuration at indices 0 through 5; it does not define scheduled event application or seek behavior.",
+      "version_scope": "Live versionless Watch block page; historical applicability is undetermined."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/shared/native.ts",
+      "accessed_at": "2026-12-06",
+      "statement": "The official compiler declares the native signature AddLifeScheduled(value, time): void and wires the Life.addScheduled(value, time) API to that native operation.",
+      "version_scope": "Pinned official compiler commit; corroborates argument order and intent, not client timeline application semantics."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/shared/life.ts",
+      "accessed_at": "2026-12-06",
+      "statement": "The official Life API defines addScheduled(value, time): void and wires it to native.AddLifeScheduled.",
+      "version_scope": "Pinned official compiler commit; compiler call contract only, not official client runtime behavior."
+    }
+  ],
+  "implementation_audit": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "Validates arity 2 before operand evaluation; allows Watch preprocessing only; evaluates value then time once; emits ScheduledLifeChange { value, time, requested_at }; returns 0.",
+    "timeline_hosts": [
+      "src/watch_runtime.rs",
+      "web/crates/renderer-core/src/upstream/watch_runtime.rs"
+    ],
+    "timeline_behavior": "Both Watch hosts retain scheduled-life events in frame reports across later frames and backward seeks. The browser renderer exposes the frame event through RendererSession.frame_scheduled_life_changes_json and worker frame results.",
+    "consumer_gap": "No verified consumer applies these events to Watch gameplay life, level result, or UI state. Play-mode implementation is outside the Watch renderer evaluator."
+  },
+  "documented_contract": {
+    "argument_order": ["value", "time"],
+    "return": 0,
+    "allowed_lifecycle": ["preprocess"],
+    "modes": ["play", "watch"],
+    "renderer_scope": "Watch mode"
+  },
+  "verification": {
+    "focused_tests": [
+      {
+        "command": "cargo test --locked --lib scheduled_life",
+        "platform": "Windows x86-64",
+        "result": "PASS",
+        "tests": 3,
+        "covers": "Ordered one-time operands/event values/zero return; wrong arity and lifecycle rejection before operand side effects."
+      },
+      {
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib scheduled_life",
+        "platform": "Windows x86-64",
+        "result": "PASS",
+        "tests": 3,
+        "covers": "Same shared evaluator contract in browser renderer-core and persistence over forward frames and backward seeks."
+      },
+      {
+        "command": "CARGO_TARGET_DIR=/tmp/sono-add-life-native cargo test --locked --lib scheduled_life",
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "result": "PASS",
+        "tests": 3
+      },
+      {
+        "command": "CARGO_TARGET_DIR=/tmp/sono-add-life-renderer-core cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib scheduled_life",
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "result": "PASS",
+        "tests": 3
+      }
+    ],
+    "wasm_production": {
+      "command": "npm.cmd run build:full",
+      "result": "PASS",
+      "wasm_bindgen": "0.2.129",
+      "renderer_session_methods": 27,
+      "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+      "build_source_digest_provenance_only": "48160001b71a21ac2079abaf7fd1323c3f325cca13bf6a7d08c8502698b5dbaf",
+      "wasm_sha256": "31aa0cc3d7d987c40b1aa36813be2f4662cd1b289a6b32065101f6c4e82e628c",
+      "artifact_sha256": {
+        "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+        "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+        "sono_renderer_renderer_bg.wasm": "31aa0cc3d7d987c40b1aa36813be2f4662cd1b289a6b32065101f6c4e82e628c",
+        "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+      },
+      "export": "frame_scheduled_life_changes_json"
+    },
+    "production_browser": {
+      "command": "SONO_BROWSER_TEST_OUTPUT_DIR=../artifacts/conformance/renderer-wasm-add-life-browser-20261206 npm.cmd run renderer:browser-test",
+      "platform": "Windows x86-64, Microsoft Edge 158 headless",
+      "result": "PASS",
+      "evidence": "renderer-wasm-add-life-browser-20261206/browser-verification.json",
+      "notes": "Production web/build/ loaded Horizon engine, level, resources, BGM, and presentation packages; default and custom skin-name previews rendered; CPU and WebGPU comparison suites passed their configured gates; video export paths passed. This verifies the production WASM/frontend pair and skin regression, not AddLifeScheduled life-state consumption."
+    }
+  },
+  "unresolved_semantics": [
+    "No Watch gameplay-life/result/UI consumer is verified; emitted events are currently exposed but not applied to life state.",
+    "Official-client behavior for forward/backward seeking, repeated preprocessing, replay, and pending scheduled additions.",
+    "Whether and how life bounds or failed-level state affect additions in Watch.",
+    "Historical engine/version applicability and mode-specific behavior outside the Watch renderer."
+  ],
+  "result": "The documented signature, Watch-preprocess restriction, event output, and persistence through tested frames/seeks are implemented and regression-tested. The operation remains PARTIAL because an end-to-end life-state consumer, official-client differential, and historical semantics are unresolved."
+}

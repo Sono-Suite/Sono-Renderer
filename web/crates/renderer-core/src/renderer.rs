@@ -616,7 +616,7 @@ impl BrowserRenderer {
         let engine = self.engine.as_ref().context("load an engine first")?;
         let assets = self.assets.as_ref().context("load resources first")?;
         let aspect = f64::from(width) / f64::from(height);
-        let bindings = skin_bindings(&engine.watch.skin, &assets.skin)?;
+        let bindings = skin_bindings(&engine.watch.skin)?;
         let background = self.background_for_packet(packet, width, height)?;
         let mode = engine
             .watch
@@ -668,7 +668,7 @@ impl BrowserRenderer {
     ) -> Result<crate::PreparedGpuFrame> {
         let engine = self.engine.as_ref().context("load an engine first")?;
         let assets = self.assets.as_ref().context("load resources first")?;
-        let bindings = skin_bindings(&engine.watch.skin, &assets.skin)?;
+        let bindings = skin_bindings(&engine.watch.skin)?;
         let background = self.background_for_packet(packet, width, height)?;
         crate::browser_gpu::prepare(
             packet,
@@ -837,10 +837,7 @@ fn render_cpu(
     )
 }
 
-fn skin_bindings(
-    skin_config: &serde_json::Value,
-    skin: &SkinAssets,
-) -> Result<BTreeMap<u32, String>> {
+fn skin_bindings(skin_config: &serde_json::Value) -> Result<BTreeMap<u32, String>> {
     let values = skin_config
         .get("sprites")
         .and_then(serde_json::Value::as_array)
@@ -855,15 +852,30 @@ fn skin_bindings(
             .get("id")
             .and_then(serde_json::Value::as_u64)
             .context("EngineWatchData skin binding has no nonnegative ID")?;
-        if skin.sprites.contains_key(name) {
-            let id = u32::try_from(id).context("skin sprite ID exceeds u32")?;
-            ensure!(
-                bindings.insert(id, name.to_owned()).is_none(),
-                "duplicate EngineWatchData skin sprite ID {id}"
-            );
-        }
+        let id = u32::try_from(id).context("skin sprite ID exceeds u32")?;
+        ensure!(
+            bindings.insert(id, name.to_owned()).is_none(),
+            "duplicate EngineWatchData skin sprite ID {id}"
+        );
     }
     Ok(bindings)
+}
+
+#[cfg(test)]
+mod skin_binding_tests {
+    use super::skin_bindings;
+
+    #[test]
+    fn keeps_engine_sprite_ids_even_when_selected_skin_may_not_have_the_name() {
+        let config = serde_json::json!({
+            "sprites": [{ "id": 7, "name": "Absent From Selected Skin" }]
+        });
+        let bindings = skin_bindings(&config).unwrap();
+        assert_eq!(
+            bindings.get(&7).map(String::as_str),
+            Some("Absent From Selected Skin")
+        );
+    }
 }
 
 fn particle_effect_bindings(particle_config: &serde_json::Value) -> Result<BTreeMap<i64, String>> {

@@ -122,6 +122,7 @@ pub fn launch() -> Result<()> {
     )
     .map_err(|error| anyhow::anyhow!("Native GUI startup failed: {error}"));
     if let Err(error) = &result {
+        eprintln!("Native GUI startup failed: {error:#}");
         rfd::MessageDialog::new()
             .set_title("Sono-Renderer")
             .set_description(error.to_string())

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "OBSERVATION",
+  "purpose": "Record that repeated full-checkout WASM generation produced differing binary hashes while the source digest and wasm-bindgen version remained the same.",
+  "build_source_digest": "21375fa18077268b08cbda3b15061b3d213713bae0e1e44d6ed1308dc72ea354",
+  "wasm_bindgen_version": "0.2.129",
+  "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+  "stable_artifacts": {
+    "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+    "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+    "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+  },
+  "observations": [
+    {
+      "wasm_sha256": "dcc1976ee0579fdb104879e43773c0a5f408da971f2162092bd504601add799b",
+      "build_sequence": "WASM generation phase of npm.cmd run build:full, followed by permitted npm.cmd run build",
+      "standalone_build": "PASS",
+      "production_browser": "PASS",
+      "standalone_copy": "%TEMP%/sono-renderer-web-RTfGWE/web",
+      "browser_output": "web/target/renderer-regression-20261206-rom-tests/"
+    },
+    {
+      "wasm_sha256": "e8cb5366b42411717d6ac239a23e0acd58ffb76917e1187d6c0b4623ad0a0a79",
+      "build_sequence": "npm.cmd run build:full",
+      "standalone_build": "PASS",
+      "production_browser": "PASS",
+      "standalone_copy": "%TEMP%/sono-renderer-web-eAc4MA/web",
+      "browser_output": "web/target/renderer-regression-20261206-final-wasm/"
+    }
+  ],
+  "interpretation": "Both independent artifact sets passed their own integrity, locked wasm-bindgen, RendererSession, standalone build, and production-browser checks. The differing WASM hashes under the same source digest are unexplained; byte-for-byte reproducibility is not established."
+}

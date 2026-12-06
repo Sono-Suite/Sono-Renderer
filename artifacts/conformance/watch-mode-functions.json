@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Determine whether official mode-limited Paint and Print functions belong to the Watch renderer runtime.",
+  "official_sources": [
+    {
+      "authority": "Sonolus Wiki Engine Specs",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/paint",
+      "checked_date": "2026-12-06",
+      "version_scope": "Live, versionless page.",
+      "contract": "Paint draws an instruction icon with id, x, y, size, rotation, z, and alpha; returns 0; remarks say only available in tutorial."
+    },
+    {
+      "authority": "Sonolus Wiki Engine Specs",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/print",
+      "checked_date": "2026-12-06",
+      "version_scope": "Live, versionless page.",
+      "contract": "Print formats and displays a value using 14 arguments; returns 0; remarks say only available in preview."
+    }
+  ],
+  "implementation": {
+    "watch_dispatch": "src/runtime.rs::watch_operation_implementation and WatchVm::eval_function do not implement Paint or Print. A direct Watch VM call reports unsupported Watch function.",
+    "scope_decision": "The pages state tutorial-only and preview-only availability, respectively. The current renderer's audited runtime is Watch; this does not establish historical or cross-mode implementation behavior."
+  },
+  "regression": {
+    "test": "runtime::watch_mode_function_scope_tests::preview_and_tutorial_only_functions_are_not_accepted_by_watch",
+    "coverage": "Checks Watch capability classification and that the evaluator rejects calls with the documented argument counts.",
+    "results": [
+      {
+        "environment": "Windows x86-64 native",
+        "command": "cargo test --locked --lib watch_mode_function_scope_tests --quiet",
+        "result": "PASS",
+        "tests": 1
+      },
+      {
+        "environment": "Windows x86-64 browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_mode_function_scope_tests --quiet",
+        "result": "PASS",
+        "tests": 1
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-audio-native cargo test --locked --lib watch_mode_function_scope_tests --quiet",
+        "result": "PASS",
+        "tests": 1
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-audio-core cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_mode_function_scope_tests --quiet",
+        "result": "PASS",
+        "tests": 1
+      }
+    ]
+  },
+  "outstanding": [
+    "The current pages are versionless; determine release-specific mode availability and historical applicability.",
+    "Preview Print and Tutorial Paint rendering remain outside the Watch implementation and need separate scope/architecture audit if those modes are required by the renderer goal."
+  ]
+}

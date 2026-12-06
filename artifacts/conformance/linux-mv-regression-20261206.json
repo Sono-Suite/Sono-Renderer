@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PASS_WITH_SCOPE_LIMITS",
+  "scope": "Native MV timestamp selection, brightness compositing, and CPU/WGPU regressions on Windows and Ubuntu 24.04.5 WSL2.",
+  "fixture": {
+    "source": "src/export_mv.rs test fixture builder",
+    "format": "Synthetic 32x16 RGBA FFV1 clips with encoded presentation timestamp labels",
+    "shared_encoded_bytes_between_hosts": false,
+    "note": "Each host generates the synthetic clip through its configured FFmpeg installation. This is feature regression evidence, not a byte-for-byte cross-host decoded-frame comparison."
+  },
+  "tests": [
+    {
+      "name": "mv_selects_by_presentation_timestamp_not_frame_index",
+      "checks": ["frame selection follows media presentation timestamps"]
+    },
+    {
+      "name": "mv_brightness_preserves_pts_alpha_quad_and_selected_frames",
+      "checks": ["brightness values 100%, 40%, and 0%", "presentation timestamp and frame selection preservation", "alpha and presentation quad preservation"]
+    },
+    {
+      "name": "mv_samples_canonical_media_time_with_offset_preroll_and_fps_mismatch",
+      "checks": ["canonical media-time sampling", "offset/preroll behavior", "frame-rate mismatch"]
+    },
+    {
+      "name": "mv_percentage_composes_before_opaque_gameplay_on_cpu_and_wgpu",
+      "checks": ["CPU and WGPU source-over composition", "brightness levels 100%, 40%, and 0%", "opaque gameplay remains above the MV"]
+    }
+  ],
+  "windows": {
+    "environment": "Windows x86-64",
+    "ffmpeg": "8.1-full_build-www.gyan.dev from dependencies/ffmpeg/8.1/ffmpeg.exe",
+    "ffprobe": "8.1-full_build-www.gyan.dev from dependencies/ffmpeg/8.1/ffprobe.exe",
+    "command": "cargo test --locked --lib export_mv::tests::mv_ -- --nocapture",
+    "result": "PASS: 4 passed, 0 failed, 0 ignored; no FFmpeg skip message"
+  },
+  "linux": {
+    "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+    "ffmpeg": "6.1.1-3ubuntu5 at /usr/bin/ffmpeg",
+    "ffprobe": "6.1.1-3ubuntu5 at /usr/bin/ffprobe",
+    "discovery": "The tests call ffmpeg::inspect_existing(), which discovers the production-supported system pair without provisioning or downloading tools.",
+    "command": "cargo test --locked --lib export_mv::tests::mv_ -- --nocapture",
+    "result": "PASS: 4 passed, 0 failed, 0 ignored; no FFmpeg skip message",
+    "wgpu_adapter": "llvmpipe (LLVM 20.1.2, 256 bits), software CPU adapter"
+  },
+  "limitations": [
+    "The encoded test clips are independently generated on each host, so this run does not assert byte-identical Windows/Linux MV output.",
+    "This test set does not establish physical Linux GPU/display parity, desktop UI parity, audio-device parity, or a complete exported video comparison.",
+    "A real chart/MV package end-to-end parity run remains outstanding."
+  ]
+}

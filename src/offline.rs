@@ -1781,7 +1781,7 @@ mod tests {
         let frame = timeline.advance_to(0).unwrap();
         assert!(matches!(
             frame.debug_events.as_slice(),
-            [crate::runtime::DebugEvent::Log { value: 10.8, .. }]
+            [crate::runtime::DebugEvent::Log { value, .. }] if *value == f64::from(10.8f32)
         ));
     }
 }

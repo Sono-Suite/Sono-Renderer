@@ -94,6 +94,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
         working-directory: web
+      - name: Verify Node-only standalone web build
+        run: npm run test:standalone-build
+        working-directory: web
       - name: Build production frontend from precompiled renderer WASM
         run: npm run build
         working-directory: web
