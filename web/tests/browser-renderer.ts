@@ -192,7 +192,21 @@ async function run() {
     source.muted = true;
     source.src = URL.createObjectURL(video.blob);
     document.body.append(source);
-    await new Promise<void>((resolve, reject) => { source.onloadeddata = () => resolve(); source.onerror = () => reject(new Error('Browser could not decode exported WebM.')); });
+    let mediaTimeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const firstFrame = new Promise<void>((resolve, reject) => {
+        source.onloadeddata = () => resolve();
+        source.onerror = () => reject(new Error(`Browser could not decode exported WebM (readyState=${source.readyState}, networkState=${source.networkState}, mediaError=${source.error?.code ?? 'none'}).`));
+      });
+      await Promise.race([
+        Promise.all([source.play(), firstFrame]),
+        new Promise<never>((_, reject) => {
+          mediaTimeout = setTimeout(() => reject(new Error(`Timed out decoding exported WebM (readyState=${source.readyState}, networkState=${source.networkState}, mediaError=${source.error?.code ?? 'none'}).`)), 15000);
+        })
+      ]);
+    } finally {
+      if (mediaTimeout) clearTimeout(mediaTimeout);
+    }
     source.currentTime = 1;
     await new Promise<void>((resolve) => { source.onseeked = () => resolve(); });
     const decodedCanvas = new OffscreenCanvas(320, 180);

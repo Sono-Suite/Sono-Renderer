@@ -461,18 +461,25 @@ pub(crate) mod tests {
     }
 
     pub fn tools() -> Option<FfmpegInstallation> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("dependencies/ffmpeg/8.1");
-        let suffix = if cfg!(windows) { ".exe" } else { "" };
-        let tools = FfmpegInstallation {
-            source: crate::ffmpeg::FfmpegSource::Managed,
-            ffmpeg: root.join(format!("ffmpeg{suffix}")),
-            ffprobe: root.join(format!("ffprobe{suffix}")),
-        };
-        if !tools.ffmpeg.is_file() {
-            eprintln!("MV integration test skipped: managed FFmpeg not installed");
-            return None;
+        match crate::ffmpeg::inspect_existing() {
+            Ok(Some(tools)) => {
+                eprintln!(
+                    "MV integration tests using {:?}: ffmpeg={} ffprobe={}",
+                    tools.source,
+                    tools.ffmpeg.display(),
+                    tools.ffprobe.display()
+                );
+                Some(tools)
+            }
+            Ok(None) => {
+                eprintln!("MV integration test skipped: no usable FFmpeg/FFprobe pair found");
+                None
+            }
+            Err(error) => {
+                eprintln!("MV integration test skipped: FFmpeg inspection failed: {error:#}");
+                None
+            }
         }
-        Some(tools)
     }
 
     // Each source frame carries an exact PTS label and a distinct color. FFV1

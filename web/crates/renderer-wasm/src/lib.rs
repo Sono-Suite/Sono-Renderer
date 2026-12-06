@@ -206,6 +206,14 @@ impl RendererSession {
         serde_json::to_string(self.renderer.last_audio_events()).map_err(js_error)
     }
 
+    pub fn frame_scheduled_life_changes_json(&self) -> Result<String, JsValue> {
+        let packet = self
+            .last_packet
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        serde_json::to_string(&packet.report.scheduled_life_changes).map_err(js_error)
+    }
+
     pub fn effect_clip_bindings_json(&self) -> Result<String, JsValue> {
         let bindings = self.renderer.effect_clip_bindings().map_err(js_error)?;
         serde_json::to_string(&bindings).map_err(js_error)

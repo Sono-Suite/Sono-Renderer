@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Arctan2 argument order and arity, quadrant and axis behavior, signed zero, exceptional values, and operand evaluation across the shared native and browser Watch evaluator.",
+  "official_sources": [
+    {
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/arctan2.md",
+      "blob": "26cc857a4f2fb1909411056b81780420a57c3ab5",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/arctan2.md",
+      "accessed_at": "2026-12-05",
+      "version_scope": "The versionless page does not establish Watch or historical engine-version applicability.",
+      "arguments": ["y (Y)", "x (X)"],
+      "return": "Arctan of y / x.",
+      "limitation": "The page does not itself explain quadrant selection, signed-zero behavior, or non-finite inputs."
+    },
+    {
+      "repository": "Sonolus/sonolus.js",
+      "commit": "d4149899cf29278bfbbc8c121b5c61ffb58c425b",
+      "path": "src/lib/augmentations/Math.ts",
+      "blob": "22fd2fd22ef3ee011721da4dd3c54bf5b044e60d",
+      "url": "https://github.com/Sonolus/sonolus.js/blob/d4149899cf29278bfbbc8c121b5c61ffb58c425b/src/lib/augmentations/Math.ts",
+      "accessed_at": "2026-12-05",
+      "mapping": "Math.atan2 maps to native.Arctan2."
+    },
+    {
+      "repository": "ECMA-262",
+      "edition": "2026",
+      "section": "21.3.2.8 Math.atan2(y, x)",
+      "url": "https://tc39.es/ecma262/2026/multipage/numbers-and-dates.html#sec-math.atan2",
+      "accessed_at": "2026-12-05",
+      "reference_behavior": "Uses y then x, radians in [-pi, pi], signs for quadrant selection, specified signed-zero axes, and explicit infinity/NaN cases."
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "dispatch": "Arctan2 rejects any argument count other than two, evaluates the first argument as y and the second as x, and returns y.atan2(x).",
+    "implementation_change": "No production logic change was needed; shared native/browser tests were added around the existing dispatch."
+  },
+  "regression": {
+    "test_module": "runtime::watch_arctan2_tests",
+    "shared_cases": [
+      "Principal quadrants and the finite axes, plus signed-zero combinations including atan2(-0, -0) = -pi.",
+      "All four signed infinity/infinity quadrant combinations; finite y with positive/negative infinite x; infinite y with finite x; NaN in either argument.",
+      "Nested DebugLog operands establish one evaluation each in y-then-x order.",
+      "Zero, one, and three arguments are rejected with the exact-two-arguments diagnostic."
+    ],
+    "shared_selected_tests": 4,
+    "shared_passed_tests": 4,
+    "shared_failed_tests": 0,
+    "native_integration_test": "tests/arctan2.rs",
+    "native_integration_cases": "Finite axes and quadrants, fixture execution, and rejection of non-binary calls.",
+    "native_integration_passed_tests": 3,
+    "native_integration_failed_tests": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "cargo test --locked --lib watch_arctan -- --nocapture",
+        "cargo test --locked --lib watch_trigonometric_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "commands": [
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_arctan -- --nocapture",
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_trigonometric_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM integration test",
+      "command": "cargo test --locked --offline --test arctan2 -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_arctan -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_trigonometric_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_arctan -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_trigonometric_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The pinned Sonolus page lists y then x but does not establish its own quadrant or exceptional-value algorithm.",
+    "The versionless Sonolus page does not establish historical Watch applicability.",
+    "The Sonolus.js mapping and ECMAScript reference support this interpretation, but no direct official Sonolus client differential has been run.",
+    "Browser renderer-core host tests exercise shared evaluator code and are not browser/WASM runtime integration tests."
+  ]
+}

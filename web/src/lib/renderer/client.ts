@@ -35,6 +35,11 @@ export type ScheduledLoopStop = {
   requested_at: number;
   has_required_lead_time: boolean;
 };
+export type ScheduledLifeChange = {
+  value: number;
+  time: number;
+  requested_at: number;
+};
 export type FrameAudioEvents = {
   frame_index: number;
   time_seconds: number;
@@ -51,6 +56,7 @@ export type RenderedPixels = {
   bitmap?: ImageBitmap;
   summary: RendererSummary;
   audioEvents: FrameAudioEvents[];
+  scheduledLifeChanges: ScheduledLifeChange[];
   backend: 'cpu' | 'webgpu';
   backendReason?: string;
   adapterInfo?: string;

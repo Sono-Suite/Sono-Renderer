@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Audit Watch VM effect playback operations, argument order, returns, loop handles, scheduled time, and cross-host behavior.",
+  "official_sources": [
+    {
+      "authority": "Sonolus Wiki Engine Specs",
+      "version_scope": "Live, versionless function pages; historical applicability to Sonolus releases is not established.",
+      "checked_date": "2026-12-06",
+      "functions": [
+        {
+          "name": "Play",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/play",
+          "contract": "Arguments id and distance; returns 0; requests immediate low-latency playback; consistent latency across calls is not guaranteed; distance is the minimum time between plays of the same clip."
+        },
+        {
+          "name": "PlayLooped",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/play-looped",
+          "contract": "Argument id; returns a unique looping-instance identifier; starts immediately with low latency; the identifier is used by StopLooped."
+        },
+        {
+          "name": "StopLooped",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/stop-looped",
+          "contract": "Argument loopId; returns 0; requests immediate low-latency stop."
+        },
+        {
+          "name": "PlayScheduled",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/play-scheduled",
+          "contract": "Arguments id, time, distance; returns 0; accounts for audio offset against the BGM timeline; a 0.5 second lead is required to ensure the requested time."
+        },
+        {
+          "name": "PlayLoopedScheduled",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/play-looped-scheduled",
+          "contract": "Arguments id and startTime; returns a unique looping-instance identifier; accounts for audio offset; requires a 0.5 second lead; identifier is used by StopLoopedScheduled."
+        },
+        {
+          "name": "StopLoopedScheduled",
+          "url": "https://wiki.sonolus.com/engine-specs/functions/stop-looped-scheduled",
+          "contract": "Arguments loopId and endTime; returns 0; accounts for audio offset; requires a 0.5 second lead to ensure the requested stop time."
+        }
+      ]
+    }
+  ],
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function; imported by native renderer and browser renderer-core.",
+    "backend_boundary": "VM emits backend-neutral immediate AudioEffectEvent values or scheduled-effect records; audio mixing and BGM/media-offset handling are downstream. VM event parity does not prove real-time latency or official-client audible parity.",
+    "loop_handle_behavior": "PlayLooped and PlayLoopedScheduled return allocated instance identifiers; stop operations pass the requested handle to the corresponding event/stop record.",
+    "scheduled_behavior": "Scheduled operations retain the Watch/BGM-clock request time and requested_at time and record whether the documented 0.5 second lead is met."
+  },
+  "regressions": [
+    {
+      "name": "runtime::watch_audio_function_tests::audio_functions_preserve_documented_arguments_returns_order_and_timing",
+      "coverage": "All six functions; documented payload order and return category; exactly-once left-to-right evaluation observed with ordered memory updates; immediate request timestamps; 0.5 second scheduled-lead boundary; unique loop start event linked to returned identifier.",
+      "results": [
+        {
+          "environment": "Windows x86-64 native",
+          "command": "cargo test --locked --lib watch_audio_function_tests -- --nocapture",
+          "result": "PASS",
+          "tests": 2
+        },
+        {
+          "environment": "Windows x86-64 browser renderer-core",
+          "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests -- --nocapture",
+          "result": "PASS",
+          "tests": 2
+        },
+        {
+          "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
+          "command": "CARGO_TARGET_DIR=/tmp/sono-audio-native cargo test --locked --lib watch_audio_function_tests -- --nocapture",
+          "result": "PASS",
+          "tests": 2
+        },
+        {
+          "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
+          "command": "CARGO_TARGET_DIR=/tmp/sono-audio-core cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests -- --nocapture",
+          "result": "PASS",
+          "tests": 2
+        }
+      ]
+    }
+  ],
+  "independent_audio_pipeline_evidence": "docs/HOLD_SFX_FORENSIC_AUDIT.md records a real engine fixture's scheduled effect requests and current host clock behavior; src/audio.rs tests cover clip binding and PCM mixing. Neither is a controlled official-client audible comparison.",
+  "outstanding": [
+    "All official function pages are versionless; determine historical applicability and EngineItem.version boundaries.",
+    "Compare valid and invalid clip IDs, unknown loop handles, repeated stop, duplicate-play distance filtering, and scheduled/immediate latency with a controlled official client.",
+    "Verify physical playback latency and cross-platform audible output, including BGM offset and seeking, rather than assuming VM event agreement establishes audio equivalence.",
+    "The operation documentation does not fully define nonfinite or negative distances and timestamps, missing resources, or invalid handle behavior."
+  ]
+}

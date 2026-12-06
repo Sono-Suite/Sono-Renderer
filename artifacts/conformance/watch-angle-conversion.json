@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirements": [
+    "Audit Sonolus Degree and Radian argument shape and conversion behavior.",
+    "Verify shared native and browser Watch dispatch, operand evaluation, and fixed unary arity."
+  ],
+  "official_sources": [
+    {
+      "name": "Degree",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/degree.md",
+      "authority": "Sonolus Wiki Engine Specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "cafbafdc3669335a158ad1036b9092017cf806ff",
+      "accessed_at": "2026-12-05",
+      "arguments": "One Value argument.",
+      "return": "Convert radians to degrees.",
+      "watch_and_historical_version_applicability": "Not established by this versionless function page."
+    },
+    {
+      "name": "Radian",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/radian.md",
+      "authority": "Sonolus Wiki Engine Specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "c16e84d8113e703e1cafa3a14c74db246cafbd7e",
+      "accessed_at": "2026-12-05",
+      "arguments": "One Value argument.",
+      "return": "Convert degrees to radians.",
+      "watch_and_historical_version_applicability": "Not established by this versionless function page."
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "Degree calls f64::to_degrees(); Radian calls f64::to_radians(); both use the shared exactly-one-operand fixed-unary guard.",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "production_compiler": "Browser production artifacts compile renderer-core and shared runtime source. Browser-core checks below execute this evaluator on the host, not in an actual browser/WASM runtime."
+  },
+  "regressions": {
+    "conversion_test_module": "runtime::watch_angle_conversion_tests",
+    "conversion_tests": [
+      {
+        "name": "degree_and_radian_convert_finite_values_in_both_directions",
+        "cases": [
+          "Radian(0) = 0.",
+          "Radian(90) is within two f64 epsilons of pi/2.",
+          "Radian(-180) is within two f64 epsilons of -pi.",
+          "Degree(0) = 0.",
+          "Degree(pi/2) is within two f64 epsilons of 90.",
+          "Degree(-pi) is within two f64 epsilons of -180."
+        ]
+      },
+      {
+        "name": "degree_and_radian_evaluate_their_operand_once",
+        "cases": [
+          "Each conversion evaluates one nested DebugLog operand once.",
+          "Radian(90) and Degree(pi) return expected values within two f64 epsilons."
+        ]
+      },
+      {
+        "name": "degree_and_radian_record_current_zero_and_non_finite_observations",
+        "cases": [
+          "Degree(-0) preserves negative zero.",
+          "Radian(+infinity) returns +infinity.",
+          "Degree(NaN) returns NaN.",
+          "Radian(-infinity) returns -infinity."
+        ],
+        "normative": false
+      }
+    ],
+    "arity_test_module": "runtime::watch_unary_arity_tests",
+    "arity_test": "fixed_unary_functions_reject_missing_and_extra_arguments"
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_angle_conversion_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_angle_conversion_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM fixed unary arity regression",
+      "command": "cargo test --offline --lib watch_unary_arity_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host fixed unary arity regression",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_angle_conversion_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_angle_conversion_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM fixed unary arity regression",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_unary_arity_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host fixed unary arity regression",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The pinned function pages do not establish applicability to Watch or historical engine releases.",
+    "The official descriptions do not specify exceptional input semantics; zero/non-finite cases are implementation observations only.",
+    "No official Sonolus client differential has been run.",
+    "Browser renderer-core tests execute the shared evaluator on the host; they are not actual browser/WASM runtime tests."
+  ]
+}

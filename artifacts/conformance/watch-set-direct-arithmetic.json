@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit direct, shifted, and pointed Watch Set arithmetic operations against official formulas, returns, mutation side effects, and ordered evaluation in native and browser-shared execution.",
+  "official_sources": [
+    {
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "accessed_at": "2026-12-05",
+      "version_scope": "Pinned versionless Engine Specs function pages; historical engine/client applicability is not established.",
+      "pages": [
+        {
+          "name": "SetAdd",
+          "path": "docs/functions/set-add.md",
+          "blob": "035f18a3238c88cc6247a647db86aa5b4cc85f0c",
+          "formula": "Set(id,index,Add(Get(id,index),value))"
+        },
+        {
+          "name": "SetDivide",
+          "path": "docs/functions/set-divide.md",
+          "blob": "ae33da3474714a640d14880317fa7a1c450708a4",
+          "formula": "Set(id,index,Divide(Get(id,index),value))"
+        },
+        {
+          "name": "SetMultiply",
+          "path": "docs/functions/set-multiply.md",
+          "blob": "e563d8f35f8f0b506912ebe6f1e27976b904969c",
+          "formula": "Set(id,index,Multiply(Get(id,index),value))"
+        },
+        {
+          "name": "SetPower",
+          "path": "docs/functions/set-power.md",
+          "blob": "ef524f8e6a296791ab0d1edc34943573e0dd1084",
+          "formula": "Set(id,index,Power(Get(id,index),value))"
+        }
+      ],
+      "each_page_sections": {
+        "Arguments": "Fixed id (Block identifier), index (Index), and value (Value).",
+        "Return": "Value."
+      }
+    },
+    {
+      "repository": "Sonolus/runtime-metadata",
+      "path": "Runtime/Functions.json",
+      "commit": "8da7fab2580701fdff82e10224f428db05add4bc",
+      "blob": "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+      "records": ["SetAdd", "SetDivide", "SetMultiply", "SetPower"],
+      "metadata": "Each lists three item parameters (id, index, value), sideEffects=true, pure=false, and controlFlow=false."
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core imports the same repository-root src/runtime.rs evaluator.",
+    "dispatch": "For direct and shifted read-modify-write operations, evaluates the address inputs and reads the addressed old value before evaluating the value expression; pointed read-modify-write operations resolve the pointer and read its old value before evaluating the value expression. The named operator then writes and returns the result. Plain Set, SetShifted, and SetPointed retain their existing value behavior.",
+    "related_official_source_evidence": [
+      "artifacts/conformance/watch-set-shifted-family.json",
+      "artifacts/conformance/watch-pointed-mutations.json",
+      "artifacts/conformance/watch-set-subtract.json"
+    ],
+    "optimizer_boundary": "src/sono_gcc.rs::tests::watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc asserts that direct SetAdd, SetDivide, SetMultiply, SetPower, SetMod, SetRem, and SetSubtract operations remain VM cuts.",
+    "finite_cases": [
+      {"name": "SetAdd", "old": 9, "operand": 3, "expected": 12},
+      {"name": "SetDivide", "old": 12, "operand": 3, "expected": 4},
+      {"name": "SetMultiply", "old": 9, "operand": 3, "expected": 27},
+      {"name": "SetPower", "old": 3, "operand": 2, "expected": 9}
+    ],
+    "neighbor_sentinel": {"index": 6, "before": 71, "after": 71}
+  },
+  "regressions": {
+    "test_module": "runtime::watch_set_arithmetic_tests",
+    "tests": [
+      {
+        "name": "direct_set_arithmetic_matches_documented_expansions",
+        "checks": [
+          "For each operation, the documented finite example is returned and written to Level Memory index 7 in block 10000.",
+          "Adjacent index 6 retains the sentinel value 71."
+        ]
+      },
+      {
+        "name": "direct_set_arithmetic_evaluates_each_argument_once_in_order",
+        "checks": [
+          "For all four operations, DebugLog side effects occur once in argument order: block 10000, index 7, operand 3.",
+          "Each operation returns the expected finite result."
+        ]
+      },
+      {
+        "name": "direct_set_read_modify_write_matches_expansion_with_mutating_operand",
+        "checks": [
+          "For SetAdd, SetDivide, SetMod, SetMultiply, SetPower, SetRem, and SetSubtract, compares the direct operation with the official documented expansion.",
+          "The value expression first mutates the same target cell from 9 to 14; both direct and expanded forms must still use the original Get value 9, produce the same return, and leave identical final memory.",
+          "Test-first execution reproduced the ordering defect: SetAdd returned 28 directly versus 23 through its documented expansion."
+        ]
+      },
+      {
+        "name": "shifted_set_read_modify_write_matches_expansion_with_mutating_operand",
+        "checks": [
+          "For SetAddShifted, SetDivideShifted, SetModShifted, SetMultiplyShifted, SetPowerShifted, SetRemShifted, and SetSubtractShifted, compares the direct operation with the official documented expansion.",
+          "The value expression mutates the addressed target from 9 to 14; both forms must use the original GetShifted value 9 and produce equal returns and final memory.",
+          "Test-first execution reproduced SetAddShifted returning 28 directly versus 23 through its documented expansion."
+        ]
+      },
+      {
+        "name": "pointed_set_read_modify_write_matches_expansion_with_mutating_operand",
+        "checks": [
+          "For SetAddPointed, SetDividePointed, SetModPointed, SetMultiplyPointed, SetPowerPointed, SetRemPointed, and SetSubtractPointed, compares the direct operation with the official documented expansion.",
+          "The value expression mutates the pointer-resolved target from 9 to 14; both forms must use the original GetPointed value 9 and produce equal returns and final memory.",
+          "Test-first execution reproduced SetAddPointed returning 28 directly versus 23 through its documented expansion."
+        ]
+      },
+      {
+        "name": "sono_gcc::tests::watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc",
+        "checks": [
+          "SetAdd, SetDivide, SetMultiply, SetPower, SetMod, SetRem, and SetSubtract are classified as VM cuts."
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_set_arithmetic_tests -- --nocapture",
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_set_arithmetic_tests -- --nocapture",
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --target x86_64-unknown-linux-gnu --lib watch_set_arithmetic_tests -- --nocapture",
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core --lib watch_set_arithmetic_tests -- --nocapture",
+      "passed": 5,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Sono-GCC optimizer boundary test",
+      "command": "cargo test --locked --lib watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc -- --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Sono-GCC optimizer boundary test",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --target x86_64-unknown-linux-gnu --lib watch_memory_operations_stay_on_the_shared_vm_path_for_sono_gcc -- --nocapture",
+      "passed": 1,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "existing_set_integration_regressions": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native renderer integration suite",
+      "command": "cargo test --locked --test m0 watch_set_ -- --nocapture",
+      "selected": 21,
+      "passed": 21,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host integration suite",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib runtime_browser_tests::watch_set_tests -- --nocapture",
+      "selected": 30,
+      "passed": 30,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native renderer integration suite",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --target x86_64-unknown-linux-gnu --test m0 watch_set_ -- --nocapture",
+      "selected": 21,
+      "passed": 21,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host integration suite",
+      "command": "CARGO_TARGET_DIR=/mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml --target x86_64-unknown-linux-gnu -p renderer-core --lib runtime_browser_tests::watch_set_tests -- --nocapture",
+      "selected": 30,
+      "passed": 30,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "No official Sonolus client differential was run.",
+    "The mutation-order comparison uses Sono-Renderer's evaluator for both sides of the equivalence; the official docs provide the expansion oracle, but an official-client differential is still required.",
+    "Versionless function pages do not establish historical engine/client applicability.",
+    "Exceptional values and numeric edge cases, including division by zero and Power domain/overflow behavior, remain unaudited against an official client.",
+    "Invalid-address writes, block-specific side effects, and lifecycle permissions remain open.",
+    "Browser renderer-core tests run the shared evaluator on the host; they are not execution in browser WASM."
+  ]
+}

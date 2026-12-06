@@ -45,15 +45,21 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 const profile = mkdtempSync(path.join(root, 'target/edge-verify-'));
 const binary = process.env.SONO_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const browser = spawn(binary, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/__test__/index.html`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
+const verificationUrl = `http://127.0.0.1:${port}/__test__/index.html`;
+const browser = spawn(binary, ['--headless=new', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, verificationUrl], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
 let websocket;
 try {
   const activePort = path.join(profile, 'DevToolsActivePort');
   for (let attempt = 0; attempt < 120 && !existsSync(activePort); attempt++) await delay(250);
   if (!existsSync(activePort)) throw new Error('Browser did not expose DevTools.');
   const debugPort = readFileSync(activePort, 'utf8').split('\n')[0];
-  const targets = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
-  const page = targets.find((target) => target.type === 'page');
+  let page;
+  for (let attempt = 0; attempt < 120 && !page; attempt++) {
+    const targets = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+    page = targets.find((target) => target.type === 'page' && target.url === verificationUrl);
+    if (!page) await delay(250);
+  }
+  if (!page) throw new Error(`Browser did not open its renderer verification page: ${verificationUrl}`);
   websocket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
   let id = 1;
@@ -102,11 +108,29 @@ try {
   await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: output });
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
-  await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 5'), 'renderer route hydration');
-  const { root: documentRoot } = await send('DOM.getDocument');
-  const inputNodes = await send('DOM.querySelectorAll', { nodeId: documentRoot.nodeId, selector: 'input[type=file]' });
-  for (const [index,name] of ['Horizon.zip','dreamer.json.gz','project(1).scp','dreamer.mp3'].entries()) await send('DOM.setFileInputFiles', { nodeId: inputNodes.nodeIds[index], files: [path.join(fixtureRoot,name)] });
-  await send('DOM.setFileInputFiles', { nodeId: inputNodes.nodeIds[4], files: [path.join(output,'horizon-presentation.zip')] });
+  await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
+  await evaluate(`(async () => {
+    const fixtures = [
+      ['Engine package', '/__test__/fixture/Horizon.zip', 'Horizon.zip'],
+      ['Level data', '/__test__/fixture/dreamer.json.gz', 'dreamer.json.gz'],
+      ['Resource archive', '/__test__/fixture/project(1).scp', 'project(1).scp'],
+      ['Background music (optional)', '/__test__/fixture/dreamer.mp3', 'dreamer.mp3'],
+      ['Local presentation ZIP', '/__test__/presentation.zip', 'horizon-presentation.zip']
+    ];
+    for (const [labelText, url, name] of fixtures) {
+      const label = [...document.querySelectorAll('label')].find(item => item.querySelector('span')?.textContent.trim() === labelText);
+      const input = label?.querySelector('input[type=file]');
+      if (!input) throw new Error('Missing file input: ' + labelText);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Fixture request failed (' + response.status + '): ' + url);
+      const file = new File([await response.arrayBuffer()], name);
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
   const setControl = async (label,value) => evaluate(`(() => {
     const label = [...document.querySelectorAll('label')].find((label) => label.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)});
     const control = label?.querySelector('input,select');
@@ -116,6 +140,7 @@ try {
     control.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   for(const [label,value] of [['Width',320],['Height',180],['Rendering backend','cpu'],['Presentation timeline length (seconds)',12],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
+  await waitFor(async()=>await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Render frame"&&!button.disabled)'), 'renderer file selection');
   const click = async (label) => evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((button)=>button.textContent.trim()===${JSON.stringify(label)});
     if(!button || button.disabled) throw new Error('Unavailable button: '+${JSON.stringify(label)});

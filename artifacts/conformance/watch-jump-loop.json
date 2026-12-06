@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "official_sources": [
+    {
+      "function": "JumpLoop",
+      "repository": "Sonolus/wiki-engine-specs",
+      "repository_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/jump-loop.md",
+      "blob": "da021f185de2ae8a9b87ff2e0c82c6f1cc6bb407",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/jump-loop.md",
+      "contract": "Execute branch 0, use each execution result to select the next branch, stop after executing the last branch and return its result, or return 0 if no branch is found.",
+      "version_scope": "The page is versionless. Official Sonolus 0.5.11 release notes identify JumpLoop as newly added in 0.5.11; applicability to fixtures and later/historical client behavior still needs checking."
+    },
+    {
+      "source": "Sonolus/wiki release notes",
+      "repository_commit": "3d321effae9990c758634552655a87bf52aa8cf8",
+      "path": "src/en/release-notes/versions/0.5.11.md",
+      "blob": "88d2ea86b37643929ee52dd1e32a0517ace28ded",
+      "url": "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/release-notes/versions/0.5.11.md",
+      "contract": "The changelog says JumpLoop was added in 0.5.11."
+    }
+  ],
+  "implementation": {
+    "shared_location": "src/runtime.rs::WatchVm::eval_function, JumpLoop branch",
+    "browser_location": "web/crates/renderer-core/src/lib.rs includes the same repository-root src/runtime.rs evaluator",
+    "defect_reproduced_before_fix": "A fractional execution result such as 1.5 reached the shared integer address converter and errored instead of taking the documented missing-branch return of 0.",
+    "repair": "JumpLoop now requires the selector to be finite, integral, nonnegative, and less than the branch count before casting to usize. Any selector without a matching branch returns 0 without evaluating a different branch.",
+    "implementation_interpretation": "Fractional values have no matching integer-indexed branch. NaN and infinities also map to the missing-branch result, but their exact behavior is not stated by the official page."
+  },
+  "regression_tests": {
+    "shared_module": "runtime::watch_jump_loop_tests",
+    "test_count": 1,
+    "test": "unmatched_branch_results_return_zero_without_running_another_branch",
+    "cases": [
+      "Fractional branch result 1.5",
+      "NaN result from 0 / 0",
+      "Positive infinity from 1 / 0",
+      "Negative infinity from -1 / 0"
+    ],
+    "assertions": [
+      "Each unmatched selector returns 0.",
+      "The following branch containing DebugLog is not evaluated."
+    ],
+    "test_first_failure": "Before the fix, the 1.5 case failed with 'JumpLoop branch must be a finite integer, got 1.5'.",
+    "windows_native": "1 shared test passed.",
+    "windows_browser_renderer_core": "1 shared test passed.",
+    "ubuntu_24_04_5_wsl2_native": "1 shared test passed.",
+    "ubuntu_24_04_5_wsl2_browser_renderer_core": "1 shared test passed.",
+    "existing_windows_integration": [
+      "tests/watch_scheduler.rs::jump_loop_routes_nested_branches_preserves_memory_and_stops_at_last passed.",
+      "tests/m0.rs::watch_jump_loop_repeats_until_final_branch_and_returns_final_value passed."
+    ]
+  },
+  "outstanding": [
+    "Compare fractional and exceptional branch selectors against the official Sonolus client.",
+    "Confirm the 0.5.11 introduction against all available engine and chart fixture versions and document historical client behavior.",
+    "Verify which control-flow constructs count as execution blocks for Break when nested in JumpLoop."
+  ]
+}

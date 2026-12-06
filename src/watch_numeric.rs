@@ -1,5 +1,13 @@
 use anyhow::{bail, Context, Result};
 
+/// Round a renderer-hosted Watch value to the binary32 precision used by the
+/// Sonolus 1.1.4 node, stack, and memory representations. The renderer keeps
+/// these values in `f64` containers for its platform-independent APIs, so this
+/// conversion is applied at Watch value boundaries.
+pub(crate) fn watch_single(value: f64) -> f64 {
+    f64::from(value as f32)
+}
+
 /// Evaluate Sonolus `Add` by folding from the first value to the last.
 ///
 /// Starting with the first value matters for a single-argument input such as
@@ -8,7 +16,9 @@ pub(crate) fn add_values(values: &[f64]) -> Result<f64> {
     let (first, rest) = values
         .split_first()
         .context("variadic function requires an argument")?;
-    Ok(rest.iter().fold(*first, |result, value| result + value))
+    Ok(rest.iter().fold(watch_single(*first), |result, value| {
+        watch_single(result + watch_single(*value))
+    }))
 }
 
 /// Evaluate Sonolus `Multiply` by folding from the first value to the last.
@@ -16,7 +26,61 @@ pub(crate) fn multiply_values(values: &[f64]) -> Result<f64> {
     let (first, rest) = values
         .split_first()
         .context("variadic function requires an argument")?;
-    Ok(rest.iter().fold(*first, |result, value| result * value))
+    Ok(rest.iter().fold(watch_single(*first), |result, value| {
+        watch_single(result * watch_single(*value))
+    }))
+}
+
+/// Evaluate variadic Watch arithmetic with a binary32 rounding point after
+/// every operation, matching the single-precision interpreter stack.
+fn fold_single(values: &[f64], mut apply: impl FnMut(f64, f64) -> f64) -> Result<f64> {
+    let (first, rest) = values
+        .split_first()
+        .context("variadic function requires an argument")?;
+    Ok(rest.iter().fold(watch_single(*first), |result, value| {
+        watch_single(apply(result, watch_single(*value)))
+    }))
+}
+
+pub(crate) fn subtract_values(values: &[f64]) -> Result<f64> {
+    fold_single(values, |left, right| left - right)
+}
+
+pub(crate) fn divide_values(values: &[f64]) -> Result<f64> {
+    fold_single(values, |left, right| left / right)
+}
+
+pub(crate) fn power_values(values: &[f64]) -> Result<f64> {
+    fold_single(values, |left, right| left.powf(right))
+}
+
+pub(crate) fn modulus_values(values: &[f64]) -> Result<f64> {
+    let (first, rest) = values
+        .split_first()
+        .context("variadic function requires an argument")?;
+    rest.iter().try_fold(watch_single(*first), |result, value| {
+        mathematical_modulus(result, watch_single(*value)).map(watch_single)
+    })
+}
+
+pub(crate) fn remainder_values(values: &[f64]) -> Result<f64> {
+    fold_single(values, remainder)
+}
+
+pub(crate) fn single_add(left: f64, right: f64) -> f64 {
+    watch_single(watch_single(left) + watch_single(right))
+}
+
+pub(crate) fn single_subtract(left: f64, right: f64) -> f64 {
+    watch_single(watch_single(left) - watch_single(right))
+}
+
+pub(crate) fn single_multiply(left: f64, right: f64) -> f64 {
+    watch_single(watch_single(left) * watch_single(right))
+}
+
+pub(crate) fn single_divide(left: f64, right: f64) -> f64 {
+    watch_single(watch_single(left) / watch_single(right))
 }
 
 /// Evaluate the renderer's Sonolus `Mod` operation.
@@ -63,7 +127,10 @@ pub(crate) fn trunc(value: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_values, mathematical_modulus, multiply_values, remainder};
+    use super::{
+        add_values, divide_values, mathematical_modulus, multiply_values, remainder,
+        subtract_values,
+    };
 
     #[test]
     fn variadic_add_and_multiply_fold_from_the_first_value_in_order() {
@@ -74,6 +141,22 @@ mod tests {
     #[test]
     fn single_argument_add_preserves_negative_zero() {
         assert_eq!(add_values(&[-0.0]).unwrap().to_bits(), (-0.0_f64).to_bits());
+    }
+
+    #[test]
+    fn variadic_add_and_subtract_round_each_intermediate_result_to_binary32() {
+        assert_eq!(
+            add_values(&[16_777_216.0, 1.0, -16_777_216.0]).unwrap(),
+            0.0
+        );
+        assert_eq!(
+            subtract_values(&[16_777_216.0, 1.0, 16_777_216.0]).unwrap(),
+            -1.0
+        );
+        assert_eq!(
+            divide_values(&[1.0, 3.0, 3.0]).unwrap(),
+            f64::from((1.0f32 / 3.0) / 3.0)
+        );
     }
 
     #[test]

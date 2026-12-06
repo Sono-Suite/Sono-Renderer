@@ -148,28 +148,9 @@ pub(crate) fn prepare(
             height,
         ));
     }
-    let mut order = packet.display_list.sprites.iter().collect::<Vec<_>>();
-    order.sort_by(|a, b| runtime::compare_z_tuples(&a.z, &b.z));
-    for d in order {
-        let name = bindings
-            .get(&d.sprite_id)
-            .context("unbound GPU skin sprite")?;
-        let s = assets
-            .skin
-            .sprites
-            .get(name)
-            .context("missing GPU skin sprite")?;
-        ensure!(
-            s.width > 0
-                && s.height > 0
-                && s.x
-                    .checked_add(s.width)
-                    .is_some_and(|n| n <= assets.skin.width)
-                && s.y
-                    .checked_add(s.height)
-                    .is_some_and(|n| n <= assets.skin.height),
-            "invalid GPU sprite atlas rectangle"
-        );
+    for resolved in runtime::resolve_skin_draws(&packet.display_list, &assets.skin, bindings)? {
+        let d = resolved.draw;
+        let s = resolved.sprite;
         let corners = runtime::gpu_transform_skin_corners(d, &packet.runtime_skin_transform, s);
         if !corners.iter().flatten().all(|n| n.is_finite())
             || !d.alpha.is_finite()

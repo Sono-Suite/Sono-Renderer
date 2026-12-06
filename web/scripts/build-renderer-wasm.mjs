@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createRendererArtifactManifest, rendererSourceDigest } from './renderer-artifact-integrity.mjs';
+import { createRendererArtifactManifest } from './renderer-artifact-integrity.mjs';
+import { rendererSourceDigest } from './renderer-source-fingerprint.mjs';
 
 const webRoot = fileURLToPath(new URL('../', import.meta.url));
 const targetDir = process.env.RENDERER_WASM_TARGET_DIR

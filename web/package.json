@@ -27,6 +27,7 @@
     "renderer:ui-export-diagnostic": "node ./scripts/browser-ui-export-diagnostic.mjs",
     "renderer:validate-exports": "node ./scripts/validate-worker-exports.mjs",
     "start": "node server.js",
+    "test:standalone-build": "node scripts/test-standalone-build.mjs",
     "test:build": "node scripts/smoke-build.js"
   },
   "dependencies": {

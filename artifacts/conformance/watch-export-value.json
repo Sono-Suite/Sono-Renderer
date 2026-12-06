@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Determine whether ExportValue is part of the renderer's Watch Runtime scope and audit its full replay export behavior and version history.",
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/export-value",
+      "accessed_at": "2026-12-06",
+      "sections": {
+        "Arguments": ["index", "value"],
+        "Return": "0"
+      },
+      "version_scope": "Live page is versionless and does not identify the execution mode or introduction version."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/resources/engine-play-data-archetype",
+      "accessed_at": "2026-12-06",
+      "finding": "Engine Play Data Archetypes declare an exports list; the official page says exported data is written into replay."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/resources/engine-watch-data-archetype",
+      "accessed_at": "2026-12-06",
+      "finding": "Engine Watch Data Archetypes declare imports. The page documents replay-specific #JUDGMENT and #ACCURACY imports. It does not declare exports."
+    },
+    {
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.8.0",
+      "accessed_at": "2026-12-06",
+      "version": "0.8.0",
+      "finding": "The release notes say replay was added; they do not name ExportValue or specify its exact introduction version."
+    },
+    {
+      "url": "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/engine-specs/functions/export-value.md",
+      "accessed_at": "2026-12-06",
+      "file_blob": "d17850f33e9a02578b2189e24407d440008247bf",
+      "finding": "Pinned official function page states index/value arguments and return 0; it does not specify execution mode."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/play/Archetype.ts",
+      "accessed_at": "2026-12-06",
+      "compiler_version": "1.8.5",
+      "commit": "9840015f023fc677db9e6afc0c71e3173b9eb218",
+      "file_blob": "b68d104c86c00811e4cf8db2e0d921eb65a0a586",
+      "finding": "The official Play Archetype API defines exports and emits native.ExportValue(index, value) from defineExport."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/watch/Archetype.ts",
+      "accessed_at": "2026-12-06",
+      "compiler_version": "1.8.5",
+      "commit": "9840015f023fc677db9e6afc0c71e3173b9eb218",
+      "file_blob": "648d5873715e2c708a30f7f59f12c8a849f4d7ac",
+      "finding": "The official Watch Archetype API defines imports but no exports or defineExport operation."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus.js-compiler/blob/9840015f023fc677db9e6afc0c71e3173b9eb218/src/lib/shared/native.ts",
+      "accessed_at": "2026-12-06",
+      "compiler_version": "1.8.5",
+      "commit": "9840015f023fc677db9e6afc0c71e3173b9eb218",
+      "file_blob": "bd57fffc8bfa33f56d83f69772d8d1878ebaa2db",
+      "finding": "The shared low-level native type includes ExportValue(index, value), so this source alone does not establish that a manually emitted ExportValue node is rejected or inert in Watch."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus-core/blob/eda5e608708135b08df677a1438bb962d4f5e240/src/common/core/engine/playData/archetype.ts",
+      "accessed_at": "2026-12-06",
+      "commit": "eda5e608708135b08df677a1438bb962d4f5e240",
+      "file_blob": "f8ac114797d6f48adddeffce8b6865552fec2003",
+      "finding": "Official EnginePlayDataArchetype has an exports field."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus-core/blob/eda5e608708135b08df677a1438bb962d4f5e240/src/common/core/engine/watchData/archetype.ts",
+      "accessed_at": "2026-12-06",
+      "commit": "eda5e608708135b08df677a1438bb962d4f5e240",
+      "file_blob": "ffb6414bce0540754e3b95b1a9e5f9c1cf38b12b",
+      "finding": "Official EngineWatchDataArchetype has imports and no exports field."
+    },
+    {
+      "url": "https://github.com/Sonolus/sonolus-core/commit/d07dca4a2300629e1ab49a431265a3b05d142596",
+      "accessed_at": "2026-12-06",
+      "commit_date": "2024-01-14",
+      "finding": "Official core commit adds ExportValue to the shared RuntimeFunction catalog; this establishes catalog history but not Watch-mode behavior."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/overview",
+      "accessed_at": "2026-12-06",
+      "finding": "The current Engine Specs overview describes Engine Play Data and Engine Watch Data as separate mode data; the source is versionless."
+    },
+    {
+      "url": "https://wiki.sonolus.com/sonolus.js-guide/watch/10",
+      "accessed_at": "2026-12-06",
+      "finding": "The official Watch replay guide demonstrates Watch imports for replay judgment and accuracy. It does not show ExportValue; this is supportive context, not an explicit prohibition."
+    },
+    {
+      "url": "https://wiki.sonolus.com/replay-specs/resources/replay-data",
+      "accessed_at": "2026-12-06",
+      "finding": "Replay Data is described as extra information provided by Sonolus to Watch mode. The schema does not establish Watch graph ExportValue behavior."
+    }
+  ],
+  "implementation_audit": {
+    "renderer_scope": "Sono-Renderer executes Engine Watch Data; it does not execute Engine Play Data.",
+    "function_inventory": "src/runtime.rs::watch_operation_implementation falls through to Unknown for ExportValue.",
+    "dispatch": "src/runtime.rs::WatchVm::eval_function has no ExportValue arm; the function is absent from Rust sources under src/ and web/crates/renderer-core/.",
+    "play_data_model": "src/formats.rs defines EnginePlayDataArchetype but preserves its members in an extra JSON map; current renderer code uses play archetypes for level-authoring names and does not run their callbacks.",
+    "watch_data_model": "src/watch.rs::WatchArchetype and the browser renderer-core mirror model imports and callback nodes, not exports. The previously unused local exports fields were removed from both Watch schemas and their synthetic host archetype constructors. Current WatchRuntime replay support attaches decoded streams as input and does not provide a Play-side export producer.",
+    "official_compiler_scope": "In official sonolus.js-compiler 1.8.5 at commit 9840015, Play Archetype.defineExport declares the per-archetype export names and emits native.ExportValue(index, value). The corresponding Watch Archetype exposes imports and no defineExport API. EnginePlayDataArchetype has an exports field; EngineWatchDataArchetype does not. However, the compiler shared low-level native type includes ExportValue and the Watch barrel re-exports that native object, so source-level exposure leaves manually emitted Watch nodes possible.",
+    "scope_conclusion": "The documented ExportValue workflow is concretely used to populate Play archetype exports written to replay, while Watch consumes replay imports. This proves the supported high-level export workflow is Play-side. It does not prove the official client behavior if a raw ExportValue node is manually placed in Watch data. Keep Watch runtime status PARTIAL and do not implement an assumed no-op or a Play replay pipeline until that raw-node behavior and historical applicability are checked against official client evidence."
+  },
+  "tests": {
+    "status": "PASS",
+    "coverage": "Paired Windows and Ubuntu 24.04.5 WSL2 native and browser parser regressions verify that WatchArchetype has imports but no typed Play export slots, while an unexpected exports property remains only in the flattened extension map. This checks local schema alignment; it does not establish official-client execution behavior for a raw ExportValue node.",
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Native Watch data model",
+        "command": "cargo test --locked --lib watch_archetypes_do_not_model_play_export_slots",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Browser renderer-core Watch data model",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_archetypes_do_not_model_play_export_slots",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Native Watch data model",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-export-value-native-20261206 cargo test --locked --lib watch_archetypes_do_not_model_play_export_slots",
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Browser renderer-core Watch data model",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-export-value-core-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_archetypes_do_not_model_play_export_slots",
+        "passed": 1,
+        "failed": 0
+      }
+    ],
+    "outstanding": "A controlled official-client test of a raw ExportValue node in Watch data is still required."
+  },
+  "limitations": [
+    "For a raw Watch node, the function page's argument and return contract does not specify mode behavior, index conversion, export-slot bounds, repeated writes, key/time association, per-entity identity, replay serialization, or interaction with Watch imports.",
+    "The 0.8.0 notes establish that replay was added but do not establish when ExportValue was introduced or its historical availability.",
+    "The current Play/Watch data schema split and Watch replay guide do not explicitly define how a Watch graph containing ExportValue is handled.",
+    "No official-client differential test has run for a raw ExportValue node in Watch. A Play-to-Watch replay export/import fixture has also not been run.",
+    "A return-zero-only branch would omit the documented export/replay behavior if this operation is applicable to the runtime being emulated."
+  ],
+  "next_actions": [
+    "Run a controlled official-client probe with a raw ExportValue node in Watch data, recording whether it rejects, ignores, or processes the node and whether it affects replay/result data.",
+    "Establish exact Sonolus release applicability of the official compiler 1.8.5 Play-only defineExport API and the shared ExportValue runtime catalog.",
+    "After official-client evidence, either classify raw Watch use as outside Watch semantics or implement the specified behavior and regression coverage."
+  ]
+}

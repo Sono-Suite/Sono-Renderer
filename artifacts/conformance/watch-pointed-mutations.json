@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "recorded_at": "2026-11-29",
-  "requirement": "Verify each pointed Set arithmetic and increment/decrement operation resolves the documented pointer pair, updates the selected location, preserves neighboring cells, and returns the documented value.",
+  "recorded_at": "2026-12-05",
+  "requirement": "Verify each pointed Set arithmetic and increment/decrement operation resolves the documented pointer pair, reads the original target before evaluating a value expression, updates the selected location, preserves neighboring cells, and returns the documented value.",
   "official_source": {
     "repository": "Sonolus/wiki-engine-specs",
     "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
@@ -192,9 +192,69 @@
       "result": "PASS"
     }
   ],
+  "mutation_order_regression": {
+    "shared_test": "runtime::watch_set_arithmetic_tests::pointed_set_read_modify_write_matches_expansion_with_mutating_operand",
+    "covered_operations": ["SetAddPointed", "SetDividePointed", "SetModPointed", "SetMultiplyPointed", "SetPowerPointed", "SetRemPointed", "SetSubtractPointed"],
+    "test_first_failure": "SetAddPointed returned 28 directly versus 23 through its documented expansion when the value expression changed the pointer-resolved target from 9 to 14.",
+    "after_fix": "The test compares direct and expanded return values and final memory for all seven arithmetic functions.",
+    "runs": [
+      {"environment": "Windows x86-64", "implementation": "Native Watch VM", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Windows x86-64", "implementation": "Browser renderer-core host tests", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Native Watch VM", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Browser renderer-core host tests", "passed": 5, "failed": 0, "result": "PASS"}
+    ],
+    "evidence": "artifacts/conformance/watch-set-direct-arithmetic.json"
+  },
+  "plain_set_pointed_ordering": {
+    "official_source": {
+      "set_pointed": "https://wiki.sonolus.com/engine-specs/functions/set-pointed",
+      "set": "https://wiki.sonolus.com/engine-specs/functions/set",
+      "checked_at": "2026-12-05",
+      "version_scope": "Live, versionless Engine Specs pages; release applicability is not established.",
+      "documented_expansion": "Set(Get(id,index), Get(id,index+1)+offset, value)"
+    },
+    "shared_test": "runtime::watch_set_arithmetic_tests::plain_pointed_set_evaluates_pointer_before_value_expression",
+    "test_first_failure": "When value executed Set(10000,1,7) to change the pointer index from 5 to 7, direct SetPointed left the original target at 9 while the explicit expansion wrote 7 to index 5; the direct implementation had resolved the pointer only after evaluating all arguments.",
+    "repair": "The shared evaluator now evaluates block and pointer index, resolves the pointer pair, evaluates offset, computes the final address, then evaluates value and any surplus arguments before writing.",
+    "comparisons": "Return value, pointer cell, original target, and alternate target are compared between the direct operation and a separately executed expansion.",
+    "runs": [
+      {"environment": "Windows x86-64", "implementation": "Native Watch VM", "group": "watch_set_arithmetic_tests", "passed": 7, "failed": 0, "result": "PASS"},
+      {"environment": "Windows x86-64", "implementation": "Browser renderer-core host tests", "group": "pointed_", "passed": 20, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Native Watch VM", "group": "watch_set_arithmetic_tests", "passed": 7, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Browser renderer-core host tests", "group": "pointed_", "passed": 20, "failed": 0, "result": "PASS"}
+    ],
+    "result": "PASS_WITH_SPECIFICATION_INTERPRETATION_LIMITATION"
+  },
+  "pointed_offset_ordering": {
+    "official_source": {
+      "get_pointed": "https://wiki.sonolus.com/engine-specs/functions/get-pointed",
+      "set_pointed": "https://wiki.sonolus.com/engine-specs/functions/set-pointed",
+      "checked_at": "2026-12-05",
+      "version_scope": "Live, versionless Engine Specs pages; release applicability is not established.",
+      "documented_get_expansion": "Get(Get(id,index), Get(id,index+1)+offset)",
+      "documented_set_expansion": "Set(Get(id,index), Get(id,index+1)+offset, value)"
+    },
+    "tests": [
+      "runtime::watch_pointed_evaluation_tests::get_pointed_resolves_pointer_before_offset_expression",
+      "runtime::watch_set_arithmetic_tests::plain_pointed_set_resolves_pointer_before_offset_expression"
+    ],
+    "test_first_failures": [
+      "GetPointed evaluated an offset expression that changed the pointer index from 4 to 7 before resolving the pointer and returned 114 instead of the expansion's 111.",
+      "SetPointed evaluated its offset expression before resolving the pointer pair and wrote index 14 instead of the expansion's index 11."
+    ],
+    "repair": "The shared evaluator now reads both pointer cells after the block/index expressions but before evaluating offset; it adds the once-evaluated offset and then performs the final Get or Set address conversion.",
+    "runs": [
+      {"environment": "Windows x86-64", "implementation": "Native Watch VM", "groups": {"watch_pointed_evaluation_tests": "1/1", "watch_set_arithmetic_tests": "7/7"}, "result": "PASS"},
+      {"environment": "Windows x86-64", "implementation": "Browser renderer-core host tests", "group": "pointed_", "passed": 20, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Native Watch VM", "groups": {"watch_pointed_evaluation_tests": "1/1", "watch_set_arithmetic_tests": "7/7"}, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Browser renderer-core host tests", "group": "pointed_", "passed": 20, "failed": 0, "result": "PASS"}
+    ],
+    "result": "PASS_WITH_SPECIFICATION_INTERPRETATION_LIMITATION"
+  },
   "limitations": [
     "SetModPointed and SetRemPointed use positive operands only; negative operand and zero-divisor behavior is not covered.",
-    "Invalid pointer cells, out-of-range writes, block-specific permissions, fractional/non-finite pointer conversion, and side-effect evaluation frequency remain unverified.",
+    "The regressions verify GetPointed and plain SetPointed read the pointer pair before a side-effecting offset expression, and plain SetPointed resolves the pointer before a side-effecting value expression. Evaluation frequency/order when id/index expressions have effects, and pointed arithmetic/increment/decrement behavior when offset effects mutate pointer cells, remain unverified.",
+    "Invalid pointer cells, out-of-range writes, block-specific permissions, and fractional/non-finite pointer conversion remain unverified.",
     "Historical version applicability and differential comparison against an official client remain open."
   ],
   "status": "PARTIAL"

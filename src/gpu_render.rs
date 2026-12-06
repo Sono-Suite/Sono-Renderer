@@ -885,23 +885,9 @@ pub(crate) fn render_display_list_rgb_with_skin_mode(
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
         });
     }
-    let mut order: Vec<_> = list.sprites.iter().collect();
-    order.sort_by(|a, b| crate::runtime::compare_z_tuples(&a.z, &b.z));
-    for d in order {
-        let name = bindings
-            .get(&d.sprite_id)
-            .with_context(|| format!("Draw references unbound skin sprite ID {}", d.sprite_id))?;
-        let s = skin
-            .sprites
-            .get(name)
-            .with_context(|| format!("skin does not contain bound sprite {name:?}"))?;
-        if s.width == 0
-            || s.height == 0
-            || s.x.checked_add(s.width).is_none_or(|x| x > skin.width)
-            || s.y.checked_add(s.height).is_none_or(|y| y > skin.height)
-        {
-            bail!("skin sprite {name:?} has an invalid atlas rectangle");
-        }
+    for resolved in crate::runtime::resolve_skin_draws(list, skin, bindings)? {
+        let d = resolved.draw;
+        let s = resolved.sprite;
         let c = crate::runtime::gpu_transform_skin_corners(d, runtime, s);
         if !c.iter().flatten().all(|v| v.is_finite())
             || !d.alpha.is_finite()

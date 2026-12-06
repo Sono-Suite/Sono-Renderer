@@ -20,6 +20,18 @@ These commands validate the current host target. A Windows success does not
 validate Linux. Run the same source on Ubuntu 24.04 LTS and execute the produced
 Linux binary as required by [Building](BUILDING.md).
 
+The focused native MV tests can be run with:
+
+```sh
+cargo test --locked --lib export_mv::tests::mv_ -- --nocapture
+```
+
+They use `ffmpeg::inspect_existing()` and do not install tools. On Linux, a
+matching system `ffmpeg`/`ffprobe` pair on `PATH` is supported, matching the
+production discovery path. If no usable pair exists, the integration tests
+report that they were skipped; do not count a skipped run as Linux MV
+validation.
+
 ## Browser and shared-runtime checks
 
 From `web/`:
