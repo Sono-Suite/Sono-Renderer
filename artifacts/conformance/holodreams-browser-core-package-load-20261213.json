@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "VERIFIED",
+  "scope": "The compiled renderer-core package loaders read the original HoloDreams+ engine ZIP and Hololive SCP resources. This verifies these package envelopes, ROM data, and named resource payloads; it does not establish matching chart compatibility, runtime correctness, or official-client rendering parity.",
+  "environment": "Windows host, renderer-core Rust unit tests",
+  "command": "cargo test --manifest-path web/Cargo.toml -p renderer-core original_",
+  "result": "PASS (2/2)",
+  "tests": [
+    {
+      "name": "formats::engine_zip_member_tests::original_holodreams_engine_archive_loads_uppercase_rom_in_browser_core",
+      "result": "PASS",
+      "assertions": {
+        "sonolus_format_version": 13,
+        "decoded_rom_bytes": 53424,
+        "watch_nodes": 396223,
+        "entity_memory_length": 49,
+        "entity_data_length": 38,
+        "entity_shared_memory_length": 32
+      }
+    },
+    {
+      "name": "formats::engine_zip_member_tests::original_hololive_scp_loads_all_holodreams_resource_types_in_browser_core",
+      "result": "PASS",
+      "assertions": {
+        "skin": "holodori-next-rush loaded with nonempty sprite atlas",
+        "background": "holodori loaded with nonempty decoded image",
+        "effect": "holodori loaded with nonempty clip map and at least one nonempty audio clip payload",
+        "particle": "next-sekai loaded with nonempty sprite atlas and effect map"
+      }
+    }
+  ],
+  "verification_dependencies": {
+    "web/crates/renderer-core/src/upstream/formats.rs": {
+      "bytes": 76026,
+      "sha256": "b6bbb0c8a73ba3a0ad506128ffe30f259c2067fc913ba92eafa8b13a7b569b57"
+    },
+    "web/Cargo.lock": {
+      "bytes": 14189,
+      "sha256": "a1a68cb4d3c837d891b9c2c66dacc3f6342b04967cb0ceaf40d245f33f174883"
+    },
+    "TestingSuite/Broken/HoloDreams+.zip": {
+      "bytes": 6834258,
+      "sha256": "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be"
+    },
+    "TestingSuite/Broken/Hololive.scp": {
+      "bytes": 5689025,
+      "sha256": "f69b46481ea9f077303631be54c9400ace4da104f6d3afdcdf1811bdbdcf0f19"
+    }
+  },
+  "remaining": [
+    "No local chart has been confirmed against the HoloDreams+/Next RUSH engine package version text v2.4.0.",
+    "No official-client runtime or rendered-frame differential was available; HoloDreams+ and Hololive compatibility remain PARTIAL."
+  ]
+}

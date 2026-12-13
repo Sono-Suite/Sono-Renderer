@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "PARTIAL",
+  "requirement": "Refresh Arrow skin package loading and default/custom skin rendering against the current production WASM artifact set.",
+  "environment": {
+    "browser": "Microsoft Edge 159.0.0.0 headless Chromium",
+    "platform": "Windows x86-64",
+    "renderer": "Production static bundle served by the local Express frontend server"
+  },
+  "package": "Arrow skin with the local Next Sekai Engine / Larp 64x candidate; the input is explicitly not claimed to be a chart for the HoloDreams+ engine.",
+  "inputs_sha256": {
+    "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip": "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd",
+    "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+    "target/arrow-investigation/next-sekai-arrow-resources.scp": "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8"
+  },
+  "native_reference_ppm_sha256": {
+    "default_0_seconds": "e24a5c74ead70e48e9df86825500cf6ba0fe37b9adf497913482af79684cf15f",
+    "default_10_seconds": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+    "default_60_seconds": "598a2f532215de3ffca702a07e52f9230a0e2f6e8961399839a6b46f0a4340fb",
+    "arrow_0_seconds": "fd963dd9b81303d1e359b27a4a09d38ca017fd8155b819b8a53928f5e2ad18f6",
+    "arrow_10_seconds": "44f74b7e36581942cfac39ea0076834c0bb4a9fca76dd5fab366c23012a0d485",
+    "arrow_60_seconds": "31e0977504330f2c2b8b4bbc84a2708adb65b7220440fded4b1698c8c216a0c4"
+  },
+  "production_artifacts": {
+    "build_source_digest": "8930a9017b4151020c2dffd3d5f1e72994d6d882ec8e574afaf337d4212924b0",
+    "wasm_bindgen_version": "0.2.129",
+    "manifest_sha256": "51bd6f3e178a78d1c7546a788d8274ae7d9e0074e8748f495e63462318cb762c",
+    "wasm_sha256": "574138d72707c104720d3057b937623103d17bb8d87056d49de037e7c2667552",
+    "generated_javascript_sha256": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+    "generated_worker": "web/build/_app/immutable/workers/renderer.worker-awBjr2DH.js",
+    "generated_worker_sha256": "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6",
+    "source_runtime_sha256": "c50559455d6b4bfe644f554f93f79d4cb83d11bcde9bc66d7c9b87349657a367"
+  },
+  "browser_result": {
+    "package_probe": "PASS",
+    "samples": 6,
+    "default_skin_samples": 3,
+    "arrow_skin_samples": 3,
+    "times_seconds": [0, 10, 60],
+    "pixel_exact_native_parity": true,
+    "pixel_mismatches": 0,
+    "particle_component_fingerprints": "PASS for all six samples"
+  },
+  "commands": [
+    "npm.cmd run build:full (WASM generation passed; standard production build completed separately with workspace access after the sandbox blocked Vite)",
+    "$env:SONO_BROWSER_PACKAGE_PROBE='arrow-next-sekai'; $env:SONO_BROWSER_TEST_OUTPUT_DIR='C:\\Users\\Admin\\Documents\\GitHub\\Sono-Renderer\\artifacts\\conformance\\renderer-wasm-production-browser-run-20261213-runtime-arity-arrow'; npm.cmd run renderer:browser-test"
+  ],
+  "browser_report": {
+    "path": "renderer-wasm-production-browser-run-20261213-runtime-arity-arrow/browser-verification.json",
+    "sha256": "2aecadb4a1570816cc6c54e4ca303e36e00b4eaab925bbdf5beb0239ebbb0e85"
+  },
+  "limitations": [
+    "This validates the Arrow skin against a Next Sekai engine and Larp 64x level candidate only; it does not establish compatibility with HoloDreams+ or a full chart timeline.",
+    "No official Sonolus client differential was available.",
+    "CPU browser frames match the retained native PPM references exactly; broader GPU, client, and engine-version semantics remain open."
+  ],
+  "invalidation": "Evidence depends on the listed fixture and reference hashes, the current renderer runtime source, generated WASM/JS/manifest and production worker, browser-check harness, and browser version. Changes to any dependency require rerunning this focused probe."
+}

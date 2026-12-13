@@ -44,38 +44,44 @@
   ],
   "implementation": {
     "shared_evaluator": "src/runtime.rs::WatchVm::eval_function; imported by native renderer and browser renderer-core.",
+    "fixed_arity_behavior": "All six functions check their exact argument count before evaluating any operand. The malformed-arity regressions use DebugLog children and verify rejection has no child, audio, or scheduled-event side effects. The official function pages list fixed argument sets; rejection timing is a renderer-side safety invariant and is not claimed as a documented Sonolus semantic.",
     "backend_boundary": "VM emits backend-neutral immediate AudioEffectEvent values or scheduled-effect records; audio mixing and BGM/media-offset handling are downstream. VM event parity does not prove real-time latency or official-client audible parity.",
     "loop_handle_behavior": "PlayLooped and PlayLoopedScheduled return allocated instance identifiers; stop operations pass the requested handle to the corresponding event/stop record.",
     "scheduled_behavior": "Scheduled operations retain the Watch/BGM-clock request time and requested_at time and record whether the documented 0.5 second lead is met."
   },
+  "production_artifacts": {
+    "evidence_record": "watch-fixed-arity-production-20261213.json",
+    "scope_note": "The production build and browser regression ran on the shared evaluator source after fixed-arity guards were added. Package, default/custom skin preview, and export paths passed. That browser regression exercises valid audio functions only; malformed arity and zero-side-effect behavior are covered by the shared native/browser-core host regressions."
+  },
   "regressions": [
     {
       "name": "runtime::watch_audio_function_tests::audio_functions_preserve_documented_arguments_returns_order_and_timing",
-      "coverage": "All six functions; documented payload order and return category; exactly-once left-to-right evaluation observed with ordered memory updates; immediate request timestamps; 0.5 second scheduled-lead boundary; unique loop start event linked to returned identifier.",
+      "coverage": "All six functions; documented payload order and return category; exactly-once left-to-right evaluation observed with ordered memory updates; immediate request timestamps; 0.5 second scheduled-lead boundary; unique loop start event linked to returned identifier. Invalid arity counts from zero through one above each expected count (excluding the valid count) are rejected before DebugLog operand effects or audio/scheduled-event mutation (17 malformed shapes total).",
+      "invalid_arity_test": "runtime::watch_audio_function_tests::audio_functions_reject_invalid_arities_before_argument_side_effects",
       "results": [
         {
           "environment": "Windows x86-64 native",
           "command": "cargo test --locked --lib watch_audio_function_tests -- --nocapture",
           "result": "PASS",
-          "tests": 2
+          "tests": 3
         },
         {
           "environment": "Windows x86-64 browser renderer-core",
           "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests -- --nocapture",
           "result": "PASS",
-          "tests": 2
+          "tests": 3
         },
         {
           "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
           "command": "CARGO_TARGET_DIR=/tmp/sono-audio-native cargo test --locked --lib watch_audio_function_tests -- --nocapture",
           "result": "PASS",
-          "tests": 2
+          "tests": 3
         },
         {
           "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
           "command": "CARGO_TARGET_DIR=/tmp/sono-audio-core cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests -- --nocapture",
           "result": "PASS",
-          "tests": 2
+          "tests": 3
         }
       ]
     }

@@ -619,3 +619,395 @@ Production deployments contain the complete `web/` directory and do not contain 
 - Do not introduce another mandatory production dependency.
 
 Record this separation, the isolated-copy command and result, and the required CI artifact workflow in the deployment documentation and consolidated progress evidence. These addenda extend the acceptance criteria above and do not replace or narrow any earlier renderer repair, Sonolus semantics, Linux, regression, or documentation requirement.
+
+# Integrate Next Sekai Engine (NSE) Across Sono-Renderer
+
+Implement first-class **Next Sekai Engine (NSE)** support in both the web and desktop versions of Sono-Renderer.
+
+Repository: `Sono-Suite/Sono-Renderer`
+
+## 1. Initial investigation
+
+Before modifying anything:
+
+- Inspect the existing desktop and web renderer architectures.
+- Identify how engines are currently loaded, selected, initialized and executed.
+- Investigate the official Next Sekai Engine repository:
+  https://github.com/Next-SEKAI/sonolus-next-sekai-engine
+- Identify its latest stable release and official distribution mechanism.
+- Determine which engine assets, configurations and runtime components are required.
+- Inspect existing NSE compatibility and identify opportunities for engine-specific optimizations.
+
+Do not assume that the latest version is the same as a previously inspected version. Verify it against the official upstream source.
+
+## 2. Web version: Node.js integration
+
+Integrate NSE into the web version specifically through Node.js build tooling.
+
+Requirements:
+
+- Automatically acquire and bundle the latest verified stable NSE release during the build process.
+- Pin the resolved version so builds remain reproducible.
+- Do not require users to manually download an NSE engine ZIP.
+- Ensure the engine and its required assets are included in the deployed web distribution.
+- Avoid downloading the engine again on every page load.
+- Preserve offline rendering functionality after the initial application distribution.
+- Handle missing, corrupted or incompatible bundled assets gracefully.
+
+Use the existing Node.js build infrastructure and preserve the current SvelteKit/Vite architecture.
+
+## 3. Desktop version: NSE integration
+
+Apply equivalent NSE integration to the desktop renderer.
+
+Requirements:
+
+- Bundle the same verified NSE release.
+- Include the necessary engine assets in desktop packaging.
+- Make NSE available without requiring a separate manual download.
+- Preserve manual engine selection and support for external engine ZIPs.
+- Ensure the desktop application can operate without internet connectivity after installation.
+
+Do not redesign the desktop UI unnecessarily.
+
+## 4. NSE-specific optimizations
+
+Implement optimizations specifically for Next Sekai Engine wherever technically justified.
+
+Investigate:
+
+- Engine initialization and loading.
+- Watch VM execution.
+- Memory allocation and access patterns.
+- Chart parsing and data preparation.
+- Rendering and frame scheduling.
+- Particle and effect processing.
+- Audio initialization, playback and cleanup.
+- Resource caching and reuse.
+
+Requirements:
+
+- Automatically detect whether the active engine is NSE.
+- Enable NSE-specific optimizations by default.
+- Retain the existing generic rendering path for other engines.
+- Do not assume that NSE-specific behavior is universally compatible with other engines.
+- Avoid unnecessary abstractions or duplicated implementations.
+- Only introduce optimizations supported by actual implementation details or measurable performance improvements.
+
+If an optimization requires changes to shared renderer code, ensure the generic engine path remains unaffected.
+
+## 5. Version management
+
+Establish a reliable source of truth for the bundled NSE version.
+
+- Pin the exact upstream version.
+- Record upstream provenance.
+- Make updating NSE straightforward.
+- Avoid silently changing engine versions between builds.
+- Validate downloaded artifacts before packaging.
+- Do not bundle release candidates or development builds unless explicitly requested.
+
+Both desktop and web should use the same verified NSE release.
+
+## 6. Compatibility and regression testing
+
+Test both renderer targets.
+
+At minimum:
+
+- NSE engine initialization.
+- NSE Watch execution.
+- Existing Next Rush compatibility.
+- Existing Horizon compatibility.
+- Generic Sonolus engine fallback.
+- Resource loading.
+- Audio and particle behavior.
+- Desktop packaging.
+- Web production build.
+- Offline operation.
+
+Compare rendering output against existing reference fixtures wherever possible.
+
+Record any unsupported behavior honestly. Do not claim full compatibility based solely on successful compilation.
+
+## 7. Development constraints
+
+These are important:
+
+- Make the minimal necessary changes.
+- Preserve my existing architecture wherever possible.
+- Preserve my existing coding style.
+- Keep code readable and maintainable.
+- Do not minify, compress or unnecessarily restructure code.
+- Do not perform unrelated housekeeping or refactoring.
+- Do not redesign existing interfaces.
+- Do not break existing engine selection workflows.
+- Do not remove existing functionality.
+- Keep desktop and web behavior consistent where appropriate.
+
+This is an engine integration and optimization task, NOT a general renderer rewrite.
+
+## 8. Final deliverables
+
+After implementation:
+
+1. Summarize the architecture changes.
+2. Identify the exact NSE version bundled.
+3. List all modified and added files.
+4. Explain which NSE-specific optimizations were implemented.
+5. Provide build and test results for both targets.
+6. Document remaining compatibility limitations.
+7. Provide a comparison of NSE rendering performance before and after optimization where measurable.
+
+**Proceed with implementation.** Do not stop after producing an investigation report. If a required upstream capability or dependency cannot be verified, explain the limitation rather than inventing an implementation.
+
+## 9. Next Sekai Skin integration
+
+In addition to Next Sekai Engine, integrate the **Next Sekai Skin (NxSk)** into both the web and desktop versions of Sono-Renderer.
+
+I have obtained permission from Burrito to bundle the Next Sekai Skin by default.
+
+### Existing local reference
+
+I have an existing skin package available at:
+
+`C:\Users\Admin\Documents\GitHub\Sono-Renderer\TestingSuite\Sekai (NxSk) Skin(1).scp`
+
+Use this as a reference and inspect its contents.
+
+### Investigation
+
+- Identify the official Next Sekai Skin distribution and upstream source.
+- Determine whether an official npm package or another supported distribution mechanism exists.
+- Identify the latest stable version.
+- Compare the supplied `.scp` against the official distribution.
+- Verify its required assets, configuration and compatibility with NSE.
+- Do not assume the supplied package is the latest version.
+
+### Integration
+
+- Bundle the verified Next Sekai Skin by default.
+- Include it in both web and desktop distributions.
+- Make it available offline.
+- Avoid requiring users to manually import the skin.
+- Preserve manual skin selection and existing custom skin support.
+- Ensure the skin works with the bundled NSE version.
+
+### Optimizations
+
+- Optimize skin asset loading and caching.
+- Avoid repeatedly decompressing or parsing unchanged assets.
+- Reuse prepared resources where safe.
+- Avoid duplicating skin assets unnecessarily between rendering sessions.
+
+### Compatibility
+
+- NSE should use Next Sekai Skin by default.
+- Other engines must retain their existing skin behavior.
+- Do not force Next Sekai Skin onto incompatible engines.
+- Preserve user overrides.
+
+### Version management
+
+Pin and document the exact skin version and its provenance. Keep the engine and skin versions independently identifiable.
+
+Do not substitute an outdated local `.scp` for a newer verified upstream release.
+
+Include the skin integration in the same testing, packaging and regression-testing process as NSE.
+
+## 10. Next Sekai UI Presentation Pack integration
+
+Also integrate the Next Sekai UI Presentation Pack into both the web and desktop versions of Sono-Renderer.
+
+### Existing local reference
+
+The package is available at:
+
+`C:\Users\Admin\Documents\GitHub\Sono-Renderer\TestingSuite\Sekai UI Presentation Pack(1).zip`
+
+Inspect this archive and establish:
+
+- Its directory structure and contents.
+- Its intended purpose within the Next Sekai ecosystem.
+- Required resources and dependencies.
+- Whether it contains UI assets, presentation definitions, effects, configurations, or other rendering resources.
+- Its version and provenance.
+- Its distribution and licensing requirements.
+
+Use the supplied archive as a reference, but investigate whether a newer official distribution exists.
+
+### Integration requirements
+
+- Bundle the verified presentation pack by default.
+- Include it in both web and desktop distributions.
+- Ensure it works offline.
+- Avoid requiring users to manually import the presentation pack.
+- Preserve support for custom presentation packs.
+- Ensure compatibility with the bundled Next Sekai Engine and Next Sekai Skin.
+- Avoid duplicating assets unnecessarily.
+- Implement appropriate caching and resource preparation.
+
+Do not assume that the presentation pack is interchangeable with a skin or engine. Integrate it according to its actual format and intended runtime behavior.
+
+## 11. Update renderer conformance goals
+
+Update the existing conformance documentation and implementation goals to explicitly account for the bundled Next Sekai ecosystem.
+
+**IMPORTANT: Extend the existing conformance requirements. Do not remove, weaken, replace, or silently downgrade any existing requirements.**
+
+Preserve all existing:
+
+- Sonolus compatibility requirements.
+- Watch execution and VM conformance requirements.
+- Rendering correctness requirements.
+- Audio and particle requirements.
+- Resource handling requirements.
+- Platform-specific requirements.
+- Existing test cases and compatibility targets.
+- Known limitations and outstanding work.
+
+Add the following new conformance targets:
+
+### Next Sekai ecosystem conformance
+
+1. **Next Sekai Engine**
+   - Official engine initialization.
+   - Engine configuration and resource loading.
+   - Watch execution compatibility.
+   - NSE-specific rendering behavior.
+   - Engine lifecycle and cleanup.
+2. **Next Sekai Skin**
+   - Default skin availability.
+   - Asset loading and decoding.
+   - Skin rendering and presentation.
+   - Compatibility with NSE.
+   - Custom skin overrides.
+3. **Next Sekai UI Presentation Pack**
+   - Presentation resource loading.
+   - UI and presentation rendering.
+   - Required effects and assets.
+   - Integration with NSE and Next Sekai Skin.
+   - Custom presentation pack overrides.
+4. **Cross-platform consistency**
+   - Web and desktop use the same verified component versions.
+   - Equivalent rendering behavior wherever platform capabilities permit.
+   - Offline availability.
+   - Reproducible packaging.
+   - Regression testing against existing supported engines.
+
+### Conformance reporting
+
+Update the existing conformance matrix rather than creating a disconnected replacement.
+
+For each requirement, distinguish:
+
+- Implemented and verified.
+- Implemented but not fully verified.
+- Partially supported.
+- Unsupported.
+- Not yet investigated.
+
+Do not mark a requirement as passing merely because the application builds successfully.
+
+Preserve historical test results where useful, and clearly distinguish newly added NSE-specific tests from existing generic Sonolus tests.
+
+The overall conformance goal must become a superset of the previous requirements.
+
+## 12. Final integration expectations
+
+The intended default bundled ecosystem is:
+
+- Next Sekai Engine.
+- Next Sekai Skin.
+- Next Sekai UI Presentation Pack.
+
+All three should be available in both desktop and web distributions, subject to their respective verified compatibility and distribution requirements.
+
+Keep their versions independently identifiable and reproducibly pinned.
+
+Continue supporting other Sonolus engines, skins and presentation packs.
+
+Do not sacrifice generic compatibility to optimize NSE.
+
+Maintain the existing minimal-change, readable-code and no-unnecessary-refactoring requirements throughout.
+
+## 13. GitHub and GitHub Actions — actual implementation and delivery
+
+You are expected to work directly with the GitHub repository, not merely generate suggested changes.
+
+Repository: `Sono-Suite/Sono-Renderer`
+
+### Git operations
+
+1. Inspect the current Git branch, working tree and recent commit history.
+2. Preserve any pre-existing user changes. Never overwrite or discard unrelated work.
+3. Implement the requested changes directly in the repository.
+4. Stage and commit the completed changes using meaningful, descriptive commit messages.
+5. Push the implementation branch to GitHub.
+6. Verify that the pushed commits are present on GitHub.
+7. Provide the commit hashes and links in your final report.
+
+Do not force-push, rewrite existing history, or overwrite unrelated commits.
+
+If working directly on the default branch is prohibited or unsafe, use a dedicated implementation branch and open a pull request.
+
+### GitHub Actions integration
+
+Inspect all existing GitHub Actions workflows before making changes.
+
+Use GitHub Actions to validate the implementation.
+
+Where appropriate, extend existing workflows rather than creating redundant ones.
+
+The CI pipeline should cover:
+
+- Rust compilation and tests.
+- Web Node.js dependency installation.
+- NSE dependency/version verification.
+- NSE engine bundling.
+- Next Sekai Skin acquisition and asset verification.
+- Presentation pack bundling.
+- Web production build.
+- Desktop compilation and packaging.
+- Existing generic engine compatibility tests.
+- NSE-specific conformance tests.
+- Offline bundle verification.
+
+### Reproducibility
+
+Ensure CI builds use pinned dependency versions and reproducible inputs.
+
+Do not silently download an arbitrary latest release during every production build.
+
+Use an explicit version-update process that verifies upstream versions and asset hashes.
+
+Do not expose credentials, API tokens or other secrets in workflow logs.
+
+### GitHub Actions execution
+
+After implementation:
+
+1. Commit and push the changes.
+2. Trigger the relevant GitHub Actions workflows.
+3. Monitor their actual execution.
+4. Investigate and fix failures caused by your implementation.
+5. Rerun failed workflows after fixes.
+6. Verify the final workflow status on GitHub.
+
+Do not claim CI passed unless the workflows actually completed successfully.
+
+If a workflow cannot run because of unavailable permissions, secrets, runners or infrastructure, report that explicitly.
+
+### Final delivery requirements
+
+Provide:
+
+- GitHub repository and branch.
+- Commit hashes and commit links.
+- Files changed.
+- GitHub Actions workflow links.
+- Actual CI results.
+- Build and packaging results for web and desktop.
+- Remaining failures or limitations.
+
+**Completion means implemented, committed, pushed and tested through GitHub Actions—not merely a proposed patch or local code changes.**

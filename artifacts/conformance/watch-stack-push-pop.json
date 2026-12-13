@@ -1,83 +1,92 @@
 {
-  "schema_version": 1,
-  "checked_date": "2026-12-06",
-  "status": "PARTIAL",
-  "requirement": "Audit documented StackPush and StackPop argument/return contracts, shared native/browser implementation, side effects, and currently verified behavior.",
-  "official_sources": [
-    {
-      "url": "https://wiki.sonolus.com/engine-specs/functions/stack-push",
-      "accessed_at": "2026-12-06",
-      "statement": "StackPush takes one Value argument, pushes it onto the stack, and returns a Stack pointer.",
-      "version_scope": "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
-    },
-    {
-      "url": "https://wiki.sonolus.com/engine-specs/functions/stack-pop",
-      "accessed_at": "2026-12-06",
-      "statement": "StackPop takes no arguments, pops a value from the stack, and returns a Value.",
-      "version_scope": "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
-    },
-    {
-      "url": "https://wiki.sonolus.com/engine-specs/functions/stack-functions",
-      "accessed_at": "2026-12-06",
-      "statement": "Compiler stack helpers store values in Temporary Memory starting from its end and refer implementers to relevant literature for details.",
-      "version_scope": "Overview does not establish the full runtime ABI or historical release applicability."
-    }
-  ],
-  "implementation": {
-    "shared_source": "src/runtime.rs::WatchVm::eval_function",
-    "browser_source": "web/crates/renderer-core compiles the shared src/runtime.rs evaluator.",
-    "stack_push": "Evaluates the value, decreases the stack pointer, stores the value, and returns the updated pointer.",
-    "stack_pop": "Reads the current top value and advances the stack pointer.",
-    "regression_test": "runtime::approximate_watch_operation_tests::stack_push_pop_match_documented_values_and_reject_wrong_arity_before_effects",
-    "coverage": [
-      "StackPush result equals the updated stack pointer.",
-      "StackPush evaluates a side-effecting value exactly once.",
-      "StackPop returns the pushed value and restores the initial pointer.",
-      "StackPush rejects zero and two arguments before nested operand effects.",
-      "StackPop rejects one argument before nested operand effects."
-    ],
-    "selected_tests": 1,
-    "passed_tests": 1,
-    "failed_tests": 0
-  },
-  "runs": [
-    {
-      "environment": "Windows x86-64",
-      "implementation": "Native Watch VM",
-      "command": "cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
-      "passed": 1,
-      "failed": 0,
-      "result": "PASS"
-    },
-    {
-      "environment": "Windows x86-64",
-      "implementation": "Browser renderer-core Watch VM",
-      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
-      "passed": 1,
-      "failed": 0,
-      "result": "PASS"
-    },
-    {
-      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
-      "implementation": "Native Watch VM",
-      "command": "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-native-20261206 cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
-      "passed": 1,
-      "failed": 0,
-      "result": "PASS"
-    },
-    {
-      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
-      "implementation": "Browser renderer-core Watch VM",
-      "command": "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-core-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
-      "passed": 1,
-      "failed": 0,
-      "result": "PASS"
-    }
-  ],
-  "limitations": [
-    "The Stack Functions overview does not provide the full compiler/runtime stack ABI, and no official-client trace was available for comparison.",
-    "Stack underflow/overflow and boundary behavior, including official error or side-effect semantics, have not been established.",
-    "The versionless pages do not establish Watch or historical Sonolus release applicability.",
-    "Other Stack* operations remain individually unaudited."
-  ]
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PARTIAL",
+    "requirement":  "Audit documented StackPush and StackPop argument/return contracts, shared native/browser implementation, side effects, and currently verified behavior.",
+    "official_sources":  [
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-push",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackPush takes one Value argument, pushes it onto the stack, and returns a Stack pointer.",
+                                 "version_scope":  "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-pop",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackPop takes no arguments, pops a value from the stack, and returns a Value.",
+                                 "version_scope":  "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-functions",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "Compiler stack helpers store values in Temporary Memory starting from its end and refer implementers to relevant literature for details.",
+                                 "version_scope":  "Overview does not establish the full runtime ABI or historical release applicability."
+                             }
+                         ],
+    "implementation":  {
+                           "shared_source":  "src/runtime.rs::WatchVm::eval_function",
+                           "browser_source":  "web/crates/renderer-core compiles the shared src/runtime.rs evaluator.",
+                           "stack_push":  "Evaluates its value before incrementing the signed pointer, writes at offset zero, and returns the updated pointer.",
+                           "stack_pop":  "Reads offset zero, decrements the pointer, and returns the value.",
+                           "regression_test":  "runtime::approximate_watch_operation_tests::stack_push_pop_match_documented_values_and_reject_wrong_arity_before_effects",
+                           "coverage":  [
+                                            "StackPush result equals the updated stack pointer.",
+                                            "StackPush evaluates a side-effecting value exactly once.",
+                                            "StackPop returns the pushed value and restores the initial pointer.",
+                                            "StackPush rejects zero and two arguments before nested operand effects.",
+                                            "StackPop rejects one argument before nested operand effects."
+                                        ],
+                           "selected_tests":  1,
+                           "passed_tests":  1,
+                           "failed_tests":  0
+                       },
+    "limitations":  [
+                        "Static Watch-context and instruction evidence is specific to Sonolus Android 1.1.4; versionless public pages do not establish historical applicability.",
+                        "No live official-client differential trace is available.",
+                        "Renderer bounds against the static Temporary Memory floor are defensive policy; official invalid pointer, size, overflow, and underflow behavior is not established."
+                    ],
+    "historical_runs":  [
+                            {
+                                "environment":  "Windows x86-64",
+                                "implementation":  "Native Watch VM",
+                                "command":  "cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Windows x86-64",
+                                "implementation":  "Browser renderer-core Watch VM",
+                                "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                "implementation":  "Native Watch VM",
+                                "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-native-20261206 cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                "implementation":  "Browser renderer-core Watch VM",
+                                "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-core-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_push_pop_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            }
+                        ],
+    "current_verification":  {
+                                 "evidence":  "watch-stack-abi-reconciliation-20261213.json",
+                                 "command":  "cargo test --locked --lib stack_ -- --nocapture",
+                                 "windows_native":  "6 passed, 0 failed",
+                                 "windows_renderer_core":  "6 passed, 0 failed",
+                                 "ubuntu_24_04_wsl2_native":  "6 passed, 0 failed",
+                                 "ubuntu_24_04_wsl2_renderer_core":  "6 passed, 0 failed",
+                                 "runtime_sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75"
+                             },
+    "historical_runs_note":  "The original runs predate the 2026-12-13 ABI reconciliation and are retained as historical evidence; use current_verification and the linked reconciliation record for current behavior."
 }

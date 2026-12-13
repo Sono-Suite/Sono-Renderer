@@ -12,15 +12,21 @@ workflow, or packaged build has been validated.
 - Sono-Renderer renders through `EngineWatchData`; it does not implement the
   Sonolus client's interactive Play or Preview modes. The desktop **Program
   Preview** is a still-frame Watch render.
-- Sonolus 1.1.5 has been released. The three Watch memory-length fields
-  associated with that version are
-  implemented: `entityMemoryLength` defaults to 64, `entityDataLength` to 32,
-  and `entitySharedMemoryLength` to 32. This is targeted field support, not
-  full Sonolus 1.1.5 compatibility. Out-of-range reads and writes, along with
-  other runtime semantics, still require verification against the official
-  specification and reference behavior; see the [conformance matrix](CONFORMANCE.md).
-  The renderer also applies its own 256 MiB allocation safeguard, which is not
-  a Sonolus limit.
+- Sono-Renderer accepts the optional Watch memory-length fields
+  `entityMemoryLength`, `entityDataLength`, and `entitySharedMemoryLength`, with
+  defaults 64/32/32. The live Engine Watch Data schema omits these fields, but
+  static inspection of the official v1.1.5 APK's `EngineWatchData` type shows
+  all three properties and matching constructor defaults; the v1.1.4 type dump
+  has none of them. The renderer parser defaults therefore match the v1.1.5
+  data-model metadata. JSON serialization and allocation semantics remain
+  unverified. The APK named
+  `TestingSuite/Sonolus_1.1.5.apk` is actually version 1.1.4/build 16. Static
+  comparison of the official 1.1.5/build 17 APK found changes in Watch block
+  range/read/write and context methods relative to 1.1.4, so v1.1.5 out-of-range
+  read/write behavior remains `PARTIAL` pending versioned semantics and runtime
+  comparison. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
+  and [conformance matrix](CONFORMANCE.md). The renderer's 256 MiB allocation
+  safeguard is a project limit, not a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
   `Random`/`RandomInteger`, and mutable `StreamSet` use documented
   compatibility approximations; their official-client pointer/frame ABI,
@@ -72,9 +78,12 @@ implementation, not a standard desktop workflow.
   capture were not verified in this review. Speaker monitoring is not
   implemented. Captures stay local and begin only after an explicit action.
 - Automatic subtitles use an optional local Whisper-compatible runtime and
-  model. No model is bundled by default; real-speech accuracy, multilingual
-  behavior, and packaged inference were not verified here. No cloud upload is
-  performed by this local transcription path.
+  model. Pinned runtime installation is implemented for Windows and Linux
+  x86-64; the Linux Ubuntu 24.04.5 WSL2 install path has passed its live
+  download/extraction/version check. No model is bundled by default. Linux
+  model installation, real-speech accuracy, multilingual behavior, and
+  packaged inference remain unverified. No cloud upload is performed by this
+  local transcription path.
 - Tempo analysis is available, but it has not been validated against a labeled
   real-song corpus and does not claim reliable variable-tempo mapping for all
   music.
@@ -99,8 +108,8 @@ implementation, not a standard desktop workflow.
 
 - The native Linux x86-64 release build and archive were produced in Ubuntu
   24.04.5 LTS under WSL2, and Windows/Linux CI plus release packaging are
-  configured. Linux runtime feature parity and GitHub workflow execution are
-  still incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is
+  configured. Linux application feature parity and GitHub workflow execution
+  are still incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is
   outside the current support target. Windows installers are unsigned, and
   packaged assets still require a documented redistribution-rights review.
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network

@@ -99,12 +99,14 @@ list only shows render projects.
 
 The renderer targets Sonolus Watch-mode chart rendering. **Program Preview**
 renders still frames through that same path; it is not Sonolus Preview mode.
-The three Sonolus 1.1.5 Watch memory-length fields are implemented with legacy
-defaults, but this does not establish full 1.1.5 or engine-wide compatibility.
-Some Watch operations remain approximate, and the new fields' out-of-range
-behavior is inferred from static prototype analysis rather than confirmed by
-running the Sonolus APK. See [Compatibility Analyzer](COMPATIBILITY_ANALYZER.md)
-and [Current limitations](KNOWN_LIMITATIONS.md) before relying on unfamiliar
+The renderer accepts optional Watch memory-length fields with legacy defaults;
+the live Watch schema and versioned 1.1.5 release notes do not establish these
+fields as normative Sonolus behavior. Static inspection found changes to Watch
+block access methods in the official 1.1.5 APK relative to 1.1.4, and no
+controlled client runtime comparison was possible. Keep these semantics
+`PARTIAL`; this does not establish full 1.1.5 or engine-wide compatibility.
+See [Compatibility Analyzer](COMPATIBILITY_ANALYZER.md) and
+[Current limitations](KNOWN_LIMITATIONS.md) before relying on unfamiliar
 content.
 
 ## Help and other application areas

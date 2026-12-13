@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-12",
+  "status": "PARTIAL",
+  "summary": "Linux x86-64 managed whisper.cpp runtime download and installation are verified. Model provisioning, local transcription, and packaged Presentation Studio execution remain unverified.",
+  "environment": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "architecture": "x86_64",
+    "execution": "WSL2"
+  },
+  "upstream_runtime": {
+    "project": "ggml-org/whisper.cpp",
+    "version": "1.9.2",
+    "release_url": "https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2",
+    "asset_url": "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-ubuntu-x64.tar.gz",
+    "asset_size_bytes": 9497583,
+    "asset_sha256": "46811a3ecf584307480a220b9ef5ff81b7b22dc41577cbc274ce3afc61f753b1"
+  },
+  "resolved_defects": [
+    "Linux runtime installation previously checked and returned whisper-cli.exe instead of whisper-cli.",
+    "The installer appended the version directory twice below managed_runtime_path() on both Windows and Linux."
+  ],
+  "linux_tests": [
+    {
+      "command": "cargo test --locked --lib subtitles::tests::linux_whisper_archive -- --nocapture",
+      "result": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "checks": [
+        "official asset URL and digest remain pinned",
+        "executable mode is preserved",
+        "only the CLI and shared libraries are extracted",
+        "safe symlink chains are restored",
+        "path traversal entries are rejected"
+      ]
+    },
+    {
+      "command": "cargo test --locked --lib -- --ignored --exact subtitles::tests::linux_installs_the_pinned_whisper_runtime_to_xdg_user_data --nocapture",
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "checks": [
+        "downloads the official pinned Linux asset over HTTPS",
+        "validates the release SHA-256 before extraction",
+        "executes whisper-cli --version and verifies v1.9.2",
+        "installs the CLI and required shared libraries under an isolated XDG_DATA_HOME"
+      ]
+    }
+  ],
+  "windows_regression": {
+    "command": "cargo test --locked --lib subtitles::tests::",
+    "result": "PASS",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 1,
+    "notes": "The existing real-FFmpeg extraction integration test remains ignored because it requires an installed validated FFmpeg/FFprobe pair."
+  },
+  "dependency_scope": {
+    "tar": "Linux target-only, default xattr feature disabled",
+    "download_tool": "System curl resolved from PATH on Linux; Windows retains its system curl.exe path.",
+    "optional_runtime_library": "libgomp1 on Ubuntu 24.04",
+    "model_bundled": false
+  },
+  "production_artifact_refresh": {
+    "command": "npm.cmd run build:full",
+    "result": "PASS",
+    "build_source_digest": "ba61da14840556b38863c120e1bec2967c28b95fe05475c9e0496ce1828531db",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "5ee0ffc360427cd5a11c3d9ae5b006700d8e233a8b784c9ce927c83dab15f5f3",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "standalone_build_command": "npm.cmd run test:standalone-build",
+    "standalone_build_result": "PASS",
+    "standalone_copy_scope": "Only web/, its lockfile-installed Node dependencies, and the matching precompiled WASM/bindings; no parent repository sources or Rust tools were available to the build.",
+    "production_browser_command": "npm.cmd run renderer:browser-test",
+    "production_browser_result": "PASS",
+    "production_browser_report": "artifacts/conformance/renderer-wasm-production-browser-run-20261212-linux-whisper/browser-verification.json",
+    "production_browser_report_sha256": "b066a6447e37ad09e1dec7e0dd0effa428cef718003bf90aebdc402425f9c32",
+    "production_browser_checks": {
+      "browser": "Headless Edge 159",
+      "cpu_reference_frames_pixel_exact": 10,
+      "hud_reference_frames_pixel_exact": 4,
+      "nvidia_webgpu_comparisons": 5,
+      "webgpu_max_channel_error": 1,
+      "pixels_over_two": 0,
+      "default_skin_draws": 40,
+      "custom_skin_draws": 40,
+      "audio_video_export_frames": 120,
+      "trimmed_audio_video_export_frames": 60,
+      "cancellation_recovery": true,
+      "spa_unmount_export": true
+    }
+  },
+  "source_dependencies": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "6d39b85a7d6008d95980ce184522af69877ee07cbf6c6e68d27304cbbca683a"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "c8e94421dac1fe056566af3110c83a916fd0705e5d63ed6f4232814ac869d3c7"
+    },
+    {
+      "path": "src/subtitles.rs",
+      "sha256": "bc588174444d6b2bd9fc679fbef55937f12727758a0f88da3774b15d7806a5db"
+    },
+    {
+      "path": "src/media_acquisition.rs",
+      "sha256": "55f6e05aa3ac029116a0db5fb9e3e2f9d7a4caf181b796d3f59a3ad4c34089ce"
+    },
+    {
+      "path": "src/store_paths.rs",
+      "sha256": "0d50ba78418349ff1f78bb9cf9057664c7da10c8899f287fd02e8e6b645889b7"
+    },
+    {
+      "path": "src/export_control.rs",
+      "sha256": "c19ccd13254b6dea3dfca09110ccf43306ab00e76aecc7a6f025de969ae61d0e"
+    },
+    {
+      "path": "src/lib.rs",
+      "sha256": "f431dd1975fe2f56e671152a5afe24914969f8a32bf0383e8b53a5ee3d1be045"
+    },
+    {
+      "path": "scripts/build-linux.sh",
+      "sha256": "403951948b21a4553d594847308c93a136053f53cc4a15754d533beff54bc829"
+    }
+  ],
+  "native_release_validation": {
+    "linux": {
+      "command": "bash scripts/build-linux.sh target/linux-whisper-20261212",
+      "result": "PASS",
+      "package": "target/linux-whisper-20261212/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+      "package_bytes": 16241215,
+      "package_sha256": "3d0a109736db306bb0a0840a560146c70872b45533f640f15b0f47587d4ee934",
+      "release_executable_sha256": "1af17686ac11e7bf4e40b2daffd52186b10b6c5ce499f5e25ca9bb6e9e0816d5",
+      "packaged_executable_matches_release_binary": true,
+      "verification": [
+        "sha256sum -c passed",
+        "--version reported Sono-Renderer 0.1.0",
+        "--help exited successfully",
+        "ldd reported no missing libraries",
+        "packaged LINUX_DEPENDENCIES.txt contains the optional curl/libgomp1 instructions"
+      ]
+    },
+    "windows": {
+      "command": "cargo build --locked --release --bin renderer",
+      "result": "PASS",
+      "version_output": "Sono-Renderer 0.1.0",
+      "release_executable_sha256": "5211e494232b532e79b1be7c4163dbe269d350c917a3e97c552f26f301d94f7b",
+      "help_exited_successfully": true,
+      "note": "The local environment lacks rc.exe, so Windows executable version metadata was not embedded; the workflow configures that resource compiler for release packaging."
+    }
+  },
+  "remaining": [
+    "Pinned multilingual model download and SHA validation on Linux.",
+    "Real-speech local inference and caption timeline/export workflow on Linux.",
+    "Packaged Presentation Studio dependency behavior on a clean native Linux desktop."
+  ]
+}

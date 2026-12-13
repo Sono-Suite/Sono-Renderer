@@ -1,0 +1,200 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PARTIAL",
+    "requirement":  "Audit and implement the Watch stack ABI against official Sonolus evidence while preserving bounded renderer memory access and cross-platform behavior.",
+    "root_cause":  "The previous renderer implementation used unsigned physical Temporary Memory indices starting at 4096, decremented on push, and kept frame restoration in a Rust-only frame vector. The inspected Sonolus 1.1.4 Watch client instead uses signed logical pointers stored in Temporary Memory, initialized to -1, incremented on push, with data addressed downward from the end of the block.",
+    "official_static_reference":  {
+                                      "client":  "Sonolus Android 1.1.4 x86-64 package inspected from the archived ARM64 IL2CPP dump",
+                                      "watch_context":  "TestingSuite/Sonolus Inspection/1.1.4/findings/il2cpp-watch-method-dumps/Runtimes/Level/Watch/LevelWatchContext.txt",
+                                      "instruction_context":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions",
+                                      "findings":  [
+                                                       "StackInit writes -1 to the StackPointer and StackFramePointer properties.",
+                                                       "LevelWatchContext and EngineTutorialContext read/write the StackPointer at Temporary Memory index 4095 and StackFramePointer at index 4094.",
+                                                       "The inspected context helpers convert binary32 Stack values to signed 32-bit integers using FCVTZS semantics, which truncate toward zero.",
+                                                       "The EngineTutorialContext helper computes the stack data index as 4093 - pointer - offset. The LevelWatchContext methods use the same pointer/offset structure over its block-addressed Temporary Memory representation.",
+                                                       "StackPush evaluates its value, increments StackPointer, writes StackSet(offset 0), and returns the updated pointer. StackPop reads StackGet(offset 0), decrements StackPointer, and returns the value.",
+                                                       "StackEnter increments StackPointer, stores the previous frame pointer at offset 0, sets StackFramePointer to that slot, then adds the requested size to StackPointer. StackLeave restores StackPointer from StackFramePointer, reads/restores the saved frame pointer, then decrements StackPointer."
+                                                   ],
+                                      "sha256":  [
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/findings/il2cpp-watch-method-dumps/Runtimes/Level/Watch/LevelWatchContext.txt",
+                                                         "value":  "9f09a7c1d691f31d2d1984661ac2f3fe70c1157abae0137604f32a87bcafe83c"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Engine/Tutorial/EngineTutorialContext.txt",
+                                                         "value":  "1be5263a8406750794fabf83c39e1620cab5b5ed07711b9b135583faac50448a"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackEnter.txt",
+                                                         "value":  "0c84c2e7cae00c52f4751a007a98940844e6264dfcd4d0774a28bb11f8519333"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackGet.txt",
+                                                         "value":  "13bf3586185876e5bdabeac6182ab5af3f67fedf3e2bf67564022a315c4043e4"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackGetFrame.txt",
+                                                         "value":  "b76dd032f8c95c9bfb6b5f2735a51034013ed606d7516c591768e24710f055b7"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackGetFramePointer.txt",
+                                                         "value":  "d7bac5096ae85081ceec86fe973c2781696efdb7a8d6dc1f1487539e5811c1d3"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackGetPointer.txt",
+                                                         "value":  "70dc5b865aca013cbbbd5ce1991525fb0c24d8ddfb9f03d2a74afb23d4f98018"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackGrow.txt",
+                                                         "value":  "2da9ffac6189798d87adb182bf006f748ec82e9400d96b74e69c7ae3f0877c29"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackInit.txt",
+                                                         "value":  "e42cb4541bd99105bb4d60dbfee2aa348a75cc93f8760936b6401aa1086c62ad"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackLeave.txt",
+                                                         "value":  "1c98e7898fa2989db66aeaed3652efe4b0a1355c9799e673a34305233a17e69b"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackPop.txt",
+                                                         "value":  "cf45268799568604e0c013869de2ae71ce53001337987340cc276e7a686dc4b5"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackPush.txt",
+                                                         "value":  "f917d6a5647e6a296fd8e3bf938acf055f9bfa4d2ca2e22b7f95713cdc90ca03"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackSet.txt",
+                                                         "value":  "5152e245923467287e704a563e18ad72ba7aa754d44687942e868847b51f9830"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackSetFrame.txt",
+                                                         "value":  "155eb728993874aff491fe0d5e03018845bfc263afa773f00fccb11e1be39663"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackSetFramePointer.txt",
+                                                         "value":  "51da3065dfb06da5c0470bf0b46acd48f54e18a1e2cdca16062f0b0c26515daf"
+                                                     },
+                                                     {
+                                                         "path":  "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Instructions/StackSetPointer.txt",
+                                                         "value":  "8fc58d1c4b4aa0921d235d7cbaf6e4c5572dc48287c1de051ac44e22a9131c4a"
+                                                     }
+                                                 ]
+                                  },
+    "implementation":  {
+                           "shared_source":  "src/runtime.rs::WatchVm::eval_function",
+                           "browser_source":  "web/crates/renderer-core/src/lib.rs includes the same repository-root src/runtime.rs module.",
+                           "behavior":  [
+                                            "StackPointer and StackFramePointer are read from and written to Temporary Memory slots 4095 and 4094.",
+                                            "Stack data reads and writes use slot 4093 - logical_pointer - signed_offset.",
+                                            "StackInit stores -1 in both pointer cells. StackPush increments before writing; StackPop reads before decrementing.",
+                                            "StackEnter stores the prior frame pointer in stack memory and reserves the requested signed size; StackLeave restores it from stack memory.",
+                                            "Stack argument conversions use binary32 signed truncation. Dynamic stack accesses remain bounded by the graph\u0027s statically reserved Temporary Memory floor."
+                                        ],
+                           "regressions":  [
+                                               "runtime::approximate_watch_operation_tests::every_stack_operation_uses_the_inspected_temporary_memory_abi",
+                                               "runtime::approximate_watch_operation_tests::stack_init_get_and_pointer_contracts_are_checked_in_shared_runtime",
+                                               "runtime::approximate_watch_operation_tests::stack_push_pop_match_documented_values_and_reject_wrong_arity_before_effects",
+                                               "runtime::approximate_watch_operation_tests::stack_push_evaluates_its_value_before_incrementing_the_pointer",
+                                               "runtime::approximate_watch_operation_tests::stack_operations_reject_wrong_arity_before_operand_effects",
+                                               "runtime::approximate_watch_operation_tests::cached_stack_floor_preserves_the_graph_analysis_result"
+                                           ]
+                       },
+    "runs":  [
+                 {
+                     "environment":  "Windows x86-64",
+                     "implementation":  "Native Watch VM",
+                     "toolchain":  "rustc 1.99.0 (b940084d7 2026-09-28), cargo 1.99.0 (5f94df478 2026-08-27)",
+                     "command":  "cargo test --locked --lib stack_ -- --nocapture",
+                     "passed":  6,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Windows x86-64",
+                     "implementation":  "Browser renderer-core Watch VM",
+                     "toolchain":  "rustc 1.99.0 (b940084d7 2026-09-28), cargo 1.99.0 (5f94df478 2026-08-27)",
+                     "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core stack_ -- --nocapture",
+                     "passed":  6,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "Native Watch VM",
+                     "toolchain":  "rustc 1.99.0 (b940084d7 2026-09-28), cargo 1.99.0 (5f94df478 2026-08-27)",
+                     "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-abi-20261213 cargo test --locked --lib stack_ -- --nocapture",
+                     "passed":  6,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "Browser renderer-core Watch VM",
+                     "toolchain":  "rustc 1.99.0 (b940084d7 2026-09-28), cargo 1.99.0 (5f94df478 2026-08-27)",
+                     "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-abi-20261213 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core stack_ -- --nocapture",
+                     "passed":  6,
+                     "failed":  0,
+                     "result":  "PASS"
+                 }
+             ],
+    "verification_dependencies_sha256":  [
+                                             {
+                                                 "path":  "src/runtime.rs",
+                                                 "value":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75"
+                                             },
+                                             {
+                                                 "path":  "src/watch_numeric.rs",
+                                                 "value":  "9a00ea8ccc799a58c0f633da59181fc69745f783b37329752c371a1c43d73415"
+                                             },
+                                             {
+                                                 "path":  "src/watch.rs",
+                                                 "value":  "a8b70c1593026f0a7f0ba35ac5d439881c5c0c9109a3c751972bd3aef49c6190"
+                                             },
+                                             {
+                                                 "path":  "Cargo.toml",
+                                                 "value":  "b919539cfab72d8401015dff1d401a985d6368228ad0e74b3ae9dffea005187b"
+                                             },
+                                             {
+                                                 "path":  "Cargo.lock",
+                                                 "value":  "ade0336cf5f884c0946b9ce9f3857fc8ac99951e7afda39a06207994a1b96656"
+                                             },
+                                             {
+                                                 "path":  "web/Cargo.toml",
+                                                 "value":  "547d8aef2f47ed9eb0855172cf401eeaa8c4218297ce653ed97b0fef8c22d507"
+                                             },
+                                             {
+                                                 "path":  "web/Cargo.lock",
+                                                 "value":  "a1a68cb4d3c837d891b9c2c66dacc3f6342b04967cb0ceaf40d245f33f174883"
+                                             },
+                                             {
+                                                 "path":  "web/crates/renderer-core/Cargo.toml",
+                                                 "value":  "1d4e9adf19de7a7f778d95ca9ab8026e874a26372c9163f8bcde3d5d345f76f3"
+                                             },
+                                             {
+                                                 "path":  "web/crates/renderer-core/src/lib.rs",
+                                                 "value":  "83ef83fa0c859846674f659d456e3e83f3b19e39afadf4d776040e381f40801a"
+                                             }
+                                         ],
+    "limitations":  [
+                        "The stack ABI evidence is static inspection of Sonolus Android 1.1.4 and does not establish behavior for every client version or the versionless Engine Specs pages.",
+                        "No live official-client differential trace is available; these semantic rows remain PARTIAL.",
+                        "The renderer rejects dynamic addresses below its statically reserved Temporary Memory floor. Official overflow, underflow, malformed pointer, and out-of-range memory effects have not been established and may differ.",
+                        "These tests exercise the shared renderer-core Rust crate, not a newly generated WASM artifact or production browser session. The prior generated WASM source fingerprint is stale after this shared runtime edit and must be regenerated at the next production WASM checkpoint."
+                    ],
+    "post_change_production_checkpoint":  {
+                                              "status":  "PASS for current-source builds and bounded browser regressions; stack conformance remains PARTIAL",
+                                              "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/checkpoint.json",
+                                              "runtime_sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75",
+                                              "build_source_digest":  "7db577e580f323ade588fce75fc83fba3dcb9e94581c91ece8aee5b50edfea76",
+                                              "current_wasm_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+                                              "browser_report_sha256":  "8283998f0599c53255f46fbf3ecfc7a0da7250ce096aa7d9ccaa52940e6463a8",
+                                              "windows_release_sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8",
+                                              "linux_package_sha256":  "c5b0488203d1cb3b676c8d5d41809107a00a54fed826759c31bf4b0e9db83248",
+                                              "cross_platform_package_parity_report":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/package-parity.json",
+                                              "windows_linux_cpu_rgb_exact_match":  true,
+                                              "windows_linux_cpu_pcm_exact_match":  true
+                                          }
+}

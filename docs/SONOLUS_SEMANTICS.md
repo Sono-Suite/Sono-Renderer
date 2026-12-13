@@ -8,8 +8,8 @@ acceptance record.
 
 ## Specification baseline
 
-Sonolus 1.1.5 is the latest released version as of 2026-12-06, when the official
-release-note index was checked. The renderer's
+Sonolus 1.1.5 is the latest released version as of 2026-12-13, when the official
+release-note index was rechecked. The renderer's
 initial baseline was 1.1.4. The release version is not proof that this renderer
 implements every feature in that release. The Engine Specs pages are live,
 versionless documentation, so each audit records the page, access date, code
@@ -35,6 +35,8 @@ Official sources:
 - [Watch `Spawn`](https://wiki.sonolus.com/engine-specs/functions/spawn), which describes deferred entity creation, injected data, and the spawned entity's unavailable blocks
 - [Watch `Draw`](https://wiki.sonolus.com/engine-specs/functions/draw) and [`DrawCurvedB`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-b), [`DrawCurvedBT`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-bt), [`DrawCurvedL`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-l), [`DrawCurvedLR`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-lr), [`DrawCurvedR`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-r), and [`DrawCurvedT`](https://wiki.sonolus.com/engine-specs/functions/draw-curved-t)
 - [Graphics essentials](https://wiki.sonolus.com/engine-specs/essentials/graphics)
+- [Particle Data Effect](https://wiki.sonolus.com/particle-specs/resources/particle-data-effect), checked 2026-12-13; versionless page covering resource syntax, group-shared random variables, particle timing, interpolation, rotation, and alpha range
+- [Particle Effect Particle Property Expression](https://wiki.sonolus.com/particle-specs/essentials/particle-effect-particle-property-expression), checked 2026-12-13; versionless page defining weighted-sum evaluation and the mathematical sin(2 * PI * rN) / cos(2 * PI * rN) inputs
 - Official [Sonolus 0.7.0 release notes](https://wiki.sonolus.com/release-notes/versions/0.7.0), which state that DrawCurved control-point calculation changed
 - Official [Sonolus 1.1.2 release preparation notes](https://github.com/Sonolus/feedback/issues/35), which say optional multiple Z values were added to `Draw*` functions
 - Official pinned [`Clamp` function source](https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/clamp.md) at commit `f36988c`, file blob `ac6e6cd9a827c6a889631fbec047b1137eb41d3b`
@@ -93,6 +95,124 @@ must cover individually. The [conformance matrix](CONFORMANCE.md) snapshots
 each individually named function page and the separately documented easing
 variants; those inventory rows do not assert Watch applicability or version
 coverage until each page and its historical release scope have been audited.
+
+## Versioned client implementation evidence
+
+The [official Sonolus sideload page](https://sonolus.com/) links the Android
+release at [download.sonolus.com](https://download.sonolus.com/Sonolus_1.1.5.apk).
+That APK was downloaded on 2026-12-13 and inspected without modification. Its
+manifest identifies `com.FosFenes.Sonolus`, versionName `1.1.5`, versionCode
+`17`, compile/target SDK `36`, and minimum SDK `25`. APK SHA-256:
+`2b469e017ccee7b61e616edd344dfe681d8b187dfab03b9b333eb41df71c736a`.
+The ARM64 `libil2cpp.so` SHA-256 is
+`ce50496f087ddf090119d1bd3085697f68c0dd13356320fdfc99e03b4c23719f`; its
+`global-metadata.dat` SHA-256 is
+`ab17258294fbe686e12e1cf0eab50fbb60a9f7ec5a4fa48ecf0f4c42829e0bbe`. The
+APK contains 25 `arm64-v8a` libraries and 33 `armeabi-v7a` libraries; it has no
+x86 or x86-64 native libraries. Its UnityFS data header identifies Unity
+`6000.0.60f1`.
+
+The repository file `TestingSuite/Sonolus_1.1.5.apk` is not that client: its
+manifest says versionName `1.1.4`, versionCode `16`, compile/target SDK `36`,
+and its SHA-256 is
+`5b93a61f388ba5da59529fb008adcf2a576c3b445633031a08427c75012f9592`. The
+separate `TestingSuite/Sonolus_1.1.4.apk` baseline is also versionCode `16`
+(compile/target SDK `35`) and has SHA-256
+`86c0c6795501daeb37012e2787facffa3942173f2a26a7effddbfee9aa5dda73`. The
+repository's misleading filename is retained unchanged. The actual official
+1.1.5 artifact and complete native-library inventory remain in the ignored
+`TestingSuite/` inspection corpus. Their hashes, exact tool/output references,
+and the machine-readable static comparison are in the [v1.1.5 APK audit
+record](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json).
+
+The versioned [1.1.5 release notes](https://wiki.sonolus.com/release-notes/versions/1.1.5),
+rechecked 2026-12-13, list fallback language, iOS game-mode support, UI/UX and
+performance improvements, and a preview-playback fix. They do not specify
+Watch VM, stack, memory, callback scheduling, rendering, particle, or audio
+semantics. The live Engine Specs pages remain versionless; neither the release
+notes nor that versionless status is evidence that implementation behavior
+stayed unchanged.
+
+The current versionless [Engine Watch Data schema](https://wiki.sonolus.com/engine-specs/resources/engine-watch-data),
+[Watch block access tables](https://wiki.sonolus.com/engine-specs/watch-blocks/overview),
+and [`Get`](https://wiki.sonolus.com/engine-specs/functions/get)/
+[`Set`](https://wiki.sonolus.com/engine-specs/functions/set) pages were also
+rechecked on 2026-12-13. The schema does not list the three memory-length
+fields. The access tables specify lifecycle permissions; `Get` returns zero
+for an out-of-range index or missing block, while `Set` specifies a `Value`
+return without defining invalid-write side effects. The versionless [Particle
+Data Effect page](https://wiki.sonolus.com/particle-specs/resources/particle-data-effect)
+specifies group-shared `r1`–`r8`, normalized start/duration, and animated
+particle properties, but does not establish v1.1.5 client behavior or a PRNG
+algorithm. These sources constrain the present implementation audit; they do
+not erase the versioned-client gap.
+
+<a id="v115-cross-release-revalidation"></a>
+### Cross-release revalidation of v1.1.4 findings
+
+The official v1.1.5 `EngineWatchData` type dump has a constructor with
+`EntityMemoryLength = 64`, `EntityDataLength = 32`, and
+`EntitySharedMemoryLength = 32`, and exposes getters and setters for all three
+properties. The corresponding v1.1.4 type dump's constructor ends at
+`UpdateSpawn = -1` and has none of those properties. This is a version-specific
+change in the client data model, not a conclusion inferred from the wiki. The
+current desktop and browser Watch parsers already use the v1.1.5 names and
+64/32/32 defaults; focused parse/default tests pass in both hosts. The wiki
+schema remains versionless and omits these fields, so their normative package
+contract and historical introduction point are still unresolved. This static
+type evidence also does not prove JSON serializer behavior or the complete
+allocation layout.
+
+| Area | v1.1.5 comparison against v1.1.4 | What the evidence supports | Status |
+|---|---|---|---|
+| Watch data memory-length fields | The official v1.1.5 type adds the three properties and defaults above; the v1.1.4 type does not expose them. | Renderer parsing/defaults match the v1.1.5 type metadata. Block range/read/write/context methods also changed, so total memory layout and read/write semantics are not established. | `PARTIAL` |
+| Stack storage ABI | Selected `UnsafeStack`, `Node`, and `UnsafeChunk` method streams are identical (17/17). | Those selected storage methods appear unchanged in the decoded binaries. This does not compare the full Watch interpreter/call ABI or establish behavior; the changed Watch context and decoder gaps remain material. | `PARTIAL` |
+| Callback execution and scheduling | Four selected preprocess/update job types retain operation sequences while their normalized operands differ. `LifetimeSystem.Prepare` changes operation sequence. | No callback ordering, scheduling, or seek behavior can be inferred from operation-sequence similarity. | `PARTIAL` |
+| Watch functions | 376/403 selected method streams match exactly; 27 differ, including operation-sequence changes in `SetPower.Optimize`, `SwitchIntegerWithDefault.Compile`, and `Unlerp.Optimize`. | Version-specific compiler/optimizer differences require function-level analysis; v1.1.4 behavior is not automatically established for v1.1.5. | `PARTIAL` |
+| Rendering, particles, and audio | The selected comparison finds changed methods in `RenderSystem`, CPU/GPU particle systems, and shared/Watch audio lifecycle systems. | Static changes identify audit targets but do not reveal their runtime effects. | `PARTIAL` |
+| Controlled v1.1.5 runtime | No physical Android device is attached; the ARM64 APK has no x86 ABI and the ARM64 AVD does not boot on this host. | No official-client runtime observations exist. | `UNVERIFIED` |
+
+The machine-readable [APK audit record](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
+stores APK/library/metadata fingerprints, tool version, decoder limits, comparison
+counts, and implementation-dump references. The current official [1.1.5 release
+notes](https://wiki.sonolus.com/release-notes/versions/1.1.5) still do not specify
+these semantics; the official [Sonolus GitHub organization](https://github.com/Sonolus)
+publishes tooling and example engines, but no v1.1.5 client runtime implementation
+was found in the public source inventory checked for this audit.
+
+Static implementation evidence compares the official 1.1.5 ARM64 ELF and the
+historical 1.1.4 ARM64 ELF with Cpp2IL
+`2022.1.0-pre-release.21+58fc404ac503f4e512055cafc48c03088fc6e224` (tool
+SHA-256 `663fb432433b4371fd1ee0ebc321a8ff2a9aac5ac4230c843f9e03ddee4e04c`).
+The comparison covers 403 function methods, 456 selected Watch core methods,
+216 Watch lifecycle/system methods, 426 shared render/audio/particle methods,
+and 148 Watch command methods. Three function, eight core, three Watch-system,
+and twelve shared render/audio/particle operation sequences differ. The
+changed methods include Watch block-range/read/write and context lifecycle
+paths, `LifetimeSystem.Prepare`, Watch and shared audio start/stop/dispose,
+`RenderSystem` construction, and CPU/GPU particle preparation, execution,
+run, disposal, and effect-transform construction. The three changed function
+operation sequences are `SetPower.Optimize`,
+`SwitchIntegerWithDefault.Compile`, and `Unlerp.Optimize`.
+
+Selected `UnsafeStack`, `Node`, and `UnsafeChunk` methods have identical
+normalized instruction streams across the two binaries. Four selected
+preprocess/update callback job types retain the same operation sequences, but
+their normalized operands differ; `LifetimeSystem.Prepare` changes operation
+sequence. These bounded results do not establish an unchanged stack ABI,
+memory layout, callback order, or runtime behavior. The ARM64 pseudo-IL has
+unimplemented instructions and unresolved jump targets in selected memory
+paths; offsets visibly shift, but no complete field-layout map is established.
+
+No physical Android device is attached, and Android Emulator 37.2.12 cannot
+boot the ARM64 AVD on this x86-64 host. No APK was installed and no client
+runtime comparison was made. `apkanalyzer`/`aapt2` and `apksigner` were also
+unavailable, so the parsed manifest was not cross-checked with those Android
+tools and the APK signing certificate was not verified. Keep v1.1.5 behavior
+`PARTIAL` until authoritative semantics and, where available, controlled
+client observations resolve the changed areas. Existing renderer CPU/GPU,
+browser, and cross-platform regressions are separate renderer-only evidence;
+they are not official-client comparisons.
 
 ## Scope
 
@@ -256,6 +376,15 @@ sorting, alpha edge behavior, numeric sprite-ID conversion, and client image
 comparisons remain open. The curve helper tests establish renderer geometry,
 not an independent visual oracle.
 
+## Particle resource and rendering semantics
+
+The current versionless [Particle Data Effect page](https://wiki.sonolus.com/particle-specs/resources/particle-data-effect) and [Particle Effect Particle Property Expression page](https://wiki.sonolus.com/particle-specs/essentials/particle-effect-particle-property-expression), both checked 2026-12-13, specify a weighted sum of property inputs. r1 through r8 are randomized in [0,1]; sinrN and cosrN are the sine and cosine of 2 * PI * rN. Particles in one instance of a group share those eight random values. start and duration are fractions of effect duration. Position and size are bilinearly mapped within [-1,1] effect coordinates, rotation is counter-clockwise radians, alpha is in [0,1], and the property progresses from from to to through the selected easing curve. These pages do not state a Sonolus version boundary, PRNG algorithm, seed semantics, or floating-point precision for the trigonometric expressions.
+
+Native evaluation is in src/particles.rs; the browser renderer compiles the mirrored web/crates/renderer-core/src/upstream/particles.rs. render_instances_traced seeds independent effect-transform random values and per-group-copy particle values, then reuses each particle group's eight values for every particle in that copy. add_random_variables, evaluate_expression, property, particle_timing, particle_corners, and transform_corners implement expression inputs, interpolation, lifecycle, geometry, and effect mapping.
+
+The focused particle suite passes 10/10 tests in both the native crate and browser renderer-core on Windows and Ubuntu 24.04.5 WSL2. In addition to geometry, easing, lifetime, pivot/rotation, and compositing coverage, regressions verify documented sinr/cosr inputs, weighted property-expression sums, and shared random values for particles in one group instance. Current package evidence compares selected Next Sekai / Larp frames across Windows, Ubuntu 24.04.5 WSL2, and production WASM. The prior target-dependent low-bit differences from platform f64::sin/cos were corrected by pinning libm = "=0.2.16" in both native and browser Cargo workspaces and using its trigonometric functions in random-variable expressions and particle geometry. Rebuilt Windows and Ubuntu traces now match exactly for all 76 particle events, timing, properties, effect/local/final corners, and traced pixels. Current production WASM particle component fingerprints match the native reference for six default/Arrow samples, and all six rendered frames are pixel-exact.
+
+The official pages define sine and cosine mathematically but do not specify their precision, PRNG, or historical version boundary. The client oracle remains unavailable for this fixture, and the browser summary retains component fingerprints rather than raw coordinate arrays. Keep particle resource evaluation PARTIAL until broader group/random/transform/property edge tests, version scope, and official-client behavior are verified. Current evidence establishes target consistency for the tested workload, not which behavior the official client requires. See the [particle trace evidence](../artifacts/conformance/renderer-particle-platform-parity-20261213/particle-platform-parity.json) and particle rows in the [conformance matrix](CONFORMANCE.md).
 ## Debug functions
 
 The live, versionless [`DebugLog` page](https://wiki.sonolus.com/engine-specs/functions/debug-log)
@@ -415,20 +544,21 @@ end and directs implementers to the relevant literature; it does not specify
 the complete runtime ABI. These pages were checked on 2026-12-06 and do not
 establish Watch or historical-version applicability.
 
-The shared `src/runtime.rs::WatchVm::eval_function` implementation decreases
-the pointer when pushing, stores the value, and returns the updated pointer;
-pop reads the current value and advances the pointer. The focused shared
-regression verifies the returned pointer, round-trip value, restored pointer,
-single evaluation of a side-effecting push operand, and rejection of wrong
-arities before operand effects. It passes in Windows native and browser-core
-and Ubuntu 24.04.5 WSL2 native and browser-core runs. This verifies the
-documented observable slice of the implementation but does not establish the
-full stack ABI, overflow/underflow behavior, version scope, or official-client
-parity. The other Stack* rows are now also PARTIAL based on the family-wide
-arity guard and limited shared-runtime checks; their individual ABI contracts
-and reference behavior remain open. See the
-[conformance rows](CONFORMANCE.md) and
-[machine-readable evidence](../artifacts/conformance/watch-stack-push-pop.json).
+Static inspection of the archived Sonolus Android 1.1.4 ARM64 IL2CPP dump
+resolves the pointer direction for that client: `StackInit` sets the signed
+pointer to `-1`; `StackPush` evaluates its value, increments the pointer,
+writes at offset zero, and returns the incremented pointer; `StackPop` reads
+offset zero before decrementing. The shared evaluator now follows those
+operations and stores the pointer in Temporary Memory. The focused tests
+verify the returned pointer, round-trip value, restored pointer, push operand
+evaluation order, binary32-to-int truncation, and malformed arity before
+operand effects. Six stack-focused tests pass in Windows native and browser
+renderer-core and Ubuntu 24.04.5 WSL2 native and renderer-core. The ABI is
+version-bounded static evidence, not a live official-client comparison;
+invalid access behavior and applicability outside 1.1.4 remain open. See the
+[conformance rows](CONFORMANCE.md),
+[stack ABI reconciliation evidence](../artifacts/conformance/watch-stack-abi-reconciliation-20261213.json),
+and [contract evidence](../artifacts/conformance/watch-stack-push-pop.json).
 
 ### Stack initialization and reads
 
@@ -442,48 +572,59 @@ pages each specify one offset and return a Value. These pages were checked on
 2026-12-06; they do not establish Watch or historical-version applicability,
 the base used by offsets, or invalid-offset behavior.
 
-The shared evaluator resets the stack in `StackInit`, reports its current
-pointer, and resolves `StackGet` offsets from the stack pointer and
-`StackGetFrame` offsets from the frame pointer in Temporary Memory. A shared
-regression checks initial/pushed/reset pointer values, top/next stack values, a
-frame value, exactly-once offset/value evaluation, and rejection of malformed
-arities before operand side effects. It passes on Windows and Ubuntu 24.04.5
-WSL2 for both native and browser renderer-core VMs. These observed addressing
-rules remain an implementation interpretation: the public pages do not
-establish the internal ABI, bounds behavior, version scope, or official-client
-parity. See the [conformance rows](CONFORMANCE.md) and
-[machine evidence](../artifacts/conformance/watch-stack-core-reads.json).
+The 1.1.4 `LevelWatchContext` and `EngineTutorialContext` dumps store the stack
+pointer at Temporary Memory index 4095 and the frame pointer at index 4094;
+`StackInit` writes `-1` to both. The context helpers convert binary32 pointer
+and offset values to signed 32-bit integers with truncation toward zero, then
+address stack data as `4093 - pointer - offset`. The shared evaluator now uses
+these cells and this address formula for `StackGet`, `StackSet`, and their
+frame-relative variants. Regressions check initialization, reads at positive
+and negative offsets, frame access, fractional conversion, exactly-once
+operand evaluation, and malformed arities before side effects. Six focused
+stack tests pass in Windows and Ubuntu 24.04.5 WSL2 for both native and browser
+renderer-core. This pins the observed ABI to the archived 1.1.4 build;
+versionless pages still do not establish history, and no live client
+differential is available. Renderer memory bounds also remain an explicit
+compatibility limit. See the [conformance rows](CONFORMANCE.md),
+[stack ABI reconciliation evidence](../artifacts/conformance/watch-stack-abi-reconciliation-20261213.json),
+and [contract evidence](../artifacts/conformance/watch-stack-core-reads.json).
 
 The live, versionless [`StackEnter`](https://wiki.sonolus.com/engine-specs/functions/stack-enter)
 page describes preparing a function-call frame, takes one `size` argument,
 and returns `0`. The live,
 versionless [`StackGetFramePointer`](https://wiki.sonolus.com/engine-specs/functions/stack-get-frame-pointer)
-page specifies no arguments and returns the Stack frame pointer. A shared
-aggregate regression checks a size-three frame reservation after StackGrow,
-the resulting frame-pointer value, and nested enter/leave restoration. It
-passes on Windows and Ubuntu 24.04.5 WSL2 native and browser renderer-core
-VMs. Invalid size and stack-boundary rules, pointer-set interactions,
-historical applicability, and official-client parity remain unresolved; see
-the [conformance rows](CONFORMANCE.md) and
-[machine evidence](../artifacts/conformance/watch-stack-frames.json).
+page specifies no arguments and returns the Stack frame pointer. The 1.1.4
+instruction dump shows `StackEnter` increments the current pointer, stores the
+prior frame pointer at offset zero, makes that slot the new frame pointer, and
+adds `size` to the pointer. `StackLeave` restores the pointer from the frame
+pointer, reads the saved frame pointer, restores it, then decrements the stack
+pointer. The shared evaluator now uses those stack-memory operations rather
+than an out-of-band Rust frame vector. Nested entry/leave, saved pointer cells,
+and the documented `StackEnter` return value are checked. Six stack-focused
+tests pass in Windows and Ubuntu 24.04.5 WSL2 native and browser renderer-core.
+Invalid memory/size behavior, historical applicability, and a live official
+client differential remain unresolved; see the [conformance rows](CONFORMANCE.md),
+[stack ABI reconciliation evidence](../artifacts/conformance/watch-stack-abi-reconciliation-20261213.json),
+and [frame contract evidence](../artifacts/conformance/watch-stack-frames.json).
 
 The official [Stack Functions overview](https://wiki.sonolus.com/engine-specs/functions/stack-functions)
 states that the helpers use Temporary Memory starting from its end and directs
 implementers to relevant stack literature for further details. The official
 [0.7.0 release notes](https://wiki.sonolus.com/release-notes/versions/0.7.0)
 record the addition of stack operation functions to engines. A family-wide
-regression now checks malformed arities for all 14 implemented Stack* calls:
-each supplied operand contains a `DebugLog`, and the test asserts no operand
-event, pointer change, or frame mutation occurs on rejection. The shared
-stack-family test group passes 11/11 in Windows native and browser renderer-core
-builds and Ubuntu 24.04.5 WSL2 native; the focused arity test passes in Linux
-renderer-core. The frame/stack integration regression also now evaluates the
-`StackGrow` size operand through a side-effecting expression and verifies one
-evaluation. These checks validate the renderer's current interface behavior,
-not the unspecified ABI: exact per-operation contracts, bounds, invalid
-pointer behavior, Watch applicability, and official-client parity remain open.
-See the [conformance rows](CONFORMANCE.md) and
-[machine evidence](../artifacts/conformance/watch-stack-abi-guards.json).
+regression checks malformed arities for all 14 implemented Stack* calls: each
+supplied operand contains a `DebugLog`, and the test asserts no operand event
+or pointer-cell mutation occurs on rejection. Six stack-focused tests pass in
+Windows native and browser renderer-core and Ubuntu 24.04.5 WSL2 native and
+browser renderer-core. Static evidence now supplies the 1.1.4 pointer slots,
+signed conversion, address formula, push/pop order, and frame save/restore
+sequence; renderer accesses still enforce the static Temporary Memory floor
+for safety. The rows remain `PARTIAL` because the evidence is version-bounded
+static inspection, no live official-client differential is available, and
+invalid pointer/size and overflow behavior are not established. See the
+[conformance rows](CONFORMANCE.md),
+[stack ABI reconciliation evidence](../artifacts/conformance/watch-stack-abi-reconciliation-20261213.json),
+and [family arity evidence](../artifacts/conformance/watch-stack-abi-guards.json).
 
 ### Numerical edge cases
 
@@ -579,14 +720,16 @@ The pinned official [`Clamp` source at `f36988c`](https://github.com/Sonolus/wik
 arguments `(x, a, b)` as value, minimum, and maximum. It returns `a` below the
 minimum, `b` above the maximum, and `x` within the bounds. Shared
 `src/runtime.rs::WatchVm::eval_function` now enforces exactly three arguments
-and applies the ordered bounds directly; reversed or NaN bounds return a
-diagnostic error to avoid a host panic. `runtime::watch_clamp_tests` verifies
-the documented range behavior, the exact arity, one-time left-to-right
-argument evaluation, and current non-finite observations. Those four tests
-passed in native and browser renderer-core runs on Windows and Ubuntu 24.04.5
-WSL2. The source is versionless and leaves historical applicability,
-exceptional-value rules, invalid-bound behavior, and official-client comparison
-open; see the [`Clamp` matrix row](CONFORMANCE.md) and
+and uses the source's branch order (`x < a`, then `x > b`, otherwise `x`). This
+matches the documented ordered-bound cases and avoids the host `f64::clamp`
+panic for reversed or NaN bounds. The resulting reversed/NaN outputs are
+implementation observations, not official semantics. `runtime::watch_clamp_tests`
+verifies documented range behavior, exact arity, one-time left-to-right
+argument evaluation, infinities and NaN, reversed bounds, and NaN bounds. Those
+four tests passed in native and browser renderer-core runs on Windows and
+Ubuntu 24.04.5 WSL2. The source is versionless and leaves historical
+applicability, exceptional-value rules, invalid-bound behavior, and
+official-client comparison open; see the [`Clamp` matrix row](CONFORMANCE.md) and
 [`watch-clamp.json`](../artifacts/conformance/watch-clamp.json).
 
 The pinned official [`Log` source at `f36988c`](https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/log.md)

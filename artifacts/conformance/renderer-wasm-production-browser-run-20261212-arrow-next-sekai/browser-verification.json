@@ -1,0 +1,57 @@
+{
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "packageProbe": {
+    "status": "FAIL",
+    "error": "entity 191 (Connector) UpdateParallel callback node 126816: executing Watch function Block at node 126816: executing Watch function JumpLoop at node 126815: executing Watch function Execute at node 125292: executing Watch function Set at node 125288: executing Watch function Clamp at node 125287: Clamp bounds must be ordered and not NaN (value=1.3183385133743286, minimum=1.3183386325836182, maximum=1.318338394165039)",
+    "package": "Arrow skin with the local Next Sekai Engine / Larp 64x candidate",
+    "engine": "engine.zip",
+    "level": "level.json.gz",
+    "resources": "resources.scp",
+    "dimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "samples": [
+      {
+        "skin": "default",
+        "skinName": null,
+        "frameIndex": 0,
+        "timeSeconds": 0,
+        "entities": 647,
+        "activeEntities": 140,
+        "skinDraws": 47,
+        "backend": "cpu",
+        "actualRgbSha256": "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb",
+        "expectedRgbSha256": "3dffea6b33e734e5fc87e1c4ca378af243681384f94caf586a2e4ff7a961ae73",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 200493,
+        "maximumChannelError": 249,
+        "meanAbsoluteChannelError": 2.3939496527777777,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      }
+    ]
+  },
+  "environment": {
+    "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "platform": "win32",
+    "architecture": "x64"
+  },
+  "productionAssets": {
+    "worker": "build/_app/immutable/workers/renderer.worker-awBjr2DH.js",
+    "workerSha256": "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6",
+    "manifestSha256": "45d712df15c2a74edb3fe956f06fa73648891fec905d1a9f32a1be18a09dfdef",
+    "wasmSha256": "0fab25a3605f2a113db7077e0ac4d18744140ff39956879c8c6ed08d2b716926"
+  }
+}

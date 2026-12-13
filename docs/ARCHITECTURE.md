@@ -58,10 +58,13 @@ The platform adapters retain a few deliberate differences:
 - Sono-GCC's generated DLL execution is Windows-only. Linux and browser use
   the Watch VM path, preserving the same runtime semantics without that
   optional native optimization.
-- Managed `whisper.cpp` provisioning and transcription setup are currently
-  implemented for Windows releases only. Linux subtitle/caption workflow
-  parity remains an identified desktop gap; model provisioning and local
-  inference have not been validated there.
+- Managed `whisper.cpp` v1.9.2 CPU runtime provisioning is implemented for
+  Windows and Linux x86-64. Linux downloads the pinned Ubuntu release archive
+  over HTTPS with system `curl`, checks its SHA-256, and extracts only the CLI
+  and shared libraries into the per-user XDG data directory. The Linux install
+  path, executable launch, symlink restoration, and archive traversal rejection
+  pass focused Ubuntu 24.04.5 WSL2 tests. The optional multilingual model and
+  end-to-end local transcription have not yet been exercised on Linux.
 - URL media acquisition uses the pinned official yt-dlp release on Windows
   and Linux x86-64. Linux resolves system `curl` from `PATH`, sets the downloaded
   standalone binary's executable bits, verifies the platform hash/version, and
@@ -216,8 +219,13 @@ retired event-only counters as mutable state.
 Entity Data and Shared Memory row strides, imports, and spawned-entity memory
 payloads. Length conversions and dense-array size calculations are checked;
 the renderer applies a 256 MiB allocation safeguard that is not a Sonolus
-protocol limit. The 1.1.5 out-of-range read/write behavior is implemented from
-static prototype findings and remains unverified against the APK at runtime.
+protocol limit. Do not treat this as established Sonolus 1.1.5 behavior: the
+versioned release notes do not specify these cases, the repository's
+`Sonolus_1.1.5.apk` is actually build 1.1.4/versionCode 16, and static
+comparison against the official 1.1.5 build 17 finds changes in the
+`LevelWatchContext` range/read/write and lifecycle methods. Runtime comparison
+remains unavailable, so these memory semantics stay `PARTIAL`; see the
+[v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json).
 
 `sono_gcc.rs` compiles only statically eligible scalar regions. Watch VM
 evaluates runtime cuts, dynamic or effectful nodes, and every unsupported
@@ -255,7 +263,10 @@ remain owned by the composition subsystem. See
 profiling, stage timing, audio preparation, muxing, and final validation.
 `gpu_render.rs` contains the CPU and WGPU draw/composition implementations.
 `render_ui.rs` composes configured gameplay UI; `particles.rs` evaluates and
-draws particle effects; `watermark.rs` composes fixed and moving marks. BGM/MV
+draws particle effects; `watermark.rs` composes fixed and moving marks. Particle
+trigonometric expressions and geometry use pinned libm 0.2.16 in native and browser
+Cargo workspaces to keep these calculations consistent across Windows, Linux, and
+WASM targets. BGM/MV
 media preparation is in `export_media.rs`/`export_mv.rs`; SFX decode and mixing
 is in `audio.rs`. `ffmpeg.rs` resolves a validated FFmpeg/FFprobe pair and
 `video_export.rs` owns the render's subprocess lifetime and staged output

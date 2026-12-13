@@ -190,16 +190,6 @@ fn read_index<R: Read + Seek>(
     Ok(bytes)
 }
 
-fn member_matches(name: &str, candidates: &[&str]) -> bool {
-    let basename = name
-        .rsplit(|separator| separator == '/' || separator == '\\')
-        .next()
-        .unwrap_or(name);
-    candidates
-        .iter()
-        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
-}
-
 fn required_member<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     candidates: &[&str],
@@ -214,15 +204,12 @@ fn optional_member<R: Read + Seek>(
     candidates: &[&str],
     label: &str,
 ) -> Result<Option<Vec<u8>>> {
-    for index in 0..archive.len() {
-        let name = archive.by_index(index)?.name().to_owned();
-        if member_matches(&name, candidates) {
-            return read_index(archive, index, label)
-                .and_then(decode_payload)
-                .map(Some);
-        }
-    }
-    Ok(None)
+    let Some(index) = crate::zip_member::select_index(archive, candidates, label)? else {
+        return Ok(None);
+    };
+    read_index(archive, index, label)
+        .and_then(decode_payload)
+        .map(Some)
 }
 
 fn decode_payload(bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -565,8 +552,7 @@ mod package_compatibility_tests {
     }
 
     fn engine_archive_with_rom(rom_payload: &[u8]) -> Vec<u8> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, bytes) in [
+        engine_archive_with_members(&[
             (
                 "ENGINE.JSON",
                 br#"{"skin_name":"engine-default"}"#.as_slice(),
@@ -574,7 +560,12 @@ mod package_compatibility_tests {
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
             ("nested/ROM", rom_payload),
-        ] {
+        ])
+    }
+
+    fn engine_archive_with_members(members: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in members {
             archive
                 .start_file(name, SimpleFileOptions::default())
                 .unwrap();
@@ -622,6 +613,25 @@ mod package_compatibility_tests {
     fn engine_loader_accepts_case_and_path_variants_for_members() {
         let engine = load_engine(&engine_archive()).unwrap();
         assert_eq!(engine.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn engine_loader_rejects_duplicate_case_insensitive_member_basenames() {
+        let archive = engine_archive_with_members(&[
+            (
+                "ENGINE.JSON",
+                br#"{"skin_name":"engine-default"}"#.as_slice(),
+            ),
+            ("engineconfiguration", br#"{}"#.as_slice()),
+            ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
+            ("ROM", b"first"),
+            ("nested/rom", b"second"),
+        ]);
+
+        let error = load_engine(&archive).unwrap_err().to_string();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(error.contains("ROM"), "{error}");
+        assert!(error.contains("nested/rom"), "{error}");
     }
 
     #[test]

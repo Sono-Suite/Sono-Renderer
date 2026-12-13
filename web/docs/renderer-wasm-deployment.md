@@ -1,4 +1,4 @@
-# Browser renderer WASM production build and deployment
+﻿# Browser renderer WASM production build and deployment
 
 ## Root cause of the skin-loading regression
 
@@ -107,28 +107,60 @@ directory outside the checkout, omits generated caches and `node_modules`,
 installs dependencies with `npm ci` from the copied lockfile, removes Cargo,
 rustup, wasm-bindgen, and the checkout's `node_modules/.bin` from `PATH`, then
 runs prepare and the standard build.
-The current artifact set after the binary32 Watch precision refresh uses source
-digest
-`a1923044fc0d66855c2c7fd3d638d2de0c6cf95a48a2973f6617a2aebcefa616`,
-wasm-bindgen `0.2.129`, and WASM SHA-256
-`7f809249521af6dd17c492661f78c7337cd9a27559f302081eab564ac511f3a5`. WASM
-generation and the standard frontend production build passed; the first
-combined `npm run build:full` invocation reached the Vite stage but the
-workspace sandbox denied esbuild's parent-directory metadata read. The same
-standard build passed when that access was permitted. The isolated Node-only
-build also passed with only `web/` and the matching artifacts available. The
-current production build was exercised in Headless Edge 158 against newly
-captured native references: ten CPU and four HUD frames matched pixel-exactly;
-five NVIDIA Ampere WebGPU comparisons had maximum channel error 1 with no
-pixels above 2; default and `coconut-horizon-1` previews each drew 40 sprites;
-and audio-bearing offline, trimmed, and UI exports completed, including an
-export surviving SPA unmount. The prior native reference directories were
-preserved in the evidence folder because the old ones predated the Watch
-precision change. See the [current build evidence](../../artifacts/conformance/watch-single-precision.json)
-and [browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261206-watch-single-precision-current-native/browser-verification.json).
+The previous pre-stack-ABI artifact set (2026-12-13) used full-checkout source digest 2faab54c578cc9706971e7eb69e6df4b540a27771d6f05ca4b59f68dc8358bdd, wasm-bindgen 0.2.129, interface digest 2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9, manifest SHA-256 eb4a86ab5bbcc9470212c6e4ffa4f97ada31506b1230fe8a2341dc988a1c8453, and WASM SHA-256 91a41e79ef0590a7f8fba41bd9b7dcd601f364365da6bce73274410ff68c1d4e.
+A previous full-checkout npm run build:full invocation regenerated and validated its then-current bindings. Its first Vite phase was sandbox-blocked; rerunning npm.cmd run build with workspace access completed the production frontend build. An earlier npm.cmd run test:standalone-build copied only web/ and matching precompiled artifacts to %TEMP%/sono-renderer-web-rLwJov/web, installed locked Node dependencies, and passed the standard build without parent repository files, Cargo, rustup, or wasm-bindgen. All four generated artifact hashes, pinned wasm-bindgen version, 27 RendererSession methods, and actual WASM exports passed before and after Vite. The copy was removed. See [current standalone machine evidence](../../artifacts/conformance/renderer-wasm-standalone-build-20261213.json).
+
+Before the stack ABI refresh, Headless Edge 159 exercised the then-current production output. The broad regression report records exact CPU and HUD comparisons, five NVIDIA Ampere WebGPU comparisons with maximum channel error 1 and zero pixels over two, device-loss fallback to CPU, default and coconut-horizon-1 previews with 40 sprites each, and audio-bearing 120-frame, trimmed 60-frame, synchronized 60-frame, and UI video exports. Cancellation recovery passed, and a UI export survived SPA unmount. The earlier Next Sekai production probe matched default and Arrow skins against native references at 0/10/60 seconds: all six frames were pixel-exact and particle corner/alpha/sprite-color/order fingerprints matched. Native Windows and Ubuntu 24.04.5 WSL2 76-event particle traces also match exactly using pinned libm 0.2.16, and their 10-second PPMs are byte-identical. Raw browser coordinate arrays and official-client behavior remain unverified; full particle semantic conformance remains PARTIAL.
+See the [general browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector-full/browser-verification.json), [Arrow particle trace](../../artifacts/conformance/renderer-particle-platform-parity-20261213/particle-platform-parity.json), [current Arrow browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector/browser-verification.json), and [ZIP member resolution evidence](../../artifacts/conformance/zip-engine-member-resolution-20261212.json).
+Earlier details from the sprite-resolution build remain in [the retained evidence](../../artifacts/conformance/skin-sprite-resolution-20261206.json).
 Earlier details from the sprite-resolution build remain in
 [the retained evidence](../../artifacts/conformance/skin-sprite-resolution-20261206.json).
 
+### Current post-stack-ABI production verification (2026-12-13)
+
+The latest full-checkout `npm.cmd run build:full` regenerated the WASM and
+wasm-bindgen artifacts from the corrected shared stack evaluator. Its manifest
+records source digest `7db577e580f323ade588fce75fc83fba3dcb9e94581c91ece8aee5b50edfea76`,
+wasm-bindgen `0.2.129`, interface digest
+`2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9`,
+manifest SHA-256 `4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e`,
+and WASM SHA-256
+`0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a`.
+`npm.cmd run build` completed the standard frontend build using these
+precompiled artifacts. `npm.cmd run test:standalone-build` then passed in an
+isolated copy containing only `web/`; it used Node `v24.21.0`, installed from
+the copied lockfile, and ran with no parent repository, Cargo, rustup, or
+wasm-bindgen-cli. The pre/post-build checks verified four artifact hashes,
+the lockfile-pinned wasm-bindgen version, 27 `RendererSession` methods, and
+actual WASM exports. The build-source digest remains provenance only in this
+production path. Machine evidence is in the
+[standalone build record](../../artifacts/conformance/renderer-wasm-standalone-build-20261213.json).
+
+Headless Edge 159 exercised the resulting production build served by the
+application's production server path. It loaded `Horizon.zip`,
+`dreamer.json.gz`, `project(1).scp`, and the local presentation ZIP; default and
+`coconut-horizon-1` previews each rendered 40 skin draws. Ten CPU frames matched
+the retained native references exactly. Five NVIDIA Ampere WebGPU comparisons
+had maximum channel error 1 and no pixels over error 2. The run also completed
+an audio-bearing 120-frame WebM, trimmed and synchronized 60-frame exports,
+a 30-frame HUD export, cancellation recovery, and an export that survived SPA
+navigation. The current source/build/artifact/browser/output hashes and metrics
+are in the [post-stack production checkpoint](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/checkpoint.json)
+and [raw Edge report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.json).
+
+The production browser package probe also exercised the local Arrow/Next Sekai
+candidate on these exact assets: default and `coconut-next-sekai-1` rendered at
+0, 10, and 60 seconds in Headless Edge 159. The six browser RGB outputs match
+the freshly rebuilt Windows native PPMs exactly; particle component
+fingerprints pass as well. See the [Arrow browser output](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/browser-verification.json)
+and [same-source native comparison](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/native-vs-browser-current-source.json).
+A separate fresh Windows/Linux release pair rendered the same Arrow/Next Sekai
+5–6 second CPU/MV interval at 40% brightness. The Watch RGB and SFX fingerprints
+matched; decoded 12-frame RGB24 and stereo 44.1 kHz PCM SHA-256 values matched
+exactly. This is one bounded parity case, not full Linux feature parity. See the
+[current package parity evidence](../../artifacts/conformance/watch-stack-package-parity-refresh-20261213/package-parity.json).
+Hosted CI, deployment-origin cache checks, official-client differential
+behavior, and complete Sonolus conformance remain outstanding.
 ## Reproducible WASM generation
 
 Use Node.js 22.17 or later, Rust, the `wasm32-unknown-unknown` target, and the
@@ -207,3 +239,5 @@ default skin loading, an explicit skin-name override, preview rendering, and
 offline WebM export. To keep generated reports and video files out of the
 existing ignored artifact directory, set `SONO_BROWSER_TEST_OUTPUT_DIR` to a
 new directory under `web/target/`.
+
+
