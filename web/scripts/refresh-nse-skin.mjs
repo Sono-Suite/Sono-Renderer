@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
+import { REPRODUCIBLE_ZIP_MTIME } from './reproducible-zip.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const webDirectory = resolve(scriptDirectory, '..');
@@ -42,7 +43,7 @@ for (const [role, asset] of blobs) {
 }
 archiveEntries[`sonolus/skins/${item.name}`] = new TextEncoder().encode(`${JSON.stringify({ item: normalizedItem })}\n`);
 
-const archive = zipSync(archiveEntries, { level: 6, mtime: new Date('2026-01-01T00:00:00.000Z') });
+const archive = zipSync(archiveEntries, { level: 6, mtime: REPRODUCIBLE_ZIP_MTIME });
 const archiveSha256 = createHash('sha256').update(archive).digest('hex');
 if (lock.archive_sha256 && lock.archive_sha256 !== archiveSha256) {
   throw new Error(`Skin archive SHA-256 mismatch: lock has ${lock.archive_sha256}, generated ${archiveSha256}.`);

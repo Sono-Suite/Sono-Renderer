@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
+import { REPRODUCIBLE_ZIP_MTIME } from './reproducible-zip.mjs';
 
 const webRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const repositoryRoot = resolve(webRoot, '..');
@@ -152,7 +153,7 @@ const buildManifest = {
   files: fileRecords,
 };
 entries[buildManifestPath] = new TextEncoder().encode(`${JSON.stringify(buildManifest, null, 2)}\n`);
-const archive = zipSync(entries, { level: 6, mtime: new Date('2026-01-01T00:00:00.000Z') });
+const archive = zipSync(entries, { level: 6, mtime: REPRODUCIBLE_ZIP_MTIME });
 const archiveSha256 = createHash('sha256').update(archive).digest('hex');
 const outerManifest = {
   ...buildManifest,
