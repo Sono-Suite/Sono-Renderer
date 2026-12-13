@@ -781,7 +781,7 @@ impl<'a> FrameSession<'a> {
         if fps == 0 || fps > 240 {
             bail!("FPS must be in 1..=240");
         }
-        ui.prepare_external_data()?;
+        ui.prepare_for_render()?;
         ui.prepare_scoring_for_level(level);
         ui.validate()?;
         if watermark.enabled && watermark.loaded_assets.is_empty() && !watermark.assets.is_empty() {
@@ -1404,39 +1404,7 @@ pub fn ppm_rgb_payload(ppm: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 }
 
 pub fn hash_draw_commands(display_list: &crate::runtime::DisplayList) -> String {
-    use sha1::{Digest, Sha1};
-    let mut digest = Sha1::new();
-    digest.update((display_list.sprites.len() as u64).to_le_bytes());
-    for draw in &display_list.sprites {
-        digest.update(draw.sprite_id.to_le_bytes());
-        for coordinate in draw.corners.iter().flatten().chain(draw.z.iter()) {
-            digest.update(coordinate.to_bits().to_le_bytes());
-        }
-        if draw.source_uv != [0.0, 0.0, 1.0, 1.0] {
-            digest.update(b"source-uv");
-            for coordinate in draw.source_uv {
-                digest.update(coordinate.to_bits().to_le_bytes());
-            }
-        }
-        digest.update(draw.alpha.to_bits().to_le_bytes());
-        if let Some(source) = &draw.provenance {
-            digest.update(
-                source
-                    .entity_id
-                    .map(|id| id as u64)
-                    .unwrap_or(u64::MAX)
-                    .to_le_bytes(),
-            );
-            digest.update((source.draw_node as u64).to_le_bytes());
-            for text in [source.archetype.as_deref(), source.callback.as_deref()] {
-                if let Some(text) = text {
-                    digest.update((text.len() as u64).to_le_bytes());
-                    digest.update(text.as_bytes());
-                }
-            }
-        }
-    }
-    hex::encode(digest.finalize())
+    display_list.draw_sha1()
 }
 
 pub fn hash_rgb(rgb: &[u8]) -> String {

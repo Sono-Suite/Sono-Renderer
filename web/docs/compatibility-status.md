@@ -12,11 +12,11 @@ The rendering/reference results below remain separate from encoded-file fidelity
 | Feature | Behavior | Evidence and limits |
 |---|---|---|
 | Watch / CPU | Real interpreter, entity lifecycle, spawning, serial updates, replay | Genuine desktop CPU frames 0, 1, 30, 60, 120 plus 123/124/126-second tail checkpoints are compared at 320x180/60 FPS. Other engines and automatic endpoint inference remain unverified. |
-| Skin / particles | Existing CPU compositor; desktop-derived GPU draws and shader | Real Horizon sprites and particles are compared. Broader thin-quad, filtering, lightweight-mode and clipping coverage is needed. Nonzero background blur is rejected by current native and browser paths. |
+| Skin / particles | Shared particle equations and geometry compiled for browser/WASM; CPU compositor and desktop-derived GPU draws/shader | Current production Edge 159 package comparison covers Next Sekai default and Arrow skins at 0/10/60 seconds: six native-reference frames are pixel-exact, and particle corner/alpha/sprite-color/order fingerprints match. Native Windows/Ubuntu traces are exact across 76 events using pinned libm 0.2.16. Thin-quad, filtering, lightweight-mode, clipping, broad-engine, and official-client semantic coverage remain open. Nonzero background blur is rejected by native and browser paths. See [current particle evidence](../../artifacts/conformance/renderer-particle-platform-parity-20261213/particle-platform-parity.json) and [production browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector/browser-verification.json). |
 | HUD | Copied desktop layouts, fonts, gauges, life, combo, judgment effects, timeline and scoring | Genuine desktop frames at 0, 0.5, 2, 10 seconds match exactly on browser CPU. At 10 seconds score=25042, animated display=25039, combo=7, life=1000. Values use the native All Perfect forecast, not player replay. |
 | Animated score | Native cubic count-up over 30 output frames; authoritative score separate | Source-formula tests at 30/60 FPS, replay tests and an active-transition reference frame pass. |
 | Presentation packs | Local ZIP, version 1 manifest, optional profile/events, relative PNG files, `pack://id@aspect` | Real package with 90 images loads. Traversal/duplicate/schema validation is tested. Referenced video/audio/font/composition entries fail explicitly; unreferenced catalog media need not load. |
-| WebGPU | Actual shader rasterization of skin/background/particles, cached textures, async readback, Auto/CPU/GPU | Edge uses AMD gcn-5. Tested Watch frames differ from CPU by at most 1 channel value; tested HUD composites by at most 2. Device loss falls back to CPU visibly. HUD rasterization remains CPU after GPU readback. |
+| WebGPU | Actual shader rasterization of skin/background/particles, cached textures, async readback, Auto/CPU/GPU | Earlier Edge testing used AMD gcn-5; the latest Headless Edge 159 production run used NVIDIA Ampere. Five NVIDIA Watch frames had maximum channel error 1 and zero pixels above 2. Prior HUD composites differed by at most 2. Device loss falls back to CPU visibly. HUD rasterization remains CPU after GPU readback. |
 | Audio preview | BGM offset, independent gains, immediate/scheduled effects, loops/stops, rates | Browser playback and live 2x→0.5x change pass. Decode-clock anchoring and source-time offsets avoid drift/double scaling. Watch events provide no positions, so spatial audio is absent. |
 | Offline export | Dedicated worker, WebCodecs H.264/AAC direct MP4 or VP9/VP8/Opus WebM; optional lazy FFmpeg compatibility | Short and full-chart artifacts, exact frame clocks, audio presentation counts and measured lifecycle tests are recorded in the newer export report. Opus decoding has exact sample length; AAC coding padding is reported separately from selected presentation length. |
 | Entire chart / lifecycle | Conservative actual Watch schedule/clock proof plus decoded BGM/SFX durations and configurable tails; manual end when indeterminate | Horizon full exports use 7636 frames / 127.267 seconds including 0.5 s lead-in and 2 s tail. Hiding a tab no longer intentionally cancels offline work. Browser closing, discard and OS suspension remain limitations. |
@@ -45,6 +45,13 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
+- Headless Edge 159 production build (2026-12-12): ten CPU references and four
+  HUD references matched pixel-exactly; five NVIDIA Ampere WebGPU comparisons
+  had maximum channel error 1 and zero pixels over 2. The default and custom
+  `coconut-horizon-1` skin previews each drew 40 sprites. Offline, trimmed,
+  synchronized, and UI exports completed, including audio-bearing exports and
+  an export surviving SPA unmount; cancellation recovery passed. Full report:
+  [`browser-verification.json`](../../artifacts/conformance/renderer-wasm-production-browser-run-20261212-linux-whisper/browser-verification.json).
 - Edge 155 headless: real local files, production worker/WASM, CPU/AMD WebGPU,
   HUD/pack, live rate changes, device loss, seek/export cancellation, offline
   download and emulated mobile layout exercised. No unsafe WebGPU flag needed.
@@ -179,10 +186,7 @@ as desktop. A return seek to frame zero/one also matches exactly afterward.
 The desktop reports a separate transformed timeline; these test times describe
 the output frame clock, not a newly inferred engine completion signal.
 
-The current Node suite passes 26/26 tests. The isolated production-artifact smoke test
-passes without source, node_modules or a rendering backend. Targeted native
-presentation, Watch fixture, workspace check, WASM release compilation and
-binding generation also ran; no root Cargo build or full desktop suite ran.
+The earlier browser-specific Node suite passed 26/26 tests. The current web npm suite passes 37/37, and the current isolated production-artifact build passes with only web/ and precompiled bindings, without Rust tools or parent sources. Current Edge production checks cover CPU/GPU, default/custom skin previews, audio-bearing exports, cancellation recovery, and SPA unmount; current particle package frames and component fingerprints are recorded in the linked conformance evidence.
 
 Full project TypeScript still reports the pre-existing implicit-any binding in
 `src/routes/(site)/_site/levels/+page.ts:4`. Focused renderer TypeScript passes.
@@ -200,10 +204,7 @@ as universally desktop parity complete.
 
 ## Filesystem audit
 
-Final Git status/diff inspection shows intentional project changes only under
-`web/`; the existing untracked root `assets/default.json` is preserved. No staging,
-commit, deployment or desktop source edit was performed. Browser profiles,
-references, video files and build outputs are under this project.
+The browser-only filesystem note from the earlier audit snapshot does not describe the active repository-wide conformance work: shared and desktop Rust sources are also in scope, and current changes are tracked in [the consolidated progress record](../../docs/PROGRESS.md). No staging, commit, or deployment was performed during the current validation. Browser profiles, references, video files, and build outputs remain under this project.
 
 Boundary exception discovered during verification: inherited Node server tests
 initially created and cleaned up fixtures in the OS temporary directory. Their

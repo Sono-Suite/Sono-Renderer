@@ -1,0 +1,150 @@
+{
+    "formatVersion":  1,
+    "status":  "PASS",
+    "scope":  "Local Next Sekai Engine / Larp 64x candidate with default and Arrow skin; not an official-client compatibility oracle",
+    "environment":  "Windows x86-64 native CLI and Headless Edge 159 production web/build",
+    "productionManifestSha256":  "6b33417d985b7a9ef5df3d382f760e5b052855049f5ec31d7bb48f6aed4e5bef",
+    "wasmBindgenVersion":  "0.2.129",
+    "buildSourceDigest":  "5262a69fca097931fb18405547cdada0e3f50300f803e07511312084302d293f",
+    "rendererSessionInterfaceDigest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "wasmSha256":  "fb492f9dce6c20f06eecc00342b27e61cd46b1b79bd3773703953be74e717afc",
+    "nativeSamples":  [
+                          {
+                              "skin":  "default",
+                              "seconds":  0,
+                              "frameIndex":  0,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-default-0.ppm",
+                              "ppmSha256":  "e24a5c74ead70e48e9df86825500cf6ba0fe37b9adf497913482af79684cf15f",
+                              "drawSha1":  "149748c954d1cdac351696747a9fecaa4cfbcfd4",
+                              "particleDraws":  0,
+                              "particleDrawSha1":  "05fe405753166f125559e7c9ac558654f107c7e9",
+                              "particleInstances":  null,
+                              "particleInstanceSha1":  null
+                          },
+                          {
+                              "skin":  "default",
+                              "seconds":  10,
+                              "frameIndex":  600,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-default-10.ppm",
+                              "ppmSha256":  "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+                              "drawSha1":  "0dcbe06901efd9f9e6b23b1e006c25da75d81d29",
+                              "particleDraws":  76,
+                              "particleDrawSha1":  "bb67925ce2c7965907c6002f9d8f81d59494e779",
+                              "particleInstances":  168,
+                              "particleInstanceSha1":  "f5d112b07b3225389e73a3e9fc1feeca56762281"
+                          },
+                          {
+                              "skin":  "default",
+                              "seconds":  60,
+                              "frameIndex":  3600,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-default-60.ppm",
+                              "ppmSha256":  "598a2f532215de3ffca702a07e52f9230a0e2f6e8961399839a6b46f0a4340fb",
+                              "drawSha1":  "a296877ff4c78638e0ba85461940335b09702cb3",
+                              "particleDraws":  0,
+                              "particleDrawSha1":  "05fe405753166f125559e7c9ac558654f107c7e9",
+                              "particleInstances":  null,
+                              "particleInstanceSha1":  null
+                          },
+                          {
+                              "skin":  "arrow",
+                              "seconds":  0,
+                              "frameIndex":  0,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-arrow-0.ppm",
+                              "ppmSha256":  "fd963dd9b81303d1e359b27a4a09d38ca017fd8155b819b8a53928f5e2ad18f6",
+                              "drawSha1":  "149748c954d1cdac351696747a9fecaa4cfbcfd4",
+                              "particleDraws":  0,
+                              "particleDrawSha1":  "05fe405753166f125559e7c9ac558654f107c7e9",
+                              "particleInstances":  null,
+                              "particleInstanceSha1":  null
+                          },
+                          {
+                              "skin":  "arrow",
+                              "seconds":  10,
+                              "frameIndex":  600,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-arrow-10.ppm",
+                              "ppmSha256":  "44f74b7e36581942cfac39ea0076834c0bb4a9fca76dd5fab366c23012a0d485",
+                              "drawSha1":  "0dcbe06901efd9f9e6b23b1e006c25da75d81d29",
+                              "particleDraws":  76,
+                              "particleDrawSha1":  "bb67925ce2c7965907c6002f9d8f81d59494e779",
+                              "particleInstances":  null,
+                              "particleInstanceSha1":  null
+                          },
+                          {
+                              "skin":  "arrow",
+                              "seconds":  60,
+                              "frameIndex":  3600,
+                              "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-arrow-60.ppm",
+                              "ppmSha256":  "31e0977504330f2c2b8b4bbc84a2708adb65b7220440fded4b1698c8c216a0c4",
+                              "drawSha1":  "a296877ff4c78638e0ba85461940335b09702cb3",
+                              "particleDraws":  0,
+                              "particleDrawSha1":  "05fe405753166f125559e7c9ac558654f107c7e9",
+                              "particleInstances":  null,
+                              "particleInstanceSha1":  null
+                          }
+                      ],
+    "packageInputSha256":  {
+                               "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip":  "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd",
+                               "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz":  "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+                               "target/arrow-investigation/next-sekai-arrow-resources.scp":  "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8"
+                           },
+    "sourceFileSha256":  {
+                             "src/main.rs":  "31b4b79eda59fcd24f4e495f7073a5dde9279a65ab69a9512fd99a4e347cca7a",
+                             "src/runtime.rs":  "446b27c26a9c1d2b4ab74fe2cb5ff13a9967c06f70430cbd3d80405a4cf5f432",
+                             "src/particles.rs":  "102c6ccc13baf0626d22cabed2043c9ab221b235ae4b4bd4c675f7fc6b44fbfc",
+                             "web/crates/renderer-core/src/renderer.rs":  "8592c863314f6b9d2ae7c43fa10fd215cf7268c886a1a94fa35f5ec8b11b5142",
+                             "web/crates/renderer-core/src/upstream/particles.rs":  "102c6ccc13baf0626d22cabed2043c9ab221b235ae4b4bd4c675f7fc6b44fbfc",
+                             "web/tests/browser-renderer.ts":  "37d324d50d81bae2802e5e768d627a35efb11f49f8a674926d739ff3c594b5fc",
+                             "web/scripts/browser-check.mjs":  "58a79c935e7cfc3ad8da7602807f83e2a3ce0d5e970487cc8882638ea7b0bbbe"
+                         },
+    "browserReport":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-timeline-fingerprints/browser-verification.json",
+    "notes":  [
+                  "All six Windows native and production-browser RGB frames (default/Arrow skins at 0, 10, and 60 seconds) are byte-identical at 1280x720.",
+                  "The Ubuntu 24.04.5 WSL2 default-skin 10-second PPM is byte-identical to the Windows native PPM (SHA-256 db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805).",
+                  "At frame 600 all three paths have the same 168 particle instances (SHA-1 f5d112b07b3225389e73a3e9fc1feeca56762281) and 76 draws. Bitwise particle-draw fingerprints differ: Windows bb67925ce2c7965907c6002f9d8f81d59494e779, Linux f1db2d0fea1fa6409e73a3e9fc1feeca56762281, WASM 20654aa180acb9a6171ac677b06b44272e337b45. This remains an open numeric parity diagnostic despite pixel-exact output; no official-client oracle establishes the expected values."
+              ],
+    "reproduction":  "Windows: cargo build --locked --bin renderer; target/debug/renderer.exe run-watch \"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip\" \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz\" --resources target/arrow-investigation/next-sekai-arrow-resources.scp --time 10 --advance-from-zero-fps 60 --single-threaded --no-ui --width 1280 --height 720 --output target/arrow-browser-parity-20261213-timeline-advance/reference-default-10.ppm. Linux: Ubuntu-24.04 WSL2, same command using target/debug/renderer and reference-linux-default-10.ppm. Browser: from web/, set SONO_BROWSER_PACKAGE_PROBE=arrow-next-sekai and SONO_BROWSER_TEST_OUTPUT_DIR=\u003crepo\u003e/artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-timeline-fingerprints; npm run build:full; npm run renderer:browser-test.",
+    "checkedDate":  "2026-12-13",
+    "linuxSamples":  [
+                         {
+                             "skin":  "default",
+                             "seconds":  10,
+                             "frameIndex":  600,
+                             "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                             "ppm":  "target/arrow-browser-parity-20261213-timeline-advance/reference-linux-default-10.ppm",
+                             "ppmSha256":  "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+                             "drawSha1":  "0dcbe06901efd9f9e6b23b1e006c25da75d81d29",
+                             "particleDraws":  76,
+                             "particleDrawSha1":  "f1db2d0fea1fa6409e73a3e9fc1feeca56762281",
+                             "particleInstances":  168,
+                             "particleInstanceSha1":  "f5d112b07b3225389e73a3e9fc1feeca56762281",
+                             "preEncodeRgbSha1":  "33bf78bf5100eed0e32cd501ea0dad77495d7589",
+                             "byteIdenticalToWindowsPpm":  true
+                         }
+                     ],
+    "linuxRelease":  {
+                         "status":  "PASS",
+                         "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                         "buildCommand":  "wsl.exe --distribution Ubuntu-24.04 --cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer --exec bash -lc \"bash scripts/build-linux.sh target/linux-arrow-parity-20261213\"",
+                         "archive":  "target/linux-arrow-parity-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                         "archiveSha256":  "11337bf67551d893fe4b5840cdce53f3daa3c82e07dec7d042bb077d6984181c",
+                         "packagedExecutableSha256":  "f2eb7c7a80e5b121daf588499ec758cbc58bcc2e7f3b25cee84a0a509f51c7f2",
+                         "archiveChecksum":  "PASS",
+                         "packagedExecutableIdentity":  "PASS",
+                         "elfX8664":  "PASS",
+                         "version":  "Sono-Renderer 0.1.0",
+                         "help":  "PASS",
+                         "lddNoMissingLibraries":  "PASS",
+                         "packageBackedRun":  "PASS",
+                         "runCommand":  "wsl.exe --distribution Ubuntu-24.04 --cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer --exec bash -lc \"target/linux-arrow-parity-20261213/extracted/sono-renderer-0.1.0-linux-x86_64/renderer run-watch \u0027TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip\u0027 \u0027TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz\u0027 --resources target/arrow-investigation/next-sekai-arrow-resources.scp --time 10 --advance-from-zero-fps 60 --single-threaded --no-ui --width 1280 --height 720 --output target/linux-arrow-parity-20261213/reference-linux-default-10.ppm\"",
+                         "samplePpm":  "target/linux-arrow-parity-20261213/reference-linux-default-10.ppm",
+                         "samplePpmSha256":  "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+                         "byteIdenticalToWindowsPpm":  true,
+                         "callbacks":  55,
+                         "displayDraws":  73,
+                         "particleInstances":  168,
+                         "particleInstanceSha1":  "f5d112b07b3225389e73a3e9fc1feeca56762281",
+                         "particleDraws":  76,
+                         "particleDrawSha1":  "f1db2d0fea1fa6409e73a3e9fc1feeca56762281",
+                         "packagedExecutable":  "target/linux-arrow-parity-20261213/extracted/sono-renderer-0.1.0-linux-x86_64/renderer"
+                     }
+}

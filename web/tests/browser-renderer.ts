@@ -56,9 +56,130 @@ async function run() {
   };
   try {
     await rpc('initialize');
-    for (const [type, name] of [['load_engine', 'Horizon.zip'], ['load_level', 'dreamer.json.gz'], ['load_resources', 'project(1).scp']]) {
-      const bytes = await fetch(`/__test__/fixture/${encodeURIComponent(name)}`).then((response) => response.arrayBuffer());
-      await rpc(type, { bytes }, [bytes]);
+    const packageProbe = config.packageProbe;
+    const fixtureFiles = packageProbe
+      ? [['load_engine', packageProbe.files.engine], ['load_level', packageProbe.files.level], ['load_resources', packageProbe.files.resources]]
+      : [['load_engine', 'Horizon.zip'], ['load_level', 'dreamer.json.gz'], ['load_resources', 'project(1).scp']];
+    for (const [type, name] of fixtureFiles) {
+      const url = packageProbe
+        ? `/__test__/package/${encodeURIComponent(name)}`
+        : `/__test__/fixture/${encodeURIComponent(name)}`;
+      const bytes = await fetch(url).then((response) => {
+        if (!response.ok) throw new Error(`Renderer fixture returned HTTP ${response.status}: ${url}`);
+        return response.arrayBuffer();
+      });
+      await rpc(type, { bytes, ...(packageProbe && type === 'load_resources' ? { skinName: '' } : {}) }, [bytes]);
+    }
+    if (packageProbe) {
+      const sha256 = async (bytes: Uint8Array) => {
+        const copied = new Uint8Array(bytes.length);
+        copied.set(bytes);
+        return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', copied.buffer)))
+          .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      };
+      const samples = [];
+      const diagnosticPngs = [];
+      let packageError: string | undefined;
+      try {
+      for (const skin of packageProbe.skins) {
+        if (skin.name !== null) {
+          const bytes = await fetch(`/__test__/package/${encodeURIComponent(packageProbe.files.resources)}`).then((response) => response.arrayBuffer());
+          await rpc('load_resources', { bytes, skinName: skin.name }, [bytes]);
+        }
+        for (const sample of packageProbe.samples) {
+          const frame = await render(sample.frameIndex, 'cpu', packageProbe.width, packageProbe.height);
+          const rgba = canvas.getContext('2d')!.getImageData(0, 0, packageProbe.width, packageProbe.height).data;
+          const rgb = new Uint8Array(packageProbe.width * packageProbe.height * 3);
+          for (let pixel = 0; pixel < packageProbe.width * packageProbe.height; pixel++) {
+            rgb.set(rgba.subarray(pixel * 4, pixel * 4 + 3), pixel * 3);
+          }
+          const actualSha256 = await sha256(rgb);
+          const response = await fetch(`/__test__/package/${encodeURIComponent(sample.references[skin.key])}`);
+          if (!response.ok) throw new Error(`Native package reference returned HTTP ${response.status}.`);
+          const ppm = new Uint8Array(await response.arrayBuffer());
+          const header = new TextEncoder().encode(`P6\n${packageProbe.width} ${packageProbe.height}\n255\n`);
+          if (ppm.length !== header.length + rgb.length || header.some((byte, index) => ppm[index] !== byte)) {
+            throw new Error(`Native PPM reference has an unexpected header or size for ${skin.key} at frame ${sample.frameIndex}.`);
+          }
+          const expectedSha256 = await sha256(ppm.subarray(header.length));
+          const expectedRgb = ppm.subarray(header.length);
+          let pixelMismatchCount = 0;
+          let maximumChannelError = 0;
+          let absoluteChannelError = 0;
+          let firstMismatch: { pixel: number; actual: number[]; expected: number[] } | undefined;
+          for (let pixel = 0; pixel < packageProbe.width * packageProbe.height; pixel++) {
+            let different = false;
+            for (let channel = 0; channel < 3; channel++) {
+              const actual = rgb[pixel * 3 + channel];
+              const expected = expectedRgb[pixel * 3 + channel];
+              const error = Math.abs(actual - expected);
+              maximumChannelError = Math.max(maximumChannelError, error);
+              absoluteChannelError += error;
+              different ||= error !== 0;
+            }
+            if (different) {
+              pixelMismatchCount++;
+              firstMismatch ??= {
+                pixel,
+                actual: Array.from(rgb.subarray(pixel * 3, pixel * 3 + 3)),
+                expected: Array.from(expectedRgb.subarray(pixel * 3, pixel * 3 + 3))
+              };
+            }
+          }
+          if (frame.summary.skin_draws <= 0) throw new Error(`No skin sprites rendered for ${skin.key} at frame ${sample.frameIndex}.`);
+          if (pixelMismatchCount) diagnosticPngs.push({ name: `${skin.key}-${sample.frameIndex}`, data: canvas.toDataURL('image/png').split(',')[1] });
+          samples.push({
+            skin: skin.key,
+            skinName: skin.name,
+            frameIndex: sample.frameIndex,
+            timeSeconds: frame.summary.time_seconds,
+            entities: frame.summary.entities,
+            activeEntities: frame.summary.active_entities,
+            skinDraws: frame.summary.skin_draws,
+            drawSha1: frame.summary.draw_sha1,
+            skinRgbaSha1: frame.summary.skin_rgba_sha1,
+            backgroundRgbaSha1: frame.summary.background_rgba_sha1,
+            runtimeSkinTransform: frame.summary.runtime_skin_transform,
+            runtimeBackgroundQuad: frame.summary.runtime_background_quad,
+            particleInstances: frame.summary.particle_instances,
+            particleInstanceSha1: frame.summary.particle_instance_sha1,
+            particleDraws: frame.summary.particle_draws,
+            particleDrawSha1: frame.summary.particle_draw_sha1,
+            particleDrawCornersSha1: frame.summary.particle_draw_corners_sha1,
+            particleDrawAlphaSha1: frame.summary.particle_draw_alpha_sha1,
+            particleDrawSpriteColorSha1: frame.summary.particle_draw_sprite_color_sha1,
+            particleDrawOrderSha1: frame.summary.particle_draw_order_sha1,
+            particleRgbaSha1: frame.summary.particle_rgba_sha1,
+            runtimeParticleTransform: frame.summary.runtime_particle_transform,
+            backend: frame.backend,
+            actualRgbSha256: actualSha256,
+            expectedRgbSha256: expectedSha256,
+            pixelExactNativeParity: pixelMismatchCount === 0,
+            pixelMismatchCount,
+            maximumChannelError,
+            meanAbsoluteChannelError: absoluteChannelError / rgb.length,
+            firstMismatch
+          });
+        }
+      }
+      } catch (error) {
+        packageError = error instanceof Error ? error.message : String(error);
+      }
+      const status = packageError || samples.some((sample) => !sample.pixelExactNativeParity) ? 'FAIL' : 'PASS';
+      return {
+        browser: navigator.userAgent,
+        packageProbe: {
+          status,
+          error: packageError,
+          package: packageProbe.package,
+          engine: packageProbe.files.engine,
+          level: packageProbe.files.level,
+          resources: packageProbe.files.resources,
+          dimensions: { width: packageProbe.width, height: packageProbe.height },
+          samples,
+          diagnosticPngs
+        }
+      };
     }
     const comparisons = [];
     for (const reference of [...config.references, ...config.endReferences.map((entry: object) => ({ ...entry, tail: true })), config.references[0], config.references[1]]) {

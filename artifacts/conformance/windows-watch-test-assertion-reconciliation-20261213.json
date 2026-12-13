@@ -1,0 +1,76 @@
+{
+    "schemaVersion":  1,
+    "recordedAt":  "2026-12-13",
+    "title":  "Windows Watch aggregate assertion reconciliation",
+    "platform":  "Windows host; target x86_64-pc-windows-msvc",
+    "objective":  "Reconcile stale integration assertions with the already-shared Watch binary32 result boundary, documented While return, and family-specific easing equations without changing runtime behavior.",
+    "changes":  [
+                    "arctan2 expected values are rounded to binary32 before comparison.",
+                    "m0 expected option, audio, easing, and scheduler-facing numeric values reflect binary32 Watch results.",
+                    "The two-argument While regression expects the documented normal return value of 0 and still verifies all three body iterations.",
+                    "InOutBack and InOutElastic fixture points use the family-specific equations; shared src/runtime.rs was not changed."
+                ],
+    "verification":  [
+                         {
+                             "command":  "cargo test --locked --test arctan2",
+                             "result":  "passed",
+                             "passed":  3,
+                             "failed":  0,
+                             "note":  "Run against the recorded current test and runtime hashes."
+                         },
+                         {
+                             "command":  "cargo test --locked --test m0",
+                             "result":  "passed",
+                             "passed":  137,
+                             "failed":  0,
+                             "note":  "Full integration target passed after the expectation corrections; then one binary32 expectation was tightened and the complete watch_vm_ selection was rerun."
+                         },
+                         {
+                             "command":  "cargo test --locked --test m0 watch_vm_",
+                             "result":  "passed",
+                             "passed":  39,
+                             "failed":  0,
+                             "note":  "Final run after the last m0 assertion change."
+                         },
+                         {
+                             "command":  "cargo test --locked --test watch_scheduler canonical_next_rush_normal_holds_schedule_three_matched_intervals",
+                             "result":  "passed",
+                             "passed":  1,
+                             "failed":  0,
+                             "note":  "The other nine scheduler tests passed in the aggregate run."
+                         }
+                     ],
+    "aggregateCheckpoint":  {
+                                "command":  "cargo test --locked --no-fail-fast",
+                                "result":  "failed",
+                                "exitCode":  1,
+                                "failedTargets":  [
+                                                      "--lib",
+                                                      "--bin renderer",
+                                                      "--test arctan2",
+                                                      "--test m0",
+                                                      "--test watch_scheduler"
+                                                  ],
+                                "laterResolvedTargets":  [
+                                                             "arctan2",
+                                                             "m0",
+                                                             "watch_scheduler"
+                                                         ],
+                                "unresolvedTargets":  [
+                                                          "--lib",
+                                                          "--bin renderer"
+                                                      ],
+                                "observedBlockers":  [
+                                                         "The active checkout has no assets/presentation-pack.json and lacks referenced gameplay presentation assets, causing asset-backed unit and CLI tests to fail.",
+                                                         "Additional Windows test failures include a preflight diagnostic wording assertion and an extended-path normalization assertion."
+                                                     ],
+                                "status":  "The repository-wide aggregate remains unverified; missing local presentation assets and the remaining library/binary test failures are not represented as passes."
+                            },
+    "dependencySha256":  {
+                             "tests/m0.rs":  "98e659b396163b39e706a426054d306d0d5a8a740520c82d4e7ebe85011740c8",
+                             "src/runtime.rs":  "446b27c26a9c1d2b4ab74fe2cb5ff13a9967c06f70430cbd3d80405a4cf5f432",
+                             "tests/watch_scheduler.rs":  "ea78c726ff5c63717cb58a0df991873dcc7e63052707edcf61f0c5098706a5a6",
+                             "SONOLUS_CONFORMANCE_GOAL.md":  "befffe2b03da218d98bcfeadb80de9e2edf4accbbcff6e704438a6da3fa9d27d",
+                             "tests/arctan2.rs":  "bfc172ccedae8da3091b011c06bfd2dd5c2b2c9347e2abbe62b1b5aed4df72a2"
+                         }
+}

@@ -1,0 +1,100 @@
+{
+  "formatVersion": 1,
+  "date": "2026-12-12",
+  "status": "VERIFIED",
+  "scope": "GPU renderer regression tests on Windows and Ubuntu 24.04.5 LTS under WSL2; this does not establish complete Linux desktop feature parity or bare-metal Linux GPU behavior.",
+  "diagnosis": {
+    "before": "GPU render tests completed their pixel assertions, then the process segfaulted while dropping a locally constructed GpuRenderer on the WSL2 NVIDIA/D3D12 path.",
+    "change": "The four remaining GPU tests now use GpuRenderer::shared(), matching the production application's process-lifetime renderer instead of constructing and tearing down a local adapter per test.",
+    "productionCodeChanged": false
+  },
+  "environment": {
+    "linux": {
+      "distribution": "Ubuntu 24.04.5 LTS (noble)",
+      "execution": "WSL2",
+      "architecture": "x86_64",
+      "dxgDevice": "/dev/dxg present",
+      "softwareAdapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+      "hardwareAdapter": "D3D12 (NVIDIA GeForce RTX 3070)",
+      "mesa": "25.2.8",
+      "hardwareAdapterEvidence": "GALLIUM_DRIVER=d3d12 glxinfo -B reports the NVIDIA RTX 3070, direct rendering yes, and Accelerated yes. A temporary wgpu AdapterInfo diagnostic reported the D3D12 NVIDIA adapter through Mesa's GL backend."
+    },
+    "windows": {
+      "architecture": "x86_64",
+      "gpuTests": "The same seven GPU renderer tests pass on the Windows host; earlier adapter inspection identified NVIDIA RTX 3070/Vulkan."
+    }
+  },
+  "commands": [
+    {
+      "platform": "Windows",
+      "command": "cargo test --locked --lib gpu_render::tests:: -- --nocapture",
+      "result": "7 passed, 0 failed, 0 ignored"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS under WSL2, NVIDIA GPU",
+      "command": "GALLIUM_DRIVER=d3d12 MESA_GLTHREAD=false cargo test --locked --lib gpu_render::tests:: -- --nocapture",
+      "result": "7 passed, 0 failed, 0 ignored"
+    },
+    {
+      "platform": "Ubuntu 24.04.5 LTS under WSL2, software adapter",
+      "command": "cargo test --locked --lib gpu_render::tests:: -- --nocapture",
+      "result": "7 passed, 0 failed, 0 ignored; WGPU selected llvmpipe"
+    }
+  ],
+  "sourceDependencies": {
+    "src/gpu_render.rs": "sha256:374d30af4bf185a4e24e852207ee777fa33e9151deea18d79e5183edfde87acd",
+    "Cargo.toml": "sha256:91771ae29a9dbeb76122acd8f241b625cadc34549dbb24a2bf14cea07e5d652f",
+    "Cargo.lock": "sha256:db3ca4183e187d8057108c8d8fa824b949c885a9abcc11ccf7b99ef4fa734e50",
+    "web/Cargo.toml": "sha256:547d8aef2f47ed9eb0855172cf401eeaa8c4218297ce653ed97b0fef8c22d507",
+    "web/Cargo.lock": "sha256:2f1eadb6604613012ab72e18bd5ae11331d284fd0b847d86471ba82743b6772c",
+    "web/package.json": "sha256:246effb5ba36b00606afcb17d5f3f943c3e2865c654aa8e3d24ce35858e204a3",
+    "web/package-lock.json": "sha256:bf639126dabf6197f23e8b21016e97762c3d2f3f8bc1d1a66dc0c5b9d0b032b4",
+    "web/scripts/build-renderer-wasm.mjs": "sha256:30bb3fb433d3696d2ecf1d02b1982dcae0ffc994b18b3f28836f2959df73fd07",
+    "web/scripts/validate-renderer-bindings.mjs": "sha256:c3a2a1cc46e9cc77674d1867a20e5e9e278b6476196d83932f94d5a789b3e591",
+    "web/scripts/browser-check.mjs": "sha256:42cb898ab378c94a55af9029f9e7ea1bf85681f9d4c3a7978bc5d02ec70a79af"
+  },
+  "browserArtifacts": {
+    "manifest": "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+    "manifestSha256": "4e586340d0b4bf36875a89c2497e7101444fe4eb5cca1e85cb21c890f06ed424",
+    "buildSourceDigest": "4805c98361d9bc82a413e72479105a792ecb1a80b8c932b09931e6796695b514",
+    "wasmBindgen": "0.2.129",
+    "rendererSessionInterfaceDigest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "artifactSha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "5ee0ffc360427cd5a11c3d9ae5b006700d8e233a8b784c9ce927c83dab15f5f3",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "allArtifactHashesMatchManifest": true,
+    "validatedSurface": "Declarations, generated JavaScript methods, and actual WASM exports; 27 RendererSession methods.",
+    "builds": {
+      "npm run build:full": "passed after the test source change",
+      "npm run test:standalone-build": "passed using an isolated web-only copy, precompiled artifacts, and no Cargo/rustup/wasm-bindgen"
+    }
+  },
+  "productionBrowser": {
+    "browser": "Headless Edge 159",
+    "report": "artifacts/conformance/renderer-wasm-production-browser-run-20261212-linux-gpu-shared/browser-verification.json",
+    "reportSha256": "70421f2766e84acba39182cb80ee8be58b4d5def954cd3cdb9835887a1236cae",
+    "cpuComparisons": 10,
+    "cpuPixelMismatches": 0,
+    "hudComparisons": 4,
+    "gpuAdapter": "nvidia / ampere",
+    "gpuComparisons": 5,
+    "gpuMaximumChannelError": 1,
+    "gpuPixelsOverTwo": 0,
+    "defaultSkinPreviewSprites": 40,
+    "customSkin": "coconut-horizon-1",
+    "customSkinPreviewSprites": 40,
+    "videoExport": "120 frames with audio",
+    "trimmedVideoExport": "60 frames with audio",
+    "synchronizedVideoExport": "60 frames",
+    "cancellationRecovery": true,
+    "uiExportSurvivedSpaUnmount": true
+  },
+  "remainingLimitations": [
+    "Linux full-application GPU rendering against package-backed references remains unverified.",
+    "Linux physical audio output and full MV/image/video workflow parity remain open.",
+    "WSL2 NVIDIA GPU validation does not establish bare-metal Linux GPU behavior."
+  ]
+}

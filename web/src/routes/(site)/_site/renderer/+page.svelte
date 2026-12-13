@@ -24,6 +24,8 @@
   let audioPlayer = $state<HTMLAudioElement | undefined>(undefined);
   let client: RendererWorkerClient | undefined;
   let engineFile = $state<File | null>(null);
+  let bundledEngineFile = $state<File | null>(null);
+  let engineSelectionGeneration = 0;
   let levelFile = $state<File | null>(null);
   let resourcesFile = $state<File | null>(null);
   let skinName = $state('');
@@ -90,6 +92,8 @@
   let cancelExport = false;
 
   onMount(() => {
+    const initialEngineSelection = engineSelectionGeneration;
+    void loadBundledNse(initialEngineSelection);
     try {
       const saved = localStorage.getItem('sono-renderer-browser-mv-v1');
       if (saved) {
@@ -130,9 +134,62 @@
   function chooseFile(event: Event, kind: 'engine' | 'level' | 'resources') {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0] ?? null;
-    if (kind === 'engine') engineFile = file;
+    if (kind === 'engine') {
+      engineSelectionGeneration += 1;
+      engineFile = file;
+    }
     if (kind === 'level') levelFile = file;
     if (kind === 'resources') resourcesFile = file;
+    loadedFiles = null;
+    error = '';
+    summary = null;
+  }
+
+  async function loadBundledNse(selectionGeneration: number) {
+    try {
+      const manifestResponse = await fetch(`${base}/nse/manifest.json`, { cache: 'no-store' });
+      if (!manifestResponse.ok) throw new Error(`manifest request returned HTTP ${manifestResponse.status}`);
+      const manifest = await manifestResponse.json() as {
+        engine_npm_package?: unknown;
+        engine_npm_version?: unknown;
+        sonolus_engine_format_version?: unknown;
+        archive_sha256?: unknown;
+      };
+      if (
+        manifest.engine_npm_package !== '@next-sekai/sonolus-next-sekai-engine' ||
+        typeof manifest.engine_npm_version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.engine_npm_version) ||
+        manifest.sonolus_engine_format_version !== 13 ||
+        typeof manifest.archive_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.archive_sha256)
+      ) throw new Error('bundle manifest has an unsupported engine identity, version, format, or checksum');
+
+      const archiveResponse = await fetch(
+        `${base}/nse/next-sekai-engine.zip?v=${encodeURIComponent(manifest.engine_npm_version)}`,
+        { cache: 'no-store' }
+      );
+      if (!archiveResponse.ok) throw new Error(`engine archive request returned HTTP ${archiveResponse.status}`);
+      const bytes = await archiveResponse.arrayBuffer();
+      if (!bytes.byteLength || !globalThis.crypto?.subtle) throw new Error('engine archive is empty or browser SHA-256 is unavailable');
+      const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+      const actualSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (actualSha256 !== manifest.archive_sha256) throw new Error('engine archive SHA-256 does not match its build manifest');
+
+      const file = new File([bytes], `Next SEKAI Engine ${manifest.engine_npm_version}.zip`, { type: 'application/zip' });
+      bundledEngineFile = file;
+      if (selectionGeneration === engineSelectionGeneration && !engineFile) {
+        engineFile = file;
+        error = '';
+      }
+    } catch (reason) {
+      if (selectionGeneration === engineSelectionGeneration && !engineFile) {
+        error = `The bundled Next SEKAI engine could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
+      }
+    }
+  }
+
+  function useBundledNse() {
+    if (!bundledEngineFile) return;
+    engineSelectionGeneration += 1;
+    engineFile = bundledEngineFile;
     loadedFiles = null;
     error = '';
     summary = null;
@@ -726,6 +783,10 @@
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".zip,.engine,application/zip" onchange={(event) => chooseFile(event, 'engine')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{engineFile?.name ?? 'ZIP containing EngineWatchData and EngineConfiguration'}</small>
       </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <button class="min-h-10 rounded-lg border border-cyan-900 px-4 py-2 font-semibold text-cyan-950 disabled:cursor-wait disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={useBundledNse} disabled={!bundledEngineFile || busy}>Use bundled Next SEKAI engine</button>
+        {#if bundledEngineFile}<small class="text-sm text-slate-600 dark:text-slate-300">Verified bundled engine: {bundledEngineFile.name}</small>{/if}
+      </div>
       <label class="grid gap-2 font-semibold">
         <span>Level data</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />

@@ -441,15 +441,7 @@ impl RenderConfig {
 
     fn materialized_config(&self) -> Result<Self> {
         let mut config = self.clone();
-        match config.ui.mode {
-            crate::render_ui::GameplayUiMode::Custom => {
-                config.ui.prepare_external_data()?;
-            }
-            crate::render_ui::GameplayUiMode::Legacy => {}
-            crate::render_ui::GameplayUiMode::Off => {
-                config.ui.enabled = false;
-            }
-        }
+        config.ui.prepare_for_render()?;
         if config.watermark.enabled
             && config.watermark.loaded_assets.is_empty()
             && !config.watermark.assets.is_empty()
@@ -1205,15 +1197,14 @@ mod tests {
 
         let file = directory.path().join("invalid-assets.json");
         config.level = "level.json.gz".into();
+        config.ui = crate::render_ui::RendererUiConfig::default();
         config
             .ui
             .assets
             .insert("missing".into(), "missing.png".into());
         config.save_config(&file).unwrap();
-        assert!(RenderConfig::load_config(&file)
-            .unwrap_err()
-            .to_string()
-            .contains("gameplay UI asset"));
+        let error = RenderConfig::load_config(&file).unwrap_err();
+        assert!(error.to_string().contains("gameplay UI asset"), "{error:#}");
     }
 
     #[test]

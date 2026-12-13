@@ -1,0 +1,448 @@
+Preparing 0/? ?% | 0s | -- fps | ETA --
+Rendering 0/12 0.0% | 2s | -- fps | ETA --
+Rendering 12/12 100.0% | 2s | -- fps | ETA --
+AudioMixing 12/12 100.0% | 2s | -- fps | ETA --
+AudioEncoding 12/12 100.0% | 3s | -- fps | ETA --
+Finalizing 12/12 100.0% | 3s | -- fps | ETA --
+Complete 12/12 100.0% | 3s | -- fps | ETA --
+Watch execution: Sono VM / interpreter selected; ordered single-threaded Watch execution selected
+performance: 2.968s execution; 12 frames; record 1a26f9164e6-17d-1
+  Preparing            1690.53ms
+  AudioMixing           569.30ms
+  AudioEncoding         102.42ms
+  Rendering             551.70ms
+  Finalizing             53.86ms
+render diagnostic: diagnostic-1a26f9164e6-17d-1
+Sono-GCC scalar regions executed during rendering: 0
+Sono-GCC VM-to-native scalar cut calls during rendering: 0
+wrote MP4 to target/stack-abi-platform-parity-20261213/next-sekai-arrow-40-linux.mp4
+submitted deterministic frames: 12
+FFmpeg source: system PATH
+FFmpeg: /usr/bin/ffmpeg
+FFprobe: /usr/bin/ffprobe
+Watch timeline: 5.000000s..6.000000s
+FPS: 12
+Level bgmOffset: -1.454s
+MV: TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4 (canonical media time, contain fit, source audio ignored)
+Requested start: 5.000000s; frame-aligned start: 5.000000s
+BGM PCM: 44100 stereo sample frames at 44100 Hz; desired media interval [3.546000,4.546000)s; source duration 18.048000s
+Audio mapping: music source 3.546000s, leading silence 0.000000s
+full draw/RGB determinism validation: not run (use --validate-determinism)
+rendered RGB sequence SHA-1: 7d8c1010f2646c47849ea44cfc425e3fa7729720
+SFX event sequence SHA-1: 6331e4129466d4b80cd66b6d0beeb9e09f74c4da (SfxEventCounts { audio_events: 0, scheduled_effects: 93, loop_starts: 3, loop_stops: 3 })
+SFX decoding: 96 playback events, 5 named resources used, 5 new unique payloads decoded, 5 FFmpeg decodes
+Watch playback traversals: 1 (SFX collected during rendering)
+SFX event pass workload: 0 runtime frames, 0 callbacks, 0 evaluations
+stream workload: 72 runtime frames, 622 callbacks, 963765 evaluations
+frame pipeline: queue 2/2, producer Watch 0.0ms + snapshot 0.0ms, blocked 16.4ms; queue residence 200.6ms, consumer waiting 367.2ms, render 164.3ms, FFmpeg output 3.6ms; first frame 380.4ms, render phase 539.9ms
+FFprobe:
+{
+  "format": {
+    "duration": "1.000000",
+    "start_time": "0.000000"
+  },
+  "programs": [],
+  "streams": [
+    {
+      "avg_frame_rate": "12/1",
+      "codec_name": "h264",
+      "codec_type": "video",
+      "duration": "1.000000",
+      "height": 180,
+      "index": 0,
+      "nb_frames": "12",
+      "pix_fmt": "yuv420p",
+      "r_frame_rate": "12/1",
+      "start_time": "0.000000",
+      "time_base": "1/12288",
+      "width": 320
+    },
+    {
+      "avg_frame_rate": "0/0",
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "duration": "1.000000",
+      "index": 1,
+      "nb_frames": "45",
+      "r_frame_rate": "0/0",
+      "start_time": "0.000000",
+      "time_base": "1/44100"
+    }
+  ]
+}
+per-frame Watch/render diagnostics:
+[
+  {
+    "mv_media_pts": 3.533333333333333,
+    "output_local_frame_index": 0,
+    "global_frame_index": 60,
+    "requested_timeline_time": 5.0,
+    "runtime_timeline": 5.0,
+    "runtime_update": [
+      5.0,
+      0.08333333333333304,
+      4.5,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.0,
+      0.0833333358168602,
+      4.5,
+      0.0
+    ],
+    "timescale": 0.0,
+    "callback_count": 48,
+    "vm_evaluations": 87959,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 61,
+    "runtime_entity_count": 647,
+    "active_entity_count": 113,
+    "draw_count": 62,
+    "raw_draw_sha1": "11ef1253010679e6179ea974ae550add851e859c",
+    "rgb_sha1": "5d6f8dd310b6cb11a2834e65c44bf1659adf776b",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 3.6166666666666667,
+    "output_local_frame_index": 1,
+    "global_frame_index": 61,
+    "requested_timeline_time": 5.083333333333333,
+    "runtime_timeline": 5.083333492279053,
+    "runtime_update": [
+      5.083333333333333,
+      0.08333333333333304,
+      4.5476190476190474,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.083333492279053,
+      0.0833333358168602,
+      4.547618865966797,
+      0.0
+    ],
+    "timescale": 1.0,
+    "callback_count": 49,
+    "vm_evaluations": 89965,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 114,
+    "draw_count": 65,
+    "raw_draw_sha1": "376bf2ed5abcda58ba927affffcab19e7f011d60",
+    "rgb_sha1": "41910bffed2bec5cdb0a0a20efe620fd3a0a9ee7",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 3.6999999999999997,
+    "output_local_frame_index": 2,
+    "global_frame_index": 62,
+    "requested_timeline_time": 5.166666666666667,
+    "runtime_timeline": 5.166666507720947,
+    "runtime_update": [
+      5.166666666666667,
+      0.08333333333333393,
+      28.416666666666583,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.166666507720947,
+      0.0833333358168602,
+      28.41666603088379,
+      0.0
+    ],
+    "timescale": 1000.0,
+    "callback_count": 54,
+    "vm_evaluations": 79991,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 114,
+    "draw_count": 67,
+    "raw_draw_sha1": "37caa5fc4379fe7e869d3cfe13228b100ae35094",
+    "rgb_sha1": "caeda094c92e50b06511b430fc13ace0d39c1297",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 3.783333333333333,
+    "output_local_frame_index": 3,
+    "global_frame_index": 63,
+    "requested_timeline_time": 5.25,
+    "runtime_timeline": 5.25,
+    "runtime_update": [
+      5.25,
+      0.08333333333333304,
+      111.74999999999963,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.25,
+      0.0833333358168602,
+      111.75,
+      0.0
+    ],
+    "timescale": 1000.0,
+    "callback_count": 46,
+    "vm_evaluations": 75289,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 114,
+    "draw_count": 67,
+    "raw_draw_sha1": "fb3e211d8969b728efd1d90fd8e0b970842d352b",
+    "rgb_sha1": "a6dde91ae70dec948b8bf42aa31d44a9338642bc",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 3.8666666666666667,
+    "output_local_frame_index": 4,
+    "global_frame_index": 64,
+    "requested_timeline_time": 5.333333333333333,
+    "runtime_timeline": 5.333333492279053,
+    "runtime_update": [
+      5.333333333333333,
+      0.08333333333333304,
+      195.08333333333266,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.333333492279053,
+      0.0833333358168602,
+      195.0833282470703,
+      0.0
+    ],
+    "timescale": 1000.0,
+    "callback_count": 47,
+    "vm_evaluations": 76172,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 115,
+    "draw_count": 67,
+    "raw_draw_sha1": "b41bfe067aa75756f833d237ce3d811927a108b0",
+    "rgb_sha1": "c91fb86d8a2a08f183578d70705141e7e2e77b9c",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 3.9499999999999997,
+    "output_local_frame_index": 5,
+    "global_frame_index": 65,
+    "requested_timeline_time": 5.416666666666667,
+    "runtime_timeline": 5.416666507720947,
+    "runtime_update": [
+      5.416666666666667,
+      0.08333333333333393,
+      278.4166666666666,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.416666507720947,
+      0.0833333358168602,
+      278.4166564941406,
+      0.0
+    ],
+    "timescale": 1000.0,
+    "callback_count": 54,
+    "vm_evaluations": 78959,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 117,
+    "draw_count": 67,
+    "raw_draw_sha1": "f528578fb66e947ebafa57816a58ab55ff3c1a09",
+    "rgb_sha1": "40e397f2be55a5547970af69d76ea96765d0446b",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.033333333333333,
+    "output_local_frame_index": 6,
+    "global_frame_index": 66,
+    "requested_timeline_time": 5.5,
+    "runtime_timeline": 5.5,
+    "runtime_update": [
+      5.5,
+      0.08333333333333304,
+      361.7499999999996,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.5,
+      0.0833333358168602,
+      361.75,
+      0.0
+    ],
+    "timescale": 1000.0,
+    "callback_count": 51,
+    "vm_evaluations": 76133,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 119,
+    "draw_count": 67,
+    "raw_draw_sha1": "3334204c22cdbe98192c6bd85c5acfc1f4c6a4d9",
+    "rgb_sha1": "52984f9b96174db760e1d5e60f50ecc86cd5cdd3",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.116666666666666,
+    "output_local_frame_index": 7,
+    "global_frame_index": 67,
+    "requested_timeline_time": 5.583333333333333,
+    "runtime_timeline": 5.583333492279053,
+    "runtime_update": [
+      5.583333333333333,
+      0.08333333333333304,
+      432.27451183682365,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.583333492279053,
+      0.0833333358168602,
+      432.2745056152344,
+      0.0
+    ],
+    "timescale": -1.0,
+    "callback_count": 65,
+    "vm_evaluations": 86822,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 125,
+    "draw_count": 77,
+    "raw_draw_sha1": "07c037af76c5d7bff11320c8b1eddbe68eac78b9",
+    "rgb_sha1": "0f47f7bc1ee0b9af708eae7bd327363aee356de4",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.2,
+    "output_local_frame_index": 8,
+    "global_frame_index": 68,
+    "requested_timeline_time": 5.666666666666667,
+    "runtime_timeline": 5.666666507720947,
+    "runtime_update": [
+      5.666666666666667,
+      0.08333333333333393,
+      432.19117850349033,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.666666507720947,
+      0.0833333358168602,
+      432.1911926269531,
+      0.0
+    ],
+    "timescale": -1.0,
+    "callback_count": 50,
+    "vm_evaluations": 77833,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 118,
+    "draw_count": 70,
+    "raw_draw_sha1": "ce84eb44d6cf31cd17ca19fa70601ca1ba4878ea",
+    "rgb_sha1": "984bc172a640b16aa39eba9464f731d9c3ef87b8",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.283333333333333,
+    "output_local_frame_index": 9,
+    "global_frame_index": 69,
+    "requested_timeline_time": 5.75,
+    "runtime_timeline": 5.75,
+    "runtime_update": [
+      5.75,
+      0.08333333333333304,
+      432.10784517015696,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.75,
+      0.0833333358168602,
+      432.10784912109375,
+      0.0
+    ],
+    "timescale": -1.0,
+    "callback_count": 50,
+    "vm_evaluations": 77833,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 118,
+    "draw_count": 70,
+    "raw_draw_sha1": "07f9d763617bba0d87d48b2c044e5f5d189d9740",
+    "rgb_sha1": "9438751de2583b743f438cd2dad747805defa891",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.366666666666666,
+    "output_local_frame_index": 10,
+    "global_frame_index": 70,
+    "requested_timeline_time": 5.833333333333333,
+    "runtime_timeline": 5.833333492279053,
+    "runtime_update": [
+      5.833333333333333,
+      0.08333333333333304,
+      432.02451183682365,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.833333492279053,
+      0.0833333358168602,
+      432.0245056152344,
+      0.0
+    ],
+    "timescale": -1.0,
+    "callback_count": 57,
+    "vm_evaluations": 80665,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 120,
+    "draw_count": 70,
+    "raw_draw_sha1": "7f4461e4c8ee6044b46d31f99a6851816f39adf1",
+    "rgb_sha1": "4a103bb5daf1ade52f6bbabf49be97b55a8eb343",
+    "target_entity_draws": []
+  },
+  {
+    "mv_media_pts": 4.45,
+    "output_local_frame_index": 11,
+    "global_frame_index": 71,
+    "requested_timeline_time": 5.916666666666667,
+    "runtime_timeline": 5.916666507720947,
+    "runtime_update": [
+      5.916666666666667,
+      0.08333333333333393,
+      431.94117850349033,
+      0.0
+    ],
+    "runtime_update_after_callbacks": [
+      5.916666507720947,
+      0.0833333358168602,
+      431.9411926269531,
+      0.0
+    ],
+    "timescale": -1.0,
+    "callback_count": 51,
+    "vm_evaluations": 76144,
+    "sono_gcc_regions_executed": 0,
+    "sono_gcc_vm_to_native_cut_calls": 0,
+    "runtime_frame_count": 1,
+    "runtime_entity_count": 647,
+    "active_entity_count": 119,
+    "draw_count": 67,
+    "raw_draw_sha1": "8768b984f6c05d4ab3bd4ab5981e89a68156cd94",
+    "rgb_sha1": "54fc8c086e4c78702d748c3b38405270506497c2",
+    "target_entity_draws": []
+  }
+]
+SFX mixed: true

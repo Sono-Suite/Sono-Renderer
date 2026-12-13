@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "PARTIAL",
+  "requirement": "Rebuild the native Windows and Linux release executables from the current shared Watch evaluator source.",
+  "source_fingerprints": {
+    "src/runtime.rs": "c50559455d6b4bfe644f554f93f79d4cb83d11bcde9bc66d7c9b87349657a367",
+    "Cargo.toml": "b919539cfab72d8401015dff1d401a985d6368228ad0e74b3ae9dffea005187b",
+    "Cargo.lock": "ade0336cf5f884c0946b9ce9f3857fc8ac99951e7afda39a06207994a1b96656",
+    "scripts/build-linux.sh": "403951948b21a4553d594847308c93a136053f53cc4a15754d533beff54bc829",
+    "docs/LINUX_DEPENDENCIES.txt": "6d699467fdffa997dc5dc075da7ccb8b35b807a8835f2432ee2e26a6e0a6c73d"
+  },
+  "windows": {
+    "environment": "Windows x86-64",
+    "build_command": "cargo build --locked --release --bin renderer",
+    "build_result": "PASS",
+    "execution_command": "target/release/renderer.exe --version",
+    "execution_result": "Sono-Renderer 0.1.0",
+    "executable": "target/release/renderer.exe",
+    "executable_bytes": 39598080,
+    "executable_sha256": "e3cc4ab2118ef5f55e513d6ead02a369623a0eb9427a26eee989f2f9233deea4",
+    "limitation": "rc.exe was unavailable on this local PATH, so Windows version resource metadata was not embedded; the existing release workflow explicitly locates rc.exe."
+  },
+  "linux": {
+    "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+    "build_command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true scripts/build-linux.sh target/linux-fixed-arity-20261213",
+    "build_result": "PASS in release profile; package created by the repository release script",
+    "build_duration": "6m 11s",
+    "warning_count": 28,
+    "package": "target/linux-fixed-arity-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+    "package_bytes": 16215274,
+    "package_sha256": "eba403d3cbf7633b21c3cccb7842b727d3b1165c78931e0a83bea0ad6ac6b837",
+    "checksum_command": "sha256sum -c target/linux-fixed-arity-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz.sha256",
+    "checksum_result": "PASS",
+    "extracted_executable": "target/linux-fixed-arity-20261213/verify/sono-renderer-0.1.0-linux-x86_64/renderer",
+    "executable_bytes": 49457112,
+    "executable_sha256": "ae0bb13bd39863b549fd8353438cb1c2ee482ac9eb2775e2030c06be3f595a5a",
+    "elf_check": "ELF 64-bit LSB pie executable, x86-64, dynamically linked",
+    "execution_command": "target/linux-fixed-arity-20261213/verify/sono-renderer-0.1.0-linux-x86_64/renderer --version",
+    "execution_result": "Sono-Renderer 0.1.0",
+    "additional_checks": {
+      "help": "PASS",
+      "ldd": "PASS; all listed shared libraries resolved, no not-found entries",
+      "package_contents": "The release script included runtime assets, profiles, locales, license, dependency documentation, README, and third-party notices."
+    },
+    "repeat_build": {
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true scripts/build-linux.sh target/linux-fixed-arity-repeat-20261213",
+      "result": "PASS; byte-for-byte reproducible archive",
+      "package": "target/linux-fixed-arity-repeat-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+      "package_sha256": "eba403d3cbf7633b21c3cccb7842b727d3b1165c78931e0a83bea0ad6ac6b837",
+      "checksum": "PASS",
+      "matches_first_archive": true
+    }
+  },
+  "scope": "This refreshes native release build evidence for the current shared-runtime source. It does not rerun rendering parity, physical Linux GPU/audio, or hosted CI checks.",
+  "invalidation": "Changes to src/runtime.rs, Cargo manifests/lockfiles, Linux packaging script, or package runtime files invalidate the corresponding native release fingerprint and require a new build/run check."
+}

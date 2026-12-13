@@ -56,5 +56,6 @@ pub(crate) mod watch_numeric;
 pub mod watch_runtime;
 pub mod watermark;
 pub mod workspace;
+mod zip_member;
 
 pub mod export_control;

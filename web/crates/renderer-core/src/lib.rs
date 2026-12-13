@@ -25,6 +25,8 @@ pub(crate) mod watch_block_policy;
 pub(crate) mod watch_memory_address;
 #[path = "../../../../src/watch_numeric.rs"]
 pub(crate) mod watch_numeric;
+#[path = "../../../../src/zip_member.rs"]
+pub(crate) mod zip_member;
 
 #[cfg(test)]
 #[path = "runtime_browser_tests.rs"]

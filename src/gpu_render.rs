@@ -1034,7 +1034,7 @@ mod tests {
 
     #[test]
     fn clear_base_matches_uploaded_base_for_every_channel_byte() {
-        let gpu = GpuRenderer::new().unwrap();
+        let gpu = GpuRenderer::shared().unwrap();
         // Each channel visits every possible byte. Width 3 also exercises padded
         // readback rows. Alternating colors checks fresh-frame independence.
         for value in 0..=255u8 {
@@ -1075,7 +1075,7 @@ mod tests {
 
     #[test]
     fn clear_base_preserves_partial_coverage_and_ordered_blending() {
-        let gpu = GpuRenderer::new().unwrap();
+        let gpu = GpuRenderer::shared().unwrap();
         let pixels = [219, 57, 103, 128];
         let atlases = [(pixels.as_slice(), 1, 1, atlas_identity(&pixels, 1, 1))];
         let partial = [[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]];
@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn gpu_draw_samples_curved_patch_source_uv_rectangle() {
-        let gpu = GpuRenderer::new().unwrap();
+        let gpu = GpuRenderer::shared().unwrap();
         let pixels = [
             255, 0, 0, 255, // red
             0, 255, 0, 255, // green
@@ -1181,7 +1181,7 @@ mod tests {
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
         };
         let output = render(
-            &gpu,
+            gpu,
             &atlases,
             2,
             1,
@@ -1196,7 +1196,7 @@ mod tests {
 
     #[test]
     fn clear_base_background_mask_and_skin_match_exact_cpu_pixels() {
-        let gpu = GpuRenderer::new().unwrap();
+        let gpu = GpuRenderer::shared().unwrap();
         let transform = [
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
         ];

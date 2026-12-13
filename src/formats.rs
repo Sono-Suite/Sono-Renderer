@@ -37,6 +37,27 @@ pub struct EngineMetadata {
     pub extra: serde_json::Map<String, Value>,
 }
 impl EngineMetadata {
+    pub fn is_next_sekai(&self) -> bool {
+        if self.version != Some(13) {
+            return false;
+        }
+        fn has_identity(value: &Value) -> bool {
+            match value {
+                Value::String(value) => {
+                    let normalized = value.to_ascii_lowercase().replace('-', " ");
+                    normalized.contains("next sekai")
+                }
+                Value::Array(values) => values.iter().any(has_identity),
+                Value::Object(values) => values.values().any(has_identity),
+                _ => false,
+            }
+        }
+        self.title
+            .as_ref()
+            .is_some_and(has_identity)
+            || self.extra.values().any(has_identity)
+    }
+
     pub fn resource_defaults(&self) -> Vec<(String, String)> {
         let pairs = [
             ("skins", self.skin_name.as_ref(), self.skin.as_ref()),
@@ -362,26 +383,17 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     let file =
         fs::File::open(path).with_context(|| format!("opening package {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("package is not a valid ZIP archive")?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_string();
-        if member_name_matches(&name, candidates) {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
-            return decode_payload(data).map(Some);
-        }
-    }
-    Ok(None)
+    let Some(index) =
+        crate::zip_member::select_index(&mut zip, candidates, "engine package member")?
+    else {
+        return Ok(None);
+    };
+    let mut entry = zip.by_index(index)?;
+    let mut data = Vec::new();
+    entry.read_to_end(&mut data)?;
+    decode_payload(data).map(Some)
 }
-fn member_name_matches(name: &str, candidates: &[&str]) -> bool {
-    let basename = name
-        .rsplit(|separator| separator == '/' || separator == '\\')
-        .next()
-        .unwrap_or(name);
-    candidates
-        .iter()
-        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
-}
+
 fn json_file(path: &Path) -> Result<Value> {
     serde_json::from_slice(&read_payload(path)?)
         .with_context(|| format!("decoding JSON {}", path.display()))
@@ -1894,13 +1906,17 @@ mod engine_archive_case_tests {
     }
 
     fn engine_archive_with_rom(rom_member: &str, rom_payload: &[u8]) -> Vec<u8> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, bytes) in [
+        engine_archive_with_members(&[
             ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
             (rom_member, rom_payload),
-        ] {
+        ])
+    }
+
+    fn engine_archive_with_members(members: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in members {
             archive
                 .start_file(name, SimpleFileOptions::default())
                 .unwrap();
@@ -1917,6 +1933,28 @@ mod engine_archive_case_tests {
 
         let package = load_engine(&path).unwrap();
         assert_eq!(package.rom, b"rom-payload");
+    }
+
+    #[test]
+    fn zip_engine_loader_rejects_duplicate_case_insensitive_member_basenames() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("ambiguous-engine.zip");
+        fs::write(
+            &path,
+            engine_archive_with_members(&[
+                ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
+                ("engineconfiguration", br#"{}"#.as_slice()),
+                ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
+                ("ROM", b"first"),
+                ("nested/rom", b"second"),
+            ]),
+        )
+        .unwrap();
+
+        let error = load_engine(&path).unwrap_err().to_string();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(error.contains("ROM"), "{error}");
+        assert!(error.contains("nested/rom"), "{error}");
     }
 
     #[test]

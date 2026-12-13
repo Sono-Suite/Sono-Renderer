@@ -1,0 +1,387 @@
+{
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "packageProbe": {
+    "status": "FAIL",
+    "package": "Arrow skin with the local Next Sekai Engine / Larp 64x candidate",
+    "engine": "engine.zip",
+    "level": "level.json.gz",
+    "resources": "resources.scp",
+    "dimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "samples": [
+      {
+        "skin": "default",
+        "skinName": null,
+        "frameIndex": 0,
+        "timeSeconds": 0,
+        "entities": 647,
+        "activeEntities": 140,
+        "skinDraws": 47,
+        "drawSha1": "149748c954d1cdac351696747a9fecaa4cfbcfd4",
+        "skinRgbaSha1": "0ea8eb176a8a856ae501b36ab3dd3b7e8b6ab769",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb",
+        "expectedRgbSha256": "32843611c4f58cea18042eaba19f293497cd40dbda8d8af5bd1ccbe84d2cdfeb",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 185793,
+        "maximumChannelError": 193,
+        "meanAbsoluteChannelError": 1.7439073350694445,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      },
+      {
+        "skin": "default",
+        "skinName": null,
+        "frameIndex": 600,
+        "timeSeconds": 10,
+        "entities": 647,
+        "activeEntities": 123,
+        "skinDraws": 73,
+        "drawSha1": "0dcbe06901efd9f9e6b23b1e006c25da75d81d29",
+        "skinRgbaSha1": "0ea8eb176a8a856ae501b36ab3dd3b7e8b6ab769",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8",
+        "expectedRgbSha256": "70cc6ffa0f059e5ca3bd4b8c7ce1e6f369cd042a86a8296e597e028110c9f895",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 521835,
+        "maximumChannelError": 220,
+        "meanAbsoluteChannelError": 8.015014105902777,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      },
+      {
+        "skin": "default",
+        "skinName": null,
+        "frameIndex": 3600,
+        "timeSeconds": 60,
+        "entities": 647,
+        "activeEntities": 81,
+        "skinDraws": 37,
+        "drawSha1": "a296877ff4c78638e0ba85461940335b09702cb3",
+        "skinRgbaSha1": "0ea8eb176a8a856ae501b36ab3dd3b7e8b6ab769",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "a336bbca551c4770b7757199bd1483e0bef9b383b47c8b7148fc944c97380818",
+        "expectedRgbSha256": "4fda742fd94b9e3d2f02fe7b9a1e9651acd01ed62ed7377e9a5381d298cba74e",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 185803,
+        "maximumChannelError": 96,
+        "meanAbsoluteChannelError": 1.7406770833333334,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      },
+      {
+        "skin": "arrow",
+        "skinName": "coconut-next-sekai-1",
+        "frameIndex": 0,
+        "timeSeconds": 0,
+        "entities": 647,
+        "activeEntities": 140,
+        "skinDraws": 47,
+        "drawSha1": "149748c954d1cdac351696747a9fecaa4cfbcfd4",
+        "skinRgbaSha1": "db0f9c436206eb2a30510db13dbfc1f219460a53",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "960cc492ff9f304669b8b2a92ccabf6a10e4c6bb521a815868835b49f9f9d1d4",
+        "expectedRgbSha256": "c656d2144413b677c9c7fbdd9604bb675d1fbd710015190c43a7821170afb26e",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 185734,
+        "maximumChannelError": 208,
+        "meanAbsoluteChannelError": 1.717537254050926,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      },
+      {
+        "skin": "arrow",
+        "skinName": "coconut-next-sekai-1",
+        "frameIndex": 600,
+        "timeSeconds": 10,
+        "entities": 647,
+        "activeEntities": 123,
+        "skinDraws": 73,
+        "drawSha1": "0dcbe06901efd9f9e6b23b1e006c25da75d81d29",
+        "skinRgbaSha1": "db0f9c436206eb2a30510db13dbfc1f219460a53",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac",
+        "expectedRgbSha256": "15bf97096421a54d8220ed7996c9321ccffb9c2d1889fde13f0bfae738effa82",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 505222,
+        "maximumChannelError": 232,
+        "meanAbsoluteChannelError": 7.758188657407407,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      },
+      {
+        "skin": "arrow",
+        "skinName": "coconut-next-sekai-1",
+        "frameIndex": 3600,
+        "timeSeconds": 60,
+        "entities": 647,
+        "activeEntities": 81,
+        "skinDraws": 37,
+        "drawSha1": "a296877ff4c78638e0ba85461940335b09702cb3",
+        "skinRgbaSha1": "db0f9c436206eb2a30510db13dbfc1f219460a53",
+        "backgroundRgbaSha1": "56f079221db703799864a97591cb1179ee59afe5",
+        "runtimeSkinTransform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "runtimeBackgroundQuad": [
+          -1.7777999639511108,
+          -1,
+          -1.7777999639511108,
+          1,
+          1.7777999639511108,
+          1,
+          1.7777999639511108,
+          -1
+        ],
+        "backend": "cpu",
+        "actualRgbSha256": "567e2ca085215437d4c9768a2cfc593f942ca3908228c3a894a40cfa2d6f3cbb",
+        "expectedRgbSha256": "cafc4365edd18ea73b647408c29491caaf40a2db8faf28eb30abc13f24f979e0",
+        "pixelExactNativeParity": false,
+        "pixelMismatchCount": 185801,
+        "maximumChannelError": 96,
+        "meanAbsoluteChannelError": 1.7142267071759258,
+        "firstMismatch": {
+          "pixel": 635,
+          "actual": [
+            211,
+            208,
+            181
+          ],
+          "expected": [
+            212,
+            209,
+            181
+          ]
+        }
+      }
+    ]
+  },
+  "environment": {
+    "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "platform": "win32",
+    "architecture": "x64"
+  },
+  "productionAssets": {
+    "worker": "build/_app/immutable/workers/renderer.worker-awBjr2DH.js",
+    "workerSha256": "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6",
+    "manifestSha256": "c45371582e17962ff39e8d4e887e4a281d539c3b097b283309a727c1eb740309",
+    "wasmSha256": "266c21c4d4dfcbe7c85405ad30a33b3bdd5be3c5dd51282d46ffe60e808ae8cc"
+  }
+}

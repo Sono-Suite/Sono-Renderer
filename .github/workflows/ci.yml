@@ -10,11 +10,38 @@ permissions:
   contents: read
 
 jobs:
+  nse-engine-bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install pinned frontend and NSE packages
+        run: npm ci
+        working-directory: web
+      - name: Bundle the verified NSE engine for desktop and browser
+        run: npm run nse:bundle:desktop
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: assets/nse/
+          if-no-files-found: error
+
   windows-x86_64:
+    needs: nse-engine-bundle
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: assets/nse/
       - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
@@ -23,10 +50,15 @@ jobs:
         run: cargo build --locked --release --bin renderer
 
   linux-x86_64:
+    needs: nse-engine-bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: assets/nse/
       - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Install native Linux build dependencies
@@ -39,6 +71,8 @@ jobs:
             libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Verify Linux Whisper archive extraction regressions
+        run: cargo test --locked --lib subtitles::tests::linux_whisper_archive -- --nocapture
       - name: Build and package native Linux release executable
         run: bash scripts/build-linux.sh target/distribution
       - uses: actions/upload-artifact@v4
@@ -52,15 +86,15 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: web -> web/target
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - name: Install matching wasm-bindgen CLI
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Generate and validate renderer WASM artifact set
@@ -73,7 +107,7 @@ jobs:
           if-no-files-found: error
 
   browser-renderer-production:
-    needs: browser-renderer-wasm
+    needs: [browser-renderer-wasm, nse-engine-bundle]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -91,8 +125,15 @@ jobs:
         with:
           name: sono-renderer-wasm
           path: web/static/renderer-wasm/
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: web/static/nse/
       - name: Install frontend dependencies
         run: npm ci
+        working-directory: web
+      - name: Verify the distributed NSE engine matches the pinned upstream package
+        run: npm run nse:verify
         working-directory: web
       - name: Verify Node-only standalone web build
         run: npm run test:standalone-build

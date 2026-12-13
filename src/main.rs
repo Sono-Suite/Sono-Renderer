@@ -598,6 +598,11 @@ enum Command {
         skin_name: Option<String>,
         #[arg(long, default_value_t = 0.0)]
         time: f64,
+        /// Advance Watch from frame zero at this FPS before reporting the requested time.
+        /// The requested time must fall exactly on a frame boundary; useful for stateful
+        /// effects such as particles when comparing timeline frames across renderers.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=240))]
+        advance_from_zero_fps: Option<u32>,
         /// Watch execution mode (sono-gcc safely falls back for unsupported paths).
         #[arg(long = "vm", value_enum, default_value_t = ExecutionModeArg::Interpreter)]
         execution_mode: ExecutionModeArg,
@@ -1258,6 +1263,30 @@ fn flush_cli_notifications() {
         log::warn!(target: "renderer::notifications", "{diagnostic}");
         eprintln!("notification: {diagnostic}");
     }
+}
+
+const MAX_WATCH_TIMELINE_FRAME_INDEX: u32 = 1_000_000;
+
+fn watch_timeline_target_frame(time_seconds: f64, fps: u32) -> Result<u32> {
+    anyhow::ensure!(
+        (1..=240).contains(&fps),
+        "timeline FPS must be between 1 and 240"
+    );
+    anyhow::ensure!(
+        time_seconds.is_finite() && time_seconds >= 0.0,
+        "timeline time must be finite and nonnegative"
+    );
+    let frame = time_seconds * f64::from(fps);
+    anyhow::ensure!(
+        frame.is_finite() && frame <= f64::from(MAX_WATCH_TIMELINE_FRAME_INDEX),
+        "timeline frame exceeds {MAX_WATCH_TIMELINE_FRAME_INDEX}"
+    );
+    let rounded = frame.round();
+    anyhow::ensure!(
+        (frame - rounded).abs() <= 1e-6,
+        "timeline time {time_seconds} does not fall on a {fps} FPS frame boundary"
+    );
+    Ok(rounded as u32)
 }
 
 fn parse_mv_background(value: &str) -> std::result::Result<f64, String> {
@@ -1954,6 +1983,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             resources,
             skin_name,
             time,
+            advance_from_zero_fps,
             execution_mode,
             watch_compatibility_policy,
             watch_random_seed,
@@ -2204,7 +2234,16 @@ fn run_cli(cli: Cli) -> Result<()> {
                 (Some(_), None) | (None, _) => None,
             };
             let frame_started = std::time::Instant::now();
-            let execution = runtime.frame(time);
+            let execution = if let Some(fps) = advance_from_zero_fps {
+                let last_frame = watch_timeline_target_frame(time, fps)?;
+                let mut report = None;
+                for frame_index in 0..=last_frame {
+                    report = Some(runtime.frame(f64::from(frame_index) / f64::from(fps))?);
+                }
+                report.context("Watch timeline produced no frame")
+            } else {
+                runtime.frame(time)
+            };
             let frame_elapsed = frame_started.elapsed();
             if let (Some(trace), Some(path)) = (&execution_trace, &watch_trace_output) {
                 trace
@@ -2220,6 +2259,12 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "Watch frame execution elapsed: {:.3}s",
                 frame_elapsed.as_secs_f64()
             );
+            if let Some(fps) = advance_from_zero_fps {
+                println!(
+                    "Watch timeline advanced from frame zero at {fps} FPS through frame {}",
+                    watch_timeline_target_frame(time, fps)?
+                );
+            }
             if profile {
                 let profile = &report.runtime_profile;
                 println!(
@@ -2305,6 +2350,20 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "raw Draw SHA-1: {}",
                 renderer::offline::hash_draw_commands(&report.display_list)
             );
+            if let Some(skin) = skin_assets.as_ref() {
+                use sha1::Digest;
+                println!(
+                    "skin RGBA SHA-1: {}",
+                    hex::encode(sha1::Sha1::digest(&skin.rgba))
+                );
+            }
+            if let Some(background) = background_assets.as_ref() {
+                use sha1::Digest;
+                println!(
+                    "background RGBA SHA-1: {}",
+                    hex::encode(sha1::Sha1::digest(&background.rgba))
+                );
+            }
             println!(
                 "Runtime Background quad (BL,TL,TR,BR): {:?}",
                 report
@@ -2486,9 +2545,13 @@ fn run_cli(cli: Cli) -> Result<()> {
                 let background = background_assets
                     .as_ref()
                     .map(|assets| (assets, runtime_background));
+                let skin_render_mode = package
+                    .watch
+                    .skin_render_mode()?
+                    .resolve(renderer::skin_render_mode::SkinRenderMode::Standard);
                 let mut ppm = report
                     .display_list
-                    .render_skin_ppm_with_runtime_transform_and_background(
+                    .render_skin_ppm_with_runtime_transform_background_and_mode(
                         width,
                         height,
                         f64::from(width) / f64::from(height),
@@ -2496,6 +2559,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                         &skin_bindings,
                         &report.runtime_skin_transform,
                         background,
+                        skin_render_mode,
                     )?;
                 if render_layers.layers().particles {
                     if let Some(assets) = particle_assets_for_render.as_ref() {
@@ -2528,6 +2592,34 @@ fn run_cli(cli: Cli) -> Result<()> {
                             &draws,
                             &report.runtime_particle_transform,
                         )?;
+                        println!(
+                            "particle instances: {} (SHA-1 {})",
+                            instances.len(),
+                            renderer::runtime::hash_particle_instances(&instances)
+                        );
+                        println!(
+                            "particle draws: {} (SHA-1 {})",
+                            draws.len(),
+                            renderer::particles::hash_particle_draws(&draws)
+                        );
+                        let particle_draw_components =
+                            renderer::particles::hash_particle_draw_components(&draws);
+                        println!(
+                            "particle draw components (SHA-1): corners={} alpha={} sprite_color={} order={}",
+                            particle_draw_components.corners_sha1,
+                            particle_draw_components.alpha_sha1,
+                            particle_draw_components.sprite_color_sha1,
+                            particle_draw_components.order_sha1
+                        );
+                        println!(
+                            "Runtime Particle Transform (row-major values 0..15): {:?}",
+                            report.runtime_particle_transform
+                        );
+                        use sha1::Digest;
+                        println!(
+                            "particle RGBA SHA-1: {}",
+                            hex::encode(sha1::Sha1::digest(&assets.rgba))
+                        );
                         ppm = {
                             let mut bytes = format!("P6\n{width} {height}\n255\n").into_bytes();
                             bytes.extend_from_slice(&rgb);
@@ -5662,6 +5754,51 @@ mod cli_tests {
 #[cfg(test)]
 mod desktop_cli_tests {
     use super::*;
+
+    #[test]
+    fn watch_timeline_target_frame_is_bounded_and_uses_frame_boundaries() {
+        assert_eq!(super::watch_timeline_target_frame(0.0, 60).unwrap(), 0);
+        assert_eq!(super::watch_timeline_target_frame(10.0, 60).unwrap(), 600);
+        assert_eq!(super::watch_timeline_target_frame(60.0, 60).unwrap(), 3600);
+        assert!(super::watch_timeline_target_frame(-1.0, 60).is_err());
+        assert!(super::watch_timeline_target_frame(f64::INFINITY, 60).is_err());
+        assert!(super::watch_timeline_target_frame(0.11, 30).is_err());
+        assert!(super::watch_timeline_target_frame(10_000.0, 240).is_err());
+        assert!(super::watch_timeline_target_frame(1.0, 0).is_err());
+        assert!(super::watch_timeline_target_frame(1.0, 241).is_err());
+    }
+
+    #[test]
+    fn run_watch_timeline_advance_flag_is_optional_and_bounded() {
+        let watch = ["renderer", "run-watch", "engine.zip", "level.json"];
+        assert!(matches!(
+            super::Cli::try_parse_from(watch).unwrap().command,
+            super::Command::RunWatch {
+                advance_from_zero_fps: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [watch.as_slice(), &["--advance-from-zero-fps", "60"]].concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RunWatch {
+                advance_from_zero_fps: Some(60),
+                ..
+            }
+        ));
+        assert!(super::Cli::try_parse_from([
+            "renderer",
+            "run-watch",
+            "engine.zip",
+            "level.json",
+            "--advance-from-zero-fps",
+            "241"
+        ])
+        .is_err());
+    }
     use clap::Parser;
     #[test]
     fn mv_percent_and_particle_sources_parse_in_shared_cli() {
@@ -5926,6 +6063,8 @@ mod job_cli_tests {
         config.engine = engine;
         config.resources = resources;
         config.level = level;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.layers.bgm = false;
         config.output = Some(dir.path().join("queued.mp4"));
         let config_path = dir.path().join("renderer.json");
@@ -5979,6 +6118,8 @@ mod job_cli_tests {
         let config_path = dir.path().join("settings.json");
         let mut config = renderer::render::RenderConfig::default();
         config.width = 1280;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.execution_mode = renderer::sono_gcc::WatchExecutionMode::SonoGcc;
         config.save_config(&config_path).unwrap();
 
@@ -6061,7 +6202,11 @@ mod job_cli_tests {
             },
         )
         .unwrap();
-        assert_eq!(manager.get("Draft").unwrap().config, Default::default());
+        assert_eq!(
+            serde_json::to_value(&manager.get("Draft").unwrap().config).unwrap(),
+            serde_json::to_value(renderer::render::RenderConfig::default()).unwrap(),
+            "reset restores the complete durable renderer defaults"
+        );
         run_profile_command(Some(profile_store.clone()), ProfileAction::Deselect).unwrap();
         assert!(manager.active().unwrap().is_none());
         run_profile_command(
@@ -6087,6 +6232,8 @@ mod job_cli_tests {
         config.engine = engine;
         config.resources = resources;
         config.level = level;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.output = Some(dir.path().join("from-profile.mp4"));
         config.layers.bgm = false;
         config.width = 640;
@@ -6114,7 +6261,11 @@ mod job_cli_tests {
         let job = queue.jobs().unwrap().remove(0);
         assert_eq!(job.profile_id.as_deref(), Some(profile.id.as_str()));
         assert_eq!(job.profile_name.as_deref(), Some("Queue Preview"));
-        assert_eq!(job.config, config);
+        assert_eq!(
+            serde_json::to_value(&job.config).unwrap(),
+            serde_json::to_value(&config).unwrap(),
+            "persisted job snapshot preserves the complete durable render config"
+        );
 
         let mut changed = config.clone();
         changed.width = 1280;

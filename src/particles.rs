@@ -13,6 +13,65 @@ pub struct ParticleSpriteDraw {
     pub order: (i64, usize, u32, usize),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticleDrawComponentHashes {
+    pub corners_sha1: String,
+    pub alpha_sha1: String,
+    pub sprite_color_sha1: String,
+    pub order_sha1: String,
+}
+
+pub fn hash_particle_draw_components(draws: &[ParticleSpriteDraw]) -> ParticleDrawComponentHashes {
+    use sha1::{Digest, Sha1};
+
+    let mut corners = Sha1::new();
+    let mut alpha = Sha1::new();
+    let mut sprite_color = Sha1::new();
+    let mut order = Sha1::new();
+    let count = (draws.len() as u64).to_le_bytes();
+    for digest in [&mut corners, &mut alpha, &mut sprite_color, &mut order] {
+        digest.update(count);
+    }
+    for draw in draws {
+        for coordinate in draw.corners.iter().flatten() {
+            corners.update(coordinate.to_bits().to_le_bytes());
+        }
+        alpha.update(draw.alpha.to_bits().to_le_bytes());
+        sprite_color.update((draw.sprite_id as u64).to_le_bytes());
+        sprite_color.update(draw.color);
+        order.update(draw.order.0.to_le_bytes());
+        order.update((draw.order.1 as u64).to_le_bytes());
+        order.update(draw.order.2.to_le_bytes());
+        order.update((draw.order.3 as u64).to_le_bytes());
+    }
+    ParticleDrawComponentHashes {
+        corners_sha1: hex::encode(corners.finalize()),
+        alpha_sha1: hex::encode(alpha.finalize()),
+        sprite_color_sha1: hex::encode(sprite_color.finalize()),
+        order_sha1: hex::encode(order.finalize()),
+    }
+}
+
+pub fn hash_particle_draws(draws: &[ParticleSpriteDraw]) -> String {
+    use sha1::{Digest, Sha1};
+
+    let mut digest = Sha1::new();
+    digest.update((draws.len() as u64).to_le_bytes());
+    for draw in draws {
+        digest.update((draw.sprite_id as u64).to_le_bytes());
+        for coordinate in draw.corners.iter().flatten() {
+            digest.update(coordinate.to_bits().to_le_bytes());
+        }
+        digest.update(draw.color);
+        digest.update(draw.alpha.to_bits().to_le_bytes());
+        digest.update(draw.order.0.to_le_bytes());
+        digest.update((draw.order.1 as u64).to_le_bytes());
+        digest.update(draw.order.2.to_le_bytes());
+        digest.update((draw.order.3 as u64).to_le_bytes());
+    }
+    hex::encode(digest.finalize())
+}
+
 pub fn render_instances(
     assets: &formats::ParticleAssets,
     effect_bindings: &BTreeMap<i64, String>,
@@ -322,11 +381,11 @@ fn add_random_variables(variables: &mut BTreeMap<String, f64>, randoms: &[f64; 8
         variables.insert(format!("r{suffix}"), random);
         variables.insert(
             format!("sinr{suffix}"),
-            (std::f64::consts::TAU * random).sin(),
+            libm::sin(std::f64::consts::TAU * random),
         );
         variables.insert(
             format!("cosr{suffix}"),
-            (std::f64::consts::TAU * random).cos(),
+            libm::cos(std::f64::consts::TAU * random),
         );
     }
 }
@@ -345,7 +404,8 @@ fn particle_corners(
         [x + width, y + height],
         [x + width, y - height],
     ];
-    let (sin, cos) = rotation.sin_cos();
+    let sin = libm::sin(rotation);
+    let cos = libm::cos(rotation);
     local.map(|[px, py]| {
         let dx = px - x;
         let dy = py - y;
@@ -384,6 +444,159 @@ impl Rng {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_draw_component_hashes_isolate_geometry_alpha_identity_and_order() {
+        let original = ParticleSpriteDraw {
+            sprite_id: 7,
+            corners: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+            color: [12, 34, 56],
+            alpha: 0.75,
+            order: (3, 2, 1, 0),
+        };
+        let base = hash_particle_draw_components(std::slice::from_ref(&original));
+
+        let mut changed = original.clone();
+        changed.corners[0][0] = 0.25;
+        let corners = hash_particle_draw_components(&[changed]);
+        assert_ne!(corners.corners_sha1, base.corners_sha1);
+        assert_eq!(corners.alpha_sha1, base.alpha_sha1);
+        assert_eq!(corners.sprite_color_sha1, base.sprite_color_sha1);
+        assert_eq!(corners.order_sha1, base.order_sha1);
+
+        let mut changed = original.clone();
+        changed.alpha = 0.5;
+        let alpha = hash_particle_draw_components(&[changed]);
+        assert_eq!(alpha.corners_sha1, base.corners_sha1);
+        assert_ne!(alpha.alpha_sha1, base.alpha_sha1);
+        assert_eq!(alpha.sprite_color_sha1, base.sprite_color_sha1);
+        assert_eq!(alpha.order_sha1, base.order_sha1);
+
+        let mut changed = original.clone();
+        changed.sprite_id = 8;
+        changed.color = [13, 34, 56];
+        let style = hash_particle_draw_components(&[changed]);
+        assert_eq!(style.corners_sha1, base.corners_sha1);
+        assert_eq!(style.alpha_sha1, base.alpha_sha1);
+        assert_ne!(style.sprite_color_sha1, base.sprite_color_sha1);
+        assert_eq!(style.order_sha1, base.order_sha1);
+
+        let mut changed = original;
+        changed.order.2 = 9;
+        let order = hash_particle_draw_components(&[changed]);
+        assert_eq!(order.corners_sha1, base.corners_sha1);
+        assert_eq!(order.alpha_sha1, base.alpha_sha1);
+        assert_eq!(order.sprite_color_sha1, base.sprite_color_sha1);
+        assert_ne!(order.order_sha1, base.order_sha1);
+    }
+
+    #[test]
+    fn particle_random_inputs_follow_documented_sine_cosine_definitions() {
+        let randoms = [0.0, 0.25, 0.5, 0.75, 0.125, 0.375, 0.625, 0.875];
+        let mut variables = BTreeMap::new();
+        add_random_variables(&mut variables, &randoms);
+
+        for (index, random) in randoms.into_iter().enumerate() {
+            let suffix = index + 1;
+            assert_eq!(variables[&format!("r{suffix}")], random);
+            let angle = std::f64::consts::TAU * random;
+            assert!((variables[&format!("sinr{suffix}")] - angle.sin()).abs() < 1e-15);
+            assert!((variables[&format!("cosr{suffix}")] - angle.cos()).abs() < 1e-15);
+        }
+        assert_eq!(variables["sinr1"], 0.0);
+        assert_eq!(variables["cosr1"], 1.0);
+        assert!((variables["sinr2"] - 1.0).abs() < 1e-15);
+        assert!(variables["cosr2"].abs() < 1e-15);
+        assert!(variables["sinr4"] + 1.0 < 1e-15);
+    }
+
+    #[test]
+    fn particle_property_expression_sums_weighted_random_inputs() {
+        let randoms = [0.25; 8];
+        let mut variables = BTreeMap::new();
+        variables.insert("c".to_owned(), 1.0);
+        add_random_variables(&mut variables, &randoms);
+        let expression = [
+            ("c".to_owned(), 2.0),
+            ("r1".to_owned(), 4.0),
+            ("sinr1".to_owned(), 3.0),
+            ("cosr1".to_owned(), 7.0),
+        ]
+        .into();
+
+        let actual = evaluate_expression(Some(&expression), &variables);
+        assert!((actual - 6.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn particles_in_one_group_instance_share_random_inputs() {
+        let identity_transform = (1..=4)
+            .flat_map(|index| {
+                [
+                    (format!("x{index}"), [(format!("x{index}"), 1.0)].into()),
+                    (format!("y{index}"), [(format!("y{index}"), 1.0)].into()),
+                ]
+            })
+            .collect();
+        let random_x = formats::ParticleProperty {
+            from: [("r1".to_owned(), 1.0)].into(),
+            to: [("r1".to_owned(), 1.0)].into(),
+            ease: Some("linear".to_owned()),
+        };
+        let fixed = |value| formats::ParticleProperty {
+            from: [("c".to_owned(), value)].into(),
+            to: [("c".to_owned(), value)].into(),
+            ease: Some("linear".to_owned()),
+        };
+        let particle = formats::ParticleDataEntry {
+            sprite: 0,
+            color: "#ffffff".to_owned(),
+            start: 0.0,
+            duration: 1.0,
+            x: random_x,
+            y: fixed(0.0),
+            w: fixed(0.1),
+            h: fixed(0.1),
+            r: fixed(0.0),
+            a: fixed(1.0),
+        };
+        let effect = formats::ParticleEffectData {
+            name: "shared-randoms".to_owned(),
+            transform: identity_transform,
+            groups: vec![formats::ParticleGroupData {
+                count: 1,
+                particles: vec![particle.clone(), particle],
+            }],
+        };
+        let assets = formats::ParticleAssets {
+            width: 1,
+            height: 1,
+            interpolation: false,
+            rgba: vec![255; 4],
+            sprites: vec![formats::ParticleSpriteAsset {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            }],
+            effects: [("shared-randoms".to_owned(), effect)].into(),
+            warnings: vec![],
+        };
+        let bindings = [(7, "shared-randoms".to_owned())].into();
+        let instances = [ParticleEffectInstance {
+            instance_id: 3,
+            effect_id: 7,
+            corners: [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]],
+            duration: 1.0,
+            is_looped: false,
+            spawned_at: 0.0,
+        }];
+
+        let draws = render_instances(&assets, &bindings, &instances, 0.5).unwrap();
+        assert_eq!(draws.len(), 2);
+        assert_eq!(draws[0].corners, draws[1].corners);
+        assert_eq!(draws[0].alpha, draws[1].alpha);
+    }
 
     #[test]
     fn particle_size_spans_the_effect_quad_at_unit_size() {

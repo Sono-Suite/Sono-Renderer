@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { createFrontendServer } from '../server.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -25,13 +26,59 @@ if (!worker) throw new Error('Build the production frontend before browser verif
 const app = createFrontendServer();
 const handler = app.listeners('request')[0];
 const fixtureRoot = path.resolve(root, '../TestingSuite/Horizon');
+const packageProbeName = process.env.SONO_BROWSER_PACKAGE_PROBE;
+const packageProbeFiles = new Map();
+let packageProbeConfig;
+if (packageProbeName) {
+  if (packageProbeName !== 'arrow-next-sekai') throw new Error(`Unknown browser package probe: ${packageProbeName}`);
+  const repositoryRoot = path.resolve(root, '..');
+  const packageRoot = path.join(repositoryRoot, 'TestingSuite/Next Sekai Engine');
+  const resourceDirectory = path.join(repositoryRoot, 'target/arrow-investigation');
+  const referenceDirectory = path.join(repositoryRoot, 'target/arrow-browser-parity-20261213-timeline-advance');
+  const files = {
+    'engine.zip': path.join(packageRoot, 'engine/Next Sekai Engine.zip'),
+    'level.json.gz': path.join(packageRoot, 'levels/larp 64x/larp 64x.json.gz'),
+    'resources.scp': path.join(resourceDirectory, 'next-sekai-arrow-resources.scp')
+  };
+  for (const [name, file] of Object.entries(files)) packageProbeFiles.set(name, file);
+  const frames = [0, 600, 3600].map((frameIndex) => {
+    const seconds = frameIndex / 60;
+    const references = {};
+    for (const skin of ['default', 'arrow']) {
+      const file = `reference-${skin}-${seconds}.ppm`;
+      const fullPath = path.join(referenceDirectory, file);
+      const bytes = readFileSync(fullPath);
+      const header = Buffer.from(`P6\n1280 720\n255\n`);
+      if (bytes.length !== header.length + 1280 * 720 * 3 || !bytes.subarray(0, header.length).equals(header)) {
+        throw new Error(`Native reference is not a 1280x720 PPM: ${fullPath}`);
+      }
+      references[skin] = file;
+      packageProbeFiles.set(file, fullPath);
+    }
+    return { frameIndex, references };
+  });
+  packageProbeConfig = {
+    package: 'Arrow skin with the local Next Sekai Engine / Larp 64x candidate',
+    files: { engine: 'engine.zip', level: 'level.json.gz', resources: 'resources.scp' },
+    width: 1280,
+    height: 720,
+    skins: [{ key: 'default', name: null }, { key: 'arrow', name: 'coconut-next-sekai-1' }],
+    samples: frames
+  };
+}
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); response.end(bytes); };
   if (pathname === '/__test__/index.html') return send('text/html', '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/__test__/browser-verification.js"></script></body></html>');
   if (pathname === '/__test__/browser-verification.js') return send('text/javascript', readFileSync(path.join(output, 'browser-verification.js')));
   if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(artifactRoot, 'horizon-presentation.zip')));
-  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences }));
+  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences, packageProbe: packageProbeConfig }));
+  if (pathname.startsWith('/__test__/package/')) {
+    const name = pathname.slice('/__test__/package/'.length);
+    const file = packageProbeFiles.get(name);
+    if (!file || !existsSync(file)) { response.writeHead(404); return response.end(); }
+    return send(name.endsWith('.ppm') ? 'image/x-portable-pixmap' : 'application/octet-stream', readFileSync(file));
+  }
   for (const [prefix, directory] of [['/__test__/fixture/', fixtureRoot], ['/__test__/reference/', referenceRoot], ['/__test__/hud-reference/', hudRoot], ['/__test__/end-reference/', endRoot]]) {
     if (pathname.startsWith(prefix)) {
       const file = path.resolve(directory, pathname.slice(prefix.length));
@@ -84,6 +131,44 @@ try {
   const result = await send('Runtime.evaluate', { expression: 'globalThis.rendererVerification', awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
   const report = result.result.value;
+  if (report.packageProbe) {
+    const particleComponentFields = [
+      'particleDrawCornersSha1',
+      'particleDrawAlphaSha1',
+      'particleDrawSpriteColorSha1',
+      'particleDrawOrderSha1'
+    ];
+    const validParticleComponentSamples = report.packageProbe.samples.filter((sample) =>
+      particleComponentFields.every((field) => /^[0-9a-f]{40}$/i.test(sample[field] ?? ''))
+    ).length;
+    report.packageProbe.particleComponentFingerprints = {
+      status: validParticleComponentSamples === report.packageProbe.samples.length ? 'PASS' : 'FAIL',
+      checkedSamples: validParticleComponentSamples,
+      totalSamples: report.packageProbe.samples.length,
+      fields: particleComponentFields
+    };
+    const wasmDirectory = path.join(root, 'build/renderer-wasm');
+    const manifestPath = path.join(wasmDirectory, 'sono_renderer_renderer.manifest.json');
+    const wasmPath = path.join(wasmDirectory, 'sono_renderer_renderer_bg.wasm');
+    const workerPath = path.join(root, 'build/_app/immutable/workers', worker);
+    report.environment = { browser: report.browser, platform: os.platform(), architecture: os.arch() };
+    report.productionAssets = {
+      worker: path.relative(root, workerPath).replaceAll(path.sep, '/'),
+      workerSha256: createHash('sha256').update(readFileSync(workerPath)).digest('hex'),
+      manifestSha256: createHash('sha256').update(readFileSync(manifestPath)).digest('hex'),
+      wasmSha256: createHash('sha256').update(readFileSync(wasmPath)).digest('hex')
+    };
+    for (const diagnostic of report.packageProbe.diagnosticPngs) {
+      writeFileSync(path.join(output, `browser-${diagnostic.name}.png`), Buffer.from(diagnostic.data, 'base64'));
+    }
+    delete report.packageProbe.diagnosticPngs;
+    writeFileSync(path.join(output, 'browser-verification.json'), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+    if (report.packageProbe.status !== 'PASS'
+      || report.packageProbe.particleComponentFingerprints.status !== 'PASS'
+      || report.packageProbe.samples.some((sample) => !sample.pixelExactNativeParity)) process.exitCode = 1;
+    await send('Browser.close').catch(() => undefined);
+  } else {
   report.environment = { platform:os.platform(), architecture:os.arch(), cpu:os.cpus()[0]?.model, logicalCpuCount:os.cpus().length, totalMemoryBytes:os.totalmem() };
   writeFileSync(path.join(output, 'horizon-offline.webm'), Buffer.from(report.encoded, 'base64'));
   delete report.encoded;
@@ -218,6 +303,7 @@ try {
   if (report.gpu.comparisons.some((comparison) => comparison.pixelsOverTwo !== 0) || report.hudComparisons.some((comparison) => comparison.gpu?.pixelsOverTwo > 0)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);
+  }
 } finally {
   websocket?.close();
   browser.kill();

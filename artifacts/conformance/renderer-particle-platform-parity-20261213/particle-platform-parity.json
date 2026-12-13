@@ -1,0 +1,572 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "PARTIAL",
+  "scope": "Windows/Linux native release and production WASM particle geometry, runtime fingerprint, and rendered pixel parity on the local Next Sekai Engine / Larp 64x candidate; not an official-client oracle.",
+  "fixture": {
+    "engine": "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip",
+    "level": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
+    "resources": "target/arrow-investigation/next-sekai-arrow-resources.scp",
+    "sha256": {
+      "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip": "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd",
+      "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+      "target/arrow-investigation/next-sekai-arrow-resources.scp": "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8"
+    },
+    "frame": {
+      "seconds": 10,
+      "frame_index": 600,
+      "fps": 60,
+      "width": 1280,
+      "height": 720,
+      "watch": "advanced from frame zero",
+      "mode": "single-threaded CPU"
+    }
+  },
+  "source_dependencies": {
+    "src/main.rs": "75f15c45f3be6adcddded0f83cc9a03c2989ac92b89617f45008bb5dbebda599",
+    "src/runtime.rs": "446b27c26a9c1d2b4ab74fe2cb5ff13a9967c06f70430cbd3d80405a4cf5f432",
+    "src/particles.rs": "ea5997fb512b0d4aa31812aed27e5a0c394a3e2fafdf26c1a18fc92acc114266",
+    "web/crates/renderer-core/src/renderer.rs": "4ae08bd3ec2afe29e97db286023ebd49f27b43f7a44c9ad72bc2385d3a8d0430",
+    "web/crates/renderer-core/src/upstream/particles.rs": "ea5997fb512b0d4aa31812aed27e5a0c394a3e2fafdf26c1a18fc92acc114266",
+    "web/tests/browser-renderer.ts": "958043418bd57f5b68c5162e8ea04837e98153cdd970763e9d1618170b2b5687",
+    "web/scripts/browser-check.mjs": "ac54f6940385dcf8844cabe64571e540e5a93dab7c474d73cfbc5a4872634e01",
+    "Cargo.toml": "b919539cfab72d8401015dff1d401a985d6368228ad0e74b3ae9dffea005187b",
+    "Cargo.lock": "ade0336cf5f884c0946b9ce9f3857fc8ac99951e7afda39a06207994a1b96656",
+    "web/crates/renderer-core/Cargo.toml": "1d4e9adf19de7a7f778d95ca9ab8026e874a26372c9163f8bcde3d5d345f76f3",
+    "web/Cargo.lock": "a1a68cb4d3c837d891b9c2c66dacc3f6342b04967cb0ceaf40d245f33f174883"
+  },
+  "shared_particle_source": {
+    "windows_linux": "src/particles.rs",
+    "browser": "web/crates/renderer-core/src/upstream/particles.rs",
+    "identical_sha256": true,
+    "sha256": "ea5997fb512b0d4aa31812aed27e5a0c394a3e2fafdf26c1a18fc92acc114266",
+    "trig_expression_location": "src/particles.rs:384",
+    "trigonometric_implementation": "Pinned libm 0.2.16 sin/cos for particle random expressions and geometry in native and WASM implementations."
+  },
+  "native_release_builds": {
+    "windows": {
+      "environment": "Windows x86-64",
+      "rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "binary": "target/renderer-win-rustc-1.99/release/renderer.exe",
+      "binary_sha256": "dc8ce5e4a0c9d55653bc80e07b55856ebda105e038f23e57a51940df3da5d985",
+      "trace": "trace-windows-portable-math-rustc-1.99.jsonl",
+      "trace_sha256": "dce0b5adf3e3567bdb3fb6948aa937da95038ba9dfbe4ae73bb277c2a06a3d60",
+      "particle_events": 76,
+      "runtime_and_geometry_parity": "EXACT against Ubuntu trace using libm 0.2.16"
+    },
+    "linux": {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "binary": "target/x86_64-unknown-linux-gnu/release/renderer",
+      "binary_sha256": "deef358c95c65085899c83075257e41d75865fec313e073616106eee7d1cec65",
+      "package": "target/linux-particle-portable-math-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+      "package_sha256": "1ae6f94f2bb1a67816567a3ad24336efc737e12844f205627d69f659bab9433b",
+      "trace": "trace-linux-portable-math-rustc-1.99.jsonl",
+      "trace_sha256": "dce0b5adf3e3567bdb3fb6948aa937da95038ba9dfbe4ae73bb277c2a06a3d60",
+      "package_checksum": "PASS",
+      "packaged_binary_identity": "PASS",
+      "elf_x86_64": "PASS",
+      "cli_version": "Sono-Renderer 0.1.0",
+      "cli_help": "PASS",
+      "ldd_no_missing_libraries": "PASS",
+      "particle_events": 76,
+      "runtime_and_geometry_parity": "EXACT against Windows trace using libm 0.2.16"
+    },
+    "windows_same_toolchain_control": {
+      "environment": "Windows x86-64",
+      "rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "binary": "target/renderer-win-rustc-1.99/release/renderer.exe",
+      "binary_sha256": "dc8ce5e4a0c9d55653bc80e07b55856ebda105e038f23e57a51940df3da5d985",
+      "trace": "trace-windows-portable-math-rustc-1.99.jsonl",
+      "trace_sha256": "dce0b5adf3e3567bdb3fb6948aa937da95038ba9dfbe4ae73bb277c2a06a3d60",
+      "particle_events": 76,
+      "trace_matches_linux_portable_math_trace_byte_for_byte": true
+    }
+  },
+  "production_wasm": {
+    "browser": "Headless Edge 159",
+    "build_source_digest": "ae4f08123f3553c8f8542a031ec715e4c0bb53eeff98b3b979bbab6017c20117",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "manifest_sha256": "2cf86e839023c44de503b0af78189862a63f073394e7b3c5ac8917ad0f22a5a1",
+    "wasm_sha256": "20ebcb66609e92e7271adb1b2ebd676fe98a3d72f239a2e348e7cee4e3985f34",
+    "browser_report": "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-portable-math/browser-verification.json",
+    "browser_report_sha256": "3e7a10c2a36890f9eb27fedd7b7a0cd14164ff68b19b5fdcc659a3b198865641",
+    "package_probe_status": "PASS",
+    "component_validation_status": "PASS",
+    "checked_samples": 6,
+    "pixel_exact_samples": 6,
+    "ten_second_default": {
+      "particle_draw_sha1": "20654aa180acb9a6171ac677b06b44272e337b45",
+      "particle_component_sha1": {
+        "corners": "421e57cf6c1617a880ea71305f2d27396903afde",
+        "alpha": "cbdebc9e14e64081f20aa94de42d78f7b9a1e03a",
+        "sprite_color": "100a1b0c175fa33cfe1d7d950cbb335df57f473b",
+        "order": "86c6d4b036d403bddaa5224f53f9e55ada9c2968"
+      },
+      "rgb_sha256": "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8"
+    },
+    "ten_second_arrow": {
+      "particle_draw_sha1": "20654aa180acb9a6171ac677b06b44272e337b45",
+      "particle_component_sha1": {
+        "corners": "421e57cf6c1617a880ea71305f2d27396903afde",
+        "alpha": "cbdebc9e14e64081f20aa94de42d78f7b9a1e03a",
+        "sprite_color": "100a1b0c175fa33cfe1d7d950cbb335df57f473b",
+        "order": "86c6d4b036d403bddaa5224f53f9e55ada9c2968"
+      },
+      "rgb_sha256": "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac"
+    },
+    "note": "Current production browser fingerprints for six default/Arrow samples match the Windows native reference, including particle corner, alpha, sprite/color, and order hashes. Raw coordinate arrays are not exposed."
+  },
+  "component_fingerprints": {
+    "windows_linux_native": {
+      "events": 76,
+      "exact_timing_properties_geometry_and_pixel_trace": true,
+      "particle_corner_sha1_at_10s": "421e57cf6c1617a880ea71305f2d27396903afde",
+      "rendered_ppm_sha256": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805"
+    },
+    "production_wasm": {
+      "report": "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-portable-math/browser-verification.json",
+      "checked_samples": 6,
+      "native_pixel_exact_samples": 6,
+      "particle_components": "corner, alpha, sprite/color and order fingerprints match native reference",
+      "ten_second_corner_sha1": "421e57cf6c1617a880ea71305f2d27396903afde"
+    }
+  },
+  "native_trace_comparison": {
+    "status": "PASS for this fixture after portable math repair",
+    "implementation": "Pinned libm =0.2.16 used for particle expression and geometry trigonometry.",
+    "config": "particle-trace-config.json",
+    "config_sha256": "4cfdf5f1b50a77e7840bdaabd1f4e8032d71ba39781cfe9db149f6a7fd8882b4",
+    "windows_trace": "trace-windows-portable-math-rustc-1.99.jsonl",
+    "windows_trace_sha256": "dce0b5adf3e3567bdb3fb6948aa937da95038ba9dfbe4ae73bb277c2a06a3d60",
+    "linux_trace": "trace-linux-portable-math-rustc-1.99.jsonl",
+    "linux_trace_sha256": "dce0b5adf3e3567bdb3fb6948aa937da95038ba9dfbe4ae73bb277c2a06a3d60",
+    "comparison": "portable-math-particle-trace-comparison.json",
+    "comparison_sha256": "efffad026d0b670dc955126035d2a37da128e13f7a0d640bdfc8d046be119a48",
+    "windows_events": 76,
+    "linux_events": 76,
+    "scalar_stats": {
+      "spawn_time": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "lifetime": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "age": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "progress": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "effect_corners": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "local_corners": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "final_corners": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "pixels": {
+        "different": 0,
+        "maxAbs": 0
+      }
+    },
+    "property_stats": {
+      "x": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "y": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "width": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "height": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "rotation": {
+        "different": 0,
+        "maxAbs": 0
+      },
+      "alpha": {
+        "different": 0,
+        "maxAbs": 0
+      }
+    },
+    "final_corner_max_f64_delta": 0,
+    "final_corner_f32_different_components": 0,
+    "all_native_trace_fields_exact": true,
+    "rendered_ppm_sha256_windows": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+    "rendered_ppm_sha256_linux": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+    "pixel_output_byte_identical": true
+  },
+  "rendered_frame_comparison": {
+    "windows_ppm": {
+      "path": "target/arrow-browser-parity-20261213-timeline-advance/trace-windows-release.ppm",
+      "sha256": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+      "bytes": 2764816
+    },
+    "linux_ppm": {
+      "path": "target/arrow-browser-parity-20261213-timeline-advance/reference-linux-release-10.ppm",
+      "sha256": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+      "bytes": 2764816
+    },
+    "byte_identical": true,
+    "pre_encode_rgb_sha1_windows": "33bf78bf5100eed0e32cd501ea0dad77495d7589",
+    "pre_encode_rgb_sha1_linux": "33bf78bf5100eed0e32cd501ea0dad77495d7589",
+    "browser_default_10_pixel_exact": true,
+    "browser_arrow_10_pixel_exact": true,
+    "same_toolchain_windows_ppm": {
+      "path": "target/arrow-browser-parity-20261213-timeline-advance/trace-windows-rustc-1.99.ppm",
+      "sha256": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+      "byte_identical_to_linux": true
+    }
+  },
+  "direct_sine_probe": {
+    "source": "sin-probe.rs",
+    "windows_rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "linux_rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "windows_lines": [
+      "random=0.48023132506253075 angle=4008239962ff6179 sin=3fbfb753d1aebc9e cos=bfefc0e329d1be07",
+      "random=0.39287726589552363 angle=4003bf87c31fa52a sin=3fe3f2d190f89f30 cos=bfe90568c44c5833"
+    ],
+    "linux_lines": [
+      "random=0.48023132506253075 angle=4008239962ff6179 sin=3fbfb753d1aebc9e cos=bfefc0e329d1be07",
+      "random=0.39287726589552363 angle=4003bf87c31fa52a sin=3fe3f2d190f89f2f cos=bfe90568c44c5833"
+    ],
+    "finding": "For identical random inputs and identical angle bits, the 0.39287726589552363 sine result differs by one f64 ULP between these toolchains/targets. Compiler versions differ, so OS-only versus compiler-version contribution is not isolated.",
+    "status": "Historical standard-library math diagnostic; superseded in renderer particle paths by pinned libm 0.2.16."
+  },
+  "same_toolchain_sine_control": {
+    "source": "sin-probe.rs",
+    "windows_rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "linux_rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "optimization": "-C opt-level=3",
+    "windows_lines": [
+      "random=0.48023132506253075 angle=4008239962ff6179 sin=3fbfb753d1aebc9e cos=bfefc0e329d1be07",
+      "random=0.39287726589552363 angle=4003bf87c31fa52a sin=3fe3f2d190f89f30 cos=bfe90568c44c5833"
+    ],
+    "linux_lines": [
+      "random=0.48023132506253075 angle=4008239962ff6179 sin=3fbfb753d1aebc9e cos=bfefc0e329d1be07",
+      "random=0.39287726589552363 angle=4003bf87c31fa52a sin=3fe3f2d190f89f2f cos=bfe90568c44c5833"
+    ],
+    "finding": "With rustc 1.99.0 and optimization settings matched, the same angle bits still produce a one-f64-ULP sine difference for the second input. This isolates the probe discrepancy to target-specific math behavior rather than the compiler version. It does not yet prove that every traced production coordinate difference has the same cause, because the retained full native traces were built with different compiler versions.",
+    "production_trace_conclusion": "The same-rustc 1.99.0 full package traces retain the four one-ULP-scale X differences and final-corner differences, so compiler-version mismatch does not explain these fixture deltas.",
+    "status": "Historical standard-library math diagnostic; superseded in renderer particle paths by pinned libm 0.2.16."
+  },
+  "interpretation": {
+    "finding": "The prior f64 discrepancies came from target-specific standard-library trigonometry. Native and browser particle code now use pinned libm 0.2.16. Windows/Linux Rust 1.99.0 traces match exactly for all 76 particle events, timing, properties, effect/local/final corners and traced pixels. Current production WASM fingerprints match native at six default/Arrow samples and all six rendered frames are pixel-exact.",
+    "unresolved": "Official pages do not specify PRNG, numeric precision, or historical engine boundaries. No official-client oracle is available; browser reports expose component fingerprints rather than raw coordinate arrays. Broader semantic edge coverage remains outstanding.",
+    "acceptance_status": "PARTIAL"
+  },
+  "reproduction": {
+    "windows": "cargo build --locked --release --bin renderer; target/release/renderer.exe run-watch \"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip\" \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz\" --watch-trace-config target/arrow-browser-parity-20261213-timeline-advance/particle-trace-config.json --watch-trace-output target/arrow-browser-parity-20261213-timeline-advance/trace-windows-release.jsonl --resources target/arrow-investigation/next-sekai-arrow-resources.scp --time 10 --advance-from-zero-fps 60 --single-threaded --no-ui --width 1280 --height 720 --output target/arrow-browser-parity-20261213-timeline-advance/trace-windows-release.ppm",
+    "linux_build": "wsl.exe --distribution Ubuntu-24.04 --cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer --exec bash -lc \"bash scripts/build-linux.sh target/linux-particle-components-20261213\"",
+    "linux_trace": "Run target/x86_64-unknown-linux-gnu/release/renderer with the same run-watch flags and particle-trace-config.json under Ubuntu 24.04.5 WSL2.",
+    "production_browser": "From web/, build current production assets with npm run build:full; set SONO_BROWSER_PACKAGE_PROBE=arrow-next-sekai and SONO_BROWSER_TEST_OUTPUT_DIR to the component-fingerprints report directory; run npm run renderer:browser-test.",
+    "standalone_web": "From web/, npm.cmd run test:standalone-build passed on these precompiled artifacts with no parent checkout or Rust toolchain.",
+    "windows_same_toolchain": "cargo +stable build --locked --release --bin renderer --target-dir target/renderer-win-rustc-1.99; run the existing run-watch command with trace-windows-rustc-1.99.jsonl and trace-windows-rustc-1.99.ppm outputs.",
+    "same_toolchain_comparison": "node artifacts/conformance/renderer-particle-platform-parity-20261213/compare-particle-timing.mjs artifacts/conformance/renderer-particle-platform-parity-20261213/trace-windows-rustc-1.99.jsonl artifacts/conformance/renderer-particle-platform-parity-20261213/trace-linux-release.jsonl",
+    "portable_math_windows_build": "cargo +stable build --locked --release --bin renderer --target-dir target/renderer-win-rustc-1.99",
+    "portable_math_linux_build": "wsl.exe --distribution Ubuntu-24.04 --cd /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer --exec bash -lc \"bash scripts/build-linux.sh target/linux-particle-portable-math-20261213\"",
+    "portable_math_comparison": "node artifacts/conformance/renderer-particle-platform-parity-20261213/compare-particle-timing.mjs artifacts/conformance/renderer-particle-platform-parity-20261213/trace-windows-portable-math-rustc-1.99.jsonl artifacts/conformance/renderer-particle-platform-parity-20261213/trace-linux-portable-math-rustc-1.99.jsonl"
+  },
+  "pre_portable_math_component_fingerprints": {
+    "windows": {
+      "particle_instances": {
+        "count": 168,
+        "sha1": "f5d112b07b3225389e73a3e9fc1feeca56762281"
+      },
+      "particle_draws": {
+        "count": 76,
+        "sha1": "bb67925ce2c7965907c6002f9d8f81d59494e779"
+      },
+      "components_sha1": {
+        "corners": "9b77ced3742c9f04f272ac13d9475dd971b31247",
+        "alpha": "cbdebc9e14e64081f20aa94de42d78f7b9a1e03a",
+        "spriteColor": "100a1b0c175fa33cfe1d7d950cbb335df57f473b",
+        "order": "86c6d4b036d403bddaa5224f53f9e55ada9c2968"
+      },
+      "pre_encode_rgb_sha1": "33bf78bf5100eed0e32cd501ea0dad77495d7589"
+    },
+    "linux": {
+      "particle_instances": {
+        "count": 168,
+        "sha1": "f5d112b07b3225389e73a3e9fc1feeca56762281"
+      },
+      "particle_draws": {
+        "count": 76,
+        "sha1": "f1db2d0fea1fa6401bdb39e459d27d721d7313aa"
+      },
+      "components_sha1": {
+        "corners": "e81d1904c9f6f5d46a8d50630f99ff424b6f0b5e",
+        "alpha": "cbdebc9e14e64081f20aa94de42d78f7b9a1e03a",
+        "spriteColor": "100a1b0c175fa33cfe1d7d950cbb335df57f473b",
+        "order": "86c6d4b036d403bddaa5224f53f9e55ada9c2968"
+      },
+      "pre_encode_rgb_sha1": "33bf78bf5100eed0e32cd501ea0dad77495d7589"
+    },
+    "wasm": {
+      "particle_instances": 168,
+      "particle_instance_sha1": "f5d112b07b3225389e73a3e9fc1feeca56762281",
+      "particle_draws": 76,
+      "particle_draw_sha1": "20654aa180acb9a6171ac677b06b44272e337b45",
+      "components_sha1": {
+        "corners": "421e57cf6c1617a880ea71305f2d27396903afde",
+        "alpha": "cbdebc9e14e64081f20aa94de42d78f7b9a1e03a",
+        "sprite_color": "100a1b0c175fa33cfe1d7d950cbb335df57f473b",
+        "order": "86c6d4b036d403bddaa5224f53f9e55ada9c2968"
+      }
+    }
+  },
+  "pre_portable_math_native_trace_comparison": {
+    "config": "particle-trace-config.json",
+    "config_sha256": "4cfdf5f1b50a77e7840bdaabd1f4e8032d71ba39781cfe9db149f6a7fd8882b4",
+    "matched_particle_events": "76/76 Windows events",
+    "linux_events": 76,
+    "effect_evaluation_events_matched": 6,
+    "effect_random_mismatches": 0,
+    "resource_corner_mismatches": 0,
+    "randoms_equal": "76/76",
+    "timing_fields": {
+      "spawn_time": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "lifetime": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "age": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "progress": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      }
+    },
+    "property_fields": {
+      "x": {
+        "equal": 72,
+        "different": 4,
+        "maxAbsoluteDelta": 1.1102230246251565e-16
+      },
+      "y": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "width": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "height": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "rotation": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      },
+      "alpha": {
+        "equal": 76,
+        "different": 0,
+        "maxAbsoluteDelta": 0
+      }
+    },
+    "property_x_mismatches_with_nonzero_sinr_terms": 4,
+    "traced_particle_geometry_components": {
+      "effect_corners": {
+        "differentComponents": 10,
+        "maxAbsoluteDelta": 3.3306690738754696e-16
+      },
+      "local_corners": {
+        "differentComponents": 11,
+        "maxAbsoluteDelta": 3.3306690738754696e-16
+      },
+      "final_corners": {
+        "differentComponents": 10,
+        "maxAbsoluteDelta": 3.3306690738754696e-16
+      },
+      "pixels": {
+        "differentComponents": 6,
+        "maxAbsoluteDelta": 1.1368683772161603e-13
+      }
+    },
+    "final_corner_max_f64_delta": 3.3306690738754696e-16,
+    "final_corner_f32_different_components": 0,
+    "first_x_mismatch": {
+      "key": "168:1:1:0",
+      "windowsX": 0.2636166864691704,
+      "linuxX": 0.2636166864691703,
+      "randoms": [
+        0.6175989921396461,
+        0.48023132506253075,
+        0.39287726589552363,
+        0.38783606873582877,
+        0.8989942018461672,
+        0.7069960867676142,
+        0.84142614215598,
+        0.9313519925448013
+      ],
+      "progress": 0.2962962845225387,
+      "expression": {
+        "ease": "outCubic",
+        "from": {
+          "c": 0,
+          "cosr1": 0,
+          "cosr2": 0,
+          "cosr3": 0,
+          "cosr4": 0,
+          "cosr5": 0,
+          "cosr6": 0,
+          "cosr7": 0,
+          "cosr8": 0,
+          "r1": 0,
+          "r2": 0,
+          "r3": 0,
+          "r4": 0,
+          "r5": 0,
+          "r6": 0,
+          "r7": 0,
+          "r8": 0,
+          "sinr1": 0,
+          "sinr2": 0,
+          "sinr3": 0,
+          "sinr4": 0,
+          "sinr5": 0,
+          "sinr6": 0,
+          "sinr7": 0,
+          "sinr8": 0
+        },
+        "to": {
+          "c": 0,
+          "cosr1": 0,
+          "cosr2": 0,
+          "cosr3": 0,
+          "cosr4": 0,
+          "cosr5": 0,
+          "cosr6": 0,
+          "cosr7": 0,
+          "cosr8": 0,
+          "r1": 0,
+          "r2": 0,
+          "r3": 0,
+          "r4": 0,
+          "r5": 0,
+          "r6": 0,
+          "r7": 0,
+          "r8": 0,
+          "sinr1": 0,
+          "sinr2": 0.75,
+          "sinr3": 0.5,
+          "sinr4": 0,
+          "sinr5": 0,
+          "sinr6": 0,
+          "sinr7": 0,
+          "sinr8": 0
+        }
+      },
+      "nonzeroTrigonometricTerms": [
+        {
+          "side": "to",
+          "variable": "sinr2",
+          "coefficient": 0.75
+        },
+        {
+          "side": "to",
+          "variable": "sinr3",
+          "coefficient": 0.5
+        }
+      ]
+    },
+    "artifacts": {
+      "windows": "trace-windows-release.jsonl",
+      "linux": "trace-linux-release.jsonl",
+      "analysis_script": "compare-particle-timing.mjs"
+    },
+    "same_toolchain_rustc_1_99": {
+      "windows_rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "linux_rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "windows_binary_sha256": "f21547914d6729a15b92d9aea333a137d2081cfe01b716c6fcac6c4855d6b473",
+      "linux_binary_sha256": "f31b5b07dbf2ba0610219bf5eb0f2ed02f7dede680be6fc2a198cdf7f1594729",
+      "windows_trace": "trace-windows-rustc-1.99.jsonl",
+      "windows_trace_sha256": "f8bcb3d52b9097046cf0f5ce5d241c2967a5c79bd8a04fa5b6cebb2f9618756f",
+      "linux_trace": "trace-linux-release.jsonl",
+      "linux_trace_sha256": "b00b42f6b59de72fe8e8f31a0f2853695d93ca426d2fcc51dd6d2000f5a00361",
+      "analysis": "same-toolchain-particle-trace-comparison.json",
+      "analysis_sha256": "8c9bb2b7ff6f6cc5d2abe6813fd4fec1170742bd5abe9cffd5964c9376df0997",
+      "matched_particle_events": "76/76",
+      "random_streams_equal": "76/76",
+      "timing_fields_equal": "76/76 for spawn_time, lifetime, age, progress",
+      "x_property_mismatches": 4,
+      "max_x_delta": 1.1102230246251565e-16,
+      "final_corner_mismatches": 10,
+      "max_final_corner_delta": 3.3306690738754696e-16,
+      "final_corner_f32_different_components": 0,
+      "rendered_ppm_sha256_windows": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+      "rendered_ppm_sha256_linux": "db348b0a8084d500c1be21209bbdf88d1a97be86887710ae5ab3729fef58e805",
+      "pixel_output_byte_identical": true,
+      "conclusion": "Historical baseline confirmed target-specific standard-library trigonometry. The current pinned portable implementation removes the measured fixture differences.",
+      "status": "SUPERSEDED BY PORTABLE MATH REPAIR",
+      "superseded_by": "native_trace_comparison using libm 0.2.16"
+    }
+  },
+  "pre_portable_math_native_release_builds": {
+    "windows_std_math": {
+      "rustc": "1.98.1 (48a229cea 2026-09-01)",
+      "binary_sha256": "b5e4d7ece11cfb1fa8c280a55691ff0e0f0e9b9ec543a5cb79e0241e28fd0402",
+      "note": "Original Windows binary metadata retained as historical baseline; its trace is in pre_portable_math_native_trace_comparison."
+    },
+    "linux_std_math": {
+      "rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "binary_sha256": "f31b5b07dbf2ba0610219bf5eb0f2ed02f7dede680be6fc2a198cdf7f1594729",
+      "package_sha256": "424bf52a39a6a224d42c59969107e2be8ce59d78658bc7518ca5f513f81f5250"
+    },
+    "windows_same_toolchain_std_math": {
+      "rustc": "1.99.0 (b940084d7 2026-09-28)",
+      "binary_sha256": "f21547914d6729a15b92d9aea333a137d2081cfe01b716c6fcac6c4855d6b473",
+      "trace_sha256": "f8bcb3d52b9097046cf0f5ce5d241c2967a5c79bd8a04fa5b6cebb2f9618756f"
+    }
+  },
+  "portable_math_dependency": {
+    "crate": "libm",
+    "version": "0.2.16",
+    "exact_pins": true,
+    "native_manifest": "Cargo.toml",
+    "native_lock": "Cargo.lock",
+    "browser_manifest": "web/crates/renderer-core/Cargo.toml",
+    "browser_workspace_lock": "web/Cargo.lock"
+  },
+  "pre_portable_math_production_wasm": {
+    "build_source_digest": "821c4d131bce91cebaf4a462cf15f1bb16e1c8c69a6258150f906fa9602c5157",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "manifest_sha256": "2320f815aeb80de43e28e418a5cd4548b7e156ccd7a699781379800fe94afd06",
+    "wasm_sha256": "eb926b3bce113f5535b63d8a413cd6fb731215609aada674c7ee5afc3667e59e",
+    "browser_report": "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-component-fingerprints/browser-verification.json",
+    "browser_report_sha256": "33675f8cba055f632ccd6aa6e20d9548d8bfdadaf0d27bc9078a994f92b86c0a",
+    "note": "Superseded by current portable-math production artifacts and six-frame browser probe; historical report retained unchanged."
+  }
+}

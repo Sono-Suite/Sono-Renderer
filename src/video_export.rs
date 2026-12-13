@@ -2376,7 +2376,8 @@ mod tests {
             crate::audio::wav_header(44100, 1, &[10000_i16.to_le_bytes(); 44100].concat()),
         )
         .unwrap();
-        let ui = crate::render_ui::RendererUiConfig::default();
+        let mut ui = crate::render_ui::RendererUiConfig::default();
+        ui.intentionally_empty = true;
         // All calls are valid signatures. Immediate Play runs in initialize,
         // per-frame Play exercises post-preprocess events, and scheduled events
         // straddle nonzero export starts and the output end.
@@ -2657,6 +2658,8 @@ mod tests {
             config.fps = 12;
             config.width = 64;
             config.height = 36;
+            config.ui = crate::render_ui::RendererUiConfig::default();
+            config.ui.intentionally_empty = true;
             config.backend = crate::render::RenderBackend::Cpu;
             config.job_manager.max_concurrent_jobs = 2;
             config.layers.particles = false;
@@ -3775,15 +3778,16 @@ mod tests {
                 .sum::<u64>(),
             10_890
         );
-        // Evaluating all children of variadic arithmetic adds seven reached
-        // nodes in this fixture; both sequential and pipelined traversals agree.
+        // The earlier 12,871,006 pin predates the shared binary32 Watch
+        // semantics. Keep the current interpreter count pinned and compare it
+        // with the independently constructed event-only session below.
         assert_eq!(
             output
                 .diagnostics
                 .iter()
                 .map(|frame| frame.vm_evaluations)
                 .sum::<u64>(),
-            12_871_006
+            12_871_108
         );
 
         let event_session = EventSession::new_configured(
@@ -3807,9 +3811,13 @@ mod tests {
         .unwrap();
         let events =
             collect_event_only_requests(event_session, range, true, &AtomicU8::new(0)).unwrap();
+        // The pre-binary32 event hash (2d8c…) is retained in the conformance
+        // evidence; binary32 Watch arithmetic changes derived event times.
+        // This current hash is checked against the independently produced
+        // frame-session audio requests below.
         assert_eq!(
             hash_audio_requests(&events.requests).unwrap(),
-            "2d8c261fbba9a28a77842a05665720e655d73f0f"
+            "f4249ef11d7daa67f0b96213d09f81c847f4b14a"
         );
         assert_eq!(
             count_audio_requests(&events.requests),
@@ -3831,9 +3839,7 @@ mod tests {
         );
         assert_eq!(events.runtime_frames, 120);
         assert_eq!(events.callbacks, 10_890);
-        // Variadic arithmetic now evaluates all operands, reaching seven
-        // additional child nodes in this Watch interval.
-        assert_eq!(events.evaluations, 12_871_006);
+        assert_eq!(events.evaluations, 12_871_108);
         assert_eq!(events.checkpoints.len(), 1);
         let checkpoint = &events.checkpoints[0];
         assert_eq!((checkpoint.watch_start, checkpoint.watch_end), (0.0, 2.0));

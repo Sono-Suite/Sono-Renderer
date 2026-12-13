@@ -96,7 +96,21 @@ pub struct FrameSummary {
     pub entities: usize,
     pub active_entities: usize,
     pub skin_draws: usize,
+    pub draw_sha1: String,
+    pub skin_rgba_sha1: String,
+    pub background_rgba_sha1: Option<String>,
+    pub runtime_skin_transform: [f64; 16],
+    pub runtime_background_quad: [f64; 8],
+    pub particle_instances: usize,
+    pub particle_instance_sha1: String,
     pub particle_draws: usize,
+    pub particle_draw_sha1: String,
+    pub particle_draw_corners_sha1: String,
+    pub particle_draw_alpha_sha1: String,
+    pub particle_draw_sprite_color_sha1: String,
+    pub particle_draw_order_sha1: String,
+    pub particle_rgba_sha1: Option<String>,
+    pub runtime_particle_transform: [f64; 16],
     pub audio_effect_events: usize,
     pub vm_evaluations: u64,
     pub unsupported: Vec<UnsupportedFeature>,
@@ -566,13 +580,35 @@ impl BrowserRenderer {
                     || self.presentation.is_none()
             })
             .collect::<Vec<_>>();
+        let particle_draw_components =
+            crate::particles::hash_particle_draw_components(&packet.particle_draws);
         self.last_summary = Some(FrameSummary {
             frame_index,
             time_seconds: packet.time_seconds,
             entities: packet.report.runtime_entity_count,
             active_entities: packet.report.active_entity_count,
             skin_draws: packet.display_list.sprites.len(),
+            draw_sha1: packet.display_list.draw_sha1(),
+            skin_rgba_sha1: sha1_hex(&assets.skin.rgba),
+            background_rgba_sha1: assets
+                .background
+                .as_ref()
+                .map(|background| sha1_hex(&background.rgba)),
+            runtime_skin_transform: packet.runtime_skin_transform,
+            runtime_background_quad: packet.runtime_background_quad,
+            particle_instances: particle_instances.len(),
+            particle_instance_sha1: crate::runtime::hash_particle_instances(&particle_instances),
             particle_draws: packet.particle_draws.len(),
+            particle_draw_sha1: crate::particles::hash_particle_draws(&packet.particle_draws),
+            particle_draw_corners_sha1: particle_draw_components.corners_sha1,
+            particle_draw_alpha_sha1: particle_draw_components.alpha_sha1,
+            particle_draw_sprite_color_sha1: particle_draw_components.sprite_color_sha1,
+            particle_draw_order_sha1: particle_draw_components.order_sha1,
+            particle_rgba_sha1: assets
+                .particles
+                .as_ref()
+                .map(|particles| sha1_hex(&particles.rgba)),
+            runtime_particle_transform: packet.runtime_particle_transform,
             audio_effect_events: packet.report.audio_events.len()
                 + packet.report.scheduled_effects.len()
                 + packet.report.scheduled_looped_effects.len()
@@ -773,6 +809,11 @@ impl BrowserRenderer {
                 .map(|bg| (bg, quad_from_flat(packet.runtime_background_quad))))
         }
     }
+}
+
+fn sha1_hex(bytes: &[u8]) -> String {
+    use sha1::Digest;
+    hex::encode(sha1::Sha1::digest(bytes))
 }
 
 fn create_runtime(

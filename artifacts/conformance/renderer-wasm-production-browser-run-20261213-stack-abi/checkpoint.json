@@ -1,0 +1,503 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PASS",
+    "scope":  "Post-Watch-stack-ABI source refresh: current WASM generation, production Node build, isolated web-only Node build, production browser regression, and native Windows/Linux release execution.",
+    "source":  {
+                   "build_source_digest":  "7db577e580f323ade588fce75fc83fba3dcb9e94581c91ece8aee5b50edfea76",
+                   "runtime_sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75",
+                   "wasm_bindgen_version":  "0.2.129",
+                   "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                   "manifest_sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e",
+                   "wasm_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+               },
+    "wasm_artifacts":  [
+                           {
+                               "name":  "sono_renderer_renderer.js",
+                               "manifest_sha256":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                               "static_sha256":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                               "production_sha256":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4"
+                           },
+                           {
+                               "name":  "sono_renderer_renderer.d.ts",
+                               "manifest_sha256":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                               "static_sha256":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                               "production_sha256":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a"
+                           },
+                           {
+                               "name":  "sono_renderer_renderer_bg.wasm",
+                               "manifest_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+                               "static_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+                               "production_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                           },
+                           {
+                               "name":  "sono_renderer_renderer_bg.wasm.d.ts",
+                               "manifest_sha256":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34",
+                               "static_sha256":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34",
+                               "production_sha256":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                           }
+                       ],
+    "production_build":  {
+                             "wasm_generation":  "PASS via npm.cmd run build:full; generated current artifacts and passed 27-method interface validation",
+                             "standard_build":  "PASS via npm.cmd run build after sandboxed Vite parent-directory probe was denied; rerun with required workspace access",
+                             "production_worker":  "renderer.worker-awBjr2DH.js"
+                         },
+    "standalone_node_build":  {
+                                  "command":  "npm.cmd run test:standalone-build",
+                                  "status":  "PASS",
+                                  "isolated_copy":  "%TEMP%/sono-renderer-web-VbFVzf/web",
+                                  "copy_scope":  "Only web/ plus matching precompiled static/renderer-wasm artifacts",
+                                  "node_version":  "v24.21.0",
+                                  "npm_ci":  "PASS",
+                                  "prepare":  "PASS",
+                                  "build":  "PASS",
+                                  "parent_repository_present":  false,
+                                  "cargo_available":  false,
+                                  "rustup_available":  false,
+                                  "wasm_bindgen_cli_available":  false,
+                                  "artifact_sha256_checks":  4,
+                                  "wasm_bindgen_version_check":  "0.2.129 PASS",
+                                  "renderer_session_methods_checked":  27,
+                                  "actual_wasm_exports_checked":  true,
+                                  "production_copy_revalidated_after_vite":  true,
+                                  "source_freshness_check_in_production":  false,
+                                  "npm_advisories":  "3 reported by npm ci: 1 low, 1 moderate, 1 high"
+                              },
+    "production_browser":  {
+                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.json",
+                               "browser":  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+                               "package":  "Horizon.zip + dreamer.json.gz + project(1).scp + local presentation ZIP",
+                               "default_skin_draws":  40,
+                               "custom_skin":  "coconut-horizon-1",
+                               "custom_skin_draws":  40,
+                               "cpu_reference_comparisons":  10,
+                               "cpu_total_pixel_mismatches":  0,
+                               "cpu_maximum_channel_error":  0,
+                               "webgpu_adapter":  "nvidia / ampere",
+                               "webgpu_comparisons":  5,
+                               "webgpu_maximum_channel_error":  1,
+                               "webgpu_pixels_over_error_two":  0,
+                               "video_export":  {
+                                                    "frames":  120,
+                                                    "duration_seconds":  2,
+                                                    "audio":  true,
+                                                    "codec":  "vp09.00.10.08",
+                                                    "trimmed_frames":  60,
+                                                    "synchronized_frames":  60
+                                                },
+                               "cancellation_recovery":  true,
+                               "long_seek_cancelled":  true,
+                               "custom_skin_preview_and_spa_unmount_export":  true
+                           },
+    "windows_release":  {
+                            "command":  "cargo build --locked --release --bin renderer",
+                            "status":  "PASS",
+                            "version":  "Sono-Renderer 0.1.0",
+                            "sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8",
+                            "note":  "rc.exe unavailable, so Windows executable version metadata was not embedded."
+                        },
+    "linux_release":  {
+                          "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-abi-20261213 CARGO_NET_OFFLINE=true scripts/build-linux.sh target/linux-stack-abi-20261213",
+                          "environment":  "Ubuntu 24.04.5 LTS under WSL2, x86_64",
+                          "status":  "PASS",
+                          "archive":  "target/linux-stack-abi-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                          "archive_sha256":  "c5b0488203d1cb3b676c8d5d41809107a00a54fed826759c31bf4b0e9db83248",
+                          "packaged_elf_sha256":  "1fef11add10c2d32bc2fdc827e235c92d1f9c22110f2384cb73dbb5e48d0d072",
+                          "checksum":  "PASS",
+                          "elf_architecture":  "ELF 64-bit LSB pie executable, x86-64",
+                          "version":  "Sono-Renderer 0.1.0",
+                          "help":  "PASS",
+                          "ldd":  "PASS; no missing shared libraries",
+                          "runtime_dependencies":  "libasound.so.2, libgcc_s.so.1, libm.so.6, libc.so.6"
+                      },
+    "verification_dependencies_sha256":  [
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.js",
+                                                 "sha256":  "9bc123dfbc3c26229f3e7e411ea00fdb94657b78302f0032aaf884152492cf6f"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.json",
+                                                 "sha256":  "8283998f0599c53255f46fbf3ecfc7a0da7250ce096aa7d9ccaa52940e6463a8"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/linux-render.log",
+                                                 "sha256":  "07d129913dd122a0c507cde3e54827e06afe1079aa4f2f46912b7e0cce55b53b"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/linux-render.sh",
+                                                 "sha256":  "9307427c377271b22e5e390ce2d94dc67f924227dc5618b2964418c29c1af21a"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-linux.mp4",
+                                                 "sha256":  "5f9d0b5c4485a99d0148e9af17047f296b0353edd5ec482cbf8136c94e6b1849"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-linux.pcm",
+                                                 "sha256":  "54f304bc00cb95742decf9201c56d7ecb435bf68158b5be580dd081c6f9c9153"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-linux.rgb",
+                                                 "sha256":  "9a280cfb84f9bd00756a9245c741cd3b844a6b8d298dd8db07e89607220f6f26"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-windows.mp4",
+                                                 "sha256":  "5b365cf7a35862a0b76bfe12877c4b9ec228ad082033cb73bde4425894e4d75d"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-windows.pcm",
+                                                 "sha256":  "54f304bc00cb95742decf9201c56d7ecb435bf68158b5be580dd081c6f9c9153"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/next-sekai-arrow-40-windows.rgb",
+                                                 "sha256":  "9a280cfb84f9bd00756a9245c741cd3b844a6b8d298dd8db07e89607220f6f26"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/package-parity.json",
+                                                 "sha256":  "fb0ca915dbe730304bfd1a55293498dd3209c705f7d6fb1324d47ce2a63d3f02"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/16ee84ee-4e21-4d3b-b5ea-faa58498574b",
+                                                 "sha256":  "f53ee7f0ae753a048f846ab7f2bcb2f6f49365a241f7de6757d33162184dab22"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-hud.png",
+                                                 "sha256":  "6f029c68d926c9b48b8786837fe2c8ecb688832ae9f0c2d7331d4b984d430e92"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.js",
+                                                 "sha256":  "9bc123dfbc3c26229f3e7e411ea00fdb94657b78302f0032aaf884152492cf6f"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.json",
+                                                 "sha256":  "8283998f0599c53255f46fbf3ecfc7a0da7250ce096aa7d9ccaa52940e6463a8"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/horizon-offline.webm",
+                                                 "sha256":  "9ebf81541a48b73da67a534aa335a24021c80b344f93bfb79fd9941530769d84"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/horizon-sync.webm",
+                                                 "sha256":  "0a54a567182f6cc1644908333a9629714283bf8cfa93187c7eed8b921bbf9655"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/horizon-trimmed.webm",
+                                                 "sha256":  "442370658532159acbcb9ac5f44292d4934bddb9914ce8750415a3bcc6493594"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/horizon-webgpu.webm",
+                                                 "sha256":  "8903df84f8894b165cd44c2c1704079c0f21c7e1b4e7b58e1b097d7c61053ee9"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/renderer-mobile-ui.png",
+                                                 "sha256":  "910a10cac416784a6d8cebc2b1652a08db861535b7df5b538c9690a255f456f0"
+                                             },
+                                             {
+                                                 "path":  "C:/Users/Admin/Documents/GitHub/Sono-Renderer/artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/ui-offline-0f848f4e-2049-4c5e-aff6-11f23ae1484b.webm",
+                                                 "sha256":  "012c4175288f26df0a48f23754a243d3451545f63a542df4dc66b2c3790f7806"
+                                             },
+                                             {
+                                                 "path":  "Cargo.lock",
+                                                 "sha256":  "ade0336cf5f884c0946b9ce9f3857fc8ac99951e7afda39a06207994a1b96656"
+                                             },
+                                             {
+                                                 "path":  "Cargo.toml",
+                                                 "sha256":  "b919539cfab72d8401015dff1d401a985d6368228ad0e74b3ae9dffea005187b"
+                                             },
+                                             {
+                                                 "path":  "dependencies/ffmpeg/8.1/ffmpeg.exe",
+                                                 "sha256":  "d1e2a156261ecc675081943197a85f08f2868784a0af499171ede89353edad31"
+                                             },
+                                             {
+                                                 "path":  "dependencies/ffmpeg/8.1/ffprobe.exe",
+                                                 "sha256":  "70872c3ffbc43d0b2c570f9837f54d6e9a832f4ca25463e9735b6a3ec0621478"
+                                             },
+                                             {
+                                                 "path":  "scripts/build-linux.sh",
+                                                 "sha256":  "403951948b21a4553d594847308c93a136053f53cc4a15754d533beff54bc829"
+                                             },
+                                             {
+                                                 "path":  "src/formats.rs",
+                                                 "sha256":  "589500506734d73053ccfdf3e7ab69a6dd9b1ecfcb45257ecfe628a7750791d1"
+                                             },
+                                             {
+                                                 "path":  "src/media_acquisition.rs",
+                                                 "sha256":  "55f6e05aa3ac029116a0db5fb9e3e2f9d7a4caf181b796d3f59a3ad4c34089ce"
+                                             },
+                                             {
+                                                 "path":  "src/offline.rs",
+                                                 "sha256":  "7fb9650f06d47f67f39cb3b423dbccbe394bd580745b17c1a7157784cd38ff8c"
+                                             },
+                                             {
+                                                 "path":  "src/render.rs",
+                                                 "sha256":  "f3e8ab72633036243a5f756eec630a33b9cd2e6c91d313ba378d5ab8bac998bf"
+                                             },
+                                             {
+                                                 "path":  "src/runtime.rs",
+                                                 "sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75"
+                                             },
+                                             {
+                                                 "path":  "src/video_export.rs",
+                                                 "sha256":  "8ee9dd717c4cc8f80f058df471557abe74e2863f5ee59b6c580e94162ef0b790"
+                                             },
+                                             {
+                                                 "path":  "src/zip_member.rs",
+                                                 "sha256":  "020c5eb401234b9d4cb7063443f8d20d2809a1afcaa86b508f5db4db93075a19"
+                                             },
+                                             {
+                                                 "path":  "target/arrow-investigation/next-sekai-arrow-resources.scp",
+                                                 "sha256":  "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8"
+                                             },
+                                             {
+                                                 "path":  "target/linux-stack-abi-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+                                                 "sha256":  "c5b0488203d1cb3b676c8d5d41809107a00a54fed826759c31bf4b0e9db83248"
+                                             },
+                                             {
+                                                 "path":  "target/release/renderer.exe",
+                                                 "sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8"
+                                             },
+                                             {
+                                                 "path":  "target/stack-abi-platform-parity-20261213/linux-package/sono-renderer-0.1.0-linux-x86_64/renderer",
+                                                 "sha256":  "1fef11add10c2d32bc2fdc827e235c92d1f9c22110f2384cb73dbb5e48d0d072"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Horizon/dreamer.json.gz",
+                                                 "sha256":  "aa0d5f74210cf5935332bb593f32f529563a8fa4f9e71662db8c6ae5248da6c1"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Horizon/dreamer.mp3",
+                                                 "sha256":  "70ca67c9f69d4d5dcfddf9abf5e4bf0fadcd33f0c641e1442c4d35277e343237"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Horizon/Horizon.zip",
+                                                 "sha256":  "31eae1d54983fa3155a499b0f9b17a521d25406054ac003a727c71336d406eba"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Horizon/project(1).scp",
+                                                 "sha256":  "e2c974471ef954486ed7892e7dd17f911003662a0c033317314afaae3fd2d772"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip",
+                                                 "sha256":  "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
+                                                 "sha256":  "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3",
+                                                 "sha256":  "fe0dc62f92382347dd012bca6c2cc8f72f60cbba602d7470fe9e80d3ea5253c8"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4",
+                                                 "sha256":  "3cffadf47750f885aab8bc3b3e11a907ec778d36d98456dc679efe93f7b2169f"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/interpreter-320x180/checkpoint-00-frame-00000000.png",
+                                                 "sha256":  "ff11d66004b42fe3d4135b3340623dc901cfadfae66fd950cd7d7a5bb039c26e"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/interpreter-320x180/checkpoint-01-frame-00000001.png",
+                                                 "sha256":  "af2689dcc44bfd9a5056ee4c3384027e595fafbc4d515cfc9e7206cc663c6010"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/interpreter-320x180/checkpoint-02-frame-00000030.png",
+                                                 "sha256":  "597d1a4831301eb59d2d69150165fbe5474fc4140e785d1b352e830dab4e0a7b"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/interpreter-320x180/checkpoint-03-frame-00000060.png",
+                                                 "sha256":  "a258ab268df3cc2b2c193d8b0e6c6e905c546475054c4855ed284f6fd2dd999d"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/interpreter-320x180/checkpoint-04-frame-00000120.png",
+                                                 "sha256":  "0b354e82d69a063b2add723d4f295f49a48ad87263ca3493f39f66e259f5f92c"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon/reference.json",
+                                                 "sha256":  "67a71b54acb20ec730040520e79d8df12ceb04049da55c53f5ef804946748b0d"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-end/interpreter-320x180/checkpoint-00-frame-00007380.png",
+                                                 "sha256":  "db81b6d21dab123053f4a81324818776f94a33210a4ccb5275330af81975d85d"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-end/interpreter-320x180/checkpoint-01-frame-00007440.png",
+                                                 "sha256":  "bd932c2c8359f37a49633fb9564997fa5774617320fb3043234e39cf0a1b23e7"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-end/interpreter-320x180/checkpoint-02-frame-00007560.png",
+                                                 "sha256":  "bd932c2c8359f37a49633fb9564997fa5774617320fb3043234e39cf0a1b23e7"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-end/reference.json",
+                                                 "sha256":  "b572967b0bcd08c831fd290226b425371dd36ef7b57262575462183221605b7e"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-hud/interpreter-320x180/checkpoint-00-frame-00000000.png",
+                                                 "sha256":  "6246ed9caf46056dd62cfa1d6e5cb4d481403dbc9e26a8dc3aa897064314ff31"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-hud/interpreter-320x180/checkpoint-01-frame-00000030.png",
+                                                 "sha256":  "3e221fa5d493e5f8aeb295e241626dac20c088b6557085e76a8b7f7457f45c78"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-hud/interpreter-320x180/checkpoint-02-frame-00000120.png",
+                                                 "sha256":  "8aa44a6a0761f8533e03cd8ab9dbc109a043c294a87ef223d87cb925668d0491"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-hud/interpreter-320x180/checkpoint-03-frame-00000600.png",
+                                                 "sha256":  "8b53afe2a81c9c3637f8ba06b45ba0360597e02506364c97ff87394a907fe916"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/desktop-horizon-hud/reference.json",
+                                                 "sha256":  "2e42bc6dc09edacdd526c140a2c4b3996dabb98a80c918ed23b67b741bb87d27"
+                                             },
+                                             {
+                                                 "path":  "web/artifacts/horizon-presentation.zip",
+                                                 "sha256":  "c0fda4c8ce331f6be42b23c424bec6d2c080da5d1ba660e20058ac7b9ae09833"
+                                             },
+                                             {
+                                                 "path":  "web/build/_app/immutable/workers/renderer.worker-awBjr2DH.js",
+                                                 "sha256":  "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6"
+                                             },
+                                             {
+                                                 "path":  "web/build/index.html",
+                                                 "sha256":  "7cc2e9c6002da245a48334b686f690adcb7b348982e5c52b719ec359b34862e6"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer.d.ts",
+                                                 "sha256":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer.js",
+                                                 "sha256":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer.manifest.json",
+                                                 "sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer_bg.wasm",
+                                                 "sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer_bg.wasm.d.ts",
+                                                 "sha256":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                             },
+                                             {
+                                                 "path":  "web/Cargo.lock",
+                                                 "sha256":  "a1a68cb4d3c837d891b9c2c66dacc3f6342b04967cb0ceaf40d245f33f174883"
+                                             },
+                                             {
+                                                 "path":  "web/crates/renderer-wasm/src/lib.rs",
+                                                 "sha256":  "a0c30c86e982735820e63b9960700cbc94cef6074444db67ab72e65d828b995e"
+                                             },
+                                             {
+                                                 "path":  "web/package.json",
+                                                 "sha256":  "246effb5ba36b00606afcb17d5f3f943c3e2865c654aa8e3d24ce35858e204a3"
+                                             },
+                                             {
+                                                 "path":  "web/package-lock.json",
+                                                 "sha256":  "bf639126dabf6197f23e8b21016e97762c3d2f3f8bc1d1a66dc0c5b9d0b032b4"
+                                             },
+                                             {
+                                                 "path":  "web/scripts/browser-check.mjs",
+                                                 "sha256":  "ac54f6940385dcf8844cabe64571e540e5a93dab7c474d73cfbc5a4872634e01"
+                                             },
+                                             {
+                                                 "path":  "web/scripts/build-renderer-wasm.mjs",
+                                                 "sha256":  "30bb3fb433d3696d2ecf1d02b1982dcae0ffc994b18b3f28836f2959df73fd07"
+                                             },
+                                             {
+                                                 "path":  "web/scripts/renderer-artifact-integrity.mjs",
+                                                 "sha256":  "8b20fe9a63db28844232a5b86d8a78c955f99ac0ddbe52aebf9d952ec2aa8117"
+                                             },
+                                             {
+                                                 "path":  "web/scripts/renderer-source-fingerprint.mjs",
+                                                 "sha256":  "edf085291a254e46222716e72c8d557c101cad25c1ea0fc0e9ac9081e56bbfd3"
+                                             },
+                                             {
+                                                 "path":  "web/scripts/test-standalone-build.mjs",
+                                                 "sha256":  "1c45e28c3f12373b94010f653c4f417947d3b0a9bf98b2d1439bba2c347efe19"
+                                             },
+                                             {
+                                                 "path":  "web/src/lib/renderer/renderer.worker.ts",
+                                                 "sha256":  "7bd775b0ddbbdbe47d128382664965f9cddba2ba71f141325d5a0388ee58b24e"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer.d.ts",
+                                                 "sha256":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer.js",
+                                                 "sha256":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+                                                 "sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer_bg.wasm",
+                                                 "sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer_bg.wasm.d.ts",
+                                                 "sha256":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                             },
+                                             {
+                                                 "path":  "web/tests/browser-renderer.ts",
+                                                 "sha256":  "958043418bd57f5b68c5162e8ea04837e98153cdd970763e9d1618170b2b5687"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/native-vs-browser-current-source.json",
+                                                 "sha256":  "7e1ee5c7eb12c4deffccb50b2fc83a3779e6e80ca586184eef564ef999763973"
+                                             }
+                                         ],
+    "remaining_scope":  [
+                            "Live official-client stack differential and invalid-pointer/size semantics remain PARTIAL.",
+                            "Hosted Windows/Linux CI validation is still required.",
+                            "Broader Linux GUI/GPU/audio feature parity remains PARTIAL; this run verifies packaged Linux CLI startup only.",
+                            "Full Sonolus specification audit and package compatibility goal remain in progress."
+                        ],
+    "current_native_cross_platform_package_parity":  {
+                                                         "report":  "artifacts/conformance/watch-stack-package-parity-refresh-20261213/package-parity.json",
+                                                         "report_sha256":  "fb0ca915dbe730304bfd1a55293498dd3209c705f7d6fb1324d47ce2a63d3f02",
+                                                         "case":  "Arrow / Next Sekai, 5–6 seconds, 40% MV brightness, CPU, UI off, 320x180, 12 fps",
+                                                         "windows_linux_rendered_rgb_sequence_sha1_match":  true,
+                                                         "windows_linux_sfx_sequence_sha1_match":  true,
+                                                         "decoded_rgb24_sha256":  "9a280cfb84f9bd00756a9245c741cd3b844a6b8d298dd8db07e89607220f6f26",
+                                                         "decoded_pcm_s16le_sha256":  "54f304bc00cb95742decf9201c56d7ecb435bf68158b5be580dd081c6f9c9153",
+                                                         "rgb_exact_match":  true,
+                                                         "pcm_exact_match":  true,
+                                                         "video_metadata_match":  true,
+                                                         "limits":  "One bounded CPU/MV case; no physical Linux GPU/display/audio validation."
+                                                     },
+    "current_arrow_package_browser_probe":  {
+                                                "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/browser-verification.json",
+                                                "report_sha256":  "bf3b3035d81901a171c2778e642682a0631f2712560c7f8427df3828e5b4620c",
+                                                "status":  "PASS",
+                                                "engine":  "Next Sekai",
+                                                "level":  "Larp 64x",
+                                                "skins":  [
+                                                              "default",
+                                                              "coconut-next-sekai-1"
+                                                          ],
+                                                "samples":  6,
+                                                "pixel_exact_samples":  6,
+                                                "maximum_channel_error":  0,
+                                                "particle_component_fingerprints":  "PASS",
+                                                "worker":  "build/_app/immutable/workers/renderer.worker-awBjr2DH.js",
+                                                "worker_sha256":  "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6",
+                                                "manifest_sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e",
+                                                "wasm_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+                                                "output_dir":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow"
+                                            },
+    "current_arrow_windows_browser_parity":  {
+                                                 "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/native-vs-browser-current-source.json",
+                                                 "status":  "PASS",
+                                                 "samples":  6,
+                                                 "exact_current_windows_wasm_matches":  6,
+                                                 "default_and_custom_skin_samples":  6,
+                                                 "window_executable_sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8",
+                                                 "wasm_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                                             }
+}
