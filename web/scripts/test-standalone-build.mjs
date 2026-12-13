@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { delimiter, join, relative, resolve, sep } from 'node:path';
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
@@ -47,11 +47,13 @@ try {
 
   const env = { ...process.env };
   const originalNodeModules = `${resolve(webRoot, 'node_modules').toLowerCase()}${sep}`;
-  env.PATH = (env.PATH ?? '')
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+  const filteredPath = (env[pathKey] ?? '')
     .split(delimiter)
     .filter((entry) => !/(?:^|[\\/])\.cargo(?:[\\/]|$)/i.test(entry))
     .filter((entry) => !resolve(entry).toLowerCase().startsWith(originalNodeModules))
     .join(delimiter);
+  env[pathKey] = [dirname(process.execPath), filteredPath].filter(Boolean).join(delimiter);
 
   const runNpm = (args) => {
     const result = spawnSync(process.execPath, [npmCli, ...args], {

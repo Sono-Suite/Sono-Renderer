@@ -155,6 +155,8 @@ jobs:
           name: sono-renderer-pinned-resources
           path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Install Ubuntu 24.04 native build dependencies
         run: |
@@ -214,6 +216,8 @@ jobs:
           name: sono-renderer-pinned-resources
           path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
