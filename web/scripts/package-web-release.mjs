@@ -111,7 +111,7 @@ licenseLines.push(
   '## Bundled presentation assets',
   '',
   'The supplied presentation pack is pinned by `build/presentation/manifest.json` and included under user authorization.',
-  'Attribution: Sono-Overlay / Nexint. Retain attribution and follow the Nexint terms at https://nexint.ca/tos.',
+  'Attribution: Sono-Overlay / Nexint (https://github.com/Sono-Suite/Sono-Overlay). Retain attribution and follow the current Nexint terms at https://nexint.org/tos.',
   'The archive has no separate license file; its provenance and distribution note are included in the manifest.',
 );
 entries['THIRD_PARTY_NOTICES.md'] = new TextEncoder().encode(`${licenseLines.join('\n')}\n`);

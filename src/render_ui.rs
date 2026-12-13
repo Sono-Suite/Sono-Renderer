@@ -6697,13 +6697,11 @@ mod tests {
         let config = profile("default.json");
         assert_eq!(config.fonts["combo"].glyph_max_dimension, Some(256));
         assert_eq!(config.fonts["combo-burst"].glyph_max_dimension, Some(256));
-        // `sekai.obj2` resolves images relative to PED_DATA.path, which is
-        // populated by Sono-Overlay's generated package. The adjacent
-        // `build/assets` tree is that runnable package output. The raw
-        // `Sono-Overlay/assets` authoring PNGs are a different art revision
-        // for p0..p9 and are not the expected pixels in the reference video.
-        let reference_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("TestingSuite/Sono-Overlay/build/assets/combo");
+        // Use the unpacked, hash-pinned and redistribution-authorized
+        // presentation archive as the checked-in release resource source.
+        // This keeps the regression independent of the ignored TestingSuite
+        // corpus while checking that native loading preserves source pixels.
+        let reference_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/combo");
 
         for (font_name, asset_prefix, reference_prefix) in [
             ("combo", "combo-digit-", "p"),
@@ -6732,7 +6730,7 @@ mod tests {
                 assert_eq!(
                     actual.rgba.as_slice(),
                     expected.as_raw().as_slice(),
-                    "{font_name} digit {digit} differs from Sono-Overlay's source PNG"
+                    "{font_name} digit {digit} differs from the pinned presentation pack"
                 );
             }
         }
@@ -7007,28 +7005,17 @@ mod tests {
     #[test]
     fn sono_overlay_ap_combo_assets_follow_the_lua_ap_branch() {
         let config = profile("default.json");
-        let reference_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("TestingSuite/Sono-Overlay/pkg/sono-overlay/sekai.obj2");
-        match std::fs::read_to_string(&reference_path) {
-            Ok(source) => {
-                assert!(source.contains("--track@ap:APコンボ"));
-                assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/pe.png\")"));
-                assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/pt.png\")"));
-                assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/nt.png\")"));
-                assert!(source.contains("PED_DATA.path..\"/combo/p\"..digit..\".png\""));
-                assert!(source.contains("PED_DATA.path..\"/combo/n\"..digit..\".png\""));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!(
-                    "Sono-Overlay source reference is unavailable at {}; skipping only the source-text assertions",
-                    reference_path.display()
-                );
-            }
-            Err(error) => panic!(
-                "could not read Sono-Overlay source reference {}: {error}",
-                reference_path.display()
-            ),
-        }
+        let source = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("third_party/sono-overlay/sekai.obj2"),
+        )
+        .expect("tracked AGPL-licensed Sono-Overlay reference fixture");
+
+        assert!(source.contains("--track@ap:APコンボ"));
+        assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/pe.png\")"));
+        assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/pt.png\")"));
+        assert!(source.contains("obj.load(\"image\", PED_DATA.path..\"/combo/nt.png\")"));
+        assert!(source.contains("PED_DATA.path..\"/combo/p\"..digit..\".png\""));
+        assert!(source.contains("PED_DATA.path..\"/combo/n\"..digit..\".png\""));
 
         assert_eq!(
             config.assets["combo-glow"],

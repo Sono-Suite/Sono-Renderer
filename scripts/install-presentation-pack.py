@@ -49,6 +49,11 @@ def main() -> None:
             elif info.filename == "assets/default.json":
                 default_profile = json.loads(payload)
             relative = pathlib.Path(*name.parts[1:])
+            if info.filename == "assets/default.json":
+                # Preserve the renderer's existing default profile. The pack
+                # carries a sibling profile of the same name for import/use
+                # as a pack, so retain it under an unambiguous runtime name.
+                relative = pathlib.Path("presentation-default.json")
             target = (assets_root / relative).resolve()
             if target != assets_root and assets_root not in target.parents:
                 raise SystemExit(f"presentation path escaped the assets directory: {info.filename!r}")
