@@ -24,7 +24,9 @@ jobs:
         run: npm ci
         working-directory: web
       - name: Fetch and verify the explicitly pinned official NxSk item
-        run: npm run nse:skin:refresh
+        run: |
+          npm run test:reproducible-zip
+          npm run nse:skin:refresh
         working-directory: web
       - name: Bundle and verify pinned NSE and NxSk for browser and desktop
         run: |

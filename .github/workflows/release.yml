@@ -87,7 +87,9 @@ jobs:
         run: npm ci
         working-directory: web
       - name: Refresh the explicitly pinned official NxSk server item and verify its hashes
-        run: npm run nse:skin:refresh
+        run: |
+          npm run test:reproducible-zip
+          npm run nse:skin:refresh
         working-directory: web
       - name: Verify official pinned engine, skin, and presentation pack provenance
         run: |

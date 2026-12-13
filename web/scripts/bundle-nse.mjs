@@ -3,6 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
+import { REPRODUCIBLE_ZIP_MTIME } from './reproducible-zip.mjs';
 import { databaseEngineItem, version as packageVersion } from '@next-sekai/sonolus-next-sekai-engine';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
@@ -81,7 +82,7 @@ for (const [archiveName, packageEntry] of assetNames) {
 
 const archive = zipSync(entries, {
   level: 6,
-  mtime: new Date('2026-01-01T00:00:00.000Z'),
+  mtime: REPRODUCIBLE_ZIP_MTIME,
 });
 const archiveSha256 = createHash('sha256').update(archive).digest('hex');
 const manifest = {

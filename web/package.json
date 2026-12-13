@@ -21,6 +21,7 @@
     "nse:verify": "node ./scripts/bundle-nse.mjs --check",
     "nse:verify:desktop": "node ./scripts/bundle-nse.mjs --output ../assets/nse/next-sekai-engine.zip --check",
     "nse:skin:refresh": "node ./scripts/refresh-nse-skin.mjs",
+    "test:reproducible-zip": "node ./scripts/test-reproducible-zip.mjs",
     "presentation:verify": "node ./scripts/verify-presentation-pack.mjs",
     "renderer:validate-bindings": "node ./scripts/validate-renderer-bindings.mjs",
     "renderer:reference": "node ./scripts/desktop-reference.mjs",
