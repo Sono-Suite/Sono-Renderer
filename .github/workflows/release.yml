@@ -78,6 +78,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.release-metadata.outputs.tag }}
+      - name: Verify tracked Sono-Overlay source fixture and license hashes
+        run: python3 scripts/verify-sono-overlay-reference.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24

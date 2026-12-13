@@ -15,10 +15,17 @@
     "assets": 197,
     "kinds": { "image": 51, "sprite": 12, "glyph": 132, "video": 2 },
     "archive_entries": 252,
-    "default_profile": "assets/default.json"
+    "default_profile": "assets/default.json",
+    "desktop_installed_profile": "assets/presentation-default.json"
   },
   "provenance": {
-    "attribution": "Sono-Overlay / Nexint; see TestingSuite/Sono-Overlay/README.md and https://nexint.ca/tos",
-    "license_note": "The source archive has no standalone license file. Distribution is covered by the user's explicit authorization; retain attribution and comply with the referenced Nexint TOS."
+    "attribution": "Sono-Overlay / Nexint; see https://github.com/Sono-Suite/Sono-Overlay and the current Nexint terms at https://nexint.org/tos",
+    "terms_review": {
+      "version": "5.2.0",
+      "updated": "2026-12-08",
+      "reviewed": "2026-12-13"
+    },
+    "redistribution_authorization": "The project owner confirmed separate written permission from the rights holder for web and desktop redistribution of this archive only.",
+    "license_note": "The source archive has no standalone license file. The project owner confirmed separate written permission from the rights holder for web and desktop redistribution of this archive. This permission is limited to this archive; retain Nexint attribution and follow applicable terms for all other materials."
   }
 }
