@@ -1070,3 +1070,32 @@ Use the existing `dev` and `main` branches for Sono-Suite/Sono-Renderer.
 - Preserve known-good releases and document outstanding limitations.
 
 Continue the existing development, conformance, optimization, and release engineering goals under this branching model.
+
+## 16. Sono-Overlay integration and tracked reference fixtures
+
+Integrate the authorized Sono-Overlay resources into Sono-Renderer while preserving the renderer's generic Sonolus behavior and existing overlay presentation behavior.
+
+### License and redistribution review
+
+- Verify the official Sono-Overlay source repository, upstream version, code license, artwork/resource terms, and redistribution permissions before bundling each component.
+- Preserve upstream attribution, license notices, version or immutable commit identifiers, and SHA-256 hashes for every vendored component.
+- The project owner confirms separate written permission for redistribution of the supplied UI Presentation Pack in both web and desktop Sono-Renderer distributions. Record that permission scope in provenance metadata; it does not authorize unrelated upstream assets.
+- Keep source code licensed under AGPL-3.0 distinct from the artwork and other resources governed by Nexint's terms.
+- Do not bundle unrelated inspection files, private reference corpora, assets lacking redistribution permission, or other unrelated upstream materials.
+
+### Tracked resources and regression fixtures
+
+- Vendor only the required, licensed Sono-Overlay source resources and reference fixtures into clearly named, tracked directories.
+- Keep the Sono-Overlay reference regression assertions active in CI. They must use tracked fixtures and pass when the ignored local `TestingSuite/Sono-Overlay` corpus is absent.
+- Verify tracked reference bytes against a machine-readable manifest containing upstream repository, version, immutable commit, source path, license identifier, file sizes, upstream Git blob identifiers, and SHA-256 hashes.
+- Provide an explicit, reproducible update command that fetches only reviewed upstream files from a supplied immutable commit. CI and production builds must validate pinned local bytes and must not download an arbitrary latest release.
+- Exclude test-only source fixtures and inspection material from desktop and standalone web release packages.
+
+### Runtime integration and distribution
+
+- Use the authorized, hash-pinned UI Presentation Pack for native desktop and browser rendering where applicable, preserving its offline behavior, default presentation, custom overrides, and resource caching.
+- Keep native and browser resource resolution consistent and avoid duplicate copies of prepared assets.
+- Retain Node-only standalone web deployment: no Rust toolchain, Cargo, or parent-repository access may be required for the standard production web build or deployment.
+- Verify CI, release packaging, and resource installation preserve the renderer's existing default profile while making the authorized presentation pack available.
+
+Continue development and verification on `dev`; leave `main` unchanged until stable release readiness is established.

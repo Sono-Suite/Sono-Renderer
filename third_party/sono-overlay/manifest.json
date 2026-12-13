@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "https://github.com/Sono-Suite/Sono-Overlay",
+  "upstream_version": "1.2.4",
+  "version_source": "pkg/sono-overlay/version.go",
+  "version_status": "declared at the pinned upstream commit; a release tag is not implied",
+  "upstream_commit": "7b71f95d0786e6ad55be4aa1fb98e51a02614f99",
+  "license": "AGPL-3.0",
+  "contents": {
+    "LICENSE": {
+      "upstream_path": "LICENSE",
+      "git_blob_sha1": "2fdf26b5d7f6148117d568cf7ca28855d98dedf6",
+      "sha256": "9d53ce2f5cf574d48a862ba9d1ceefcdc252ba0d0d7a49ad5feb85fc4556fafc",
+      "bytes": 33034
+    },
+    "sekai.obj2": {
+      "upstream_path": "pkg/sono-overlay/sekai.obj2",
+      "git_blob_sha1": "d6f3b07e8e3fc95a6c701540edfb925ae95d58c6",
+      "sha256": "118cd7eed4cc6e7856150c6317f60d795a78ae4cb125c83d54efb5bed6c9fe27",
+      "bytes": 30516
+    }
+  },
+  "runtime_assets_included": false
+}
