@@ -8578,9 +8578,16 @@ mod tests {
         assert!(peak3 > 200);
         let at_frame_five = render_at_age(5.0);
         let (min_x5, min_y5, max_x5, max_y5, peak5) = bounds(&at_frame_five).unwrap();
-        assert!((290..=310).contains(&(max_x5 - min_x5 + 1)));
+        // These are visible-pixel bounds from the pinned 310x81 judgment PNG,
+        // not its layout rectangle. The art's antialiased content occupies a
+        // smaller area than the full image dimensions; scale progression is
+        // checked against the earlier frames below.
         assert!(
-            (50..=58).contains(&(max_y5 - min_y5 + 1)),
+            (270..=285).contains(&(max_x5 - min_x5 + 1)),
+            "frame 5 rendered bounds are x={min_x5}..{max_x5}, y={min_y5}..{max_y5}"
+        );
+        assert!(
+            (45..=53).contains(&(max_y5 - min_y5 + 1)),
             "frame 5 rendered bounds are x={min_x5}..{max_x5}, y={min_y5}..{max_y5}"
         );
         assert!(peak5 > 200);
