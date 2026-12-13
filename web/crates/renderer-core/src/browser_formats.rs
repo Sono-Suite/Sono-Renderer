@@ -10,6 +10,7 @@ use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::io::{Cursor, Read, Seek};
+use std::sync::Arc;
 use zip::ZipArchive;
 
 const MAX_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
@@ -18,7 +19,7 @@ const MAX_DECODED_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ARCHIVE_MEMBERS: usize = 100_000;
 
 pub(crate) struct BrowserAssets {
-    pub skin: SkinAssets,
+    pub skin: Arc<SkinAssets>,
     pub background: Option<BackgroundAssets>,
     pub effects: Option<formats::EffectAssets>,
     pub particles: Option<ParticleAssets>,
@@ -99,6 +100,15 @@ pub(crate) fn load_resources(
     bytes: &[u8],
     skin_name_override: Option<&str>,
 ) -> Result<BrowserAssets> {
+    load_resources_with_nse_skin(engine, bytes, skin_name_override, None)
+}
+
+pub(crate) fn load_resources_with_nse_skin(
+    engine: &EnginePackage,
+    bytes: &[u8],
+    skin_name_override: Option<&str>,
+    bundled_nse_skin: Option<&Arc<SkinAssets>>,
+) -> Result<BrowserAssets> {
     check_input_size(bytes, "resource archive")?;
     let defaults = engine.metadata.resource_defaults();
     let skin_name = selected_skin_name(engine, skin_name_override)?;
@@ -114,7 +124,16 @@ pub(crate) fn load_resources(
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .context("resource input is not a valid SCP ZIP archive")?;
     check_archive_count(&archive, "resource archive")?;
-    let skin = load_skin(&mut archive, &skin_name)?;
+    let use_bundled_nse_skin = engine.metadata.is_next_sekai()
+        && skin_name_override.is_none()
+        && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
+    let skin = if use_bundled_nse_skin {
+        Arc::clone(bundled_nse_skin.context(
+            "the pinned official Next SEKAI skin was not loaded or verified",
+        )?)
+    } else {
+        Arc::new(load_skin(&mut archive, &skin_name)?)
+    };
     let background = background_name
         .as_deref()
         .map(|name| load_background(&mut archive, name))
@@ -137,6 +156,13 @@ pub(crate) fn load_resources(
         effects,
         particles,
     })
+}
+
+pub(crate) fn load_skin_archive(bytes: &[u8], name: &str) -> Result<SkinAssets> {
+    check_input_size(bytes, "skin archive")?;
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).context("skin archive is not a ZIP")?;
+    check_archive_count(&archive, "skin archive")?;
+    load_skin(&mut archive, name)
 }
 
 fn selected_skin_name(engine: &EnginePackage, skin_name_override: Option<&str>) -> Result<String> {
@@ -688,5 +714,44 @@ mod package_compatibility_tests {
             selected_skin_name(&engine, Some("")).unwrap(),
             "engine-default"
         );
+    }
+
+    #[test]
+    fn pinned_nse_engine_and_skin_load_through_browser_core() {
+        use std::{fs, path::PathBuf, sync::Arc};
+
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let engine_bytes = fs::read(repository.join("assets/nse/next-sekai-engine.zip")).unwrap();
+        let official_engine = load_engine(&engine_bytes).unwrap();
+        assert_eq!(official_engine.metadata.version, Some(13));
+        assert!(official_engine.metadata.is_next_sekai());
+        assert_eq!(
+            selected_skin_name(&official_engine, None).unwrap(),
+            formats::NEXT_SEKAI_SKIN_NAME
+        );
+
+        let skin_bytes = fs::read(repository.join("web/static/nse/next-sekai-skin.scp")).unwrap();
+        let skin = Arc::new(load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap());
+        assert!(!skin.sprites.is_empty());
+
+        let mut nse_without_other_resource_defaults = engine();
+        nse_without_other_resource_defaults.metadata.version = Some(13);
+        nse_without_other_resource_defaults.metadata.title =
+            Some(serde_json::json!({"en":"Next SEKAI"}));
+        nse_without_other_resource_defaults.metadata.skin_name =
+            Some(formats::NEXT_SEKAI_SKIN_NAME.to_owned());
+        let empty_resources = ZipWriter::new(Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner();
+        let loaded = load_resources_with_nse_skin(
+            &nse_without_other_resource_defaults,
+            &empty_resources,
+            None,
+            Some(&skin),
+        )
+        .unwrap();
+        assert_eq!(loaded.skin.sprites.len(), skin.sprites.len());
+        assert_eq!(loaded.skin.rgba, skin.rgba);
     }
 }

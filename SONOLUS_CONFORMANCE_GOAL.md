@@ -1011,3 +1011,62 @@ Provide:
 - Remaining failures or limitations.
 
 **Completion means implemented, committed, pushed and tested through GitHub Actions—not merely a proposed patch or local code changes.**
+
+## 14. Automated release engineering and GitHub Releases
+
+Extend the existing Sono-Renderer development and conformance goal to include automated release engineering and GitHub Releases.
+
+### Release automation
+
+Implement GitHub Actions workflows that build, validate, package, and publish release artifacts for:
+
+- Windows x86-64 desktop renderer.
+- Linux x86-64 desktop renderer.
+- Standalone web renderer, including precompiled WASM artifacts and all required Node.js deployment files.
+- Additional supported platforms where actual build and verification coverage exists.
+
+### Packaging requirements
+
+- Include all required runtime assets, dependencies, and deployment instructions.
+- Bundle the pinned Next SEKAI engine and authorized resources where applicable.
+- Preserve generic Sonolus compatibility and MV support.
+- Generate SHA-256 checksums and machine-readable build manifests.
+- Include applicable licenses and third-party notices.
+- Exclude proprietary inspection corpora, official Sonolus APKs, recovered implementation material, secrets, test caches, and unnecessary development artifacts.
+
+### CI/CD requirements
+
+- Run appropriate regression tests before publishing.
+- Use dependency caching to avoid unnecessary recompilation.
+- Ensure the standalone web distribution requires only Node.js, without Rust tooling or access to the parent repository.
+- Verify packaged executables and deployment artifacts rather than only verifying compilation.
+- Use least-privilege GitHub Actions permissions.
+- Support manual release workflow dispatch and version-tag-triggered releases.
+
+### GitHub Releases
+
+- Publish actual downloadable release binaries to the Sono-Suite/Sono-Renderer GitHub Releases page.
+- Generate release notes describing changes, compatibility, known limitations, and verification status.
+- Use prereleases for development builds while the broader conformance goal remains incomplete.
+- Do not publish incomplete or insufficiently tested builds as stable releases.
+- Do not create a new release for every ordinary commit.
+- Never silently overwrite existing stable release artifacts.
+
+Preserve the existing repository structure, coding style, functionality, and conformance acceptance criteria. Audit existing workflows before introducing new ones, and reuse existing build and packaging infrastructure wherever possible.
+
+Implement and validate the complete release pipeline, including actual GitHub release publication when repository permissions permit. Record any remaining limitations accurately.
+
+## 15. Development and stable branch policy
+
+Use the existing `dev` and `main` branches for Sono-Suite/Sono-Renderer.
+
+- `dev` is the primary development and integration branch. Perform ongoing conformance work, Next SEKAI optimizations, feature development, and experimental changes here.
+- `main` is the stable production and release branch. Only promote validated changes from `dev` to `main`.
+- Run CI on both branches.
+- Publish development prereleases from `dev` and stable releases from validated version tags on `main`.
+- Preserve both branches and their existing history.
+- Do not force-push, reset remote branches, or automatically promote incomplete development work to main.
+- Inspect existing branch differences before merging.
+- Preserve known-good releases and document outstanding limitations.
+
+Continue the existing development, conformance, optimization, and release engineering goals under this branching model.

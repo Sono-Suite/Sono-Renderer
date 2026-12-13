@@ -25,6 +25,9 @@
   let client: RendererWorkerClient | undefined;
   let engineFile = $state<File | null>(null);
   let bundledEngineFile = $state<File | null>(null);
+  let bundledSkinFile = $state<File | null>(null);
+  let bundledPresentationFile = $state<File | null>(null);
+  let bundledPresentationPromise: Promise<File> | null = null;
   let engineSelectionGeneration = 0;
   let levelFile = $state<File | null>(null);
   let resourcesFile = $state<File | null>(null);
@@ -92,8 +95,6 @@
   let cancelExport = false;
 
   onMount(() => {
-    const initialEngineSelection = engineSelectionGeneration;
-    void loadBundledNse(initialEngineSelection);
     try {
       const saved = localStorage.getItem('sono-renderer-browser-mv-v1');
       if (saved) {
@@ -105,9 +106,10 @@
       }
     } catch { /* An invalid preference does not prevent the renderer from opening. */ }
     client = new RendererWorkerClient(base);
+    void loadBundledNse(engineSelectionGeneration);
     client.onProgress = ({ frameIndex, target }) => { status = `Replaying Watch: frame ${frameIndex} of ${target}…`; };
     client.ready
-      .then(() => { if (!exportManager.state.running && !exportManager.state.result) status = 'WebAssembly renderer ready. Files stay in this browser.'; })
+      .then(() => { if (!exportManager.state.running && !exportManager.state.result && !bundledEngineFile) status = 'WebAssembly renderer ready. Files stay in this browser.'; })
       .catch((reason: unknown) => {
         error = messageOf(reason);
         status = 'Renderer initialization failed.';
@@ -145,8 +147,14 @@
     summary = null;
   }
 
+  function effectivePresentationFile(): File | null {
+    if (presentationFile) return presentationFile;
+    return engineFile && engineFile === bundledEngineFile ? bundledPresentationFile : null;
+  }
+
   async function loadBundledNse(selectionGeneration: number) {
     try {
+      if (!client) throw new Error('renderer worker is not available');
       const manifestResponse = await fetch(`${base}/nse/manifest.json`, { cache: 'no-store' });
       if (!manifestResponse.ok) throw new Error(`manifest request returned HTTP ${manifestResponse.status}`);
       const manifest = await manifestResponse.json() as {
@@ -154,40 +162,105 @@
         engine_npm_version?: unknown;
         sonolus_engine_format_version?: unknown;
         archive_sha256?: unknown;
+        next_sekai_skin?: { name?: unknown; item_version?: unknown; archive_sha256?: unknown };
       };
       if (
         manifest.engine_npm_package !== '@next-sekai/sonolus-next-sekai-engine' ||
         typeof manifest.engine_npm_version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.engine_npm_version) ||
         manifest.sonolus_engine_format_version !== 13 ||
-        typeof manifest.archive_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.archive_sha256)
+        typeof manifest.archive_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.archive_sha256) ||
+        manifest.next_sekai_skin?.name !== 'coconut-next-sekai-1' ||
+        manifest.next_sekai_skin.item_version !== 4 ||
+        typeof manifest.next_sekai_skin.archive_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.next_sekai_skin.archive_sha256)
       ) throw new Error('bundle manifest has an unsupported engine identity, version, format, or checksum');
 
-      const archiveResponse = await fetch(
-        `${base}/nse/next-sekai-engine.zip?v=${encodeURIComponent(manifest.engine_npm_version)}`,
-        { cache: 'no-store' }
-      );
-      if (!archiveResponse.ok) throw new Error(`engine archive request returned HTTP ${archiveResponse.status}`);
-      const bytes = await archiveResponse.arrayBuffer();
-      if (!bytes.byteLength || !globalThis.crypto?.subtle) throw new Error('engine archive is empty or browser SHA-256 is unavailable');
-      const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
-      const actualSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
-      if (actualSha256 !== manifest.archive_sha256) throw new Error('engine archive SHA-256 does not match its build manifest');
+      const skinManifestResponse = await fetch(`${base}/nse/next-sekai-skin-manifest.json`, { cache: 'no-store' });
+      if (!skinManifestResponse.ok) throw new Error(`NxSk manifest request returned HTTP ${skinManifestResponse.status}`);
+      const skinManifest = await skinManifestResponse.json() as {
+        official_item?: { name?: unknown; version?: unknown };
+        archive_sha256?: unknown;
+      };
+      if (
+        skinManifest.official_item?.name !== manifest.next_sekai_skin.name ||
+        skinManifest.official_item.version !== manifest.next_sekai_skin.item_version ||
+        skinManifest.archive_sha256 !== manifest.next_sekai_skin.archive_sha256
+      ) throw new Error('NxSk manifest does not match the engine bundle version manifest');
 
+      const [archiveResponse, skinResponse] = await Promise.all([
+        fetch(`${base}/nse/next-sekai-engine.zip?sha256=${manifest.archive_sha256}`, { cache: 'force-cache' }),
+        fetch(`${base}/nse/next-sekai-skin.scp?sha256=${skinManifest.archive_sha256}`, { cache: 'force-cache' }),
+      ]);
+      if (!archiveResponse.ok) throw new Error(`engine archive request returned HTTP ${archiveResponse.status}`);
+      if (!skinResponse.ok) throw new Error(`NxSk archive request returned HTTP ${skinResponse.status}`);
+      const [bytes, skinBytes] = await Promise.all([archiveResponse.arrayBuffer(), skinResponse.arrayBuffer()]);
+      if (!bytes.byteLength || !skinBytes.byteLength || !globalThis.crypto?.subtle) throw new Error('an engine or skin archive is empty or browser SHA-256 is unavailable');
+      const [digest, skinDigest] = await Promise.all([
+        globalThis.crypto.subtle.digest('SHA-256', bytes),
+        globalThis.crypto.subtle.digest('SHA-256', skinBytes),
+      ]);
+      const actualSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const actualSkinSha256 = Array.from(new Uint8Array(skinDigest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (actualSha256 !== manifest.archive_sha256) throw new Error('engine archive SHA-256 does not match its build manifest');
+      if (actualSkinSha256 !== manifest.next_sekai_skin.archive_sha256) throw new Error('NxSk archive SHA-256 does not match its official item manifest');
+
+      const skinFile = new File([skinBytes], `Next SEKAI Skin v${skinManifest.official_item.version}.scp`, { type: 'application/zip' });
+      await client.loadNextSekaiSkin(skinFile);
+      bundledSkinFile = skinFile;
       const file = new File([bytes], `Next SEKAI Engine ${manifest.engine_npm_version}.zip`, { type: 'application/zip' });
       bundledEngineFile = file;
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         engineFile = file;
         error = '';
+        status = `Verified bundled Next SEKAI Engine ${manifest.engine_npm_version} and NxSk item v${skinManifest.official_item.version}.`;
       }
     } catch (reason) {
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
-        error = `The bundled Next SEKAI engine could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
+        error = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
       }
     }
   }
 
+  async function loadBundledPresentation(): Promise<File> {
+    if (bundledPresentationFile) return bundledPresentationFile;
+    if (bundledPresentationPromise) return bundledPresentationPromise;
+    if (!bundledEngineFile || engineFile !== bundledEngineFile) throw new Error('The bundled presentation pack is only the default for the bundled Next SEKAI Engine.');
+    const promise = (async () => {
+      const manifestResponse = await fetch(`${base}/presentation/manifest.json`, { cache: 'no-store' });
+      if (!manifestResponse.ok) throw new Error(`presentation manifest request returned HTTP ${manifestResponse.status}`);
+      const manifest = await manifestResponse.json() as {
+        id?: unknown;
+        archive?: unknown;
+        archive_bytes?: unknown;
+        archive_sha256?: unknown;
+      };
+      if (
+        manifest.id !== 'sono-reference' ||
+        typeof manifest.archive !== 'string' || !/^next-sekai-ui-pack-[a-f0-9]{12}\.zip$/.test(manifest.archive) ||
+        typeof manifest.archive_bytes !== 'number' || !Number.isSafeInteger(manifest.archive_bytes) ||
+        typeof manifest.archive_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.archive_sha256) ||
+        manifest.archive !== `next-sekai-ui-pack-${manifest.archive_sha256.slice(0, 12)}.zip`
+      ) throw new Error('presentation manifest has an unsupported identity, filename, size, or checksum');
+      const response = await fetch(`${base}/presentation/${manifest.archive}?sha256=${manifest.archive_sha256}`, { cache: 'force-cache' });
+      if (!response.ok) throw new Error(`presentation archive request returned HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== manifest.archive_bytes || !globalThis.crypto?.subtle) throw new Error('presentation archive size is invalid or browser SHA-256 is unavailable');
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (actual !== manifest.archive_sha256) throw new Error('presentation archive SHA-256 does not match its pinned source manifest');
+      return new File([bytes], 'Next SEKAI UI Presentation Pack.zip', { type: 'application/zip' });
+    })();
+    bundledPresentationPromise = promise;
+    try {
+      bundledPresentationFile = await promise;
+      return bundledPresentationFile;
+    } catch (reason) {
+      bundledPresentationPromise = null;
+      throw reason;
+    }
+  }
+
   function useBundledNse() {
-    if (!bundledEngineFile) return;
+    if (!bundledEngineFile || !bundledSkinFile) return;
     engineSelectionGeneration += 1;
     engineFile = bundledEngineFile;
     loadedFiles = null;
@@ -276,12 +349,16 @@
     bgmOffset = await client.bgmOffsetSeconds();
     loadedFiles = { engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim() };
     }
-    if (presentationFile && loadedPresentation !== presentationFile) {
-      status = 'Loading local presentation assets…';
-      await client.loadPresentation(presentationFile);
-      loadedPresentation = presentationFile;
+    let activePresentation = presentationFile;
+    if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
+      activePresentation = await loadBundledPresentation();
     }
-    if (loadedPresentation) await client.setPresentationOptions(!!presentationFile && hudEnabled, animateScore, Number(presentationDuration));
+    if (activePresentation && loadedPresentation !== activePresentation) {
+      status = activePresentation === bundledPresentationFile ? 'Loading bundled Next SEKAI presentation assets…' : 'Loading local presentation assets…';
+      await client.loadPresentation(activePresentation);
+      loadedPresentation = activePresentation;
+    }
+    if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration));
   }
 
   async function drawFrame(
@@ -516,7 +593,11 @@
       }
       validateRenderSettings();
       if (mvEnabled && !mvFile && !mvUrl.trim()) throw new Error('MV is enabled. Choose a local video file or enter a remote CORS-enabled video URL.');
-      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim(), bgm: audioFile, presentation: presentationFile, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
+      let activePresentation = presentationFile;
+      if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
+        activePresentation = await loadBundledPresentation();
+      }
+      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim(), bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
         hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, animateScore, presentationDuration,
@@ -892,9 +973,10 @@
         <summary class="cursor-pointer font-semibold">Presentation HUD and rendering backend</summary>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <label class="grid gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
-          <label class="grid gap-2 font-semibold"><span>Local presentation ZIP</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">Contains presentation-pack.json, PNG assets, and optionally ui-profile.json and an event track.</small></label>
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} disabled={busy || !presentationFile} />Show presentation HUD</label>
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} disabled={busy || !presentationFile} />Animate score transitions</label>
+          <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
+          {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={() => { presentationFile = null; }} disabled={busy}>Use bundled/default presentation</button>{/if}
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
           <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>
         </div>
       </details>

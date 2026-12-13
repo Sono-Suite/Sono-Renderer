@@ -76,6 +76,7 @@ pub struct BrowserRenderer {
     engine: Option<EnginePackage>,
     level: Option<LevelData>,
     assets: Option<BrowserAssets>,
+    bundled_nse_skin: Option<std::sync::Arc<SkinAssets>>,
     runtime: Option<WatchRuntime>,
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
@@ -162,6 +163,7 @@ impl BrowserRenderer {
             engine: None,
             level: None,
             assets: None,
+            bundled_nse_skin: None,
             runtime: None,
             runtime_fps: None,
             runtime_aspect_ratio: None,
@@ -263,6 +265,14 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Decode and retain the pinned NxSk atlas once for NSE default-skin use.
+    /// The same Arc is reused across resource loads without copying its pixels.
+    pub fn load_next_sekai_skin(&mut self, bytes: &[u8]) -> Result<()> {
+        let skin = browser_formats::load_skin_archive(bytes, crate::formats::NEXT_SEKAI_SKIN_NAME)?;
+        self.bundled_nse_skin = Some(std::sync::Arc::new(skin));
+        Ok(())
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<()> {
         self.level = Some(browser_formats::load_level(bytes)?);
         if let Some(presentation) = &mut self.presentation {
@@ -288,10 +298,11 @@ impl BrowserRenderer {
             .engine
             .as_ref()
             .context("load an engine before its resources")?;
-        self.assets = Some(browser_formats::load_resources(
+        self.assets = Some(browser_formats::load_resources_with_nse_skin(
             engine,
             bytes,
             skin_name_override,
+            self.bundled_nse_skin.as_ref(),
         )?);
         self.reset_runtime();
         self.last_summary = None;

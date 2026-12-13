@@ -493,12 +493,22 @@ impl RenderConfig {
         let level = formats::load_level(&config.level)?;
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
-        let skin = config
-            .skin
-            .as_deref()
+        let selected_skin_override = config.skin.as_deref().filter(|name| !name.is_empty());
+        let skin = selected_skin_override
             .or_else(|| defaults.get("skins").map(String::as_str))
             .or(package.metadata.skin_name.as_deref())
             .context("engine has no skin selection")?;
+        let bundled_skin_path = if package.metadata.is_next_sekai()
+            && selected_skin_override.is_none()
+            && skin == formats::NEXT_SEKAI_SKIN_NAME
+        {
+            Some(
+                formats::bundled_next_sekai_skin_path(&config.engine)
+                    .context("the pinned official Next SEKAI skin bundle is missing")?,
+            )
+        } else {
+            None
+        };
         let background = defaults
             .get("backgrounds")
             .map(String::as_str)
@@ -543,6 +553,7 @@ impl RenderConfig {
             config.trace_entity_id.is_some(),
             &config.resource_overrides,
             config.watermark.clone(),
+            bundled_skin_path.as_deref(),
         )?;
         session.set_apply_engine_background_rotation(config.apply_engine_background_rotation);
         session.set_execution_mode_with_compile_policy(
@@ -1906,6 +1917,7 @@ mod tests {
             config.trace_entity_id.is_some(),
             &config.resource_overrides,
             config.watermark.clone(),
+            None,
         )
         .unwrap();
         session.set_execution_mode_with_compile_policy(

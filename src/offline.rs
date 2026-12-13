@@ -106,7 +106,7 @@ pub struct FrameSession<'a> {
 pub(crate) struct FrameRenderResources {
     requested_skin_mode: crate::skin_render_mode::SkinRenderModePreference,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
-    skin: formats::SkinAssets,
+    skin: std::sync::Arc<formats::SkinAssets>,
     skin_atlas_identity: Option<crate::gpu_render::AtlasIdentity>,
     background: Option<formats::BackgroundAssets>,
     background_reference_quad: Option<[[f64; 2]; 4]>,
@@ -747,6 +747,7 @@ impl<'a> FrameSession<'a> {
             draw_tracing,
             sources,
             crate::watermark::WatermarkConfig::default(),
+            None,
         )
     }
 
@@ -774,6 +775,7 @@ impl<'a> FrameSession<'a> {
         draw_tracing: bool,
         sources: &crate::render::ResourceOverrides,
         mut watermark: crate::watermark::WatermarkConfig,
+        skin_archive_path: Option<&std::path::Path>,
     ) -> Result<Self> {
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             bail!("frame dimensions must be in 1..=8192");
@@ -819,7 +821,15 @@ impl<'a> FrameSession<'a> {
         runtime.set_profiling(profile);
         runtime.set_vm_accounting(false);
         runtime.set_screen_aspect_ratio(f64::from(width) / f64::from(height))?;
-        let skin = formats::load_skin_assets(resources_path, skin_name)?;
+        let skin = if let Some(path) = skin_archive_path {
+            formats::load_bundled_next_sekai_skin(path, skin_name)
+                .with_context(|| format!("loading the bundled Next SEKAI skin {skin_name:?}"))?
+        } else {
+            std::sync::Arc::new(
+                formats::load_skin_assets(resources_path, skin_name)
+                    .with_context(|| format!("loading skin {skin_name:?}"))?,
+            )
+        };
         let bindings = skin_bindings(watch)?;
         let sprite_names = skin.sprites.keys().cloned().collect();
         runtime.bind_skin_sprite_names(&sprite_names)?;

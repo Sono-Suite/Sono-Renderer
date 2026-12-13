@@ -34,6 +34,10 @@ impl RendererSession {
         self.renderer.load_engine(bytes).map_err(js_error)
     }
 
+    pub fn load_next_sekai_skin(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_next_sekai_skin(bytes).map_err(js_error)
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.renderer.load_level(bytes).map_err(js_error)
     }

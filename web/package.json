@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite dev --host 127.0.0.1",
-    "build": "node ./scripts/bundle-nse.mjs && node ./scripts/validate-renderer-bindings.mjs static/renderer-wasm && node scripts/prepare-ffmpeg.mjs && vite build && node ./scripts/validate-renderer-bindings.mjs build/renderer-wasm && node ./scripts/finalize-build.js",
+    "build": "node ./scripts/bundle-nse.mjs && node ./scripts/verify-presentation-pack.mjs && node ./scripts/validate-renderer-bindings.mjs static/renderer-wasm && node scripts/prepare-ffmpeg.mjs && vite build && node ./scripts/validate-renderer-bindings.mjs build/renderer-wasm && node ./scripts/finalize-build.js",
     "build:full": "npm run renderer:wasm && npm run build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
@@ -20,10 +20,13 @@
     "nse:bundle:desktop": "node ./scripts/bundle-nse.mjs --output ../assets/nse/next-sekai-engine.zip",
     "nse:verify": "node ./scripts/bundle-nse.mjs --check",
     "nse:verify:desktop": "node ./scripts/bundle-nse.mjs --output ../assets/nse/next-sekai-engine.zip --check",
+    "nse:skin:refresh": "node ./scripts/refresh-nse-skin.mjs",
+    "presentation:verify": "node ./scripts/verify-presentation-pack.mjs",
     "renderer:validate-bindings": "node ./scripts/validate-renderer-bindings.mjs",
     "renderer:reference": "node ./scripts/desktop-reference.mjs",
     "renderer:fixtures": "node ./scripts/presentation-fixture.mjs",
     "renderer:browser-test": "node ./scripts/browser-check.mjs",
+    "renderer:browser-presentation-test": "node ./scripts/browser-presentation-pack.mjs",
     "renderer:firefox-test": "node ./scripts/browser-firefox.mjs",
     "renderer:firefox-ffmpeg-ui": "node ./scripts/browser-firefox-ffmpeg-ui.mjs both",
     "renderer:validate-video": "node ./scripts/validate-video.mjs",
@@ -32,6 +35,8 @@
     "renderer:validate-exports": "node ./scripts/validate-worker-exports.mjs",
     "start": "node server.js",
     "test:standalone-build": "node scripts/test-standalone-build.mjs",
+    "release:package:web": "node scripts/package-web-release.mjs",
+    "release:smoke:web": "node scripts/smoke-web-release.mjs",
     "test:build": "node scripts/smoke-build.js"
   },
   "dependencies": {

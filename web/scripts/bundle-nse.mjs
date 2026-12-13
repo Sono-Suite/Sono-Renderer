@@ -8,7 +8,8 @@ import { databaseEngineItem, version as packageVersion } from '@next-sekai/sonol
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const webDirectory = resolve(scriptDirectory, '..');
 const packageJson = JSON.parse(await readFile(resolve(webDirectory, 'package.json'), 'utf8'));
-const lockedVersion = packageJson.devDependencies?.['@next-sekai/sonolus-next-sekai-engine'];
+const lockedVersion = packageJson.dependencies?.['@next-sekai/sonolus-next-sekai-engine']
+  ?? packageJson.devDependencies?.['@next-sekai/sonolus-next-sekai-engine'];
 if (!lockedVersion || lockedVersion.startsWith('^') || lockedVersion.startsWith('~') || lockedVersion !== packageVersion) {
   throw new Error(`NSE package must be exactly pinned and match its installed version (lock: ${lockedVersion}, installed: ${packageVersion}).`);
 }
@@ -112,6 +113,17 @@ if (checkOnly) {
   const existingSha256 = createHash('sha256').update(existingArchive).digest('hex');
   if (existingSha256 !== archiveSha256 || recorded.archive_sha256 !== archiveSha256 || recorded.engine_npm_version !== packageVersion) {
     throw new Error(`Existing NSE bundle is stale or incompatible: expected ${packageVersion} / ${archiveSha256}, found ${recorded.engine_npm_version} / ${existingSha256}.`);
+  }
+  if (outputFile !== resolve(webDirectory, 'static/nse/next-sekai-engine.zip')) {
+    const [desktopSkin, desktopSkinManifestText] = await Promise.all([
+      readFile(resolve(dirname(outputFile), 'next-sekai-skin.scp')),
+      readFile(resolve(dirname(outputFile), 'next-sekai-skin-manifest.json'), 'utf8'),
+    ]);
+    const desktopSkinManifest = JSON.parse(desktopSkinManifestText);
+    const desktopSkinSha256 = createHash('sha256').update(desktopSkin).digest('hex');
+    if (desktopSkinSha256 !== skinLock.archive_sha256 || desktopSkinManifest.archive_sha256 !== skinLock.archive_sha256) {
+      throw new Error(`Desktop NxSk bundle is stale or corrupted: expected ${skinLock.archive_sha256}, received ${desktopSkinSha256}.`);
+    }
   }
   console.log(`Verified NSE ${packageVersion} bundle ${outputFile} (${archiveSha256}).`);
 } else {

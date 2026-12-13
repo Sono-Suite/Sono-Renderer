@@ -76,6 +76,16 @@ revalidation for `/renderer-wasm/*`; after deploying this fix, purge any
 previously cached renderer WASM files and reload the page. Do not apply a
 year-long immutable cache policy to the stable WASM URLs.
 
+The bundled NSE Engine, NxSk SCP, and presentation ZIP use SHA-256 query
+parameters in their request URLs and receive immutable cache headers. Their
+small JSON manifests remain revalidated. The presentation asset is pinned at
+`web/static/presentation/manifest.json`; `npm run presentation:verify` checks
+its archive digest, size, format, profile, and asset inventory before the
+standard frontend build. The source archive stays in `TestingSuite`; desktop
+packagers verify the same pin and expand the runtime files into `assets/`.
+Web release packages keep the checked archive in `build/presentation/`, so
+the Node deployment works offline after extracting the release package.
+
 ## Node-only deployment build
 
 The Windows/Linux CI workflow creates and uploads the `sono-renderer-wasm`
@@ -96,8 +106,9 @@ npm run build
 npm start
 ```
 
-This is the Pterodactyl/Node production path. It does not spawn Cargo and keeps
-the existing Node server startup command. The build checks the manifest,
+This is the Pterodactyl/Node production path. Deploy the complete `web/`
+directory, or the published standalone web ZIP. It does not spawn Cargo and
+keeps the existing Node server startup command. The build checks the manifest,
 Cargo.lock-pinned wasm-bindgen version, worker interface, and hashes of every
 generated artifact before Vite runs; it repeats the artifact and interface
 checks on the production copy. Missing, corrupt, or incompatible artifacts
@@ -107,6 +118,15 @@ directory outside the checkout, omits generated caches and `node_modules`,
 installs dependencies with `npm ci` from the copied lockfile, removes Cargo,
 rustup, wasm-bindgen, and the checkout's `node_modules/.bin` from `PATH`, then
 runs prepare and the standard build.
+
+To regenerate the WASM from the full checkout, run `npm run build:full` from
+`web/` on a machine with the pinned Rust and wasm-bindgen toolchain. For Node
+production, CI distributes the matching `sono-renderer-wasm` artifact; copy
+its files into `web/static/renderer-wasm/`, then run `npm ci`, `npm run build`,
+and `npm start` from `web/`. `npm run release:package:web -- v1.0.3-preview.1`
+is not used by deployment and should only be run through the release pipeline,
+which adds versioned manifests, notices, checksums, and an extracted-package
+smoke test.
 The previous pre-stack-ABI artifact set (2026-12-13) used full-checkout source digest 2faab54c578cc9706971e7eb69e6df4b540a27771d6f05ca4b59f68dc8358bdd, wasm-bindgen 0.2.129, interface digest 2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9, manifest SHA-256 eb4a86ab5bbcc9470212c6e4ffa4f97ada31506b1230fe8a2341dc988a1c8453, and WASM SHA-256 91a41e79ef0590a7f8fba41bd9b7dcd601f364365da6bce73274410ff68c1d4e.
 A previous full-checkout npm run build:full invocation regenerated and validated its then-current bindings. Its first Vite phase was sandbox-blocked; rerunning npm.cmd run build with workspace access completed the production frontend build. An earlier npm.cmd run test:standalone-build copied only web/ and matching precompiled artifacts to %TEMP%/sono-renderer-web-rLwJov/web, installed locked Node dependencies, and passed the standard build without parent repository files, Cargo, rustup, or wasm-bindgen. All four generated artifact hashes, pinned wasm-bindgen version, 27 RendererSession methods, and actual WASM exports passed before and after Vite. The copy was removed. See [current standalone machine evidence](../../artifacts/conformance/renderer-wasm-standalone-build-20261213.json).
 
