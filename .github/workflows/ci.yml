@@ -34,12 +34,17 @@ jobs:
           npm run nse:bundle:desktop
           npm run nse:verify
           npm run nse:verify:desktop
+          npm run presentation:verify
+          python3 ../scripts/install-presentation-pack.py \
+            static/presentation/next-sekai-ui-pack-19c0fa067fe6.zip \
+            static/presentation/manifest.json \
+            ..
         working-directory: web
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-nse-engine
           path: |
-            assets/nse/
+            assets/
             web/static/nse/
             web/static/presentation/
           if-no-files-found: error

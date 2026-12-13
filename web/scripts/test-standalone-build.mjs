@@ -10,7 +10,10 @@ if (!npmCli) throw new Error('Run this check through npm so npm_execpath is avai
 
 // Keep the isolated tree outside the checkout so neither its parent nor its
 // source files can satisfy an accidental build-time lookup.
-const isolationRoot = resolve(tmpdir());
+// GitHub's Windows runners put the checkout on D: and the system temp folder
+// on C:. Keep the isolated build outside the checkout, but on RUNNER_TEMP's
+// volume so SvelteKit and Vite resolve the copied route manifest consistently.
+const isolationRoot = resolve(process.env.RUNNER_TEMP || tmpdir());
 const tempRoot = mkdtempSync(join(isolationRoot, 'sono-renderer-web-'));
 if (!tempRoot.startsWith(`${isolationRoot}${sep}`)) {
   throw new Error(`Refusing to use standalone test directory outside ${isolationRoot}: ${tempRoot}`);
