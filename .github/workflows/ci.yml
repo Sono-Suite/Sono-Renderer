@@ -55,6 +55,8 @@ jobs:
           name: sono-renderer-nse-engine
           path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
         run: cargo fmt --all -- --check
@@ -74,6 +76,8 @@ jobs:
           name: sono-renderer-nse-engine
           path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Install native Linux build dependencies
         run: |
