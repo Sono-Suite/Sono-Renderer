@@ -604,7 +604,7 @@ fn ensure_managed_tool(
 }
 
 #[cfg(windows)]
-fn system_curl() -> Result<PathBuf> {
+pub(crate) fn system_curl() -> Result<PathBuf> {
     let windows = std::env::var_os("WINDIR")
         .map(PathBuf::from)
         .context("Windows system directory is unavailable; cannot provision yt-dlp")?;
@@ -616,7 +616,7 @@ fn system_curl() -> Result<PathBuf> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn system_curl() -> Result<PathBuf> {
+pub(crate) fn system_curl() -> Result<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     for directory in std::env::split_paths(&path) {
         let candidate = directory.join("curl");

@@ -2604,6 +2604,18 @@ impl RendererUiConfig {
         Ok(())
     }
 
+    /// Prepare only the gameplay UI resources required by the selected mode.
+    /// An Off profile can still contain a dormant built-in asset-pack path,
+    /// but rendering without the UI must not attempt to load those assets.
+    pub(crate) fn prepare_for_render(&mut self) -> Result<()> {
+        match self.mode {
+            GameplayUiMode::Custom => self.prepare_external_data()?,
+            GameplayUiMode::Legacy => {}
+            GameplayUiMode::Off => self.enabled = false,
+        }
+        Ok(())
+    }
+
     pub(crate) fn resolved_scoring_source(&self) -> UiScoringSource {
         match self
             .scoring
@@ -9120,6 +9132,18 @@ mod tests {
     }
 
     #[test]
+    fn off_ui_does_not_load_its_dormant_asset_pack() {
+        let mut config = RendererUiConfig::reference_default();
+        config.mode = GameplayUiMode::Off;
+        config.asset_pack = Some(PathBuf::from("missing-presentation-pack.json"));
+
+        config.prepare_for_render().unwrap();
+
+        assert!(!config.enabled);
+        assert!(!config.external_data_loaded);
+    }
+
+    #[test]
     fn configured_scoring_matches_event_and_note_type_and_clamps_life() {
         let scoring = UiScoringConfig {
             source: UiScoringSource::EventTrack,
@@ -9709,9 +9733,10 @@ mod tests {
 
         assert!(RendererUiConfig::load_profile(&profile).is_err());
         let mut repairable = RendererUiConfig::load_profile_for_repair(&profile).unwrap();
+        let canonical_original_root = original_root.canonicalize().unwrap();
         assert_eq!(
             repairable.profile_directory.as_deref(),
-            Some(original_root.as_path())
+            Some(canonical_original_root.as_path())
         );
         let durable: serde_json::Value = serde_json::to_value(&repairable).unwrap();
         assert!(durable.get("profile_directory").is_none());

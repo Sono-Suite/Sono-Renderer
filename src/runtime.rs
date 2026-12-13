@@ -31,6 +31,11 @@ const LEGACY_ENTITY_SHARED_MEMORY_LENGTH: usize =
     crate::watch::DEFAULT_ENTITY_SHARED_MEMORY_LENGTH as usize;
 const TEMPORARY_MEMORY_BLOCK: i64 = 10000;
 const TEMPORARY_MEMORY_SLOTS: usize = 4096;
+// Sonolus 1.1.4 stores the logical signed pointers in the last two
+// Temporary Memory slots. Stack data grows down from the slot before them.
+const STACK_FRAME_POINTER_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 2;
+const STACK_POINTER_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 1;
+const STACK_DATA_END_SLOT: usize = TEMPORARY_MEMORY_SLOTS - 3;
 pub(crate) const MAX_RUNTIME_STREAM_ENTRIES: usize = 1_000_000;
 pub const DEFAULT_WATCH_RANDOM_SEED: u64 = 0x6a09_e667_f3bc_c909;
 
@@ -663,6 +668,46 @@ pub struct DisplayList {
     pub sprites: Vec<SpriteDraw>,
 }
 
+impl DisplayList {
+    /// Stable fingerprint of Watch Draw commands, shared by native and browser diagnostics.
+    pub fn draw_sha1(&self) -> String {
+        use sha1::{Digest, Sha1};
+
+        let mut digest = Sha1::new();
+        digest.update((self.sprites.len() as u64).to_le_bytes());
+        for draw in &self.sprites {
+            digest.update(draw.sprite_id.to_le_bytes());
+            for coordinate in draw.corners.iter().flatten().chain(draw.z.iter()) {
+                digest.update(coordinate.to_bits().to_le_bytes());
+            }
+            if draw.source_uv != [0.0, 0.0, 1.0, 1.0] {
+                digest.update(b"source-uv");
+                for coordinate in draw.source_uv {
+                    digest.update(coordinate.to_bits().to_le_bytes());
+                }
+            }
+            digest.update(draw.alpha.to_bits().to_le_bytes());
+            if let Some(source) = &draw.provenance {
+                digest.update(
+                    source
+                        .entity_id
+                        .map(|id| id as u64)
+                        .unwrap_or(u64::MAX)
+                        .to_le_bytes(),
+                );
+                digest.update((source.draw_node as u64).to_le_bytes());
+                for text in [source.archetype.as_deref(), source.callback.as_deref()] {
+                    if let Some(text) = text {
+                        digest.update((text.len() as u64).to_le_bytes());
+                        digest.update(text.as_bytes());
+                    }
+                }
+            }
+        }
+        hex::encode(digest.finalize())
+    }
+}
+
 pub(crate) struct ResolvedSkinDraw<'draw, 'skin> {
     pub display_list_index: usize,
     pub render_order: usize,
@@ -794,6 +839,24 @@ pub struct ParticleEffectInstance {
     pub duration: f64,
     pub is_looped: bool,
     pub spawned_at: f64,
+}
+
+pub fn hash_particle_instances(instances: &[ParticleEffectInstance]) -> String {
+    use sha1::{Digest, Sha1};
+
+    let mut digest = Sha1::new();
+    digest.update((instances.len() as u64).to_le_bytes());
+    for instance in instances {
+        digest.update(instance.instance_id.to_le_bytes());
+        digest.update(instance.effect_id.to_le_bytes());
+        for coordinate in instance.corners.iter().flatten() {
+            digest.update(coordinate.to_bits().to_le_bytes());
+        }
+        digest.update(instance.duration.to_bits().to_le_bytes());
+        digest.update([u8::from(instance.is_looped)]);
+        digest.update(instance.spawned_at.to_bits().to_le_bytes());
+    }
+    hex::encode(digest.finalize())
 }
 
 /// Particle host events emitted by Watch operations.
@@ -1148,7 +1211,7 @@ impl DisplayList {
         runtime_transform: &[f64; 16],
         background: Option<(&crate::formats::BackgroundAssets, [[f64; 2]; 4])>,
     ) -> Result<Vec<u8>> {
-        let rgb = self.render_skin_rgb_with_runtime_transform_and_background(
+        self.render_skin_ppm_with_runtime_transform_background_and_mode(
             width,
             height,
             aspect_ratio,
@@ -1156,6 +1219,30 @@ impl DisplayList {
             bindings,
             runtime_transform,
             background,
+            crate::skin_render_mode::SkinRenderMode::Standard,
+        )
+    }
+
+    pub fn render_skin_ppm_with_runtime_transform_background_and_mode(
+        &self,
+        width: u32,
+        height: u32,
+        aspect_ratio: f64,
+        skin: &crate::formats::SkinAssets,
+        bindings: &BTreeMap<u32, String>,
+        runtime_transform: &[f64; 16],
+        background: Option<(&crate::formats::BackgroundAssets, [[f64; 2]; 4])>,
+        mode: crate::skin_render_mode::SkinRenderMode,
+    ) -> Result<Vec<u8>> {
+        let rgb = self.render_skin_rgb_with_mode(
+            width,
+            height,
+            aspect_ratio,
+            skin,
+            bindings,
+            runtime_transform,
+            background,
+            mode,
         )?;
         Ok(rgb_to_ppm(&rgb, width, height))
     }
@@ -2533,28 +2620,14 @@ pub(crate) struct WatchVmCallbackOutput {
     ),
 }
 
-#[derive(Debug, Clone, Copy)]
-struct WatchStackFrame {
-    saved_stack_pointer: usize,
-    saved_frame_pointer: usize,
-}
-
 #[derive(Debug)]
 struct WatchStack {
-    stack_pointer: usize,
-    frame_pointer: usize,
     stack_floor: usize,
-    frames: Vec<WatchStackFrame>,
 }
 
 impl Default for WatchStack {
     fn default() -> Self {
-        Self {
-            stack_pointer: TEMPORARY_MEMORY_SLOTS,
-            frame_pointer: TEMPORARY_MEMORY_SLOTS,
-            stack_floor: 0,
-            frames: Vec::new(),
-        }
+        Self { stack_floor: 0 }
     }
 }
 
@@ -2562,7 +2635,6 @@ impl WatchStack {
     fn with_floor(stack_floor: usize) -> Self {
         Self {
             stack_floor: stack_floor.min(TEMPORARY_MEMORY_SLOTS),
-            ..Self::default()
         }
     }
 }
@@ -2756,38 +2828,52 @@ impl<'a> WatchVm<'a> {
         mixed ^ (mixed >> 31)
     }
 
-    fn stack_slot(&self, base: usize, offset: f64, label: &str) -> Result<usize> {
-        let offset = integer(offset, label)?;
-        let slot = (base as i64)
-            .checked_add(offset)
-            .context("stack address overflow")?;
+    fn stack_pointer(&self) -> i32 {
+        stack_integer(self.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT))
+    }
+
+    fn stack_frame_pointer(&self) -> i32 {
+        stack_integer(
+            self.memory
+                .get(TEMPORARY_MEMORY_BLOCK, STACK_FRAME_POINTER_SLOT),
+        )
+    }
+
+    fn set_stack_pointer(&mut self, pointer: i32) {
+        self.memory
+            .set(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT, pointer as f64);
+    }
+
+    fn set_stack_frame_pointer(&mut self, pointer: i32) {
+        self.memory.set(
+            TEMPORARY_MEMORY_BLOCK,
+            STACK_FRAME_POINTER_SLOT,
+            pointer as f64,
+        );
+    }
+
+    fn stack_slot(&self, base: i32, offset: f64, label: &str) -> Result<usize> {
+        // Engine Tutorial's 1.1.4 context computes 4093 - pointer - offset.
+        // These values arrive as binary32 and are converted to signed
+        // integers by the official instruction interpreter.
+        let slot = STACK_DATA_END_SLOT as i64 - i64::from(base) - i64::from(stack_integer(offset));
         usize::try_from(slot)
             .ok()
             .filter(|slot| *slot >= self.stack.stack_floor && *slot < TEMPORARY_MEMORY_SLOTS)
-            .with_context(|| format!("{label} addresses a slot outside Temporary Memory"))
+            .with_context(|| {
+                format!("{label} addresses a slot outside bounded Temporary Memory stack storage")
+            })
     }
 
-    fn stack_read(&self, base: usize, offset: f64, label: &str) -> Result<f64> {
+    fn stack_read(&self, base: i32, offset: f64, label: &str) -> Result<f64> {
         let slot = self.stack_slot(base, offset, label)?;
         Ok(self.memory.get(TEMPORARY_MEMORY_BLOCK, slot))
     }
 
-    fn stack_write(&mut self, base: usize, offset: f64, value: f64, label: &str) -> Result<()> {
+    fn stack_write(&mut self, base: i32, offset: f64, value: f64, label: &str) -> Result<()> {
         let slot = self.stack_slot(base, offset, label)?;
         self.memory.set(TEMPORARY_MEMORY_BLOCK, slot, value);
         Ok(())
-    }
-
-    fn set_stack_pointer(&mut self, value: f64, label: &str) -> Result<usize> {
-        let pointer = stack_pointer_value(value, label)?;
-        if pointer < self.stack.stack_floor {
-            bail!(
-                "{label} would overlap statically addressed Temporary Memory slots below {}",
-                self.stack.stack_floor
-            );
-        }
-        self.stack.stack_pointer = pointer;
-        Ok(pointer)
     }
 
     pub(crate) fn sono_gcc_regions_executed(&self) -> u64 {
@@ -4048,7 +4134,8 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackInit does not take arguments, got {count}");
                 }
-                self.stack = WatchStack::with_floor(self.stack.stack_floor);
+                self.set_stack_pointer(-1);
+                self.set_stack_frame_pointer(-1);
                 Ok(0.0)
             }
             "StackEnter" => {
@@ -4056,22 +4143,19 @@ impl<'a> WatchVm<'a> {
                 if count != 1 {
                     bail!("StackEnter requires exactly one size argument, got {count}");
                 }
-                let size = index_of(self.arg(index, 0)?)?;
-                if size > self.stack.stack_pointer - self.stack.stack_floor {
-                    bail!(
-                        "StackEnter size {size} exceeds remaining Temporary Memory stack capacity"
-                    );
-                }
-                if self.stack.frames.len() >= TEMPORARY_MEMORY_SLOTS {
-                    bail!("StackEnter exceeds the bounded stack frame depth");
-                }
-                let next_pointer = self.stack.stack_pointer - size;
-                self.stack.frames.push(WatchStackFrame {
-                    saved_stack_pointer: self.stack.stack_pointer,
-                    saved_frame_pointer: self.stack.frame_pointer,
-                });
-                self.stack.stack_pointer = next_pointer;
-                self.stack.frame_pointer = next_pointer;
+                let size = stack_integer(self.arg(index, 0)?);
+                let pointer = self.stack_pointer();
+                let next_frame_pointer = pointer.wrapping_add(1);
+                self.set_stack_pointer(next_frame_pointer);
+                let previous_frame_pointer = self.stack_frame_pointer();
+                self.stack_write(
+                    next_frame_pointer,
+                    0.0,
+                    previous_frame_pointer as f64,
+                    "stack frame",
+                )?;
+                self.set_stack_frame_pointer(next_frame_pointer);
+                self.set_stack_pointer(next_frame_pointer.wrapping_add(size));
                 Ok(0.0)
             }
             "StackLeave" => {
@@ -4079,13 +4163,12 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackLeave does not take arguments, got {count}");
                 }
-                let frame = self
-                    .stack
-                    .frames
-                    .pop()
-                    .context("StackLeave called without a matching StackEnter")?;
-                self.stack.stack_pointer = frame.saved_stack_pointer;
-                self.stack.frame_pointer = frame.saved_frame_pointer;
+                let frame_pointer = self.stack_frame_pointer();
+                self.set_stack_pointer(frame_pointer);
+                let previous_frame_pointer =
+                    stack_integer(self.stack_read(frame_pointer, 0.0, "stack frame")?);
+                self.set_stack_frame_pointer(previous_frame_pointer);
+                self.set_stack_pointer(frame_pointer.wrapping_sub(1));
                 Ok(0.0)
             }
             "StackGrow" => {
@@ -4093,41 +4176,30 @@ impl<'a> WatchVm<'a> {
                 if count != 1 {
                     bail!("StackGrow requires exactly one size argument, got {count}");
                 }
-                let size = index_of(self.arg(index, 0)?)?;
-                if size > self.stack.stack_pointer - self.stack.stack_floor {
-                    bail!(
-                        "StackGrow size {size} exceeds remaining Temporary Memory stack capacity"
-                    );
-                }
-                self.stack.stack_pointer -= size;
-                Ok(self.stack.stack_pointer as f64)
+                let size = stack_integer(self.arg(index, 0)?);
+                let pointer = self.stack_pointer().wrapping_add(size);
+                self.set_stack_pointer(pointer);
+                Ok(pointer as f64)
             }
             "StackPush" => {
                 self.note_approximate_operation(name)?;
                 if count != 1 {
                     bail!("StackPush requires exactly one value argument, got {count}");
                 }
-                if self.stack.stack_pointer <= self.stack.stack_floor {
-                    bail!("StackPush exceeded Temporary Memory stack capacity or its reserved memory boundary");
-                }
                 let value = self.arg(index, 0)?;
-                self.stack.stack_pointer -= 1;
-                self.memory
-                    .set(TEMPORARY_MEMORY_BLOCK, self.stack.stack_pointer, value);
-                Ok(self.stack.stack_pointer as f64)
+                let pointer = self.stack_pointer().wrapping_add(1);
+                self.set_stack_pointer(pointer);
+                self.stack_write(pointer, 0.0, value, "stack push")?;
+                Ok(pointer as f64)
             }
             "StackPop" => {
                 self.note_approximate_operation(name)?;
                 if count != 0 {
                     bail!("StackPop does not take arguments, got {count}");
                 }
-                if self.stack.stack_pointer >= TEMPORARY_MEMORY_SLOTS {
-                    bail!("StackPop underflowed Temporary Memory stack");
-                }
-                let value = self
-                    .memory
-                    .get(TEMPORARY_MEMORY_BLOCK, self.stack.stack_pointer);
-                self.stack.stack_pointer += 1;
+                let pointer = self.stack_pointer();
+                let value = self.stack_read(pointer, 0.0, "stack pop")?;
+                self.set_stack_pointer(pointer.wrapping_sub(1));
                 Ok(value)
             }
             "StackGet" | "StackGetFrame" => {
@@ -4137,9 +4209,9 @@ impl<'a> WatchVm<'a> {
                 }
                 let offset = self.arg(index, 0)?;
                 let base = if name == "StackGet" {
-                    self.stack.stack_pointer
+                    self.stack_pointer()
                 } else {
-                    self.stack.frame_pointer
+                    self.stack_frame_pointer()
                 };
                 self.stack_read(base, offset, "stack offset")
             }
@@ -4151,9 +4223,9 @@ impl<'a> WatchVm<'a> {
                 let offset = self.arg(index, 0)?;
                 let value = self.arg(index, 1)?;
                 let base = if name == "StackSet" {
-                    self.stack.stack_pointer
+                    self.stack_pointer()
                 } else {
-                    self.stack.frame_pointer
+                    self.stack_frame_pointer()
                 };
                 self.stack_write(base, offset, value, "stack offset")?;
                 Ok(0.0)
@@ -4163,15 +4235,15 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackGetPointer does not take arguments, got {count}");
                 }
-                Ok(self.stack.stack_pointer as f64)
+                Ok(self.stack_pointer() as f64)
             }
             "StackSetPointer" => {
                 self.note_approximate_operation(name)?;
                 if count != 1 {
                     bail!("StackSetPointer requires exactly one pointer argument, got {count}");
                 }
-                let pointer = self.arg(index, 0)?;
-                self.set_stack_pointer(pointer, "stack pointer")?;
+                let pointer = stack_integer(self.arg(index, 0)?);
+                self.set_stack_pointer(pointer);
                 Ok(0.0)
             }
             "StackGetFramePointer" => {
@@ -4179,7 +4251,7 @@ impl<'a> WatchVm<'a> {
                 if count != 0 {
                     bail!("StackGetFramePointer does not take arguments, got {count}");
                 }
-                Ok(self.stack.frame_pointer as f64)
+                Ok(self.stack_frame_pointer() as f64)
             }
             "StackSetFramePointer" => {
                 self.note_approximate_operation(name)?;
@@ -4188,11 +4260,8 @@ impl<'a> WatchVm<'a> {
                         "StackSetFramePointer requires exactly one pointer argument, got {count}"
                     );
                 }
-                let pointer = stack_pointer_value(self.arg(index, 0)?, "frame pointer")?;
-                if pointer < self.stack.stack_floor {
-                    bail!("frame pointer would overlap statically addressed Temporary Memory slots below {}", self.stack.stack_floor);
-                }
-                self.stack.frame_pointer = pointer;
+                let pointer = stack_integer(self.arg(index, 0)?);
+                self.set_stack_frame_pointer(pointer);
                 Ok(0.0)
             }
             "SwitchWithDefault" => {
@@ -4855,10 +4924,10 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "Play" => {
-                let args = self.all_args(index)?;
-                if args.len() != 2 {
-                    bail!("Play requires 2 arguments, got {}", args.len());
+                if count != 2 {
+                    bail!("Play requires 2 arguments, got {count}");
                 }
+                let args = self.all_args(index)?;
                 self.audio_events.push(AudioEffectEvent::Play {
                     clip_id: integer(args[0], "effect clip id")?,
                     minimum_distance: args[1],
@@ -4867,10 +4936,10 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "PlayLooped" => {
-                let args = self.all_args(index)?;
-                if args.len() != 1 {
-                    bail!("PlayLooped requires 1 argument, got {}", args.len());
+                if count != 1 {
+                    bail!("PlayLooped requires 1 argument, got {count}");
                 }
+                let args = self.all_args(index)?;
                 let clip_id = integer(args[0], "effect clip id")?;
                 let instance_id = self.allocate_looped_effect_id()?;
                 self.audio_events.push(AudioEffectEvent::StartLoop {
@@ -4881,10 +4950,10 @@ impl<'a> WatchVm<'a> {
                 Ok(instance_id as f64)
             }
             "StopLooped" => {
-                let args = self.all_args(index)?;
-                if args.len() != 1 {
-                    bail!("StopLooped requires 1 argument, got {}", args.len());
+                if count != 1 {
+                    bail!("StopLooped requires 1 argument, got {count}");
                 }
+                let args = self.all_args(index)?;
                 self.audio_events.push(AudioEffectEvent::StopLoop {
                     instance_id: integer(args[0], "looped effect instance id")?,
                     requested_at: self.context.time,
@@ -4892,10 +4961,10 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "PlayScheduled" => {
-                let args = self.all_args(index)?;
-                if args.len() != 3 {
-                    bail!("PlayScheduled requires 3 arguments, got {}", args.len());
+                if count != 3 {
+                    bail!("PlayScheduled requires 3 arguments, got {count}");
                 }
+                let args = self.all_args(index)?;
                 let clip_id = integer(args[0], "effect clip id")?;
                 if clip_id < 0 {
                     bail!("effect clip id must be nonnegative, got {clip_id}");
@@ -4912,13 +4981,10 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "PlayLoopedScheduled" => {
-                let args = self.all_args(index)?;
-                if args.len() != 2 {
-                    bail!(
-                        "PlayLoopedScheduled requires 2 arguments, got {}",
-                        args.len()
-                    );
+                if count != 2 {
+                    bail!("PlayLoopedScheduled requires 2 arguments, got {count}");
                 }
+                let args = self.all_args(index)?;
                 let clip_id = integer(args[0], "effect clip id")?;
                 if clip_id < 0 {
                     bail!("effect clip id must be nonnegative, got {clip_id}");
@@ -4935,13 +5001,10 @@ impl<'a> WatchVm<'a> {
                 Ok(instance_id as f64)
             }
             "StopLoopedScheduled" => {
-                let args = self.all_args(index)?;
-                if args.len() != 2 {
-                    bail!(
-                        "StopLoopedScheduled requires 2 arguments, got {}",
-                        args.len()
-                    );
+                if count != 2 {
+                    bail!("StopLoopedScheduled requires 2 arguments, got {count}");
                 }
+                let args = self.all_args(index)?;
                 let instance_id = integer(args[0], "looped effect instance id")?;
                 let end_time = args[1];
                 self.scheduled_looped_effect_stops
@@ -5225,9 +5288,15 @@ impl<'a> WatchVm<'a> {
             }
             "Clamp" | "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped" | "Remap"
             | "RemapClamped" => {
-                if matches!(name, "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped") {
+                if matches!(
+                    name,
+                    "Clamp" | "Lerp" | "LerpClamped" | "Unlerp" | "UnlerpClamped"
+                ) {
                     let argument_count = self.nodes[index].args.len();
                     if argument_count != 3 {
+                        if name == "Clamp" {
+                            bail!("Clamp requires exactly three arguments, got {argument_count}");
+                        }
                         bail!("{name} requires exactly 3 arguments, got {argument_count}");
                     }
                 }
@@ -5238,19 +5307,19 @@ impl<'a> WatchVm<'a> {
                     }
                 }
                 let args = self.all_args(index)?;
-                if name == "Clamp" && args.len() != 3 {
-                    bail!("Clamp requires exactly three arguments, got {}", args.len());
-                }
                 if args.len() < 3 {
                     bail!("{name} requires at least three arguments");
                 }
                 let (x, a, b) = (args[0], args[1], args[2]);
                 let result = match name {
                     "Clamp" => {
-                        if a.is_nan() || b.is_nan() || a > b {
-                            bail!("Clamp bounds must be ordered and not NaN");
+                        if x < a {
+                            a
+                        } else if x > b {
+                            b
+                        } else {
+                            x
                         }
-                        x.clamp(a, b)
                     }
                     "Lerp" | "LerpClamped" => {
                         let t = if name == "LerpClamped" {
@@ -6035,12 +6104,16 @@ pub(crate) fn temporary_memory_floor(nodes: &[crate::watch::EngineNode]) -> usiz
     floor.min(TEMPORARY_MEMORY_SLOTS)
 }
 
-fn stack_pointer_value(value: f64, label: &str) -> Result<usize> {
-    let pointer = integer(value, label)?;
-    usize::try_from(pointer)
-        .ok()
-        .filter(|pointer| *pointer <= TEMPORARY_MEMORY_SLOTS)
-        .with_context(|| format!("{label} must be within 0..={TEMPORARY_MEMORY_SLOTS}"))
+fn stack_integer(value: f64) -> i32 {
+    // The inspected Sonolus interpreter stores Stack values as binary32 and
+    // converts them with ARM FCVTZS. That instruction truncates toward zero;
+    // invalid/out-of-range inputs produce the signed integer indefinite value.
+    let value = value as f32;
+    if !value.is_finite() || value < i32::MIN as f32 || value >= 2_147_483_648.0_f32 {
+        i32::MIN
+    } else {
+        value.trunc() as i32
+    }
 }
 
 fn approximate_operation_warning(name: &str) -> Option<(&'static str, &'static str)> {
@@ -6068,7 +6141,7 @@ fn approximate_operation_warning(name: &str) -> Option<(&'static str, &'static s
         | "StackGetFramePointer"
         | "StackSetFramePointer" => Some((
             "stack",
-            "Compatibility warning: This engine uses stack operations with partially undocumented pointer/frame behavior. Sono-Renderer applies a bounded Temporary Memory stack convention; rendering may differ from Sonolus.",
+            "Compatibility warning: This engine uses stack operations. Sono-Renderer follows the archived Sonolus Android 1.1.4 Temporary Memory pointer ABI and bounds stack data to memory reserved for runtime use; other Sonolus versions and invalid memory accesses may differ.",
         )),
         _ => None,
     }
@@ -6235,7 +6308,8 @@ mod memory_partition_tests {
 mod approximate_watch_operation_tests {
     use super::{
         random_integer_bound, DebugEvent, WatchCompatibilityPolicy, WatchOperationImplementation,
-        WatchVm, TEMPORARY_MEMORY_BLOCK,
+        WatchVm, STACK_DATA_END_SLOT, STACK_FRAME_POINTER_SLOT, STACK_POINTER_SLOT,
+        TEMPORARY_MEMORY_BLOCK,
     };
     use crate::watch::EngineNode;
     use serde_json::json;
@@ -6277,7 +6351,7 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn every_stack_operation_uses_bounded_temporary_memory_and_balanced_frames() {
+    fn every_stack_operation_uses_the_inspected_temporary_memory_abi() {
         let mut nodes = Vec::new();
         let init = call(&mut nodes, "StackInit", &[]);
         let pointer = call(&mut nodes, "StackGetPointer", &[]);
@@ -6290,58 +6364,67 @@ mod approximate_watch_operation_tests {
         nodes.push(
             serde_json::from_value(json!({"func": "StackGrow", "args": [grow_size]})).unwrap(),
         );
-        let set_pointer = call(&mut nodes, "StackSetPointer", &[4096.0]);
+        let set_pointer = call(&mut nodes, "StackSetPointer", &[5.75]);
         let enter = call(&mut nodes, "StackEnter", &[3.0]);
         let frame_pointer = call(&mut nodes, "StackGetFramePointer", &[]);
-        let set_frame_pointer = call(&mut nodes, "StackSetFramePointer", &[4094.0]);
-        let set_frame = call(&mut nodes, "StackSetFrame", &[0.0, 42.0]);
-        let get_frame = call(&mut nodes, "StackGetFrame", &[0.0]);
+        let set_frame = call(&mut nodes, "StackSetFrame", &[1.0, 42.0]);
+        let get_frame = call(&mut nodes, "StackGetFrame", &[1.0]);
         let nested_enter = call(&mut nodes, "StackEnter", &[1.0]);
         let nested_leave = call(&mut nodes, "StackLeave", &[]);
         let leave = call(&mut nodes, "StackLeave", &[]);
+        let set_frame_pointer = call(&mut nodes, "StackSetFramePointer", &[2.75]);
+        let frame_pointer_after_set = call(&mut nodes, "StackGetFramePointer", &[]);
         let mut vm = WatchVm::new(&nodes);
 
         assert_eq!(vm.execute(init).unwrap(), 0.0);
-        assert_eq!(vm.execute(pointer).unwrap(), 4096.0);
-        assert_eq!(vm.execute(push).unwrap(), 4095.0);
+        assert_eq!(vm.execute(pointer).unwrap(), -1.0);
+        assert_eq!(vm.execute(push).unwrap(), 0.0);
+        assert_eq!(
+            vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_DATA_END_SLOT),
+            17.0
+        );
         assert_eq!(vm.execute(get).unwrap(), 17.0);
         assert_eq!(vm.execute(set).unwrap(), 0.0);
         assert_eq!(vm.execute(pop).unwrap(), 18.0);
-        assert!(error_chain(vm.execute(pop).unwrap_err()).contains("underflow"));
-        assert_eq!(vm.execute(grow).unwrap(), 4094.0);
+        assert_eq!(vm.execute(pop).unwrap(), -1.0);
+        assert_eq!(vm.execute(pointer).unwrap(), -2.0);
+        assert_eq!(vm.execute(grow).unwrap(), 0.0);
         assert_eq!(vm.debug_events.len(), 1, "StackGrow evaluates size once");
         assert_eq!(vm.execute(set_pointer).unwrap(), 0.0);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
-        assert_eq!(vm.execute(frame_pointer).unwrap(), 4093.0);
-        assert_eq!(vm.execute(set_frame_pointer).unwrap(), 0.0);
+        assert_eq!(vm.execute(frame_pointer).unwrap(), 6.0);
         assert_eq!(vm.execute(set_frame).unwrap(), 0.0);
         assert_eq!(vm.execute(get_frame).unwrap(), 42.0);
         assert_eq!(vm.execute(nested_enter).unwrap(), 0.0);
         assert_eq!(vm.execute(nested_leave).unwrap(), 0.0);
         assert_eq!(vm.execute(leave).unwrap(), 0.0);
-        assert_eq!(vm.execute(pointer).unwrap(), 4096.0);
+        assert_eq!(vm.execute(pointer).unwrap(), 5.0);
+        assert_eq!(vm.execute(set_frame_pointer).unwrap(), 0.0);
+        assert_eq!(vm.execute(frame_pointer_after_set).unwrap(), 2.0);
+        assert_eq!(
+            vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT),
+            5.0
+        );
+        assert_eq!(
+            vm.memory
+                .get(TEMPORARY_MEMORY_BLOCK, STACK_FRAME_POINTER_SLOT),
+            2.0
+        );
         assert!(vm.take_compatibility_warnings().contains_key("stack"));
 
-        let mut bad_nodes = Vec::new();
-        let zero = call(&mut bad_nodes, "StackSetPointer", &[0.0]);
-        let push = call(&mut bad_nodes, "StackPush", &[1.0]);
-        let leave = call(&mut bad_nodes, "StackLeave", &[]);
-        let mut bad = WatchVm::new(&bad_nodes);
-        bad.execute(zero).unwrap();
-        assert!(error_chain(bad.execute(push).unwrap_err()).contains("capacity"));
-        assert!(error_chain(bad.execute(leave).unwrap_err()).contains("StackEnter"));
-
         let mut collision_nodes = Vec::new();
-        let set_temp = call(&mut collision_nodes, "Set", &[10000.0, 4095.0, 91.0]);
+        let set_temp = call(&mut collision_nodes, "Set", &[10000.0, 4093.0, 91.0]);
+        let init = call(&mut collision_nodes, "StackInit", &[]);
         let push = call(&mut collision_nodes, "StackPush", &[2.0]);
         let mut collision = WatchVm::new(&collision_nodes);
         collision.execute(set_temp).unwrap();
+        collision.execute(init).unwrap();
         assert!(collision
             .execute(push)
             .map_err(error_chain)
             .unwrap_err()
-            .contains("capacity"));
-        assert_eq!(collision.memory.get(10000, 4095), 91.0);
+            .contains("outside bounded Temporary Memory stack storage"));
+        assert_eq!(collision.memory.get(10000, STACK_DATA_END_SLOT), 91.0);
         assert_eq!(
             super::watch_operation_implementation("StackSetFramePointer"),
             WatchOperationImplementation::Approximate
@@ -6386,17 +6469,19 @@ mod approximate_watch_operation_tests {
                     "{name} must validate arity before evaluating {count} operands"
                 );
                 assert_eq!(
-                    vm.stack.stack_pointer, 4096,
+                    vm.stack_pointer(),
+                    0,
                     "{name} must not change the stack pointer on invalid arity"
                 );
                 assert_eq!(
-                    vm.memory.get(TEMPORARY_MEMORY_BLOCK, 4095),
+                    vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_POINTER_SLOT),
                     0.0,
                     "{name} must not write stack memory on invalid arity"
                 );
-                assert!(
-                    vm.stack.frames.is_empty(),
-                    "{name} must not change frame state on invalid arity"
+                assert_eq!(
+                    vm.stack_frame_pointer(),
+                    0,
+                    "{name} must not change the frame pointer on invalid arity"
                 );
             }
         }
@@ -6419,10 +6504,16 @@ mod approximate_watch_operation_tests {
 
         assert_eq!(vm.execute(init).unwrap(), 0.0);
         let initial_pointer = vm.execute(pointer_before).unwrap();
+        assert_eq!(initial_pointer, -1.0);
         let pushed_pointer = vm.execute(push).unwrap();
+        assert_eq!(pushed_pointer, 0.0);
         assert_eq!(pushed_pointer, vm.execute(pointer_after_push).unwrap());
         assert_eq!(vm.execute(pop).unwrap(), 23.5);
         assert_eq!(vm.execute(pointer_after_pop).unwrap(), initial_pointer);
+        assert_eq!(
+            vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_DATA_END_SLOT),
+            23.5
+        );
         assert_eq!(vm.debug_events.len(), 1, "StackPush evaluates value once");
 
         for (name, count) in [("StackPush", 0), ("StackPush", 2), ("StackPop", 1)] {
@@ -6446,6 +6537,28 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
+    fn stack_push_evaluates_its_value_before_incrementing_the_pointer() {
+        let mut nodes = Vec::new();
+        let init = call(&mut nodes, "StackInit", &[]);
+        let pointer_value = call(&mut nodes, "StackGetPointer", &[]);
+        let push = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func": "StackPush", "args": [pointer_value]})).unwrap(),
+        );
+        let pop = call(&mut nodes, "StackPop", &[]);
+        let mut vm = WatchVm::new(&nodes);
+
+        assert_eq!(vm.execute(init).unwrap(), 0.0);
+        assert_eq!(vm.execute(push).unwrap(), 0.0);
+        assert_eq!(
+            vm.memory.get(TEMPORARY_MEMORY_BLOCK, STACK_DATA_END_SLOT),
+            -1.0
+        );
+        assert_eq!(vm.execute(pop).unwrap(), -1.0);
+        assert_eq!(vm.stack_pointer(), -1);
+    }
+
+    #[test]
     fn stack_init_get_and_pointer_contracts_are_checked_in_shared_runtime() {
         let mut nodes = Vec::new();
         let init = call(&mut nodes, "StackInit", &[]);
@@ -6457,12 +6570,12 @@ mod approximate_watch_operation_tests {
         nodes.push(
             serde_json::from_value(json!({"func": "StackGet", "args": [get_top_offset]})).unwrap(),
         );
-        let get_next = call(&mut nodes, "StackGet", &[1.0]);
+        let get_next = call(&mut nodes, "StackGet", &[-1.75]);
         let pointer_after_push = call(&mut nodes, "StackGetPointer", &[]);
         let enter = call(&mut nodes, "StackEnter", &[2.0]);
         let frame_pointer = call(&mut nodes, "StackGetFramePointer", &[]);
         let set_frame_offset = nodes.len();
-        nodes.push(serde_json::from_value(json!({"value": 1.0})).unwrap());
+        nodes.push(serde_json::from_value(json!({"value": 1.75})).unwrap());
         let set_frame_value = effectful_value(&mut nodes, 31.0);
         let set_frame = nodes.len();
         nodes.push(
@@ -6471,7 +6584,7 @@ mod approximate_watch_operation_tests {
             )
             .unwrap(),
         );
-        let get_frame_offset = effectful_value(&mut nodes, 1.0);
+        let get_frame_offset = effectful_value(&mut nodes, 1.25);
         let get_frame = nodes.len();
         nodes.push(
             serde_json::from_value(json!({"func": "StackGetFrame", "args": [get_frame_offset]}))
@@ -6482,20 +6595,21 @@ mod approximate_watch_operation_tests {
         let pointer_after_reset = call(&mut nodes, "StackGetPointer", &[]);
 
         let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(pointer_before).unwrap(), 0.0);
         assert_eq!(vm.execute(init).unwrap(), 0.0);
-        assert_eq!(vm.execute(pointer_before).unwrap(), 4096.0);
-        assert_eq!(vm.execute(push_first).unwrap(), 4095.0);
-        assert_eq!(vm.execute(push_second).unwrap(), 4094.0);
+        assert_eq!(vm.execute(pointer_before).unwrap(), -1.0);
+        assert_eq!(vm.execute(push_first).unwrap(), 0.0);
+        assert_eq!(vm.execute(push_second).unwrap(), 1.0);
         assert_eq!(vm.execute(get_top).unwrap(), 20.0);
         assert_eq!(vm.execute(get_next).unwrap(), 10.0);
-        assert_eq!(vm.execute(pointer_after_push).unwrap(), 4094.0);
+        assert_eq!(vm.execute(pointer_after_push).unwrap(), 1.0);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
-        assert_eq!(vm.execute(frame_pointer).unwrap(), 4092.0);
+        assert_eq!(vm.execute(frame_pointer).unwrap(), 2.0);
         assert_eq!(vm.execute(set_frame).unwrap(), 0.0);
         assert_eq!(vm.execute(get_frame).unwrap(), 31.0);
         assert_eq!(vm.execute(leave).unwrap(), 0.0);
         assert_eq!(vm.execute(reset).unwrap(), 0.0);
-        assert_eq!(vm.execute(pointer_after_reset).unwrap(), 4096.0);
+        assert_eq!(vm.execute(pointer_after_reset).unwrap(), -1.0);
         assert_eq!(
             vm.debug_events.len(),
             3,
@@ -6685,12 +6799,12 @@ mod approximate_watch_operation_tests {
         assert!(
             error_chain(vm.execute(random).unwrap_err()).contains("Random requires approximate")
         );
-        assert_eq!(vm.stack.stack_pointer, 4096);
+        assert_eq!(vm.stack_pointer(), 0);
         assert!(vm.take_compatibility_warnings().is_empty());
 
         let mut permissive = WatchVm::new(&nodes);
         assert!(permissive.execute(random).is_ok());
-        assert_eq!(permissive.execute(pointer).unwrap(), 4095.0);
+        assert_eq!(permissive.execute(pointer).unwrap(), 1.0);
     }
 
     #[test]
@@ -9172,39 +9286,51 @@ mod watch_clamp_tests {
     fn clamp_rejects_argument_counts_other_than_three() {
         for args in [&[][..], &[0, 1][..], &[0, 1, 2, 3][..]] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
-                {"value": 1.0}, {"value": 2.0}, {"value": 3.0}, {"value": 4.0},
-                {"func": "Clamp", "args": args}
+                {"value": 1.0}, {"func": "DebugLog", "args": [0]},
+                {"value": 2.0}, {"func": "DebugLog", "args": [2]},
+                {"value": 3.0}, {"func": "DebugLog", "args": [4]},
+                {"value": 4.0}, {"func": "DebugLog", "args": [6]},
+                {"func": "Clamp", "args": args.iter().map(|index| match index {
+                    0 => 1,
+                    1 => 3,
+                    2 => 5,
+                    _ => 7,
+                }).collect::<Vec<_>>()}
             ]))
             .unwrap();
-            let error = WatchVm::new(&nodes).execute(4).unwrap_err();
+            let mut vm = WatchVm::new(&nodes);
+            let error = vm.execute(8).unwrap_err();
             assert!(
                 format!("{error:#}").contains("Clamp requires exactly three arguments"),
                 "Clamp must reject {} arguments",
+                args.len()
+            );
+            assert!(
+                vm.debug_events.is_empty(),
+                "Clamp must reject {} arguments before evaluating side-effecting operands",
                 args.len()
             );
         }
     }
 
     #[test]
-    fn clamp_non_finite_values_and_invalid_bounds_are_observed_without_panicking() {
+    fn clamp_uses_documented_branch_order_for_reversed_and_non_finite_values() {
         assert_eq!(execute(f64::NEG_INFINITY, 0.0, 10.0), 0.0);
         assert_eq!(execute(f64::INFINITY, 0.0, 10.0), 10.0);
         assert!(execute(f64::NAN, 0.0, 10.0).is_nan());
 
-        for (minimum, maximum) in [(10.0, 0.0), (f64::NAN, 10.0), (0.0, f64::NAN)] {
-            let nodes: Vec<EngineNode> = serde_json::from_value(json!([
-                {"value": 5.0}, {"value": 10000.0}, {"value": 0.0},
-                {"func": "Get", "args": [1, 2]},
-                {"value": 10000.0}, {"value": 1.0}, {"func": "Get", "args": [4, 5]},
-                {"value": 10000.0}, {"value": 2.0}, {"func": "Get", "args": [7, 8]},
-                {"func": "Clamp", "args": [0, 3, 6]}
-            ]))
-            .unwrap();
-            let mut vm = WatchVm::new(&nodes);
-            vm.memory.set(10000, 0, minimum);
-            vm.memory.set(10000, 1, maximum);
-            let error = vm.execute(10).unwrap_err();
-            assert!(format!("{error:#}").contains("Clamp bounds must be ordered and not NaN"));
+        for (x, minimum, maximum, expected) in [
+            (5.0, 10.0, 0.0, 10.0),
+            (15.0, 10.0, 0.0, 0.0),
+            (5.0, f64::NAN, 10.0, 5.0),
+            (15.0, f64::NAN, 10.0, 10.0),
+            (5.0, 0.0, f64::NAN, 5.0),
+        ] {
+            assert_eq!(
+                execute(x, minimum, maximum),
+                expected,
+                "Clamp({x:?}, {minimum:?}, {maximum:?})"
+            );
         }
     }
 }
@@ -11478,6 +11604,48 @@ mod watch_audio_function_tests {
                 has_required_lead_time: true,
             }]
         );
+    }
+
+    #[test]
+    fn audio_functions_reject_invalid_arities_before_argument_side_effects() {
+        for (function, expected_count) in [
+            ("Play", 2),
+            ("PlayLooped", 1),
+            ("StopLooped", 1),
+            ("PlayScheduled", 3),
+            ("PlayLoopedScheduled", 2),
+            ("StopLoopedScheduled", 2),
+        ] {
+            for count in (0..=expected_count + 1).filter(|count| *count != expected_count) {
+                let mut raw_nodes = Vec::new();
+                let mut arguments = Vec::new();
+                for argument in 0..count {
+                    let value = raw_nodes.len();
+                    raw_nodes.push(json!({"value": argument as f64 + 1.0}));
+                    let log = raw_nodes.len();
+                    raw_nodes.push(json!({"func": "DebugLog", "args": [value]}));
+                    arguments.push(log);
+                }
+                let root = raw_nodes.len();
+                raw_nodes.push(json!({"func": function, "args": arguments}));
+
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!(raw_nodes)).unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                let error = vm.execute(root).unwrap_err();
+                assert!(
+                    error.to_string().contains(function),
+                    "{function} with {count} operands should report its arity error: {error:#}"
+                );
+                assert!(
+                    vm.debug_events.is_empty(),
+                    "{function} with {count} operands evaluated an argument before rejecting its arity"
+                );
+                assert!(vm.audio_events.is_empty());
+                assert!(vm.scheduled_effects.is_empty());
+                assert!(vm.scheduled_looped_effects.is_empty());
+                assert!(vm.scheduled_looped_effect_stops.is_empty());
+            }
+        }
     }
 
     #[test]

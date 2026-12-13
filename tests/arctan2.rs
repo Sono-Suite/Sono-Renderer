@@ -11,9 +11,10 @@ fn eval_arctan2(y: f64, x: f64) -> f64 {
 }
 
 fn assert_close(actual: f64, expected: f64) {
+    let expected = f64::from(expected as f32);
     assert!(
         (actual - expected).abs() <= 1e-12,
-        "expected {expected}, got {actual}"
+        "expected binary32 result {expected}, got {actual}"
     );
 }
 

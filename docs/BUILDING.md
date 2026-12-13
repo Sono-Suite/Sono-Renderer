@@ -26,7 +26,11 @@ resource compiler to create and validate installer metadata. See
 Native Linux support is mandatory. Ubuntu 24.04 LTS is the initial validation
 baseline. The release build, archive, checksum, executable startup, FFmpeg
 resolution, and shared-library inspection passed in Ubuntu 24.04.5 LTS under
-WSL2. Full desktop feature and cross-platform parity checks remain open.
+WSL2. A package-backed 12-frame WGPU video export also succeeded in WSL2. Its
+default adapter was llvmpipe even though the host RTX 3070 was available;
+prefixing `GALLIUM_DRIVER=d3d12 MESA_GLTHREAD=false` selected the NVIDIA GPU
+through Mesa's GL backend. With that adapter, Watch Draw hashes match Windows for all 12 frames. Exact pre-encode RGB hashes match on 3/12; lossless PNG comparison found only 26 differing color channels out of 2,073,600 across the full sample, with a maximum error of 1 and no channel above 1. This verifies within-one-channel parity for this fixture; broader GPU raster parity remains open. See the
+[package-backed WGPU evidence](../artifacts/conformance/linux-wgpu-package-parity-20261213.json).
 Install the native development packages listed in
 [Linux dependencies](LINUX_DEPENDENCIES.txt), then build a reproducible release
 archive from the repository root:
@@ -64,7 +68,8 @@ llvmpipe. The captured welcome screen is
 its build, window tree, and checksum are in
 [`linux-current-release-build-20261206.json`](../artifacts/conformance/linux-current-release-build-20261206.json).
 This verifies software-rendered GUI startup and first-frame drawing. Physical
-Linux GPU/audio and full desktop feature parity remain unverified.
+Linux GPU/audio-device behavior and full desktop feature parity remain
+unverified; the WSL2 hardware export check is scoped in the evidence above.
 
 To repeat the visible-window check from the repository root in Ubuntu 24.04,
 run:

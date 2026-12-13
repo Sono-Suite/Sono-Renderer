@@ -177,7 +177,7 @@ impl RendererSession {
         let packet = self
             .renderer
             .evaluate_frame(frame_index, fps, width, height)
-            .map_err(js_error)?;
+            .map_err(js_error_chain)?;
         self.width = width;
         self.height = height;
         self.last_packet = Some(packet);
@@ -236,4 +236,8 @@ impl Default for RendererSession {
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
+}
+
+fn js_error_chain(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&format!("{error:#}"))
 }

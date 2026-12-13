@@ -1,0 +1,543 @@
+{
+  "title": "Sonolus v1.1.5 APK static reference audit",
+  "audit_date": "2026-12-13",
+  "overall_status": "PARTIAL",
+  "interpretation": "The supplied repository filename was not the official v1.1.5 build. A separate APK was downloaded from Sonolus official sideload hosting and statically inspected. This establishes artifact identity and bounded static implementation evidence, not client runtime behavior or complete v1.1.5 conformance.",
+  "evidence_classes": {
+    "specification": {
+      "sources": [
+        "https://wiki.sonolus.com/release-notes/versions/1.1.5",
+        "https://wiki.sonolus.com/release-notes/versions/1.1.4",
+        "https://wiki.sonolus.com/engine-specs/overview",
+        "https://wiki.sonolus.com/engine-specs/resources/engine-watch-data",
+        "https://wiki.sonolus.com/engine-specs/watch-blocks/overview",
+        "https://wiki.sonolus.com/engine-specs/functions/get",
+        "https://wiki.sonolus.com/engine-specs/functions/set",
+        "https://wiki.sonolus.com/engine-specs/watch-lifecycle/overview",
+        "https://wiki.sonolus.com/particle-specs/resources/particle-data-effect"
+      ],
+      "finding": "The versioned 1.1.5 notes list fallback language, iOS game-mode support, UI/UX and performance improvements, and a preview playback fix. They do not specify Watch VM, memory, stack, callback, renderer, particle, or audio semantics. Engine Specs remain versionless.",
+      "checked_on": "2026-12-13",
+      "additional_findings": [
+        "The current versionless Engine Watch Data schema does not list entityMemoryLength, entityDataLength, or entitySharedMemoryLength.",
+        "The current versionless Watch block overview defines read/write availability by lifecycle; the Get page specifies 0 for an out-of-range index or missing block. The Set page specifies a Value return but does not establish invalid-write side effects.",
+        "The current versionless Particle Data Effect page defines group-shared r1-r8 random variables, normalized start/duration, and particle-property animation. It does not establish a v1.1.5 client implementation boundary or a PRNG algorithm."
+      ]
+    },
+    "static_implementation": {
+      "status": "COMPLETED_FOR_LISTED_SCOPES",
+      "tool": "Cpp2IL 2022.1.0-pre-release.21+58fc404ac503f4e512055cafc48c03088fc6e224",
+      "tool_sha256": "663fb432433b4371fd1ee0ebc321a8fff2a9aac5ac4230c843f9e03ddee4e04c",
+      "unity_version": "6000.0.60f1",
+      "metadata_version": "31.1",
+      "architecture": "ELF64 little-endian ARMv8/AArch64",
+      "method": "ARM64 Cpp2IL ISIL comparison. Instruction sequence numbers removed; direct call targets and absolute static addresses normalized; register names, stack/field offsets, operation names, and numeric immediates retained. Deeply nested types were included via a short drive mapping to avoid Windows path truncation."
+    },
+    "runtime_observations": {
+      "status": "UNVERIFIED",
+      "adb_devices": 0,
+      "limitation": "No physical Android device is attached. Android Emulator 37.2.12 cannot boot the ARM64 AVD on this x86-64 host (QEMU2 reports that arm64 is unsupported on the x86_64 host). The official APK contains ARM64 and ARMv7 libraries but no x86/x86-64 libraries. No APK was installed, protections were not bypassed, and no runtime observations are claimed."
+    },
+    "renderer_only_regressions": {
+      "status": "SEPARATE_EVIDENCE_CLASS",
+      "interpretation": "Cross-platform/native/browser renderer tests and frame fingerprints validate Sono-Renderer implementations against each other; they are not official-client output comparisons and do not resolve the v1.1.5 runtime gap.",
+      "references": [
+        "artifacts/conformance/renderer-particle-platform-parity-20261213/particle-platform-parity.json",
+        "artifacts/conformance/arrow-current-wasm-production-20261213.json",
+        "artifacts/conformance/watch-stack-package-parity-refresh-20261213/package-parity.json"
+      ]
+    }
+  },
+  "apk_identity": {
+    "official_download_url": "https://download.sonolus.com/Sonolus_1.1.5.apk",
+    "official_download_page": "https://sonolus.com/",
+    "official_v1_1_5": {
+      "path": "TestingSuite/Sonolus_1.1.5_official.apk",
+      "size_bytes": 119745782,
+      "sha256": "2b469e017ccee7b61e616edd344dfe681d8b187dfab03b9b333eb41df71c736a",
+      "manifest_sha256": "6d6283226924091ae998f7702febc357aaf583deb722a926b02b829771a2001f",
+      "package": "com.FosFenes.Sonolus",
+      "version_name": "1.1.5",
+      "version_code": 17,
+      "compile_sdk": 36,
+      "target_sdk": 36,
+      "min_sdk": 25,
+      "selected_native_and_metadata_hashes": {
+        "lib/arm64-v8a/libil2cpp.so": {
+          "size_bytes": 87625080,
+          "sha256": "ce50496f087ddf090119d1bd3085697f68c0dd13356320fdfc99e03b4c23719f"
+        },
+        "lib/arm64-v8a/libunity.so": {
+          "size_bytes": 20138208,
+          "sha256": "b6f1fed5465d190b14781167c87e6264155ab617a2212084e7d76769a6db1418"
+        },
+        "assets/bin/Data/Managed/Metadata/global-metadata.dat": {
+          "size_bytes": 12817532,
+          "sha256": "ab17258294fbe686e12e1cf0eab50fbb60a9f7ec5a4fa48ecf0f4c42829e0bbe"
+        },
+        "assets/bin/Data/boot.config": {
+          "size_bytes": 226,
+          "sha256": "7ad2abe3a08418741d7d7deffdb5adab9e8c8c414b1e17073bf80c1c24303956"
+        }
+      }
+    },
+    "repository_filename_mismatch": {
+      "path": "TestingSuite/Sonolus_1.1.5.apk",
+      "size_bytes": 119696712,
+      "sha256": "5b93a61f388ba5da59529fb008adcf2a576c3b445633031a08427c75012f9592",
+      "manifest_sha256": "4ba2984bf4831bc01249f13276da2ef58e5d967e5288af6c001cef3a6120cdc6",
+      "package": "com.FosFenes.Sonolus",
+      "version_name": "1.1.4",
+      "version_code": 16,
+      "compile_sdk": 36,
+      "target_sdk": 36,
+      "min_sdk": 25,
+      "selected_native_and_metadata_hashes": {
+        "lib/arm64-v8a/libil2cpp.so": {
+          "size_bytes": 87625080,
+          "sha256": "58e7af8741a7f2c3e0baccbff78871db628f4180955634c07e81cca466370aa4"
+        },
+        "lib/arm64-v8a/libunity.so": {
+          "size_bytes": 20138208,
+          "sha256": "b6f1fed5465d190b14781167c87e6264155ab617a2212084e7d76769a6db1418"
+        },
+        "assets/bin/Data/Managed/Metadata/global-metadata.dat": {
+          "size_bytes": 12817532,
+          "sha256": "078aaf37cee62606059b7c8398b269fce0ae0bcb3d75cf8be89c0e0d853fa1bc"
+        },
+        "assets/bin/Data/boot.config": {
+          "size_bytes": 226,
+          "sha256": "9aa378dc3848df8f0a854670c72c34a0b762dd33fa61cd349533027e3fa17180"
+        }
+      }
+    },
+    "v1_1_4_baseline": {
+      "path": "TestingSuite/Sonolus_1.1.4.apk",
+      "size_bytes": 116269186,
+      "sha256": "86c0c6795501daeb37012e2787facffa3942173f2a26a7effddbfee9aa5dda73",
+      "manifest_sha256": "02185ade12b430d25f3267ced9997da57d9f773bfd1d9b5a839b8067ccb0bc89",
+      "package": "com.FosFenes.Sonolus",
+      "version_name": "1.1.4",
+      "version_code": 16,
+      "compile_sdk": 35,
+      "target_sdk": 35,
+      "min_sdk": 25,
+      "selected_native_and_metadata_hashes": {
+        "lib/arm64-v8a/libil2cpp.so": {
+          "size_bytes": 87040624,
+          "sha256": "afc135ef56fe99ccdaef67df4c80edb071dc049a7d94f37926fd47c8de76fbba"
+        },
+        "lib/arm64-v8a/libunity.so": {
+          "size_bytes": 20138080,
+          "sha256": "c0b94315873fd88948f56c0ebd20aeca612da8336965547e54ad05ed45fea851"
+        },
+        "assets/bin/Data/Managed/Metadata/global-metadata.dat": {
+          "size_bytes": 12695584,
+          "sha256": "2dd664cf503ffc03ca6eb289ad2da15ef38329ab45b927906aa2042e4de28830"
+        },
+        "assets/bin/Data/boot.config": {
+          "size_bytes": 226,
+          "sha256": "3f554acb54c1c2165c7f2c04ad479fc3f122f95b6f0dc1c19825003a926061d2"
+        }
+      }
+    },
+    "official_apk_zip_entry_count": 1189,
+    "official_native_library_count_by_abi": {
+      "arm64-v8a": 25,
+      "armeabi-v7a": 33
+    },
+    "official_native_library_names_by_abi": {
+      "arm64-v8a": [
+        "libFirebaseCppAnalytics.so",
+        "libFirebaseCppApp-13_17_0.so",
+        "lib_burst_generated.so",
+        "libapminsighta.so",
+        "libapminsightb.so",
+        "libavcodec.so",
+        "libavdevice.so",
+        "libavfilter.so",
+        "libavformat.so",
+        "libavutil.so",
+        "libbuffer_pgl.so",
+        "libdatastore_shared_counter.so",
+        "libffmpegkit.so",
+        "libffmpegkit_abidetect.so",
+        "libfile_lock_pgl.so",
+        "libil2cpp.so",
+        "libmain.so",
+        "libnativeaudioe7.so",
+        "libnms.so",
+        "libpglarmor.so",
+        "libswresample.so",
+        "libswscale.so",
+        "libtt_ugen_layout.so",
+        "libunity.so",
+        "libunitycoherencenative.so"
+      ],
+      "armeabi-v7a": [
+        "libFirebaseCppAnalytics.so",
+        "libFirebaseCppApp-13_17_0.so",
+        "lib_burst_generated.so",
+        "libapminsighta.so",
+        "libapminsightb.so",
+        "libavcodec.so",
+        "libavcodec_neon.so",
+        "libavdevice.so",
+        "libavdevice_neon.so",
+        "libavfilter.so",
+        "libavfilter_neon.so",
+        "libavformat.so",
+        "libavformat_neon.so",
+        "libavutil.so",
+        "libavutil_neon.so",
+        "libbuffer_pgl.so",
+        "libdatastore_shared_counter.so",
+        "libffmpegkit.so",
+        "libffmpegkit_abidetect.so",
+        "libffmpegkit_armv7a_neon.so",
+        "libfile_lock_pgl.so",
+        "libil2cpp.so",
+        "libmain.so",
+        "libnativeaudioe7.so",
+        "libnms.so",
+        "libpglarmor.so",
+        "libswresample.so",
+        "libswresample_neon.so",
+        "libswscale.so",
+        "libswscale_neon.so",
+        "libtt_ugen_layout.so",
+        "libunity.so",
+        "libunitycoherencenative.so"
+      ]
+    },
+    "manifest_parser": {
+      "path": "TestingSuite\\Sonolus Inspection\\1.1.5\\findings\\parse_android_binary_manifest.py",
+      "sha256": "41a66823523928c3f5ba45e8eac8b8aede84d94423c52b62e3f183113cbc7f7b",
+      "limitation": "Local Android binary-XML parser; Android SDK apkanalyzer/aapt2 and apksigner were unavailable, so identity was not independently checked with those tools and the APK signing certificate was not verified."
+    }
+  },
+  "comparison_baseline": {
+    "path": "TestingSuite/Sonolus_1.1.4.apk",
+    "sha256": "86c0c6795501daeb37012e2787facffa3942173f2a26a7effddbfee9aa5dda73",
+    "arm64_libil2cpp_sha256": "afc135ef56fe99ccdaef67df4c80edb071dc049a7d94f37926fd47c8de76fbba",
+    "global_metadata_sha256": "2dd664cf503ffc03ca6eb289ad2da15ef38329ab45b927906aa2042e4de28830",
+    "status": "historical comparison baseline only"
+  },
+  "static_comparison": {
+    "summary_path": "TestingSuite\\Sonolus Inspection\\1.1.5\\findings\\v114-official-v115-compare-summary.json",
+    "summary_sha256": "79ad07952e434c89fba15dfb772ea269014c998ec22a7f34c73fce956b278122",
+    "comparison_script_path": "TestingSuite\\Sonolus Inspection\\1.1.5\\findings\\compare_v114_official115_fullpaths.py",
+    "comparison_script_sha256": "a272864ad6503646f3c632b9357668a2ac6899efb5d7ebbb7be449eb96f4460c",
+    "groups": {
+      "watch_functions": {
+        "type_count": {
+          "v1_1_4": 193,
+          "v1_1_5": 193,
+          "common": 193
+        },
+        "methods_compared": 403,
+        "exact_normalized_streams": 376,
+        "changed_normalized_streams": 27,
+        "operation_sequence_change_count": 3,
+        "operation_sequence_changes": [
+          {
+            "type": "Functions/SetPower.txt",
+            "methods": [
+              "Optimize"
+            ]
+          },
+          {
+            "type": "Functions/SwitchIntegerWithDefault.txt",
+            "methods": [
+              "Compile"
+            ]
+          },
+          {
+            "type": "Functions/Unlerp.txt",
+            "methods": [
+              "Optimize"
+            ]
+          }
+        ]
+      },
+      "selected_watch_core_types": {
+        "type_count": {
+          "v1_1_4": 13,
+          "v1_1_5": 13,
+          "common": 13
+        },
+        "methods_compared": 456,
+        "exact_normalized_streams": 114,
+        "changed_normalized_streams": 342,
+        "operation_sequence_change_count": 8,
+        "operation_sequence_changes": [
+          {
+            "type": "Level/Watch/LevelWatchContext.txt",
+            "methods": [
+              "GetBlockReadableRange",
+              "GetBlockWritableRange",
+              "BlockRead",
+              ".ctor",
+              "BlockWrite",
+              "Dispose"
+            ]
+          },
+          {
+            "type": "Level/Watch/LevelWatchRuntime.txt",
+            "methods": [
+              ".ctor",
+              "Dispose"
+            ]
+          }
+        ]
+      },
+      "watch_lifecycle_and_system_types": {
+        "type_count": {
+          "v1_1_4": 38,
+          "v1_1_5": 38,
+          "common": 38
+        },
+        "methods_compared": 216,
+        "exact_normalized_streams": 93,
+        "changed_normalized_streams": 123,
+        "operation_sequence_change_count": 3,
+        "operation_sequence_changes": [
+          {
+            "type": "Level/Watch/Systems/AudioSystem.txt",
+            "methods": [
+              "Dispose",
+              "Stop"
+            ]
+          },
+          {
+            "type": "Level/Watch/Systems/LifetimeSystem.txt",
+            "methods": [
+              "Prepare"
+            ]
+          }
+        ]
+      },
+      "shared_render_audio_particle_system_types": {
+        "type_count": {
+          "v1_1_4": 36,
+          "v1_1_5": 36,
+          "common": 36
+        },
+        "methods_compared": 426,
+        "exact_normalized_streams": 348,
+        "changed_normalized_streams": 78,
+        "operation_sequence_change_count": 12,
+        "operation_sequence_changes": [
+          {
+            "type": "Systems/AudioSystem`1.txt",
+            "methods": [
+              "Dispose",
+              "Start",
+              "Stop"
+            ]
+          },
+          {
+            "type": "Systems/ParticleCpuSystem`1.txt",
+            "methods": [
+              "Prepare"
+            ]
+          },
+          {
+            "type": "Systems/ParticleCpuSystem`1_NestedType_ParticleEffectJob.txt",
+            "methods": [
+              "Execute"
+            ]
+          },
+          {
+            "type": "Systems/ParticleGpuSystem`1.txt",
+            "methods": [
+              "Dispose",
+              "Prepare",
+              "Run"
+            ]
+          },
+          {
+            "type": "Systems/ParticleGpuSystem`1_NestedType_ParticleEffectJob.txt",
+            "methods": [
+              "Dispose"
+            ]
+          },
+          {
+            "type": "Systems/ParticleSystem`1.txt",
+            "methods": [
+              "Prepare"
+            ]
+          },
+          {
+            "type": "Systems/ParticleSystem`1_NestedType_ParticleContext_NestedType_Effect_NestedType_EffectTransform.txt",
+            "methods": [
+              ".ctor"
+            ]
+          },
+          {
+            "type": "Systems/RenderSystem`1.txt",
+            "methods": [
+              ".ctor"
+            ]
+          }
+        ]
+      },
+      "watch_command_types": {
+        "type_count": {
+          "v1_1_4": 20,
+          "v1_1_5": 20,
+          "common": 20
+        },
+        "methods_compared": 148,
+        "exact_normalized_streams": 146,
+        "changed_normalized_streams": 2,
+        "operation_sequence_change_count": 0,
+        "operation_sequence_changes": []
+      }
+    },
+    "selected_stack_storage_method_streams": {
+      "Node.txt": {
+        "methods_compared": 3,
+        "exact_normalized_streams": 3,
+        "changed_normalized_streams": 0,
+        "operation_sequences_same": 3,
+        "operation_sequences_changed": 0
+      },
+      "UnsafeChunk.txt": {
+        "methods_compared": 4,
+        "exact_normalized_streams": 4,
+        "changed_normalized_streams": 0,
+        "operation_sequences_same": 4,
+        "operation_sequences_changed": 0
+      },
+      "UnsafeStack`1.txt": {
+        "methods_compared": 10,
+        "exact_normalized_streams": 10,
+        "changed_normalized_streams": 0,
+        "operation_sequences_same": 10,
+        "operation_sequences_changed": 0
+      }
+    },
+    "selected_callback_job_operation_sequences": {
+      "Level/Watch/Systems/LifetimeSystem_NestedType_UpdateCallbacksJob.txt": {
+        "methods_compared": 2,
+        "exact_normalized_streams": 0,
+        "changed_normalized_streams": 2,
+        "operation_sequences_same": 2,
+        "operation_sequences_changed": 0
+      },
+      "Level/Watch/Systems/PreparationSystem_NestedType_PreprocessJob.txt": {
+        "methods_compared": 2,
+        "exact_normalized_streams": 0,
+        "changed_normalized_streams": 2,
+        "operation_sequences_same": 2,
+        "operation_sequences_changed": 0
+      },
+      "Level/Watch/Systems/UpdateParallelSystem_NestedType_UpdateParallelJob.txt": {
+        "methods_compared": 2,
+        "exact_normalized_streams": 0,
+        "changed_normalized_streams": 2,
+        "operation_sequences_same": 2,
+        "operation_sequences_changed": 0
+      },
+      "Level/Watch/Systems/UpdateSequentialSystem_NestedType_UpdateSequentialJob.txt": {
+        "methods_compared": 2,
+        "exact_normalized_streams": 0,
+        "changed_normalized_streams": 2,
+        "operation_sequences_same": 2,
+        "operation_sequences_changed": 0
+      }
+    },
+    "decoder_limitations": "The ARM64 ISIL contains NotImplemented operations and unresolved jump-target records in selected Watch memory methods. Stream differences alone are not semantic conclusions; field offsets and call layouts also changed.",
+    "watch_data_model_cross_release": {
+      "evidence_class": "static type/method metadata and decoded constructor signatures; not runtime behavior",
+      "v1_1_4": {
+        "dump_path": "TestingSuite/Sonolus Inspection/1.1.4/findings/cpp2il-isil-v115-compare/IsilDump/Assembly-CSharp/Sonolus/Core/Engine/EngineWatchData.txt",
+        "dump_sha256": "093D654C6147C548891B5242349C4353A36C6CC48FF493E4BE619433B637DA2E",
+        "constructor": "System.Void .ctor(..., System.Int32 UpdateSpawn = -1)",
+        "entity_memory_length_properties": []
+      },
+      "v1_1_5": {
+        "dump_path": "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Core/Engine/EngineWatchData.txt",
+        "dump_sha256": "5615345F4B152AAB5F9C7E0D6637F02D258238D83B5E2020CEC881024F16086C",
+        "constructor": "System.Void .ctor(..., System.Int32 UpdateSpawn = -1, System.Int32 EntityMemoryLength = 64, System.Int32 EntityDataLength = 32, System.Int32 EntitySharedMemoryLength = 32)",
+        "properties": [
+          "EntityMemoryLength",
+          "EntityDataLength",
+          "EntitySharedMemoryLength"
+        ],
+        "defaults": {
+          "entityMemoryLength": 64,
+          "entityDataLength": 32,
+          "entitySharedMemoryLength": 32
+        }
+      },
+      "renderer_cross_reference": [
+        "src/watch.rs::WatchData",
+        "web/crates/renderer-core/src/upstream/watch.rs::WatchData"
+      ],
+      "focused_test_results": [
+        {
+          "command": "cargo test --locked entity_memory_lengths_default_parse_and_preserve_unknown_fields",
+          "host": "Windows native",
+          "passed": 1,
+          "failed": 0
+        },
+        {
+          "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core entity_memory_lengths_default_parse_and_preserve_unknown_fields",
+          "host": "Windows renderer-core",
+          "passed": 1,
+          "failed": 0
+        }
+      ],
+      "interpretation": "The v1.1.5 client data model exposes memory-length properties absent from the v1.1.4 type dump, and the renderer parser defaults match. This does not establish JSON serializer behavior, memory allocation/layout, block access semantics, or a v1.1.5 runtime result."
+    }
+  },
+  "findings": [
+    "The repository file TestingSuite/Sonolus_1.1.5.apk is package com.FosFenes.Sonolus versionName 1.1.4/versionCode 16. It is not the official 1.1.5 client. The official-hosted APK is versionName 1.1.5/versionCode 17. The separate v1.1.4 baseline is versionCode 16; the mislabeled file has a different SDK build configuration and APK hash.",
+    "Static v1.1.5 EngineWatchData metadata adds EntityMemoryLength=64, EntityDataLength=32, and EntitySharedMemoryLength=32 properties that are absent from the v1.1.4 EngineWatchData type; the renderer defaults match, but serializer and runtime allocation behavior remain unverified.",
+    "Selected UnsafeStack, Node, and UnsafeChunk methods have identical normalized instruction streams in the v1.1.4 and official v1.1.5 ARM64 binaries. This does not prove the full Watch stack ABI, call-frame layout, or interpreter behavior is unchanged.",
+    "Four selected preprocess/update callback job types have the same operation sequences, though their normalized streams differ. LifetimeSystem.Prepare changes operation sequence, so callback scheduling/order is not established as unchanged.",
+    "LevelWatchContext GetBlockReadableRange, GetBlockWritableRange, BlockRead, BlockWrite, constructor, and Dispose contain changed operation sequences. LevelWatchRuntime constructor and Dispose also differ. Context offsets visible in pseudo-IL shift (for example, +848 to +864 in a selected range path); no complete field-layout or runtime semantic map has been established.",
+    "Generic AudioSystem Start/Stop/Dispose and Watch AudioSystem Stop/Dispose differ. RenderSystem constructor differs. Particle CPU/GPU preparation, execution/run/dispose, ParticleSystem preparation, and an effect-transform constructor differ. These findings require per-behavior analysis and client runtime comparison.",
+    "Three Watch function operation sequences differ: SetPower.Optimize, SwitchIntegerWithDefault.Compile, and Unlerp.Optimize. Other changed function streams retain operation sequences but differ in registers, fields, or immediates."
+  ],
+  "implementation_references": [
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Level/Watch/LevelWatchContext.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Level/Watch/LevelWatchRuntime.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Level/Watch/Systems/LifetimeSystem.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Systems/AudioSystem`1.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Systems/ParticleCpuSystem`1.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Systems/ParticleGpuSystem`1.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Systems/RenderSystem`1.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Functions/SetPower.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Functions/SwitchIntegerWithDefault.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Runtimes/Functions/Unlerp.txt",
+    "TestingSuite/Sonolus Inspection/1.1.4/findings/cpp2il-isil-v115-compare/IsilDump/Assembly-CSharp/Sonolus/Core/Engine/EngineWatchData.txt",
+    "TestingSuite/Sonolus Inspection/1.1.5/findings/cpp2il-isil-official/IsilDump/Assembly-CSharp/Sonolus/Core/Engine/EngineWatchData.txt"
+  ],
+  "renderer_implementation_cross_references": [
+    "src/runtime.rs::memory_get_untraced",
+    "src/runtime.rs::memory_set_untraced",
+    "src/runtime.rs::WatchVm::eval_function",
+    "src/watch_runtime.rs callback scheduling/commit paths",
+    "src/particles.rs",
+    "src/audio.rs",
+    "src/render.rs",
+    "src/watch.rs::WatchData",
+    "web/crates/renderer-core/src/upstream/watch.rs::WatchData"
+  ],
+  "verification_dependencies": [
+    "official APK and selected native/metadata entry hashes",
+    "historical v1.1.4 APK and matching Cpp2IL output",
+    "Cpp2IL executable/version",
+    "manifest and full-path comparison script fingerprints",
+    "Cpp2IL ARM64 decoder coverage",
+    "the corresponding official client runtime environment",
+    "v1.1.4 and official v1.1.5 EngineWatchData type dump SHA-256 values recorded in static_comparison.watch_data_model_cross_release"
+  ],
+  "next_work": [
+    "Keep v1.1.5 as the primary target. Analyze the newly exposed EngineWatchData length fields together with changed context/block-access methods; do not infer runtime allocation or out-of-range behavior from type metadata. Obtain controlled client observations when an authorized ARM64 environment is available.",
+    "Keep v1.1.5 client-conformance rows PARTIAL. Analyze changed methods against versioned official sources and current renderer semantics; add focused tests for concrete discrepancies. Re-run client differential checks only after an ARM64 Android execution environment becomes available. Batch dependent corrections before full WASM and platform release rebuilds."
+  ]
+}

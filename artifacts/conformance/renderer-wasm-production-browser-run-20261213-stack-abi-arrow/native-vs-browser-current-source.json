@@ -1,0 +1,181 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PASS",
+    "scope":  "Current post-stack-ABI Windows native PPM output compared directly with current production WASM/browser output for Arrow/Next Sekai defaults and custom skin.",
+    "command":  "target/release/renderer.exe run-watch \u003cengine.zip\u003e \u003clevel.json.gz\u003e --resources \u003cresources.scp\u003e --time \u003c0|10|60\u003e --advance-from-zero-fps 60 --single-threaded --no-ui --width 1280 --height 720 --output \u003cframe.ppm\u003e [--skin-name coconut-next-sekai-1]",
+    "windows_executable_sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8",
+    "runtime_source_sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75",
+    "production_wasm_sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+    "production_manifest_sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e",
+    "production_browser_report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/browser-verification.json",
+    "browser_samples":  [
+                            {
+                                "skin":  "default",
+                                "skin_name":  null,
+                                "time_seconds":  0,
+                                "frame_index":  0,
+                                "browser_rgb_sha256":  "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb",
+                                "browser_expected_native_reference_sha256":  "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb",
+                                "current_windows_rgb_sha256":  "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-0.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-0.log"
+                            },
+                            {
+                                "skin":  "default",
+                                "skin_name":  null,
+                                "time_seconds":  10,
+                                "frame_index":  600,
+                                "browser_rgb_sha256":  "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8",
+                                "browser_expected_native_reference_sha256":  "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8",
+                                "current_windows_rgb_sha256":  "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-10.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-10.log"
+                            },
+                            {
+                                "skin":  "default",
+                                "skin_name":  null,
+                                "time_seconds":  60,
+                                "frame_index":  3600,
+                                "browser_rgb_sha256":  "a336bbca551c4770b7757199bd1483e0bef9b383b47c8b7148fc944c97380818",
+                                "browser_expected_native_reference_sha256":  "a336bbca551c4770b7757199bd1483e0bef9b383b47c8b7148fc944c97380818",
+                                "current_windows_rgb_sha256":  "a336bbca551c4770b7757199bd1483e0bef9b383b47c8b7148fc944c97380818",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-60.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-60.log"
+                            },
+                            {
+                                "skin":  "arrow",
+                                "skin_name":  "coconut-next-sekai-1",
+                                "time_seconds":  0,
+                                "frame_index":  0,
+                                "browser_rgb_sha256":  "960cc492ff9f304669b8b2a92ccabf6a10e4c6bb521a815868835b49f9f9d1d4",
+                                "browser_expected_native_reference_sha256":  "960cc492ff9f304669b8b2a92ccabf6a10e4c6bb521a815868835b49f9f9d1d4",
+                                "current_windows_rgb_sha256":  "960cc492ff9f304669b8b2a92ccabf6a10e4c6bb521a815868835b49f9f9d1d4",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-0.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-0.log"
+                            },
+                            {
+                                "skin":  "arrow",
+                                "skin_name":  "coconut-next-sekai-1",
+                                "time_seconds":  10,
+                                "frame_index":  600,
+                                "browser_rgb_sha256":  "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac",
+                                "browser_expected_native_reference_sha256":  "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac",
+                                "current_windows_rgb_sha256":  "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-10.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-10.log"
+                            },
+                            {
+                                "skin":  "arrow",
+                                "skin_name":  "coconut-next-sekai-1",
+                                "time_seconds":  60,
+                                "frame_index":  3600,
+                                "browser_rgb_sha256":  "567e2ca085215437d4c9768a2cfc593f942ca3908228c3a894a40cfa2d6f3cbb",
+                                "browser_expected_native_reference_sha256":  "567e2ca085215437d4c9768a2cfc593f942ca3908228c3a894a40cfa2d6f3cbb",
+                                "current_windows_rgb_sha256":  "567e2ca085215437d4c9768a2cfc593f942ca3908228c3a894a40cfa2d6f3cbb",
+                                "exact_current_source_match":  true,
+                                "current_native_rgb_artifact":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-60.rgb",
+                                "current_native_log":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-60.log"
+                            }
+                        ],
+    "all_six_current_source_samples_match":  true,
+    "verification_dependencies_sha256":  [
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-0.log",
+                                                 "sha256":  "c32bb22833aeb40ae7c78c3d5ed092f8d0ba157763fac8e6a1590dc9dd9a8483"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-0.rgb",
+                                                 "sha256":  "960cc492ff9f304669b8b2a92ccabf6a10e4c6bb521a815868835b49f9f9d1d4"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-10.log",
+                                                 "sha256":  "51540f33710c17088c2f2f57c87be0d5e48bba421721c4539c33caf5b4e44e92"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-10.rgb",
+                                                 "sha256":  "ef570dd6df0d2e78241cadb8603aa2c55015f3dc72c206ce213bbb7a8a18beac"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-60.log",
+                                                 "sha256":  "4fb282dfbcda79bf04fe59a490b23dbf074b159fa44b3aa8c85a115d50dade37"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-arrow-60.rgb",
+                                                 "sha256":  "567e2ca085215437d4c9768a2cfc593f942ca3908228c3a894a40cfa2d6f3cbb"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-0.log",
+                                                 "sha256":  "d70787b10ef7d754d1a5f5a1515b549d1097fdf49956a6a4afa338c7ead67fe8"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-0.rgb",
+                                                 "sha256":  "7090e3bd90798e677d15e51885a1985073e46bf6e49432dce8a0f46ea976f0cb"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-10.log",
+                                                 "sha256":  "9e718a5b67f4812841f503e131524b9958e121b49746140063fb5319130337c8"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-10.rgb",
+                                                 "sha256":  "eb6e601e1a300125200d202c60a6459be7ae554206bd3319691ae1fc31b44ef8"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-60.log",
+                                                 "sha256":  "4f695cc3d56972ad918ce485923305b6be5bb6ed9899143c790d0df364f4a2d1"
+                                             },
+                                             {
+                                                 "path":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/current-native-reference/native-default-60.rgb",
+                                                 "sha256":  "a336bbca551c4770b7757199bd1483e0bef9b383b47c8b7148fc944c97380818"
+                                             },
+                                             {
+                                                 "path":  "src/runtime.rs",
+                                                 "sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75"
+                                             },
+                                             {
+                                                 "path":  "target/arrow-investigation/next-sekai-arrow-resources.scp",
+                                                 "sha256":  "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8"
+                                             },
+                                             {
+                                                 "path":  "target/release/renderer.exe",
+                                                 "sha256":  "07a2b5e2daa1992f73a60e11d9b52d4a9b545d9dde8949c435e19525f73b2ac8"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip",
+                                                 "sha256":  "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"
+                                             },
+                                             {
+                                                 "path":  "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
+                                                 "sha256":  "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6"
+                                             },
+                                             {
+                                                 "path":  "web/build/renderer-wasm/sono_renderer_renderer_bg.wasm",
+                                                 "sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                                             },
+                                             {
+                                                 "path":  "web/crates/renderer-wasm/src/lib.rs",
+                                                 "sha256":  "a0c30c86e982735820e63b9960700cbc94cef6074444db67ab72e65d828b995e"
+                                             },
+                                             {
+                                                 "path":  "web/src/lib/renderer/renderer.worker.ts",
+                                                 "sha256":  "7bd775b0ddbbdbe47d128382664965f9cddba2ba71f141325d5a0388ee58b24e"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+                                                 "sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e"
+                                             },
+                                             {
+                                                 "path":  "web/static/renderer-wasm/sono_renderer_renderer_bg.wasm",
+                                                 "sha256":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a"
+                                             }
+                                         ],
+    "limitations":  [
+                        "Arrow/Next Sekai candidate only; engine/chart identity remains bounded to this local fixture.",
+                        "This is desktop/browser renderer parity, not official-client differential evidence."
+                    ]
+}

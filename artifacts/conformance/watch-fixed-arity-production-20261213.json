@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "PARTIAL",
+  "requirement": "Validate the fixed-arity Watch evaluator changes in native, browser-core, and production browser builds without weakening broader Sonolus conformance criteria.",
+  "changed_source": [
+    "src/runtime.rs"
+  ],
+  "focused_host_validation": [
+    {
+      "environment": "Windows x86-64",
+      "native_clamp": "4 passed",
+      "browser_renderer_core_clamp": "4 passed",
+      "native_audio_functions": "3 passed",
+      "browser_renderer_core_audio_functions": "3 passed",
+      "commands": [
+        "cargo test --locked --lib watch_clamp_tests",
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests",
+        "cargo test --locked --lib watch_audio_function_tests",
+        "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests"
+      ]
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "native_clamp": "4 passed",
+      "browser_renderer_core_clamp": "4 passed",
+      "native_audio_functions": "3 passed",
+      "browser_renderer_core_audio_functions": "3 passed",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_clamp_tests",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests",
+        "CARGO_TARGET_DIR=/tmp/sono-audio-native CARGO_NET_OFFLINE=true cargo test --locked --lib watch_audio_function_tests",
+        "CARGO_TARGET_DIR=/tmp/sono-audio-core CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_audio_function_tests"
+      ]
+    }
+  ],
+  "production_build": {
+    "wasm_generation_command": "npm.cmd run build:full",
+    "wasm_generation_result": "PASS; generated and validated all bindings against the lockfile-pinned wasm-bindgen 0.2.129",
+    "frontend_build_command": "npm.cmd run build",
+    "frontend_build_result": "PASS with workspace access after the sandbox denied Vite/esbuild parent-path access on the initial composite attempt",
+    "source_digest": "8930a9017b4151020c2dffd3d5f1e72994d6d882ec8e574afaf337d4212924b0",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "renderer_session_method_count": 27,
+    "artifact_sha256": {
+      "sono_renderer_renderer.manifest.json": "51bd6f3e178a78d1c7546a788d8274ae7d9e0074e8748f495e63462318cb762c",
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "574138d72707c104720d3057b937623103d17bb8d87056d49de037e7c2667552",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "static_and_built_artifact_sets": "The standard build validated the five-file generated set before Vite and the copied five-file set after Vite."
+  },
+  "standalone_web_validation": {
+    "command": "npm.cmd run test:standalone-build",
+    "result": "PASS",
+    "isolation": "The harness copied only web/ to C:/Users/Admin/AppData/Local/Temp/sono-renderer-web-Ww0CrI/web, installed its locked Node dependencies, and verified the checkout parent had no src/, .cargo/, Cargo manifests, or Rust toolchain configuration.",
+    "rust_tools_on_build_path": false,
+    "source_digest_retained_as_provenance": true,
+    "production_freshness_hashes_parent_sources": false,
+    "renderer_session_interface_methods_verified": 27,
+    "result_note": "An initial attempt was blocked by the restricted sandbox's access to the temporary directory; the same standalone test passed when rerun with workspace access."
+  },
+  "production_browser_validation": {
+    "command": "npm.cmd run renderer:browser-test",
+    "result": "PASS",
+    "browser": "Microsoft Edge 159.0.0.0 headless Chromium on Windows x86-64",
+    "server": "Production static bundle via the local Express frontend server used by the browser regression harness.",
+    "package_inputs": [
+      "Horizon.zip",
+      "dreamer.json.gz",
+      "project(1).scp"
+    ],
+    "package_loading": "PASS: production browser worker loaded the engine, level, and resource package.",
+    "default_skin": "PASS: default skin rendered 40 draws.",
+    "custom_skin": "PASS: coconut-horizon-1 rendered 40 draws in the UI preview.",
+    "cpu_reference_frames": 10,
+    "cpu_frames_pixel_exact": true,
+    "webgpu_reference_frames": 5,
+    "webgpu_maximum_channel_error": 1,
+    "webgpu_pixels_over_error_two": 0,
+    "video_export": {
+      "frames": 120,
+      "audio": true,
+      "codec": "vp09.00.10.08",
+      "duration_seconds": 2
+    },
+    "trimmed_video_export": {
+      "frames": 60,
+      "audio": true
+    },
+    "synchronized_video_export_frames": 60,
+    "cancellation_and_recovery": true,
+    "export_survives_single_page_navigation": true,
+    "report": "renderer-wasm-production-browser-run-20261213-runtime-arity/browser-verification.json",
+    "report_sha256": "2ee9f40f1dbd07c10e6bc1cc48a07154d2fdfab9f2ad1bcf255dcf73aa83c82"
+  },
+  "interpretation": [
+    "The malformed arity and zero-child-side-effect assertions are directly tested in native and browser renderer-core hosts on Windows and Ubuntu 24.04.5 WSL2.",
+    "The production browser regression validates the generated production assets, package loading, default and custom skin previews, CPU/WebGPU rendering, and video export, but does not call Clamp or malformed audio operations through a dedicated WASM vector.",
+    "These results do not establish version-specific official-client semantics, audible latency parity, or overall Sonolus conformance."
+  ],
+  "dependencies_and_invalidation": {
+    "focused_semantics_depend_on": [
+      "src/runtime.rs",
+      "root Cargo.toml and Cargo.lock",
+      "web/Cargo.toml and web/Cargo.lock"
+    ],
+    "browser_production_depends_on": [
+      "web/static/renderer-wasm/sono_renderer_renderer.*",
+      "web/scripts/validate-renderer-bindings.mjs",
+      "web/src/lib/renderer/client.ts",
+      "web/tests/browser-renderer.ts",
+      "web/scripts/browser-check.mjs",
+      "web/build/"
+    ],
+    "reverification_rule": "Changes to src/runtime.rs invalidate native/browser-core semantic test evidence and generated WASM plus downstream production browser evidence. Frontend binding, generated artifact, test harness, or browser build changes invalidate their corresponding checks. Unrelated package, Linux GPU, or document-only evidence is not invalidated by these runtime edits."
+  }
+}

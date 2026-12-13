@@ -1687,7 +1687,7 @@ fn level_option_override_is_visible_during_preprocess_and_empty_override_preserv
     }
 
     assert_eq!(run(&[]), 6.0);
-    assert_eq!(run(&[(0, 10.8)]), 10.8);
+    assert_eq!(run(&[(0, 10.8)]), f64::from(10.8_f32));
 }
 
 #[test]
@@ -2276,7 +2276,7 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
     let samples = [
         (0.0, 0.0),
         (0.25, 0.125),
-        (0.49, 0.4802),
+        (0.49, 0.48020002245903015),
         (0.5, 0.5),
         (0.75, 0.875),
         (1.0, 1.0),
@@ -2291,10 +2291,7 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
         .unwrap();
         let mut vm = renderer::runtime::WatchVm::new(&nodes);
         let actual = vm.execute(1).unwrap();
-        assert!(
-            (actual - expected).abs() < 1e-12,
-            "EaseInOutQuad({input}) = {actual}, expected {expected}"
-        );
+        assert_eq!(actual, f64::from(expected as f32), "EaseInOutQuad({input})");
     }
 }
 
@@ -2329,8 +2326,8 @@ fn watch_vm_implements_all_documented_sonolus_easing_curves() {
         ("EaseInOutQuint", 0.015625, 0.984375),
         ("EaseInOutExpo", 0.015625, 0.984375),
         ("EaseInOutCirc", 0.0669872981077807, 0.9330127018922193),
-        ("EaseInOutBack", -0.04384875000000002, 1.04384875),
-        ("EaseInOutElastic", -0.007812500000000023, 1.0078125),
+        ("EaseInOutBack", -0.09968184375, 1.09968184375),
+        ("EaseInOutElastic", 0.011969444423734044, 0.988030555576266),
         ("EaseOutInSine", 0.3535533905932737, 0.6464466094067263),
         ("EaseOutInQuad", 0.375, 0.625),
         ("EaseOutInCubic", 0.4375, 0.5625),
@@ -2357,7 +2354,7 @@ fn watch_vm_implements_all_documented_sonolus_easing_curves() {
             let mut vm = renderer::runtime::WatchVm::new(&nodes);
             let actual = vm.execute(1).unwrap();
             assert!(
-                (actual - expected).abs() < 1e-12,
+                (actual - f64::from(expected as f32)).abs() < 1e-12,
                 "{name}({input}) = {actual}, expected {expected}"
             );
         }
@@ -2899,7 +2896,7 @@ fn watch_host_includes_immediate_audio_commands_in_frame_report() {
         report.audio_events,
         vec![renderer::runtime::AudioEffectEvent::Play {
             clip_id: 7,
-            minimum_distance: 0.1,
+            minimum_distance: f64::from(0.1_f32),
             requested_at: 0.0,
         }]
     );
@@ -3716,7 +3713,7 @@ fn watch_jump_loop_repeats_until_final_branch_and_returns_final_value() {
 }
 
 #[test]
-fn watch_while_legacy_condition_body_is_pretest_and_returns_last_body_value() {
+fn watch_while_two_argument_form_returns_zero_after_false_condition() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
         {"value":2000},{"value":0},{"value":1},{"value":3},
@@ -3725,7 +3722,7 @@ fn watch_while_legacy_condition_body_is_pretest_and_returns_last_body_value() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
-    assert_eq!(vm.execute(7).unwrap(), 3.0);
+    assert_eq!(vm.execute(7).unwrap(), 0.0);
     assert_eq!(vm.memory.get(2000, 0), 3.0);
 
     vm.memory.set(2000, 0, 3.0);

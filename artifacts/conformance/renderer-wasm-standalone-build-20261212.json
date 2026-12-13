@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-12",
+  "status": "PASS",
+  "requirement": "The Node-only standard production build works from a standalone web/ copy with matching precompiled WASM and JavaScript bindings, without Rust or parent-repository access.",
+  "command": "npm.cmd run test:standalone-build",
+  "working_directory": "web/",
+  "isolated_copy": "%TEMP%/sono-renderer-web-0LXUwo/web",
+  "copy_scope": "Only web/ source/configuration and matching precompiled static/renderer-wasm artifacts; target, generated caches, node_modules, and the parent checkout were excluded.",
+  "node_version": "v24.21.0",
+  "result": {
+    "npm_ci": "PASS",
+    "npm_run_prepare": "PASS",
+    "npm_run_build": "PASS",
+    "temporary_copy_removed": true,
+    "cargo_available": false,
+    "rustup_available": false,
+    "wasm_bindgen_cli_available": false,
+    "checkout_node_modules_available": false,
+    "production_source_freshness_check": false,
+    "production_artifact_integrity_check": true,
+    "wasm_bindgen_lockfile_version_check": true,
+    "renderer_session_methods_checked": 27,
+    "actual_wasm_exports_checked": true,
+    "no_new_production_dependency": true,
+    "note": "npm reported three package advisories during locked dependency installation; the production build and renderer artifact checks passed."
+  },
+  "input_artifact_set": {
+    "build_source_digest": "ba61da14840556b38863c120e1bec2967c28b95fe05475c9e0496ce1828531db",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "manifest_sha256": "44d28c9078a9bed3bb804ea22be1f4f64c4c5f0eea51903ac0220a85dad24f70",
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "5ee0ffc360427cd5a11c3d9ae5b006700d8e233a8b784c9ce927c83dab15f5f3",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    }
+  },
+  "production_browser_regression": {
+    "command": "npm.cmd run renderer:browser-test",
+    "result": "PASS",
+    "report": "artifacts/conformance/renderer-wasm-production-browser-run-20261212-linux-whisper/browser-verification.json",
+    "report_sha256": "b066a6447e37ad09e1dec7e0dd0effa428cef718003bf90aebdc402425f9c32"
+  },
+  "verification_dependencies": [
+    {
+      "path": "web/scripts/test-standalone-build.mjs",
+      "sha256": "1c45e28c3f12373b94010f653c4f417947d3b0a9bf98b2d1439bba2c347efe19"
+    },
+    {
+      "path": "web/scripts/validate-renderer-bindings.mjs",
+      "sha256": "c3a2a1cc46e9cc77674d1867a20e5e9e278b6476196d83932f94d5a789b3e591"
+    },
+    {
+      "path": "web/scripts/build-renderer-wasm.mjs",
+      "sha256": "30bb3fb433d3696d2ecf1d02b1982dcae0ffc994b18b3f28836f2959df73fd07"
+    },
+    {
+      "path": "web/package.json",
+      "sha256": "246effb5ba36b00606afcb17d5f3f943c3e2865c654aa8e3d24ce35858e204a3"
+    },
+    {
+      "path": "web/package-lock.json",
+      "sha256": "bf639126dabf6197f23e8b21016e97762c3d2f3f8bc1d1a66dc0c5b9d0b032b4"
+    },
+    {
+      "path": "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+      "sha256": "44d28c9078a9bed3bb804ea22be1f4f64c4c5f0eea51903ac0220a85dad24f70"
+    }
+  ]
+}
