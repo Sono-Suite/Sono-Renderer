@@ -112,6 +112,7 @@ jobs:
             assets/
             web/static/nse/
             web/static/presentation/
+          include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
 
@@ -193,6 +194,7 @@ jobs:
           members="$(tar -tzf "$archive")"
           grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
           grep -F '/assets/append_bg.png' <<< "$members" >/dev/null
+          grep -F '/assets/score/digit/..png' <<< "$members" >/dev/null
           grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
           smoke="$(mktemp -d)"
           trap 'rm -rf -- "$smoke"' EXIT
