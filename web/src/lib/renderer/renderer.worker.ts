@@ -26,6 +26,7 @@ type RendererWorkerRequest = {
 type RendererSession = {
   chart_end_evidence_json(width: number, height: number): string;
   load_engine(bytes: Uint8Array): void;
+  load_next_sekai_skin(bytes: Uint8Array): void;
   load_level(bytes: Uint8Array): void;
   load_resources(bytes: Uint8Array): void;
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
@@ -112,6 +113,11 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         requireSession().load_engine(new Uint8Array(requireBytes(request)));
         result = true;
         lastFrame = undefined;
+        gpu?.clearTextures();
+        break;
+      case 'load_next_sekai_skin':
+        requireSession().load_next_sekai_skin(new Uint8Array(requireBytes(request)));
+        result = true;
         gpu?.clearTextures();
         break;
       case 'load_level':

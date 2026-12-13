@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "engine": "Next SEKAI",
+  "engine_npm_package": "@next-sekai/sonolus-next-sekai-engine",
+  "engine_npm_version": "2.19.0",
+  "sonolus_engine_format_version": 13,
+  "official_engine_item": "coconut-next-sekai-1",
+  "official_server": "https://coconut.sonolus.com/next-sekai",
+  "official_resource_defaults": {
+    "skin": {
+      "name": "coconut-next-sekai-1",
+      "version": 4
+    },
+    "background": {
+      "name": "coconut-next-sekai-1",
+      "version": 2
+    },
+    "effect": {
+      "name": "coconut-next-sekai-1",
+      "version": 5
+    },
+    "particle": {
+      "name": "coconut-next-sekai-1",
+      "version": 3
+    }
+  },
+  "next_sekai_skin": {
+    "name": "coconut-next-sekai-1",
+    "item_version": 4,
+    "archive_sha256": "bc6128efa5241115d858d5674021e2b71701ef2622dd1e1f5c57426fda26bade"
+  },
+  "archive_sha256": "2f06f61b45027596cc2a6d40cee77d0091d658ca6c779724c9faad7cbb9a0b50",
+  "archive_bytes": 4258700,
+  "members": {
+    "engine.json": 780,
+    "EngineConfiguration": 4341,
+    "EnginePlayData": 1860957,
+    "EnginePreviewData": 316249,
+    "EngineRom": 5680,
+    "EngineTutorialData": 102847,
+    "EngineWatchData": 1933144,
+    "thumbnail.png": 98643
+  }
+}

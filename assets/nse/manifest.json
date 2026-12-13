@@ -24,6 +24,11 @@
       "version": 3
     }
   },
+  "next_sekai_skin": {
+    "name": "coconut-next-sekai-1",
+    "item_version": 4,
+    "archive_sha256": "bc6128efa5241115d858d5674021e2b71701ef2622dd1e1f5c57426fda26bade"
+  },
   "archive_sha256": "2f06f61b45027596cc2a6d40cee77d0091d658ca6c779724c9faad7cbb9a0b50",
   "archive_bytes": 4258700,
   "members": {
