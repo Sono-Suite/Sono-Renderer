@@ -65,6 +65,9 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\append_bg.png'))) {
         throw 'Packaged presentation image assets are missing.'
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\score\digit\..png'))) {
+        throw 'Packaged presentation glyph asset with a leading dot in its filename is missing.'
+    }
     foreach ($requiredNseAsset in @(
         'assets\nse\next-sekai-engine.zip',
         'assets\nse\next-sekai-skin.scp',
