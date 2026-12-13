@@ -49,7 +49,9 @@ export function createFrontendServer({ directory = resolve(dirname(fileURLToPath
       'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
       'Content-Length': statSync(file).size,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': pathname.startsWith('/_app/immutable/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+      'Cache-Control': pathname.startsWith('/_app/immutable/') || /^\/(?:nse|presentation)\/.*\.(?:zip|scp)$/.test(pathname)
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache'
     });
     if (req.method === 'HEAD') return res.end();
     const stream = createReadStream(file);

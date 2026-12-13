@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "sono-reference",
+  "name": "Sono-Renderer supplied Next SEKAI presentation reference",
+  "source_archive": "TestingSuite/Sekai UI Presentation Pack(1).zip",
+  "archive": "next-sekai-ui-pack-19c0fa067fe6.zip",
+  "archive_bytes": 41537454,
+  "archive_sha256": "19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",
+  "retrieved_at": "2026-12-13",
+  "upstream_version": null,
+  "distribution_status": "user-authorized pinned reference; no independently versioned official npm/server distribution identified",
+  "contents": {
+    "format": "sono-renderer-presentation-asset-pack",
+    "schema_version": 1,
+    "assets": 197,
+    "kinds": { "image": 51, "sprite": 12, "glyph": 132, "video": 2 },
+    "archive_entries": 252,
+    "default_profile": "assets/default.json"
+  },
+  "provenance": {
+    "attribution": "Sono-Overlay / Nexint; see TestingSuite/Sono-Overlay/README.md and https://nexint.ca/tos",
+    "license_note": "The source archive has no standalone license file. Distribution is covered by the user's explicit authorization; retain attribution and comply with the referenced Nexint TOS."
+  }
+}

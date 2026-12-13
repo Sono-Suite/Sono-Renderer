@@ -11,6 +11,8 @@ use std::{
 };
 use zip::ZipArchive;
 
+pub const NEXT_SEKAI_SKIN_NAME: &str = "coconut-next-sekai-1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineMetadata {
     #[serde(default)]
@@ -37,6 +39,9 @@ pub struct EngineMetadata {
     pub extra: serde_json::Map<String, Value>,
 }
 impl EngineMetadata {
+    /// Identify NSE packages from their Sonolus engine format metadata. The
+    /// official npm package uses the stable `next-sekai` name and upstream
+    /// repository URL; server-exported EngineItems may use `Next SEKAI` titles.
     pub fn is_next_sekai(&self) -> bool {
         if self.version != Some(13) {
             return false;
@@ -52,10 +57,7 @@ impl EngineMetadata {
                 _ => false,
             }
         }
-        self.title
-            .as_ref()
-            .is_some_and(has_identity)
-            || self.extra.values().any(has_identity)
+        self.title.as_ref().is_some_and(has_identity) || self.extra.values().any(has_identity)
     }
 
     pub fn resource_defaults(&self) -> Vec<(String, String)> {
@@ -86,6 +88,24 @@ impl EngineMetadata {
             })
             .collect()
     }
+}
+
+/// Locate the pinned NxSk archive beside the bundled engine or alongside the
+/// installed application. External engine paths do not change the app bundle.
+pub fn bundled_next_sekai_skin_path(engine_path: &Path) -> Option<PathBuf> {
+    if let Some(candidate) = engine_path
+        .parent()
+        .map(|parent| parent.join("next-sekai-skin.scp"))
+        .filter(|path| path.is_file())
+    {
+        return Some(candidate);
+    }
+    let executable = std::env::current_exe().ok()?;
+    executable
+        .parent()?
+        .ancestors()
+        .map(|directory| directory.join("assets/nse/next-sekai-skin.scp"))
+        .find(|path| path.is_file())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1302,6 +1322,45 @@ pub fn load_skin_assets(path: &Path, name: &str) -> Result<SkinAssets> {
     })
 }
 
+/// Return the official default NxSk atlas from a process-local decoded cache.
+/// The cache key changes if the packaged archive path, size, or modification
+/// time changes; manually selected skins continue through the generic loader.
+pub fn load_bundled_next_sekai_skin(path: &Path, name: &str) -> Result<std::sync::Arc<SkinAssets>> {
+    if name != NEXT_SEKAI_SKIN_NAME {
+        return load_skin_assets(path, name).map(std::sync::Arc::new);
+    }
+    #[derive(Clone, PartialEq, Eq)]
+    struct CacheKey {
+        path: PathBuf,
+        length: u64,
+        modified: std::time::SystemTime,
+    }
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<Option<(CacheKey, std::sync::Arc<SkinAssets>)>>,
+    > = std::sync::OnceLock::new();
+
+    let path = path
+        .canonicalize()
+        .with_context(|| format!("resolving bundled Next SEKAI skin {}", path.display()))?;
+    let metadata = fs::metadata(&path)
+        .with_context(|| format!("inspecting bundled Next SEKAI skin {}", path.display()))?;
+    let key = CacheKey {
+        path: path.clone(),
+        length: metadata.len(),
+        modified: metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+    };
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| anyhow!("Next SEKAI skin cache lock poisoned"))?;
+    if let Some((_, skin)) = cache.as_ref().filter(|(cached_key, _)| *cached_key == key) {
+        return Ok(skin.clone());
+    }
+    let skin = std::sync::Arc::new(load_skin_assets(&path, name)?);
+    *cache = Some((key, skin.clone()));
+    Ok(skin)
+}
+
 /// Load a named Sonolus background image and its data/configuration from an SCP.
 /// Every content-addressed payload is SHA-1 verified before decoding.
 pub fn load_background_assets(path: &Path, name: &str) -> Result<BackgroundAssets> {
@@ -2008,5 +2067,59 @@ mod engine_archive_case_tests {
 
         let package = load_engine(temp.path()).unwrap();
         assert_eq!(package.rom, b"rom-payload");
+    }
+}
+
+#[cfg(test)]
+mod next_sekai_identity_tests {
+    use super::{load_engine, load_skin_assets, EngineMetadata, NEXT_SEKAI_SKIN_NAME};
+    use std::path::PathBuf;
+
+    #[test]
+    fn official_nse_identity_is_detected_from_upstream_metadata() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r###"{"name":"next-sekai","version":13,"title":{"en":"##LOCALIZE:{\"en\":\"Next SEKAI\"}"},"description":{"en":"https://github.com/Next-SEKAI/sonolus-next-sekai-engine"}}"###,
+        )
+        .unwrap();
+        assert!(metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn unrelated_format_thirteen_engine_is_not_detected_as_nse() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r#"{"version":13,"title":{"en":"Another Engine"},"description":{"en":"A Sekai-inspired engine"}}"#,
+        )
+        .unwrap();
+        assert!(!metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn same_engine_name_with_another_sonolus_format_is_not_detected_as_nse() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r#"{"version":12,"name":"next-sekai","title":{"en":"Next SEKAI"}}"#,
+        )
+        .unwrap();
+        assert!(!metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn pinned_nse_engine_and_skin_archives_load() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let engine = load_engine(&repository.join("assets/nse/next-sekai-engine.zip")).unwrap();
+        assert_eq!(engine.metadata.version, Some(13));
+        assert!(engine.metadata.is_next_sekai());
+        assert_eq!(
+            engine.metadata.resource_defaults()[0],
+            ("skins".to_owned(), NEXT_SEKAI_SKIN_NAME.to_owned())
+        );
+
+        let skin = load_skin_assets(
+            &repository.join("web/static/nse/next-sekai-skin.scp"),
+            NEXT_SEKAI_SKIN_NAME,
+        )
+        .unwrap();
+        assert!(!skin.sprites.is_empty());
+        assert!(skin.width > 0 && skin.height > 0);
+        assert_eq!(skin.rgba.len(), (skin.width * skin.height * 4) as usize);
     }
 }

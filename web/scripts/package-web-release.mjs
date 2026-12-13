@@ -1,0 +1,175 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { zipSync } from 'fflate';
+
+const webRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
+const repositoryRoot = resolve(webRoot, '..');
+const tag = process.argv[2] ?? process.env.SONO_RELEASE_TAG;
+const match = /^v(\d+\.\d+\.\d+)(?:-((?:preview|alpha|beta|rc)\.[0-9]+))?$/.exec(tag ?? '');
+if (!match) throw new Error('Expected a stable tag or versioned prerelease tag such as v1.2.3-preview.1.');
+const version = match[1];
+const channel = match[2] ? 'preview' : 'stable';
+const outputDirectory = resolve(process.argv[3] ?? resolve(repositoryRoot, 'target/distribution/web'));
+const buildDirectory = resolve(webRoot, 'build');
+const packageName = `Sono-Renderer-${version}-web-node.zip`;
+const archivePath = resolve(outputDirectory, packageName);
+const checksumPath = `${archivePath}.sha256`;
+const manifestPath = resolve(outputDirectory, `Sono-Renderer-${version}-web-release-manifest.json`);
+const buildManifestPath = 'build-manifest.json';
+
+for (const path of [archivePath, checksumPath, manifestPath]) {
+  try {
+    await stat(path);
+    throw new Error(`Refusing to overwrite existing release output: ${path}`);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+for (const required of [
+  'index.html',
+  'service.json',
+  'nse/manifest.json',
+  'nse/next-sekai-engine.zip',
+  'nse/next-sekai-skin.scp',
+  'nse/next-sekai-skin-manifest.json',
+  'presentation/manifest.json',
+  'presentation/next-sekai-ui-pack-19c0fa067fe6.zip',
+  'renderer-wasm/sono_renderer_renderer_bg.wasm',
+  'renderer-wasm/sono_renderer_renderer.js',
+  'renderer-wasm/sono_renderer_renderer.manifest.json',
+]) {
+  try {
+    await stat(resolve(buildDirectory, required));
+  } catch {
+    throw new Error(`Production web build is incomplete; missing build/${required}.`);
+  }
+}
+
+const entries = {};
+async function addTree(directory, archivePrefix) {
+  for (const item of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    const source = resolve(directory, item.name);
+    const archiveName = `${archivePrefix}/${item.name}`;
+    if (item.isSymbolicLink()) throw new Error(`Release packaging does not allow symlinks: ${source}`);
+    if (item.isDirectory()) await addTree(source, archiveName);
+    else if (item.isFile()) entries[archiveName] = new Uint8Array(await readFile(source));
+  }
+}
+await addTree(buildDirectory, 'build');
+entries['server.js'] = new Uint8Array(await readFile(resolve(webRoot, 'server.js')));
+entries['package.json'] = new TextEncoder().encode(`${JSON.stringify({
+  name: 'sono-renderer-web-release',
+  version,
+  private: true,
+  type: 'module',
+  engines: { node: '>=22.17.0' },
+  scripts: { start: 'node server.js' },
+}, null, 2)}\n`);
+entries['LICENSE'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE')));
+
+const packageLock = JSON.parse(await readFile(resolve(webRoot, 'package-lock.json'), 'utf8'));
+const licenseLines = [
+  '# Third-party notices',
+  '',
+  'The web production bundle includes dependencies recorded in `package-lock.json` from the source distribution.',
+  'The Node deployment server itself uses only Node.js built-in modules. Package license files discovered in the locked',
+  'dependency installation are preserved under `THIRD_PARTY_LICENSES/` in this archive.',
+  '',
+  '| Package | Version | Declared license |',
+  '|---|---:|---|',
+];
+const lockPackages = Object.entries(packageLock.packages ?? {})
+  .filter(([key]) => key.startsWith('node_modules/'))
+  .sort(([a], [b]) => a.localeCompare(b));
+let copiedLicenseCount = 0;
+for (const [lockPath, metadata] of lockPackages) {
+  const installedPath = resolve(webRoot, lockPath);
+  if (!installedPath.startsWith(`${resolve(webRoot)}${sep}`)) throw new Error(`Invalid package-lock path ${lockPath}.`);
+  let installedFiles;
+  try {
+    installedFiles = await readdir(installedPath, { withFileTypes: true });
+  } catch {
+    continue;
+  }
+  const packageName = metadata.name ?? lockPath.slice('node_modules/'.length);
+  const license = typeof metadata.license === 'string'
+    ? metadata.license.replaceAll('|', '\\|')
+    : 'Not declared in package metadata';
+  licenseLines.push(`| \`${packageName}\` | ${metadata.version ?? 'unknown'} | ${license} |`);
+  for (const file of installedFiles.filter((entry) => entry.isFile() && /^(license|copying|notice)([._-].*)?$/i.test(entry.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+    const name = `THIRD_PARTY_LICENSES/${packageName}/${file.name}`;
+    entries[name] = new Uint8Array(await readFile(resolve(installedPath, file.name)));
+    copiedLicenseCount += 1;
+  }
+}
+if (!copiedLicenseCount) throw new Error('No third-party license texts were found in the locked npm installation.');
+licenseLines.push(
+  '',
+  '## Bundled presentation assets',
+  '',
+  'The supplied presentation pack is pinned by `build/presentation/manifest.json` and included under user authorization.',
+  'Attribution: Sono-Overlay / Nexint. Retain attribution and follow the Nexint terms at https://nexint.ca/tos.',
+  'The archive has no separate license file; its provenance and distribution note are included in the manifest.',
+);
+entries['THIRD_PARTY_NOTICES.md'] = new TextEncoder().encode(`${licenseLines.join('\n')}\n`);
+entries['README-WEB.txt'] = new TextEncoder().encode(
+  `Sono-Renderer ${version} standalone web release\n\n` +
+  'Requirements: Node.js 22.17.0 or newer. Rust, Cargo, wasm-bindgen, npm, and the source repository are not required at runtime.\n\n' +
+  'Extract this archive, open a terminal in the extracted directory, and run: npm start\n' +
+  'The server listens on 0.0.0.0:3000 by default. Set PORT and HOST to change the listener.\n' +
+  'The pinned Next SEKAI engine, official Next SEKAI Skin, and pinned presentation pack are included for offline availability.\n' +
+  'Server browsing, user package acquisition, remote MV URLs, and media downloads still need network access.\n' +
+  'The included build/ tree is the production SvelteKit static application. See LICENSE and THIRD_PARTY_NOTICES.md.\n',
+);
+
+const commit = process.env.GITHUB_SHA ?? process.env.SONO_RENDERER_GIT_COMMIT ?? 'unknown';
+const fileRecords = Object.entries(entries)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([path, bytes]) => ({
+    path,
+    bytes: bytes.byteLength,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  }));
+const buildManifest = {
+  schema_version: 1,
+  product: 'Sono-Renderer',
+  version,
+  release_tag: tag,
+  channel,
+  commit,
+  target: 'web-static-node',
+  runtime: 'Node.js >=22.17.0; Node built-ins only',
+  nse: {
+    engine_manifest: 'build/nse/manifest.json',
+    skin_manifest: 'build/nse/next-sekai-skin-manifest.json',
+  },
+  presentation: {
+    manifest: 'build/presentation/manifest.json',
+    archive: 'build/presentation/next-sekai-ui-pack-19c0fa067fe6.zip',
+  },
+  files: fileRecords,
+};
+entries[buildManifestPath] = new TextEncoder().encode(`${JSON.stringify(buildManifest, null, 2)}\n`);
+const archive = zipSync(entries, { level: 6, mtime: new Date('2026-01-01T00:00:00.000Z') });
+const archiveSha256 = createHash('sha256').update(archive).digest('hex');
+const outerManifest = {
+  ...buildManifest,
+  archive: packageName,
+  archive_bytes: archive.byteLength,
+  archive_sha256: archiveSha256,
+  files: [...fileRecords, {
+    path: buildManifestPath,
+    bytes: entries[buildManifestPath].byteLength,
+    sha256: createHash('sha256').update(entries[buildManifestPath]).digest('hex'),
+  }],
+};
+
+await mkdir(outputDirectory, { recursive: true });
+await Promise.all([
+  writeFile(archivePath, archive, { flag: 'wx' }),
+  writeFile(checksumPath, `${archiveSha256}  ${packageName}\n`, { flag: 'wx' }),
+  writeFile(manifestPath, `${JSON.stringify(outerManifest, null, 2)}\n`, { flag: 'wx' }),
+]);
+console.log(`Packaged ${archivePath} (${archive.byteLength} bytes; SHA-256 ${archiveSha256}; ${Object.keys(entries).length} files).`);

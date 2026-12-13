@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('development', 'stable')]
+    [ValidateSet('development', 'preview', 'stable')]
     [string]$Channel = 'development',
     [string]$OutputRoot = 'target',
     [switch]$SkipBuild,
@@ -46,7 +46,7 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
     throw "Release packaging requires a stable numeric Cargo version; found $version."
 }
 
-$status = @(git status --porcelain=v1 --untracked-files=normal)
+$status = @(git status --porcelain=v1 --untracked-files=no)
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not inspect Git worktree state.'
 }
@@ -57,8 +57,9 @@ if ($LASTEXITCODE -ne 0 -or -not $commit) {
 }
 if ($Channel -eq 'stable') {
     if ($dirty) { throw 'Stable artifacts must be built from a clean source checkout.' }
-    if ($env:GITHUB_REF_NAME -ne "v$version") {
-        throw "Stable tag $($env:GITHUB_REF_NAME) does not match Cargo.toml version v$version."
+    $releaseTag = if ($env:SONO_RELEASE_TAG) { $env:SONO_RELEASE_TAG } else { $env:GITHUB_REF_NAME }
+    if ($releaseTag -ne "v$version") {
+        throw "Stable tag $releaseTag does not match Cargo.toml version v$version."
     }
 }
 
@@ -112,6 +113,12 @@ foreach ($destination in @($installedStage, $portableStage)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'ui-profiles') -Destination $destination -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'watermark-profiles') -Destination $destination -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales') -Destination $destination -Recurse
+    Invoke-Checked 'python' @(
+        (Join-Path $repoRoot 'scripts\install-presentation-pack.py'),
+        (Join-Path $repoRoot 'web\static\presentation\next-sekai-ui-pack-19c0fa067fe6.zip'),
+        (Join-Path $repoRoot 'web\static\presentation\manifest.json'),
+        $destination
+    )
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\BUILDING.md') `
         -Destination (Join-Path $destination 'BUILDING.md')

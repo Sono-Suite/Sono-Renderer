@@ -11,6 +11,8 @@ use std::{
 };
 use zip::ZipArchive;
 
+pub const NEXT_SEKAI_SKIN_NAME: &str = "coconut-next-sekai-1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineMetadata {
     #[serde(default)]
@@ -37,6 +39,27 @@ pub struct EngineMetadata {
     pub extra: serde_json::Map<String, Value>,
 }
 impl EngineMetadata {
+    /// NSE's official format-v13 metadata is identified by its name, title, or
+    /// upstream project URL. Do not classify unrelated format-13 engines by
+    /// version alone.
+    pub fn is_next_sekai(&self) -> bool {
+        if self.version != Some(13) {
+            return false;
+        }
+        fn has_identity(value: &Value) -> bool {
+            match value {
+                Value::String(value) => {
+                    let normalized = value.to_ascii_lowercase().replace('-', " ");
+                    normalized.contains("next sekai")
+                }
+                Value::Array(values) => values.iter().any(has_identity),
+                Value::Object(values) => values.values().any(has_identity),
+                _ => false,
+            }
+        }
+        self.title.as_ref().is_some_and(has_identity) || self.extra.values().any(has_identity)
+    }
+
     pub fn resource_defaults(&self) -> Vec<(String, String)> {
         let pairs = [
             ("skins", self.skin_name.as_ref(), self.skin.as_ref()),

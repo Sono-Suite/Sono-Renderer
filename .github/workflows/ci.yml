@@ -2,7 +2,7 @@ name: Windows and Linux build validation
 
 on:
   push:
-    branches: ['**']
+    branches: [dev, main]
   pull_request:
   workflow_dispatch:
 
@@ -23,13 +23,23 @@ jobs:
       - name: Install pinned frontend and NSE packages
         run: npm ci
         working-directory: web
-      - name: Bundle the verified NSE engine for desktop and browser
-        run: npm run nse:bundle:desktop
+      - name: Fetch and verify the explicitly pinned official NxSk item
+        run: npm run nse:skin:refresh
+        working-directory: web
+      - name: Bundle and verify pinned NSE and NxSk for browser and desktop
+        run: |
+          npm run nse:bundle
+          npm run nse:bundle:desktop
+          npm run nse:verify
+          npm run nse:verify:desktop
         working-directory: web
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-nse-engine
-          path: assets/nse/
+          path: |
+            assets/nse/
+            web/static/nse/
+            web/static/presentation/
           if-no-files-found: error
 
   windows-x86_64:
@@ -41,13 +51,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sono-renderer-nse-engine
-          path: assets/nse/
+          path: .
       - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Build Windows desktop executable
         run: cargo build --locked --release --bin renderer
+      - name: Run Rust regression suite
+        run: cargo test --locked --lib --no-fail-fast
 
   linux-x86_64:
     needs: nse-engine-bundle
@@ -58,7 +70,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sono-renderer-nse-engine
-          path: assets/nse/
+          path: .
       - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Install native Linux build dependencies
@@ -73,15 +85,20 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Verify Linux Whisper archive extraction regressions
         run: cargo test --locked --lib subtitles::tests::linux_whisper_archive -- --nocapture
+      - name: Verify the pinned NSE and official skin load in the native renderer
+        run: cargo test --locked --lib next_sekai_identity_tests -- --nocapture
+      - name: Verify the pinned NSE and official skin load in browser renderer-core
+        run: cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pinned_nse_engine_and_skin_load_through_browser_core -- --nocapture
       - name: Build and package native Linux release executable
         run: bash scripts/build-linux.sh target/distribution
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-linux-x86_64
-          path: target/distribution/sono-renderer-*-linux-x86_64.tar.gz*
+          path: target/distribution/sono-renderer-*-linux-x86_64*
           if-no-files-found: error
 
   browser-renderer-wasm:
+    needs: nse-engine-bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -89,6 +106,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: wasm32-unknown-unknown
@@ -128,9 +149,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sono-renderer-nse-engine
-          path: web/static/nse/
+          path: .
       - name: Install frontend dependencies
         run: npm ci
+        working-directory: web
+      - name: Run web unit and type checks
+        run: |
+          npm test
+          npm run check
         working-directory: web
       - name: Verify the distributed NSE engine matches the pinned upstream package
         run: npm run nse:verify
@@ -141,8 +167,19 @@ jobs:
       - name: Build production frontend from precompiled renderer WASM
         run: npm run build
         working-directory: web
+      - name: Verify bundled presentation pack in a real browser
+        if: runner.os == 'Windows'
+        run: npm run renderer:browser-presentation-test
+        working-directory: web
+      - name: Package and smoke-test the Node-only web deployment
+        working-directory: web
+        run: |
+          node scripts/package-web-release.mjs "v1.0.3-preview.${{ github.run_number }}"
+          node scripts/smoke-web-release.mjs "../target/distribution/web/Sono-Renderer-1.0.3-web-node.zip" "../target/distribution/web/Sono-Renderer-1.0.3-web-release-manifest.json"
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-web-${{ matrix.os }}
-          path: web/build/
+          path: |
+            web/build/
+            target/distribution/web/*
           if-no-files-found: error

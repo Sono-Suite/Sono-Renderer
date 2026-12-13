@@ -122,6 +122,10 @@ export class RendererWorkerClient {
     return this.loadFile('load_engine', file);
   }
 
+  async loadNextSekaiSkin(file: File): Promise<void> {
+    return this.loadFile('load_next_sekai_skin', file);
+  }
+
   async loadLevel(file: File): Promise<void> {
     return this.loadFile('load_level', file);
   }
