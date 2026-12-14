@@ -2,10 +2,15 @@
   "schema_version": 1,
   "id": "sono-reference",
   "name": "Sono-Renderer supplied Next SEKAI presentation reference",
-  "source_archive": "TestingSuite/Sekai UI Presentation Pack(1).zip",
-  "archive": "next-sekai-ui-pack-19c0fa067fe6.zip",
-  "archive_bytes": 41537454,
-  "archive_sha256": "19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",
+  "source_archive": "third_party/next-sekai-ui-pack/source.zip",
+  "archive": "next-sekai-ui-pack-627d5687ae19.zip",
+  "archive_bytes": 41508151,
+  "archive_sha256": "627d5687ae19e153aa1d68e5f4dce04b55aca94e3858529e30c48771646ebbcd",
+  "source_archive_sha256": "19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",
+  "source_archive_entries": 252,
+  "asset_terms_entry": "assets/PROSEKA_FAITHFUL_ASSET_TERMS.md",
+  "asset_terms_file": "PROSEKA_FAITHFUL_ASSET_TERMS.md",
+  "asset_terms_sha256": "423a4139af246ccdc8b921cf1ce0758dbb4499d76c690574bb9ae47ddfae435d",
   "retrieved_at": "2026-12-13",
   "upstream_version": null,
   "distribution_status": "user-authorized pinned reference; no independently versioned official npm/server distribution identified",
@@ -13,12 +18,24 @@
     "format": "sono-renderer-presentation-asset-pack",
     "schema_version": 1,
     "assets": 197,
-    "kinds": { "image": 51, "sprite": 12, "glyph": 132, "video": 2 },
-    "archive_entries": 252,
-    "default_profile": "assets/default.json"
+    "kinds": {
+      "image": 51,
+      "sprite": 12,
+      "glyph": 132,
+      "video": 2
+    },
+    "archive_entries": 253,
+    "default_profile": "assets/default.json",
+    "desktop_installed_profile": "assets/presentation-default.json"
   },
   "provenance": {
-    "attribution": "Sono-Overlay / Nexint; see TestingSuite/Sono-Overlay/README.md and https://nexint.ca/tos",
-    "license_note": "The source archive has no standalone license file. Distribution is covered by the user's explicit authorization; retain attribution and comply with the referenced Nexint TOS."
+    "attribution": "Sono-Overlay / Nexint; upstream software lineage acknowledges TootieJin and Nanashi; individual presentation asset contributors retain their rights. See https://github.com/Sono-Suite/Sono-Overlay and https://nexint.org/tos.",
+    "terms_review": {
+      "version": "5.2.0",
+      "updated": "2026-12-08",
+      "reviewed": "2026-12-13"
+    },
+    "redistribution_authorization": "The maintainer reports indefinite, irrevocable permission from relevant contributors to use ProSeka Faithful and written permission covering this supplied archive in Sono-Renderer web and desktop releases. This does not relicense contributor assets or grant downstream rights.",
+    "license_note": "The supplied source archive has no standalone license or per-file contributor/license metadata. It is bundled under separate maintainer-reported written authorization, not under Sono-Renderer's MIT license. Preserve attribution and the embedded PROSEKA_FAITHFUL_ASSET_TERMS.md; do not infer exclusive ownership or additional downstream redistribution, modification, or sublicensing rights."
   }
 }

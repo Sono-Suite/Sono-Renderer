@@ -36,10 +36,10 @@ jobs:
           npm run nse:bundle:desktop
           npm run nse:verify
           npm run nse:verify:desktop
+          npm run presentation:package
           npm run presentation:verify
           python3 ../scripts/install-presentation-pack.py \
-            static/presentation/next-sekai-ui-pack-19c0fa067fe6.zip \
-            static/presentation/manifest.json \
+            static/presentation \
             ..
         working-directory: web
       - uses: actions/upload-artifact@v4
@@ -115,6 +115,8 @@ jobs:
           members="$(tar -tzf "$archive")"
           grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
           grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
+          grep -F '/assets/PROSEKA_FAITHFUL_ASSET_TERMS.md' <<< "$members" >/dev/null
+          grep -F '/ASSET_LICENSES.md' <<< "$members" >/dev/null
           grep -F '/assets/score/digit/..png' <<< "$members" >/dev/null
           smoke="$(mktemp -d)"
           trap 'rm -rf -- "$smoke"' EXIT

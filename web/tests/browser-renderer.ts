@@ -233,10 +233,18 @@ async function run() {
         return { blueRatio: blue / (pixels.length / 4), redRatio: red / (pixels.length / 4), meanBrightness: sum / (pixels.length / 4) };
       };
       await setMvBrightness(100);
+      const mvDecodeTimings: Array<{ frameIndex: number; wallMs: number; decodeMs?: number; conversionMs?: number }> = [];
+      const firstMvStarted = performance.now();
       const mvCpuFrame = await render(255, 'cpu');
+      mvDecodeTimings.push({ frameIndex: 255, wallMs: performance.now() - firstMvStarted, decodeMs: mvCpuFrame.timings?.mvDecodeMs, conversionMs: mvCpuFrame.timings?.mvCompositeMs });
       const mvCpuPixels = canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data.slice();
       const mvCpu = colorCounts(mvCpuPixels);
       if (mvCpuFrame.summary.frame_index !== 255 || mvCpu.blueRatio < 0.65 || mvCpu.redRatio > 0.2) throw new Error(`Timestamped MV CPU frame did not select the expected blue 4.25-second sample: ${JSON.stringify(mvCpu)}`);
+      for (const frameIndex of [256, 257, 258, 259]) {
+        const started = performance.now();
+        const frame = await render(frameIndex, 'cpu');
+        mvDecodeTimings.push({ frameIndex, wallMs: performance.now() - started, decodeMs: frame.timings?.mvDecodeMs, conversionMs: frame.timings?.mvCompositeMs });
+      }
       await setMvBrightness(0);
       const mvDarkFrame = await render(256, 'cpu');
       const mvDark = colorCounts(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data);
@@ -249,8 +257,12 @@ async function run() {
       const mvGpu = mvGpuFrame.backend === 'webgpu'
         ? metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, mvCpuPixels)
         : undefined;
+      mvBackend = { mediaTimeSeconds: 255 / 60 + bgmOffsetSeconds, expectedVideoColor: 'blue', cpu: mvCpu, sequentialPreviewDecodeTimings: mvDecodeTimings, brightness0: mvDark, brightness200: mvBright, gpuRequestedBackend: mvGpuFrame.backend, gpuFallback: mvGpuFrame.backendReason, gpuParity: mvGpu, adapter: mvGpuFrame.adapterInfo };
+      (globalThis as unknown as { rendererPartialFailure?: unknown }).rendererPartialFailure = {
+        failedCheck: 'CPU/WebGPU MV frame parity exceeds the existing two-channel tolerance',
+        mvBackend
+      };
       if (mvGpu && mvGpu.pixelsOverTwo > 0) throw new Error(`CPU/WebGPU MV frame parity exceeds the existing two-channel tolerance: ${JSON.stringify(mvGpu)}`);
-      mvBackend = { mediaTimeSeconds: 255 / 60 + bgmOffsetSeconds, expectedVideoColor: 'blue', cpu: mvCpu, brightness0: mvDark, brightness200: mvBright, gpuRequestedBackend: mvGpuFrame.backend, gpuFallback: mvGpuFrame.backendReason, gpuParity: mvGpu, adapter: mvGpuFrame.adapterInfo };
       await rpc('clear_mv');
     }
     const packageBytes = await fetch('/__test__/presentation.zip').then((response) => response.arrayBuffer());

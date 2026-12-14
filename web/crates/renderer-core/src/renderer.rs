@@ -269,7 +269,7 @@ impl BrowserRenderer {
     /// The same Arc is reused across resource loads without copying its pixels.
     pub fn load_next_sekai_skin(&mut self, bytes: &[u8]) -> Result<()> {
         let skin = browser_formats::load_skin_archive(bytes, crate::formats::NEXT_SEKAI_SKIN_NAME)?;
-        self.bundled_nse_skin = Some(std::sync::Arc::new(skin));
+        self.bundled_nse_skin = Some(skin);
         Ok(())
     }
 

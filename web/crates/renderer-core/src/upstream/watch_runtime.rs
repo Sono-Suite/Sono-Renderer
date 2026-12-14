@@ -742,6 +742,9 @@ pub struct WatchRuntime {
     pub entities: Vec<WatchEntity>,
     pub global_memory: Memory,
     pending: Vec<usize>,
+    active_entity_ids: BTreeSet<usize>,
+    active_update_sequential: Vec<usize>,
+    active_update_parallel: Vec<usize>,
     preprocessed: bool,
     pub context: VmContext,
     pub callback_log: Vec<CallbackRecord>,
@@ -1108,6 +1111,9 @@ impl WatchRuntime {
             entities: Vec::with_capacity(level.entities.len()),
             global_memory: Memory::new(),
             pending: Vec::with_capacity(level.entities.len()),
+            active_entity_ids: BTreeSet::new(),
+            active_update_sequential: Vec::with_capacity(level.entities.len()),
+            active_update_parallel: Vec::with_capacity(level.entities.len()),
             preprocessed: false,
             context: VmContext {
                 timescale: 1.0,
@@ -1616,14 +1622,14 @@ impl WatchRuntime {
 
         let phase_start = self.profiling.then(std::time::Instant::now);
         let leaving: Vec<usize> = self
-            .entities
+            .active_entity_ids
             .iter()
-            .filter(|e| e.active && !in_spawn_range(e, timeline))
-            .map(|e| e.id)
+            .copied()
+            .filter(|&id| !in_spawn_range(&self.entities[id], timeline))
             .collect();
         for id in leaving {
             self.invoke_entity(id, LifecycleStage::Terminate)?;
-            self.entities[id].active = false;
+            self.set_entity_active(id, false);
             self.set_entity_info_active(id, false);
             self.entities[id].initialized = false;
             self.pending.push(id);
@@ -1636,21 +1642,22 @@ impl WatchRuntime {
             .filter(|&id| in_spawn_range(&self.entities[id], timeline))
             .collect();
         for id in &entering {
-            self.entities[*id].active = true;
+            self.set_entity_active(*id, true);
             self.set_entity_info_active(*id, true);
         }
         self.pending.retain(|id| !entering.contains(id));
         if self.parallel_scheduling_available() {
             self.run_parallel_entity_stage(&entering, LifecycleStage::Initialize)?;
-            for id in entering {
+            for &id in &entering {
                 self.entities[id].initialized = true;
             }
         } else {
-            for id in entering {
+            for &id in &entering {
                 self.invoke_entity(id, LifecycleStage::Initialize)?;
                 self.entities[id].initialized = true;
             }
         }
+        self.cache_initialized_active_entities(&entering);
         if let Some(start) = phase_start {
             self.frame_profile.activation += start.elapsed();
         }
@@ -1679,7 +1686,7 @@ impl WatchRuntime {
             ],
             timescale: self.context.timescale,
             runtime_entity_count: self.entities.len(),
-            active_entity_count: self.entities.iter().filter(|entity| entity.active).count(),
+            active_entity_count: self.active_entity_ids.len(),
             callbacks: self.callback_log.clone(),
             spawned: (initial_entity_count..self.entities.len()).collect(),
             display_list: self.frame_display_list.clone(),
@@ -1777,25 +1784,91 @@ impl WatchRuntime {
     }
 
     fn run_active_stage(&mut self, stage: LifecycleStage) -> Result<()> {
-        let mut active: Vec<usize> = self
-            .entities
+        let active = match stage {
+            LifecycleStage::UpdateSequential => &mut self.active_update_sequential,
+            LifecycleStage::UpdateParallel => &mut self.active_update_parallel,
+            _ => bail!("cannot run {stage:?} through the active update cache"),
+        };
+        // Entity membership and callback order change only at spawn-window
+        // boundaries. Keep each stable order between boundaries, avoiding a
+        // full active-entity scan, allocation, and sort on every preview frame.
+        let active = std::mem::take(active);
+        let result =
+            if stage != LifecycleStage::UpdateSequential && self.parallel_scheduling_available() {
+                self.run_parallel_entity_stage(&active, stage)
+            } else {
+                let mut result = Ok(());
+                for &id in &active {
+                    if let Err(error) = self.invoke_entity(id, stage) {
+                        result = Err(error);
+                        break;
+                    }
+                }
+                result
+            };
+        match stage {
+            LifecycleStage::UpdateSequential => self.active_update_sequential = active,
+            LifecycleStage::UpdateParallel => self.active_update_parallel = active,
+            _ => unreachable!("stage was validated above"),
+        }
+        result
+    }
+
+    fn set_entity_active(&mut self, id: usize, active: bool) {
+        self.entities[id].active = active;
+        if active {
+            self.active_entity_ids.insert(id);
+        } else {
+            self.active_entity_ids.remove(&id);
+            self.active_update_sequential
+                .retain(|&active_id| active_id != id);
+            self.active_update_parallel
+                .retain(|&active_id| active_id != id);
+        }
+    }
+
+    fn cache_initialized_active_entities(&mut self, ids: &[usize]) {
+        let active_ids: Vec<usize> = ids
             .iter()
-            .filter(|entity| entity.active && entity.initialized)
-            .map(|entity| entity.id)
+            .copied()
+            .filter(|&id| self.entities[id].active && self.entities[id].initialized)
             .collect();
-        active.sort_by_key(|&id| {
-            callback_order(callback_ref(
-                &self.archetype_defs[self.entities[id].archetype_index],
-                stage,
-            ))
-        });
-        if stage != LifecycleStage::UpdateSequential && self.parallel_scheduling_available() {
-            return self.run_parallel_entity_stage(&active, stage);
+        if active_ids.is_empty() {
+            return;
         }
-        for id in active {
-            self.invoke_entity(id, stage)?;
+        for (stage, ordered) in [
+            (
+                LifecycleStage::UpdateSequential,
+                &mut self.active_update_sequential,
+            ),
+            (
+                LifecycleStage::UpdateParallel,
+                &mut self.active_update_parallel,
+            ),
+        ] {
+            let mut activated = active_ids.clone();
+            activated.sort_by_key(|&id| {
+                (
+                    callback_order(callback_ref(
+                        &self.archetype_defs[self.entities[id].archetype_index],
+                        stage,
+                    )),
+                    id,
+                )
+            });
+            ordered.extend(activated);
+            let entities = &self.entities;
+            let archetypes = &self.archetype_defs;
+            ordered.sort_by_key(|&id| {
+                (
+                    callback_order(callback_ref(
+                        &archetypes[entities[id].archetype_index],
+                        stage,
+                    )),
+                    id,
+                )
+            });
         }
-        Ok(())
     }
 
     fn parallel_worker_limit(&self) -> usize {
@@ -2796,6 +2869,68 @@ fn record_sono_gcc_callback_profile(
 #[cfg(test)]
 mod ui_configuration_tests {
     use super::*;
+
+    #[test]
+    fn active_update_orders_track_entity_spawn_and_despawn_boundaries() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes":[
+                {
+                    "name":"Early",
+                    "spawnTime":{"index":0},
+                    "despawnTime":{"index":1},
+                    "updateSequential":{"index":2,"order":5},
+                    "updateParallel":{"index":2,"order":5}
+                },
+                {
+                    "name":"Later",
+                    "spawnTime":{"index":3},
+                    "despawnTime":{"index":4},
+                    "updateSequential":{"index":2,"order":-1},
+                    "updateParallel":{"index":2,"order":-1}
+                }
+            ],
+            "nodes":[{"value":0.0},{"value":2.0},{"value":0.0},{"value":1.0},{"value":3.0}]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities":[
+                {"archetype":"Early","data":[]},
+                {"archetype":"Later","data":[]},
+                {"archetype":"Early","data":[]}
+            ]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        for (time, expected_active, expected_order) in [
+            (0.0, vec![0, 2], vec![0, 2]),
+            (1.0, vec![0, 1, 2], vec![1, 0, 2]),
+            (2.0, vec![1], vec![1]),
+            (1.0, vec![0, 1, 2], vec![1, 0, 2]),
+        ] {
+            let report = runtime.frame(time).unwrap();
+            assert_eq!(report.active_entity_count, expected_active.len());
+            assert_eq!(
+                runtime
+                    .active_entity_ids
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>(),
+                expected_active
+            );
+            assert_eq!(runtime.active_update_sequential, expected_order);
+            assert_eq!(runtime.active_update_parallel, expected_order);
+            assert_eq!(
+                runtime
+                    .callback_log
+                    .iter()
+                    .filter(|record| record.stage == LifecycleStage::UpdateSequential)
+                    .filter_map(|record| record.entity_id)
+                    .collect::<Vec<_>>(),
+                expected_order
+            );
+        }
+    }
 
     #[test]
     fn scheduled_life_changes_survive_frames_and_backward_seeks() {

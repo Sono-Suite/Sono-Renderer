@@ -126,9 +126,10 @@ impl BrowserPresentation {
         // sibling as a profile; an unrelated archive-wide default.json must
         // not change the renderer's HUD configuration.
         let sibling_default = format!("{}default.json", directory(&manifests[0]));
-        let profile = profiles.first().cloned().or_else(|| {
-            paths.contains(&sibling_default).then_some(sibling_default)
-        });
+        let profile = profiles
+            .first()
+            .cloned()
+            .or_else(|| paths.contains(&sibling_default).then_some(sibling_default));
         let mut config = if let Some(profile) = &profile {
             serde_json::from_slice::<RendererUiConfig>(&member(&mut archive, profile)?)?
         } else {
@@ -318,12 +319,23 @@ mod tests {
     #[test]
     fn pinned_presentation_pack_loads_its_sibling_default_profile_and_assets() {
         let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let bytes = fs::read(repository.join("web/static/presentation/next-sekai-ui-pack-19c0fa067fe6.zip"))
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(repository.join("web/static/presentation/manifest.json"))
+                .expect("pinned presentation manifest must be available in the source tree"),
+        )
+        .unwrap();
+        let archive = manifest["archive"]
+            .as_str()
+            .expect("presentation manifest must identify its archive");
+        let bytes = fs::read(repository.join("web/static/presentation").join(archive))
             .expect("pinned presentation pack must be available in the source tree");
         let level: LevelData = serde_json::from_str("{}").unwrap();
         let mut presentation = BrowserPresentation::load(&bytes, &level).unwrap();
         assert_eq!(presentation.pack.id, "sono-reference");
-        assert_eq!(presentation.config.profile_name, "Asset-backed Gameplay HUD");
+        assert_eq!(
+            presentation.config.profile_name,
+            "Asset-backed Gameplay HUD"
+        );
         assert!(presentation.config.enabled);
         presentation.prepare(1920, 1080).unwrap();
         assert!(!presentation.config.loaded_assets.is_empty());

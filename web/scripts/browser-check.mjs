@@ -26,6 +26,10 @@ if (!worker) throw new Error('Build the production frontend before browser verif
 const app = createFrontendServer();
 const handler = app.listeners('request')[0];
 const fixtureRoot = path.resolve(root, '../TestingSuite/Horizon');
+const mvFixturePath = process.env.SONO_BROWSER_MV_FIXTURE
+  ? path.resolve(root, process.env.SONO_BROWSER_MV_FIXTURE)
+  : undefined;
+if (mvFixturePath && !existsSync(mvFixturePath)) throw new Error(`MV browser fixture does not exist: ${mvFixturePath}`);
 const packageProbeName = process.env.SONO_BROWSER_PACKAGE_PROBE;
 const packageProbeFiles = new Map();
 let packageProbeConfig;
@@ -72,7 +76,8 @@ const server = createServer((request, response) => {
   if (pathname === '/__test__/index.html') return send('text/html', '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/__test__/browser-verification.js"></script></body></html>');
   if (pathname === '/__test__/browser-verification.js') return send('text/javascript', readFileSync(path.join(output, 'browser-verification.js')));
   if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(artifactRoot, 'horizon-presentation.zip')));
-  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences, packageProbe: packageProbeConfig }));
+  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences, packageProbe: packageProbeConfig, ...(mvFixturePath ? { mvVideo: '/__test__/mv' } : {}) }));
+  if (pathname === '/__test__/mv' && mvFixturePath) return send('video/mp4', readFileSync(mvFixturePath));
   if (pathname.startsWith('/__test__/package/')) {
     const name = pathname.slice('/__test__/package/'.length);
     const file = packageProbeFiles.get(name);
@@ -129,7 +134,20 @@ try {
   }
   if (!initialized) throw new Error('Browser verification module did not start.');
   const result = await send('Runtime.evaluate', { expression: 'globalThis.rendererVerification', awaitPromise: true, returnByValue: true });
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  if (result.exceptionDetails) {
+    const partial = await send('Runtime.evaluate', { expression: 'globalThis.rendererPartialFailure ?? null', returnByValue: true });
+    if (partial.result.value) {
+      const report = {
+        status: 'FAIL',
+        error: result.exceptionDetails.exception?.description ?? result.exceptionDetails.text,
+        environment: { browser: await send('Runtime.evaluate', { expression: 'navigator.userAgent', returnByValue: true }).then(value => value.result.value), platform: os.platform(), architecture: os.arch() },
+        ...partial.result.value
+      };
+      writeFileSync(path.join(output, 'browser-partial-verification.json'), JSON.stringify(report, null, 2));
+      console.error(JSON.stringify(report, null, 2));
+    }
+    throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  }
   const report = result.result.value;
   if (report.packageProbe) {
     const particleComponentFields = [

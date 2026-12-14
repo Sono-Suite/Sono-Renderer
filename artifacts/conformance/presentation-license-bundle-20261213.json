@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "status": "PARTIAL",
+  "date": "2026-12-13",
+  "branch": "dev",
+  "base_commit": "023fcfc",
+  "source": {
+    "path": "third_party/next-sekai-ui-pack/source.zip",
+    "sha256": "19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",
+    "bytes": 41537454,
+    "entries": 252,
+    "assets": 197
+  },
+  "distribution": {
+    "path": "web/static/presentation/next-sekai-ui-pack-07f5483f90ff.zip",
+    "sha256": "07f5483f90ff39da26c609293e4e6e01d2fe5a40b817cfe7222db803697b6eeb",
+    "bytes": 41508156,
+    "entries": 253,
+    "asset_terms_entry": "assets/PROSEKA_FAITHFUL_ASSET_TERMS.md",
+    "asset_terms_sha256": "3b8c2dbe7b07953cda9bf6bf9b296b45d0638a0c4f4149668c8f91209beaebd5"
+  },
+  "manifest": {
+    "path": "web/static/presentation/manifest.json",
+    "sha256": "16649fe53cb87211c7dc6af9e93efb31b9052e8d89b360da429e5672651b3163"
+  },
+  "licensing": {
+    "software_license": "MIT applies to original Sono-Renderer software files without separate terms; third-party software and presentation assets are excluded.",
+    "presentation_assets": "Separate applicable terms and maintainer-reported written release permission. The assets are not made open-source and no additional downstream redistribution, modification, or sublicensing rights are granted.",
+    "attribution_and_uncertainty": "Preserve upstream attribution and contributors' rights. The supplied archive has no per-file author/license metadata; assets beyond the reported authorization scope remain unresolved.",
+    "overlay_software": "AGPL-3.0 test source fixture and license remain separate; the fixture is excluded from application releases."
+  },
+  "checks": [
+    {
+      "command": "npm run presentation:package (run twice against the pinned source)",
+      "result": "PASS",
+      "evidence": "Both runs produced the same distribution archive SHA-256 and terms SHA-256."
+    },
+    {
+      "command": "npm run presentation:verify",
+      "result": "PASS",
+      "evidence": "Archive size, SHA-256, 253 entries, 197 resources, and embedded terms SHA-256 matched the manifest."
+    },
+    {
+      "command": "python scripts/install-presentation-pack.py web/static/presentation <isolated destination>",
+      "result": "PASS",
+      "evidence": "Desktop extraction installed the embedded terms and matching provenance manifest."
+    },
+    {
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pinned_presentation_pack_loads_its_sibling_default_profile_and_assets -- --nocapture",
+      "result": "PASS",
+      "evidence": "1 passed; browser-core loads the packaged profile and assets."
+    },
+    {
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pinned_nse_engine_and_skin_load_through_browser_core -- --nocapture",
+      "result": "PASS",
+      "evidence": "1 passed; repeated NxSk archive loads return the same cached Arc."
+    },
+    {
+      "command": "npm run build",
+      "result": "PASS",
+      "evidence": "Production frontend built from precompiled WASM; the generated interface validator accepted all 28 RendererSession methods."
+    },
+    {
+      "command": "npm run test:standalone-build",
+      "result": "PASS",
+      "evidence": "Copied web/ only into an isolated temporary directory; Node-only dependency installation and production build passed without Cargo, rustup, wasm-bindgen-cli, or parent source access."
+    },
+    {
+      "command": "npm run renderer:browser-presentation-test",
+      "result": "PASS",
+      "browser": "Headless Edge 159.0.0.0",
+      "evidence": "Production worker loaded the manifest-selected presentation archive; the browser reported enabled=true and the pinned archive hash."
+    },
+    {
+      "command": "npm run release:package:web and npm run release:smoke:web",
+      "result": "PASS",
+      "evidence": "Standalone Node deployment archive SHA-256 cbf974e83e0ded8a7e731966339abc5d2080d05d199ce09372c99e63c63eaa67; package integrity, offline NSE assets, precompiled WASM, embedded asset terms, and Node-only HTTP startup passed."
+    }
+  ],
+  "limitations": [
+    "Updated Windows and Linux desktop release packages have not yet run through GitHub Actions for this working-tree revision.",
+    "The focused browser presentation test verifies production archive loading and enabled configuration; it is not a complete visual comparison of every HUD element.",
+    "Full renderer conformance, official-client behavior, complete engine/platform coverage, and the ignored TestingSuite fixture failures remain open."
+  ],
+  "invalidation": {
+    "presentation_archive_and_installation": [
+      "third_party/next-sekai-ui-pack/source.zip",
+      "web/scripts/package-presentation-assets.mjs",
+      "web/scripts/verify-presentation-pack.mjs",
+      "web/static/presentation/manifest.json",
+      "scripts/install-presentation-pack.py"
+    ],
+    "web_release": [
+      "web/static/ASSET_LICENSES.md",
+      "web/static/LICENSE",
+      "web/scripts/package-web-release.mjs",
+      "web/scripts/smoke-web-release.mjs",
+      "web/package.json",
+      "web/package-lock.json",
+      "web/static/renderer-wasm/"
+    ],
+    "browser_skin_cache": [
+      "web/crates/renderer-core/src/browser_formats.rs",
+      "web/crates/renderer-core/src/renderer.rs",
+      "web/Cargo.toml",
+      "web/Cargo.lock"
+    ]
+  }
+}

@@ -821,15 +821,9 @@ impl<'a> FrameSession<'a> {
         runtime.set_profiling(profile);
         runtime.set_vm_accounting(false);
         runtime.set_screen_aspect_ratio(f64::from(width) / f64::from(height))?;
-        let skin = if let Some(path) = skin_archive_path {
-            formats::load_bundled_next_sekai_skin(path, skin_name)
-                .with_context(|| format!("loading the bundled Next SEKAI skin {skin_name:?}"))?
-        } else {
-            std::sync::Arc::new(
-                formats::load_skin_assets(resources_path, skin_name)
-                    .with_context(|| format!("loading skin {skin_name:?}"))?,
-            )
-        };
+        let skin_path = skin_archive_path.unwrap_or(resources_path);
+        let skin = formats::load_cached_skin_assets(skin_path, skin_name)
+            .with_context(|| format!("loading skin {skin_name:?}"))?;
         let bindings = skin_bindings(watch)?;
         let sprite_names = skin.sprites.keys().cloned().collect();
         runtime.bind_skin_sprite_names(&sprite_names)?;

@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-12-14T00:00:00Z",
+  "status": "PARTIAL",
+  "scope": "Interactive preview optimization checkpoint; not a conformance or renderer-parity closure record.",
+  "goal": "SONOLUS_CONFORMANCE_GOAL.md section 17",
+  "environment": {
+    "native_platform": "Windows x86-64",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "logical_cpu_count": 16,
+    "ram_bytes": 68546084864,
+    "browser": "Microsoft Edge 159.0.0.0, headless",
+    "browser_gpu_adapter": "nvidia / ampere",
+    "rustc": "1.99.0 (b940084d7 2026-09-28)",
+    "node": "v24.21.0",
+    "npm": "11.7.0"
+  },
+  "inputs": {
+    "engine": {
+      "path": "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip",
+      "sha256": "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"
+    },
+    "level": {
+      "path": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
+      "sha256": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6"
+    },
+    "skin_resources": {
+      "path": "TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp",
+      "sha256": "721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"
+    },
+    "music": {
+      "path": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3",
+      "sha256": "fe0dc62f92382347dd012bca6c2cc8f72f60cbba602d7470fe9e80d3ea5253c8"
+    },
+    "native_mv": {
+      "path": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4",
+      "sha256": "3cffadf47750f885aab8bc3b3e11a907ec778d36d98456dc679efe93f7b2169f"
+    },
+    "browser_mv_fixture": {
+      "path": "target/preview-benchmark-20261213/mv-color-clock.mp4",
+      "sha256": "c267a22ff3e944868d91b419b83896c7625e37a05f5d23cd838a366584092885",
+      "description": "Locally generated 320x180 timestamped red/blue fixture; not an upstream asset."
+    },
+    "bundled_nse": {
+      "version": "2.19.0",
+      "sha256": "1193b21899dfebd3c2d6b24ccb720a4294daf3d79e4f463fcf3ff4d9c27761c7"
+    }
+  },
+  "implementation": {
+    "files": [
+      {
+        "path": "src/watch_runtime.rs",
+        "baseline_head_sha256": "c1f673f7323a034b02b7c7a3c4b52a78a08f0fc31657c1b23515e79f6245c0f1",
+        "optimized_sha256": "ac10dd43ca0349926470f69ccda6a6c4e2fdcaa3967f461a30fd53fdfbf5bccf",
+        "change": "Track active entity ids and maintain callback-ordered per-stage active vectors at lifecycle boundaries. Update stages no longer scan, allocate, and sort the full active set on every frame; newly activated batches are sorted at lifecycle boundaries."
+      },
+      {
+        "path": "web/crates/renderer-core/src/upstream/watch_runtime.rs",
+        "baseline_head_sha256": "6104ac2a206650dbc4ccca8b768e1857ea3975e29ddeeb8315fa8845f404a82e",
+        "optimized_sha256": "fc5706b0f08854b92cd9b54462d4bbdf08c2d6b881fdcb4f2ecc4391d1c2d05b",
+        "change": "Same active entity and ordered-stage cache as the native runtime."
+      },
+      {
+        "path": "web/src/lib/renderer/mv-frame-source.ts",
+        "baseline_head_sha256": "0e777a0c2689be566b0cb5864ea43748a3cc8ee21ebc36363fddaa891b0d2608",
+        "optimized_sha256": "2899f315e674b4688ddf0e5b3ca702ad1130ef2fc9408d79a246fee04cf63eef",
+        "change": "Use a bounded sequential VideoSampleSink iterator to reuse/predecode forward MV samples; explicit, backward, and negative-time seeks use the existing exact seek path."
+      }
+    ],
+    "generated_browser_artifacts": {
+      "wasm_bindgen_js_sha256": "2bbea39041b201fee3be54349133744c4f42d009cacc763a93ce12b350f08166",
+      "wasm_sha256": "52b7ad0383cff8378172a747c31b472a685bd86cc1baee486ad6468938344553",
+      "wasm_manifest_sha256": "1f0b2db9cc86720f9a12a0c8d50c90451693835bff7f5817847994c57b15ab9d",
+      "renderer_worker_sha256": "79b06ecaea4969dcd5180942a911cdc06ed2fc06e9bd3dc2fee7ab68d4b768d0",
+      "generation": "npm run build:full; frontend interface checker matched 28 methods"
+    }
+  },
+  "native_interactive_preview": {
+    "method": "Cold renderer process; run-watch produces a 1280x720 CPU PPM at 0.001 seconds. Separate sequential run advances from zero at 60 FPS through 20 seconds. Three runs per binary. The reported process time includes startup, input loading, and frame rendering; it is not a GUI chart-selection timing.",
+      "before_executable_sha256": "c066d2dbd565ef1f7dbea0501e79d9951ff082af71767a77c3661351a98d2a7c",
+      "after_executable_sha256": "fd1179d2a1aef6b06a63221bf140acd332ac785698e8fd47ff31b91749d58e16",
+    "settings": {
+      "resolution": "1280x720",
+      "first_frame_time_seconds": 0.001,
+      "sequential_target_seconds": 20,
+      "preview_fps": 60,
+      "repetitions": 3,
+      "backend": "CPU"
+    },
+    "first_frame": {
+      "before_process_wall_ms_runs": [1177.941, 1173.964, 1167.666],
+      "after_process_wall_ms_runs": [1492.114, 1121.1, 1103.771],
+      "before_median_process_wall_ms": 1173.964,
+      "after_median_process_wall_ms": 1121.1,
+      "median_change_percent": -4.504,
+      "before_cpu_frame_sha256": "568cf1df419523d9097f45a5c2d081f0360ae2a05663d675394307c87624d7cb",
+      "after_cpu_frame_sha256": "568cf1df419523d9097f45a5c2d081f0360ae2a05663d675394307c87624d7cb"
+    },
+    "sequential_preview": {
+      "before_process_wall_ms_runs": [7497.292, 7144.575, 6996.593],
+      "after_process_wall_ms_runs": [7039.856, 7055.419, 7241.333],
+      "before_median_process_wall_ms": 7144.575,
+      "after_median_process_wall_ms": 7055.419,
+      "median_change_percent": -1.248,
+      "before_watch_sweep_seconds_runs": [6.389, 6.01, 5.95],
+      "after_watch_sweep_seconds_runs": [6.008, 6.007, 6.161],
+      "before_median_watch_sweep_seconds": 6.01,
+      "after_median_watch_sweep_seconds": 6.008,
+      "before_cpu_frame_sha256": "4aa68c6a81ba5006911b71ab29ea57f9596e480a582a80a0a21eb92b8d039e9a",
+      "after_cpu_frame_sha256": "4aa68c6a81ba5006911b71ab29ea57f9596e480a582a80a0a21eb92b8d039e9a"
+    },
+    "interpretation": "The medians moved 4.5% faster for first frame and 1.2% faster for replay, with an after first-frame outlier of 1492 ms. This three-run CPU process benchmark does not establish interactive GUI improvement or stable FPS/frame-time behavior. All outputs are byte-identical."
+  },
+  "browser_mv_preview": {
+    "method": "Headless Edge 159 production worker, 320x180, synthetic video, chart frames 255-259 at 60 Hz. This measures MV render calls after the browser test has already loaded its Horizon fixture; it does not measure chart selection or NSE resource preparation.",
+    "fixture_sha256": "c267a22ff3e944868d91b419b83896c7625e37a05f5d23cd838a366584092885",
+    "before_source": "original MV source at HEAD; original production WASM bindings",
+    "after_source": "sequential MV decoder; freshly generated renderer-core WASM and production worker",
+    "first_mv_frame_index": 255,
+    "first_mv_frame_response_ms": {
+      "before": 191.6,
+      "after": 203.0
+    },
+    "first_mv_frame_decode_ms": {
+      "before": 5.8,
+      "after": 5.9
+    },
+    "first_mv_frame_composite_ms": {
+      "before": 33.0,
+      "after": 31.9
+    },
+    "forward_sample_frames": [257, 259],
+    "forward_sample_decode_ms": {
+      "before": [2.2, 2.4],
+      "after": [0.1, 0.0]
+    },
+    "forward_sample_response_ms": {
+      "before": [22.4, 21.2],
+      "after": [18.7, 21.0]
+    },
+    "interpretation": "The two later decoded samples show lower decode time after read-ahead, while end-to-end responses changed inconsistently (18.7/21.0 ms after, 22.4/21.2 ms before). The first MV response was slower in the after run. This sample is too small to establish sustained 60 FPS; initial decode time did not improve."
+  },
+  "offline_export": {
+    "method": "Separate render-video benchmark, CPU, 320x180, 30 FPS, two-second clip (60 frames), actual chart resources and MV; BGM and UI disabled to avoid unrelated device/presentation setup. Three runs per binary.",
+      "before_executable_sha256": "c066d2dbd565ef1f7dbea0501e79d9951ff082af71767a77c3661351a98d2a7c",
+      "after_executable_sha256": "fd1179d2a1aef6b06a63221bf140acd332ac785698e8fd47ff31b91749d58e16",
+    "before_effective_fps_runs": [46.78, 46.95, 47.34],
+    "after_effective_fps_runs": [47.96, 49.01, 47.22],
+    "before_median_effective_fps": 46.95,
+    "after_median_effective_fps": 47.96,
+    "median_change_percent": 2.152,
+    "submitted_frames_each_run": 60,
+    "encoded_bytes_each_run": 96303,
+    "interpretation": "This modest throughput difference is not evidence of an interactive preview improvement and may be within run-to-run noise."
+  },
+  "validation": {
+    "native_focused_tests": "cargo test --locked watch_runtime::: 27 passed; cargo build --release --locked passed.",
+    "browser_core_focused_tests": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_runtime::: 26 passed.",
+    "full_browser_wasm_and_frontend_build": "npm run build:full passed; generated WASM artifact interface validation matched 28 frontend methods.",
+    "browser_regression": "FAIL in both baseline and optimized builds at the existing CPU/WebGPU MV parity assertion. Both report 57,081 mismatching pixels, maximum channel error 124, mean absolute error 76.720619, and 57,028 pixels above tolerance. This is an existing parity failure, not introduced by the optimization; it remains open and the assertion is unchanged.",
+    "browser_skin_brightness": "Synthetic MV was blue at the requested timestamp; brightness 0% darkened it, brightness 200% brightened it."
+  },
+  "not_yet_measured": [
+    "Interactive desktop/browser chart-selection-to-first-frame on the bundled NSE engine and official default Next SEKAI skin.",
+    "Playback startup, sustained frame-time distribution/FPS, timeline seek/scrub latency, repeated preview initialization, and asset preparation/cache hit rates.",
+    "Browser NSE Watch runtime measurements using an identical chart/resource fixture; the current browser harness exercises Horizon plus synthetic MV, while the native benchmark uses NSE.",
+    "GPU resource reuse/draw batching, physical desktop GPU measurements, actual MV decode at NSE production resolution, and interactive decoding/composition under load.",
+    "The generated engine-fingerprinted Watch execution plan is not enabled in browser and is not included in this A/B; generic execution remains the only verified cross-platform baseline.",
+    "Comparable measurements against a dedicated Project SEKAI renderer; no performance parity claim is made."
+  ],
+  "reproduction": {
+    "native_preview": "node scripts/benchmark_nse_preview.mjs --renderer <binary> --engine \"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip\" --level \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz\" --resources \"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp\" --output <output-dir> --label <label> --time 20 --first-frame-time 0.001 --runs 3 --fps 60 --width 1280 --height 720",
+    "offline_export": "node scripts/benchmark_nse_preview.mjs --renderer <binary> --engine \"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip\" --level \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz\" --resources \"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp\" --music \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3\" --mv \"TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4\" --output <output-dir> --label <label> --time 2 --runs 3 --fps 60 --export-fps 30 --width 320 --height 180 --export-only true",
+    "browser_mv": "$env:SONO_BROWSER_MV_FIXTURE='../target/preview-benchmark-20261213/mv-color-clock.mp4'; $env:SONO_BROWSER_TEST_OUTPUT_DIR='../target/preview-benchmark-20261213/<baseline-or-after>'; npm.cmd run renderer:browser-test"
+  }
+}

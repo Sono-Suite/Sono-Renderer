@@ -14,6 +14,7 @@ const version = match[1];
 const channel = match[2] ? 'preview' : 'stable';
 const outputDirectory = resolve(process.argv[3] ?? resolve(repositoryRoot, 'target/distribution/web'));
 const buildDirectory = resolve(webRoot, 'build');
+const presentationManifest = JSON.parse(await readFile(resolve(buildDirectory, 'presentation/manifest.json'), 'utf8'));
 const packageName = `Sono-Renderer-${version}-web-node.zip`;
 const archivePath = resolve(outputDirectory, packageName);
 const checksumPath = `${archivePath}.sha256`;
@@ -36,7 +37,8 @@ for (const required of [
   'nse/next-sekai-skin.scp',
   'nse/next-sekai-skin-manifest.json',
   'presentation/manifest.json',
-  'presentation/next-sekai-ui-pack-19c0fa067fe6.zip',
+  `presentation/${presentationManifest.archive}`,
+  `presentation/${presentationManifest.asset_terms_file}`,
   'renderer-wasm/sono_renderer_renderer_bg.wasm',
   'renderer-wasm/sono_renderer_renderer.js',
   'renderer-wasm/sono_renderer_renderer.manifest.json',
@@ -69,6 +71,7 @@ entries['package.json'] = new TextEncoder().encode(`${JSON.stringify({
   scripts: { start: 'node server.js' },
 }, null, 2)}\n`);
 entries['LICENSE'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE')));
+entries['ASSET_LICENSES.md'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'ASSET_LICENSES.md')));
 
 const packageLock = JSON.parse(await readFile(resolve(webRoot, 'package-lock.json'), 'utf8'));
 const licenseLines = [
@@ -110,9 +113,8 @@ licenseLines.push(
   '',
   '## Bundled presentation assets',
   '',
-  'The supplied presentation pack is pinned by `build/presentation/manifest.json` and included under user authorization.',
-  'Attribution: Sono-Overlay / Nexint (https://github.com/Sono-Suite/Sono-Overlay). Retain attribution and follow the current Nexint terms at https://nexint.org/tos.',
-  'The archive has no separate license file; its provenance and distribution note are included in the manifest.',
+  'The presentation pack is separately licensed and is not covered by Sono-Renderer’s MIT license. Its archive includes `assets/PROSEKA_FAITHFUL_ASSET_TERMS.md`; the pinned archive hash and attribution are in `build/presentation/manifest.json`.',
+  'Do not infer exclusive ownership, or additional downstream redistribution, modification, or sublicensing rights. See `ASSET_LICENSES.md` for the component boundaries. The AGPL-3.0 Sono-Overlay test fixture is excluded from this release.',
 );
 entries['THIRD_PARTY_NOTICES.md'] = new TextEncoder().encode(`${licenseLines.join('\n')}\n`);
 entries['README-WEB.txt'] = new TextEncoder().encode(
@@ -148,7 +150,7 @@ const buildManifest = {
   },
   presentation: {
     manifest: 'build/presentation/manifest.json',
-    archive: 'build/presentation/next-sekai-ui-pack-19c0fa067fe6.zip',
+    archive: `build/presentation/${presentationManifest.archive}`,
   },
   files: fileRecords,
 };

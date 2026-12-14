@@ -62,6 +62,7 @@ payload = {
 pathlib.Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 PY
 cp LICENSE "$stage/$package/LICENSE"
+cp ASSET_LICENSES.md "$stage/$package/ASSET_LICENSES.md"
 for support_dir in assets ui-profiles watermark-profiles locales; do
   if [[ -d "$support_dir" ]]; then
     cp -a "$support_dir" "$stage/$package/"
@@ -71,8 +72,7 @@ for support_dir in assets ui-profiles watermark-profiles locales; do
   fi
 done
 python3 scripts/install-presentation-pack.py \
-  web/static/presentation/next-sekai-ui-pack-19c0fa067fe6.zip \
-  web/static/presentation/manifest.json \
+  web/static/presentation \
   "$stage/$package"
 cp docs/LINUX_DEPENDENCIES.txt "$stage/$package/LINUX_DEPENDENCIES.txt"
 python3 scripts/generate-third-party-notices.py \
@@ -89,6 +89,8 @@ LINUX_DEPENDENCIES.txt for build and runtime dependencies. Detailed user and
 developer guides remain in the source repository under docs/.
 Available runtime assets, profiles, and locales are included in the archive.
 Third-party Cargo dependency license notes are in THIRD_PARTY_NOTICES.md.
+Separately licensed presentation resource terms are in ASSET_LICENSES.md and
+assets/PROSEKA_FAITHFUL_ASSET_TERMS.md.
 EOF
 
 source_date_epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"

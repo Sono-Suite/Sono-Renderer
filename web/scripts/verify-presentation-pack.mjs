@@ -15,7 +15,10 @@ if (archive.byteLength !== manifest.archive_bytes || digest !== manifest.archive
 const files = unzipSync(archive);
 const packageManifestBytes = files['assets/presentation-pack.json'];
 const profileBytes = files['assets/default.json'];
-if (!packageManifestBytes || !profileBytes) throw new Error('Presentation archive is missing its manifest or sibling default profile.');
+const assetTermsBytes = files[manifest.asset_terms_entry];
+if (!packageManifestBytes || !profileBytes || !assetTermsBytes) throw new Error('Presentation archive is missing its manifest, sibling default profile, or separate asset terms.');
+const assetTermsDigest = createHash('sha256').update(assetTermsBytes).digest('hex');
+if (assetTermsDigest !== manifest.asset_terms_sha256) throw new Error(`Presentation asset terms SHA-256 mismatch: ${assetTermsDigest}`);
 const packageManifest = JSON.parse(new TextDecoder().decode(packageManifestBytes));
 if (
   packageManifest.format !== manifest.contents.format ||
@@ -26,4 +29,4 @@ if (
   Object.keys(files).length !== manifest.contents.archive_entries
 ) throw new Error('Presentation archive contents differ from the pinned manifest.');
 JSON.parse(new TextDecoder().decode(profileBytes));
-console.log(`Verified ${manifest.id}: ${manifest.archive_bytes} bytes, SHA-256 ${digest}, ${packageManifest.assets.length} assets.`);
+console.log(`Verified ${manifest.id}: ${manifest.archive_bytes} bytes, SHA-256 ${digest}, ${packageManifest.assets.length} assets, asset terms SHA-256 ${assetTermsDigest}.`);
