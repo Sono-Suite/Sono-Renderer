@@ -9,12 +9,13 @@ import zipfile
 
 
 def main() -> None:
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: install-presentation-pack.py ARCHIVE MANIFEST DESTINATION")
-    archive_path = pathlib.Path(sys.argv[1])
-    manifest_path = pathlib.Path(sys.argv[2])
-    destination = pathlib.Path(sys.argv[3]).resolve()
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: install-presentation-pack.py PRESENTATION_DIRECTORY DESTINATION")
+    presentation_directory = pathlib.Path(sys.argv[1]).resolve()
+    manifest_path = presentation_directory / "manifest.json"
+    destination = pathlib.Path(sys.argv[2]).resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    archive_path = presentation_directory / manifest["archive"]
     archive_bytes = archive_path.read_bytes()
     digest = hashlib.sha256(archive_bytes).hexdigest()
     if len(archive_bytes) != manifest["archive_bytes"] or digest != manifest["archive_sha256"]:
@@ -29,6 +30,7 @@ def main() -> None:
         total_uncompressed = 0
         package_manifest = None
         default_profile = None
+        asset_terms = None
         for info in entries:
             name = pathlib.PurePosixPath(info.filename)
             if name.is_absolute() or any(part in ("", ".", "..") for part in name.parts):
@@ -48,6 +50,8 @@ def main() -> None:
                 package_manifest = json.loads(payload)
             elif info.filename == "assets/default.json":
                 default_profile = json.loads(payload)
+            elif info.filename == manifest["asset_terms_entry"]:
+                asset_terms = payload
             relative = pathlib.Path(*name.parts[1:])
             if info.filename == "assets/default.json":
                 # Preserve the renderer's existing default profile. The pack
@@ -64,8 +68,11 @@ def main() -> None:
             else:
                 target.write_bytes(payload)
 
-    if not package_manifest or not default_profile:
-        raise SystemExit("presentation archive lacks presentation-pack.json or its default profile")
+    if not package_manifest or not default_profile or not asset_terms:
+        raise SystemExit("presentation archive lacks its manifest, default profile, or separate asset terms")
+    terms_digest = hashlib.sha256(asset_terms).hexdigest()
+    if terms_digest != manifest["asset_terms_sha256"]:
+        raise SystemExit(f"presentation asset terms SHA-256 mismatch: {terms_digest}")
     expected = manifest["contents"]
     if (
         package_manifest.get("format") != expected["format"]
@@ -80,7 +87,18 @@ def main() -> None:
     source_manifest = assets_root / "presentation-source-manifest.json"
     source_bytes = manifest_path.read_bytes()
     if source_manifest.exists() and source_manifest.read_bytes() != source_bytes:
-        raise SystemExit(f"presentation provenance manifest conflicts with existing file: {source_manifest}")
+        try:
+            previous = json.loads(source_manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit(f"presentation provenance manifest conflicts with existing file: {source_manifest}")
+        if (
+            previous.get("id") != manifest.get("id")
+            or previous.get("source_archive_sha256", previous.get("archive_sha256"))
+            != manifest.get("source_archive_sha256")
+            or previous.get("contents", {}).get("assets") != manifest.get("contents", {}).get("assets")
+            or previous.get("contents", {}).get("kinds") != manifest.get("contents", {}).get("kinds")
+        ):
+            raise SystemExit(f"presentation provenance manifest identifies a different pack: {source_manifest}")
     source_manifest.write_bytes(source_bytes)
     print(f"Installed verified presentation pack {manifest['id']} into {assets_root}")
 

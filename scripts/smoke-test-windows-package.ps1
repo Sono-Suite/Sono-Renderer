@@ -62,6 +62,12 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\presentation-source-manifest.json'))) {
         throw 'Pinned presentation pack provenance is missing.'
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\PROSEKA_FAITHFUL_ASSET_TERMS.md'))) {
+        throw 'Separately licensed presentation asset terms are missing.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'ASSET_LICENSES.md'))) {
+        throw 'Software and asset license boundaries are missing.'
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\append_bg.png'))) {
         throw 'Packaged presentation image assets are missing.'
     }
