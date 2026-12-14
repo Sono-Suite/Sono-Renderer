@@ -10,13 +10,72 @@ use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::io::{Cursor, Read, Seek};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use zip::ZipArchive;
 
 const MAX_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MEMBER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ARCHIVE_MEMBERS: usize = 100_000;
+const BROWSER_SKIN_CACHE_MAX_ENTRIES: usize = 4;
+const BROWSER_SKIN_CACHE_MAX_BYTES: usize = 256 * 1024 * 1024;
+
+struct CachedSkin {
+    assets: Arc<SkinAssets>,
+    bytes: usize,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct SkinDecodeCache {
+    entries: std::collections::HashMap<(String, [u8; 20]), CachedSkin>,
+    retained_bytes: usize,
+    clock: u64,
+}
+
+impl SkinDecodeCache {
+    fn get(&mut self, key: &(String, [u8; 20])) -> Option<Arc<SkinAssets>> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.assets))
+    }
+
+    fn insert(&mut self, key: (String, [u8; 20]), assets: Arc<SkinAssets>) {
+        let bytes = assets.rgba.len();
+        if bytes > BROWSER_SKIN_CACHE_MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= BROWSER_SKIN_CACHE_MAX_ENTRIES
+            || self.retained_bytes.saturating_add(bytes) > BROWSER_SKIN_CACHE_MAX_BYTES
+        {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.retained_bytes = self.retained_bytes.saturating_sub(removed.bytes);
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.retained_bytes = self.retained_bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            CachedSkin {
+                assets,
+                bytes,
+                last_used: self.clock,
+            },
+        );
+    }
+}
+
+static DECODED_SKINS: OnceLock<Mutex<SkinDecodeCache>> = OnceLock::new();
 
 pub(crate) struct BrowserAssets {
     pub skin: Arc<SkinAssets>,
@@ -128,9 +187,10 @@ pub(crate) fn load_resources_with_nse_skin(
         && skin_name_override.is_none()
         && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
     let skin = if use_bundled_nse_skin {
-        Arc::clone(bundled_nse_skin.context(
-            "the pinned official Next SEKAI skin was not loaded or verified",
-        )?)
+        Arc::clone(
+            bundled_nse_skin
+                .context("the pinned official Next SEKAI skin was not loaded or verified")?,
+        )
     } else {
         Arc::new(load_skin(&mut archive, &skin_name)?)
     };
@@ -158,7 +218,31 @@ pub(crate) fn load_resources_with_nse_skin(
     })
 }
 
-pub(crate) fn load_skin_archive(bytes: &[u8], name: &str) -> Result<SkinAssets> {
+pub(crate) fn load_skin_archive(bytes: &[u8], name: &str) -> Result<Arc<SkinAssets>> {
+    let key = (name.to_owned(), Sha1::digest(bytes).into());
+    let cache = DECODED_SKINS.get_or_init(|| Mutex::new(SkinDecodeCache::default()));
+    if let Some(assets) = cache
+        .lock()
+        .map_err(|_| anyhow!("browser skin decode cache lock poisoned"))?
+        .get(&key)
+    {
+        return Ok(assets);
+    }
+
+    let assets = Arc::new(load_skin_archive_uncached(bytes, name)?);
+    let mut cache = cache
+        .lock()
+        .map_err(|_| anyhow!("browser skin decode cache lock poisoned"))?;
+    // Concurrent renderer sessions may decode the same archive at once. Keep
+    // the first resident Arc and let all sessions share it.
+    if let Some(cached) = cache.get(&key) {
+        return Ok(cached);
+    }
+    cache.insert(key, Arc::clone(&assets));
+    Ok(assets)
+}
+
+fn load_skin_archive_uncached(bytes: &[u8], name: &str) -> Result<SkinAssets> {
     check_input_size(bytes, "skin archive")?;
     let mut archive = ZipArchive::new(Cursor::new(bytes)).context("skin archive is not a ZIP")?;
     check_archive_count(&archive, "skin archive")?;
@@ -731,8 +815,10 @@ mod package_compatibility_tests {
         );
 
         let skin_bytes = fs::read(repository.join("web/static/nse/next-sekai-skin.scp")).unwrap();
-        let skin = Arc::new(load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap());
+        let skin = load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap();
         assert!(!skin.sprites.is_empty());
+        let cached_skin = load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(Arc::ptr_eq(&skin, &cached_skin));
 
         let mut nse_without_other_resource_defaults = engine();
         nse_without_other_resource_defaults.metadata.version = Some(13);

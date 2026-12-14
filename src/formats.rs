@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     fs,
     io::{Cursor, Read},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::SystemTime,
 };
 use zip::ZipArchive;
 
@@ -1322,43 +1324,119 @@ pub fn load_skin_assets(path: &Path, name: &str) -> Result<SkinAssets> {
     })
 }
 
-/// Return the official default NxSk atlas from a process-local decoded cache.
-/// The cache key changes if the packaged archive path, size, or modification
-/// time changes; manually selected skins continue through the generic loader.
-pub fn load_bundled_next_sekai_skin(path: &Path, name: &str) -> Result<std::sync::Arc<SkinAssets>> {
-    if name != NEXT_SEKAI_SKIN_NAME {
-        return load_skin_assets(path, name).map(std::sync::Arc::new);
-    }
-    #[derive(Clone, PartialEq, Eq)]
-    struct CacheKey {
-        path: PathBuf,
-        length: u64,
-        modified: std::time::SystemTime,
-    }
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<Option<(CacheKey, std::sync::Arc<SkinAssets>)>>,
-    > = std::sync::OnceLock::new();
+const NATIVE_SKIN_CACHE_MAX_ENTRIES: usize = 4;
+const NATIVE_SKIN_CACHE_MAX_BYTES: usize = 256 * 1024 * 1024;
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct SkinDecodeCacheKey {
+    path: PathBuf,
+    name: String,
+    length: u64,
+    modified: SystemTime,
+}
+
+struct CachedSkinAssets {
+    assets: Arc<SkinAssets>,
+    bytes: usize,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct SkinDecodeCache {
+    entries: HashMap<SkinDecodeCacheKey, CachedSkinAssets>,
+    retained_bytes: usize,
+    clock: u64,
+}
+
+impl SkinDecodeCache {
+    fn get(&mut self, key: &SkinDecodeCacheKey) -> Option<Arc<SkinAssets>> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.assets))
+    }
+
+    fn insert(&mut self, key: SkinDecodeCacheKey, assets: Arc<SkinAssets>) {
+        let bytes = assets.rgba.len();
+        if bytes > NATIVE_SKIN_CACHE_MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= NATIVE_SKIN_CACHE_MAX_ENTRIES
+            || self.retained_bytes.saturating_add(bytes) > NATIVE_SKIN_CACHE_MAX_BYTES
+        {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.retained_bytes = self.retained_bytes.saturating_sub(removed.bytes);
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.retained_bytes = self.retained_bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            CachedSkinAssets {
+                assets,
+                bytes,
+                last_used: self.clock,
+            },
+        );
+    }
+}
+
+static DECODED_NATIVE_SKINS: OnceLock<Mutex<SkinDecodeCache>> = OnceLock::new();
+
+/// Reuse a prepared atlas across desktop frame sessions. The bounded cache
+/// covers the default NxSk and explicitly selected custom skins alike; its
+/// metadata key invalidates entries when an archive is replaced in place.
+pub fn load_cached_skin_assets(path: &Path, name: &str) -> Result<Arc<SkinAssets>> {
     let path = path
         .canonicalize()
-        .with_context(|| format!("resolving bundled Next SEKAI skin {}", path.display()))?;
+        .with_context(|| format!("resolving skin archive {}", path.display()))?;
     let metadata = fs::metadata(&path)
-        .with_context(|| format!("inspecting bundled Next SEKAI skin {}", path.display()))?;
-    let key = CacheKey {
+        .with_context(|| format!("inspecting skin archive {}", path.display()))?;
+    let key = SkinDecodeCacheKey {
         path: path.clone(),
+        name: name.to_owned(),
         length: metadata.len(),
-        modified: metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+        modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
     };
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let cache = DECODED_NATIVE_SKINS.get_or_init(|| Mutex::new(SkinDecodeCache::default()));
     let mut cache = cache
         .lock()
-        .map_err(|_| anyhow!("Next SEKAI skin cache lock poisoned"))?;
-    if let Some((_, skin)) = cache.as_ref().filter(|(cached_key, _)| *cached_key == key) {
-        return Ok(skin.clone());
+        .map_err(|_| anyhow!("skin decode cache lock poisoned"))?;
+    if let Some(skin) = cache.get(&key) {
+        return Ok(skin);
     }
-    let skin = std::sync::Arc::new(load_skin_assets(&path, name)?);
-    *cache = Some((key, skin.clone()));
+    drop(cache);
+
+    let skin = Arc::new(load_skin_assets(&path, name)?);
+    let mut cache = DECODED_NATIVE_SKINS
+        .get_or_init(|| Mutex::new(SkinDecodeCache::default()))
+        .lock()
+        .map_err(|_| anyhow!("skin decode cache lock poisoned"))?;
+    // Multiple preview sessions can request the same cold atlas concurrently.
+    // Keep and return the first resident allocation once the decode finishes.
+    if let Some(cached) = cache.get(&key) {
+        return Ok(cached);
+    }
+    cache.insert(key, Arc::clone(&skin));
     Ok(skin)
+}
+
+/// Keep the existing NxSk loader name for callers that specifically select
+/// the pinned default package.
+pub fn load_bundled_next_sekai_skin(path: &Path, name: &str) -> Result<Arc<SkinAssets>> {
+    if name != NEXT_SEKAI_SKIN_NAME {
+        return load_skin_assets(path, name).map(Arc::new);
+    }
+    load_cached_skin_assets(path, name)
 }
 
 /// Load a named Sonolus background image and its data/configuration from an SCP.
@@ -2072,7 +2150,10 @@ mod engine_archive_case_tests {
 
 #[cfg(test)]
 mod next_sekai_identity_tests {
-    use super::{load_engine, load_skin_assets, EngineMetadata, NEXT_SEKAI_SKIN_NAME};
+    use super::{
+        load_cached_skin_assets, load_engine, load_skin_assets, EngineMetadata,
+        NEXT_SEKAI_SKIN_NAME,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -2121,5 +2202,14 @@ mod next_sekai_identity_tests {
         assert!(!skin.sprites.is_empty());
         assert!(skin.width > 0 && skin.height > 0);
         assert_eq!(skin.rgba.len(), (skin.width * skin.height * 4) as usize);
+    }
+
+    #[test]
+    fn native_skin_cache_reuses_prepared_atlas_across_frame_sessions() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let skin_path = repository.join("assets/nse/next-sekai-skin.scp");
+        let first = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        let second = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
     }
 }

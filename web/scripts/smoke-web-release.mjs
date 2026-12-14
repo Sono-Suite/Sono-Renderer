@@ -39,7 +39,19 @@ try {
   assert.ok(readFileSync(join(tempDirectory, 'build/nse/next-sekai-engine.zip')).byteLength > 0);
   assert.ok(readFileSync(join(tempDirectory, 'build/nse/next-sekai-skin.scp')).byteLength > 0);
   assert.ok(readFileSync(join(tempDirectory, 'build/presentation/manifest.json')).byteLength > 0);
-  assert.ok(readFileSync(join(tempDirectory, 'build/presentation/next-sekai-ui-pack-19c0fa067fe6.zip')).byteLength > 0);
+  const presentationManifest = JSON.parse(readFileSync(join(tempDirectory, 'build/presentation/manifest.json'), 'utf8'));
+  const presentationArchive = readFileSync(join(tempDirectory, `build/presentation/${presentationManifest.archive}`));
+  assert.equal(createHash('sha256').update(presentationArchive).digest('hex'), presentationManifest.archive_sha256);
+  const presentationEntries = unzipSync(presentationArchive);
+  const assetTerms = presentationEntries[presentationManifest.asset_terms_entry];
+  assert.ok(assetTerms, 'presentation resource archive carries separate asset terms');
+  assert.equal(createHash('sha256').update(assetTerms).digest('hex'), presentationManifest.asset_terms_sha256);
+  assert.equal(
+    createHash('sha256').update(readFileSync(join(tempDirectory, `build/presentation/${presentationManifest.asset_terms_file}`))).digest('hex'),
+    presentationManifest.asset_terms_sha256,
+    'sidecar asset terms match the copy embedded in the resource archive',
+  );
+  assert.ok(readFileSync(join(tempDirectory, 'ASSET_LICENSES.md')).byteLength > 0);
   assert.ok(readFileSync(join(tempDirectory, 'build/renderer-wasm/sono_renderer_renderer_bg.wasm')).byteLength > 0);
 
   const portServer = createServer();
@@ -71,7 +83,8 @@ try {
     '/nse/next-sekai-engine.zip',
     '/nse/next-sekai-skin.scp',
     '/presentation/manifest.json',
-    '/presentation/next-sekai-ui-pack-19c0fa067fe6.zip',
+    `/presentation/${presentationManifest.archive}`,
+    '/ASSET_LICENSES.md',
     '/renderer-wasm/sono_renderer_renderer.manifest.json',
     '/renderer-wasm/sono_renderer_renderer_bg.wasm',
   ]) {

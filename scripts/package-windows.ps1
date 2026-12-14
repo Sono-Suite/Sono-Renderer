@@ -115,11 +115,11 @@ foreach ($destination in @($installedStage, $portableStage)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales') -Destination $destination -Recurse
     Invoke-Checked 'python' @(
         (Join-Path $repoRoot 'scripts\install-presentation-pack.py'),
-        (Join-Path $repoRoot 'web\static\presentation\next-sekai-ui-pack-19c0fa067fe6.zip'),
-        (Join-Path $repoRoot 'web\static\presentation\manifest.json'),
+        (Join-Path $repoRoot 'web\static\presentation'),
         $destination
     )
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'ASSET_LICENSES.md') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\BUILDING.md') `
         -Destination (Join-Path $destination 'BUILDING.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\GETTING_STARTED.md') -Destination $destination

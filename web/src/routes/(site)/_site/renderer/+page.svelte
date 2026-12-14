@@ -857,6 +857,15 @@
       Choose local Sonolus files to run the Watch interpreter and render locally in a Web Worker.
       Rendering does not upload your files or call a renderer API.
     </p>
+    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
+    href="https://nexint.ca/charts">
+      Credit to Nexint is required when using this renderer.
+      Probably won't be enforced though :P
+    </a>
+    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
+    href="https://files.nexint.ca/share/mei2S15D">
+      Engine files and skin are here, if not already pre-bundled.
+    </a>
 
     <div class="my-8 grid gap-4">
       <label class="grid gap-2 font-semibold">

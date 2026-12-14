@@ -23,6 +23,7 @@
     "nse:skin:refresh": "node ./scripts/refresh-nse-skin.mjs",
     "test:reproducible-zip": "node ./scripts/test-reproducible-zip.mjs",
     "presentation:verify": "node ./scripts/verify-presentation-pack.mjs",
+    "presentation:package": "node ./scripts/package-presentation-assets.mjs ../third_party/next-sekai-ui-pack/source.zip 19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",
     "renderer:validate-bindings": "node ./scripts/validate-renderer-bindings.mjs",
     "renderer:reference": "node ./scripts/desktop-reference.mjs",
     "renderer:fixtures": "node ./scripts/presentation-fixture.mjs",

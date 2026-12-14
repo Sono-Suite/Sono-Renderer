@@ -1099,3 +1099,34 @@ Integrate the authorized Sono-Overlay resources into Sono-Renderer while preserv
 - Verify CI, release packaging, and resource installation preserve the renderer's existing default profile while making the authorized presentation pack available.
 
 Continue development and verification on `dev`; leave `main` unchanged until stable release readiness is established.
+
+## 17. Interactive Next SEKAI preview responsiveness and performance
+
+Extend the existing performance objectives to explicitly prioritize interactive Next SEKAI preview responsiveness.
+
+The intended experience is comparable to a highly optimized, dedicated Project SEKAI renderer, while retaining full generic Sonolus compatibility.
+
+Investigate and optimize:
+
+- Time from chart selection to the first visible preview frame.
+- Playback startup latency.
+- Sustained preview FPS and frame-time consistency.
+- Timeline seeking and scrubbing latency.
+- Repeated preview initialization.
+- Resource decoding, preparation, and caching.
+- VM instruction dispatch and callback execution.
+- Entity scheduling and active entity management.
+- GPU resource reuse and draw batching.
+- MV decoding and composition without blocking interactive playback.
+
+Distinguish preview latency from offline export throughput. Benchmark both independently.
+
+Use the bundled Next SEKAI ecosystem to eliminate unnecessary preparation overhead and enable engine-specific optimizations wherever correctness permits.
+
+Keep optimizations compatible with future NSE updates. Prefer automatically generated, engine-fingerprinted execution plans over hardcoded assumptions about individual engine versions.
+
+Preserve generic execution as a fallback, custom resource support, MV support, and all existing conformance requirements.
+
+Apply these improvements to both desktop and browser implementations.
+
+Record before-and-after measurements using identical charts, resources, resolutions, and hardware. Do not claim performance parity with other renderers without comparable measurements.
