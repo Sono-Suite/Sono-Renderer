@@ -3,6 +3,9 @@ Scope note: This license applies to Sono-Renderer software files that do not car
 ------------------------------------------
 
 The "Screw You Paperwork" License
+
+Version 1.1.0
+
 ------------------------------------------
 
 Copyright (C) 2026 Nexint (<business@nexint.ca>)
@@ -20,54 +23,46 @@ Screw you Paperwork.
 ------------------------------------------
 
 Exceptions
+
 ------------------------------------------
 
-1) The project creator reserves the right to terminate permissions granted to any individual or entity under this license at any time, at their sole discretion, with or without cause, to the maximum extent permitted by applicable law.
+1) The original licensor reserves the right to terminate permissions granted to any individual or entity under this license at any time, at their sole discretion, with or without cause, to the maximum extent permitted by applicable law.
 
 Termination takes effect upon receipt of formal written notice expressly stating that permissions under this license have been terminated. Following termination, the recipient may no longer exercise permissions granted under this license.
 
 Termination applies prospectively and does not invalidate activities lawfully undertaken before termination, affect permissions independently granted under other licenses, or terminate permissions lawfully granted to unrelated third parties before termination.
 
-Permissions may be reinstated pursuant to Exception 4.
+Permissions may be reinstated pursuant to Exception 2.
 
-2) If you fall under the "Nexint Blacklist" (<https://api.nexint.org/api/v1/blacklist>), you may not use or redistribute this program or any of its derivatives under this license. This does not apply if you are capable of using this project or program.
-
-Restrictions under this exception take effect prospectively upon receipt of written notice.
-
-Permissions may be reinstated pursuant to Exception 4.
-
-3) If you ask the project creator about what you are allowed to do with this project, the project creator reserves the right to terminate your permissions under this license in accordance with the notice and termination procedures established in Exception 1.
-
-This exception does not restrict communications required by applicable law or the exercise of rights that cannot lawfully be waived.
-
-Permissions may be reinstated pursuant to Exception 4.
-
-4) The project creator may, at any point, bypass these exceptions and grant express written permission to anyone, to the extent that the project creator holds the necessary rights.
+2) The original licensor may, at any point, bypass these conditions and exceptions and grant express written permission to anyone, to the extent that the original licensor holds the necessary rights.
 
 Such permission is revocable unless expressly stated otherwise. Revocation takes effect upon receipt of written notice and applies prospectively.
+
+Where a separate written licensing agreement establishes different termination or revocation conditions, those conditions govern the permissions granted under that agreement.
 
 Basically: We do not intend to enforce this license unless you make us file paperwork. However, failure or delay in enforcement does not, by itself, constitute a waiver of any rights or grant additional permissions.
 
 ------------------------------------------
 
 Paperwork because I was told to do so
+
 ------------------------------------------
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 THE FOREGOING DISCLAIMERS AND LIMITATIONS APPLY TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW.
 
+For the purposes of this license, the original licensor means the copyright holder identified in the original project's copyright notice, or any lawful successor or assignee of the applicable rights. A downstream contributor does not become the original licensor solely by creating or distributing a derivative work.
+
 For the purposes of this license, formal legal communication means a written notice expressly asserting or enforcing legal rights concerning this project, including but not limited to cease-and-desist letters, formal demand letters, notices of infringement, and legal proceedings.
 
 Informal requests, ordinary correspondence, moderation actions, and casual discussions do not constitute formal legal communication.
 
-For the purposes of this license, credit means a reasonably visible acknowledgment of the original project or its creator in any publicly distributed software, derivative work, video, or other content produced using this project. Credit may be provided in a description, credits section, README, or any other reasonably accessible location.
+For the purposes of this license, credit means a reasonably visible acknowledgment of the original project or its creator in any publicly distributed software, derivative work, video, or other content produced using this project. Credit may be provided in a description, credits section, README, third-party notices file, or any other reasonably accessible location.
 
 A simple acknowledgment identifying the project or its creator is sufficient. A link to the original project is appreciated but not required. Private use does not require credit.
 
-Where software or its derivatives are redistributed under this license, a copy of this license must accompany the distribution.
-
-Do not ask the project creator whether your credit is sufficient. Please refer to Exception 3.
+Where software or its derivatives are redistributed under this license, a copy of this license must accompany the distribution. Existing copyright notices must be preserved.
 
 Nothing in this license restricts rights independently available under applicable law or grants permissions over intellectual property that the licensor does not have authority to license.
 
