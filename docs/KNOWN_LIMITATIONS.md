@@ -19,12 +19,20 @@ workflow, or packaged build has been validated.
   all three properties and matching constructor defaults; the v1.1.4 type dump
   has none of them. The renderer parser defaults therefore match the v1.1.5
   data-model metadata. JSON serialization and allocation semantics remain
-  unverified. The APK named
-  `TestingSuite/Sonolus_1.1.5.apk` is actually version 1.1.4/build 16. Static
-  comparison of the official 1.1.5/build 17 APK found changes in Watch block
-  range/read/write and context methods relative to 1.1.4, so v1.1.5 out-of-range
-  read/write behavior remains `PARTIAL` pending versioned semantics and runtime
-  comparison. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
+  unverified. The legacy APK named
+  `TestingSuite/Sonolus_1.1.5.apk` (also researched under
+  `TestingSuite/Sonolus Latest APK Research 2026-12-19/Sonolus_1.1.5.apk`) is
+  actually version 1.1.4/build 16. Static comparison of the official
+  1.1.5/build 17 APK found changes in Watch block range/read/write and context
+  methods relative to 1.1.4, so v1.1.5 out-of-range read/write behavior remains
+  `PARTIAL` pending versioned semantics and runtime comparison. Commit
+  `b7a024692cf01c8dadbc8e6dd44f2831c7819436` landed four Cpp2IL-guided fixes
+  (`ExportValue` in `src/runtime.rs`, float `CallbackOrder(f32)` matching .NET
+  `Single.CompareTo`, audio `last_play` loop guard `if !looping`, and
+  `f64::from(10.8_f32)` `LevelOption` assertion). Five intentional v1.1.5
+  policy divergences remain documented pending dedicated decision: `Set`
+  denied-write error vs silent skip, `EntityInput` `4004` in Watch jobs,
+  `StreamSet` Watch no-op, `Mod` `fmodf` vs Euclidean, and `RandomInteger` PRNG. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
   and [conformance matrix](CONFORMANCE.md). The renderer's 256 MiB allocation
   safeguard is a project limit, not a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
@@ -107,11 +115,17 @@ implementation, not a standard desktop workflow.
 ## Installation and validation
 
 - The native Linux x86-64 release build and archive were produced in Ubuntu
-  24.04.5 LTS under WSL2, and Windows/Linux CI plus release packaging are
-  configured. Linux application feature parity and GitHub workflow execution
-  are still incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is
-  outside the current support target. Windows installers are unsigned, and
-  packaged assets still require a documented redistribution-rights review.
+  24.04.5 LTS under WSL2, and GitHub Actions CI run
+  [`50453538593`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50453538593)
+  on commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` succeeded across all 6
+  jobs (33m7s) and uploaded all 5 artifacts (`sono-renderer-nse-engine`,
+  `sono-renderer-wasm`, `sono-renderer-linux-x86_64`,
+  `sono-renderer-web-ubuntu-24.04`, `sono-renderer-web-windows-2022`). Linux
+  application feature parity (physical display/audio, UI-enabled export,
+  bare-metal GPU) and release tag workflow execution remain incomplete; Ubuntu
+  24.04 LTS is the acceptance baseline. macOS is outside the current support
+  target. Windows installers are unsigned, and packaged assets still require a
+  documented redistribution-rights review.
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean

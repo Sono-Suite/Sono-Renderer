@@ -45,6 +45,25 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
+- Commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` (2026-12-19): WASM manifest
+  `web/static/renderer-wasm/sono_renderer_renderer.manifest.json` records
+  `formatVersion` `2`, `bindgenVersion` `0.2.129`, `buildSourceDigest`
+  `4370d6175dea5e18ff0c92d7083b2d137aee2f1a93ca581be6f5c6c2df175ec1`, and
+  `rendererSessionInterfaceDigest`
+  `053249036258c7a63eb9957f1bf9d16756201db2419e41317255aa654ed26ff7`. GitHub
+  Actions CI run
+  [`50453538593`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50453538593)
+  succeeded across all 6 jobs (`browser-renderer-wasm` `155677046533`,
+  `browser-renderer-production (ubuntu-24.04)` `155677548839`,
+  `browser-renderer-production (windows-2022)` `155677548852`, plus desktop and
+  NSE jobs) and uploaded all 5 artifacts. After fixing
+  `web/tests/browser-renderer.ts` (reset MV brightness to `100` before capturing
+  the WebGPU parity frame), headless Edge 159 (`amd / gcn-5`)
+  `node scripts/browser-edge-mv-parity.mjs` passed (`pixelMismatchCount: 328`,
+  `maximumChannelError: 1`, `pixelsOverTwo: 0`,
+  `meanAbsoluteError: 0.0021064814814814813`). Web asset loading also uses
+  parallel/cached `web/src/lib/renderer/bundled-assets.ts`, incremental
+  `ensureFilesLoaded()`, and passes `nextSekaiSkin` to the export worker.
 - Headless Edge 159 production build (2026-12-12): ten CPU references and four
   HUD references matched pixel-exactly; five NVIDIA Ampere WebGPU comparisons
   had maximum channel error 1 and zero pixels over 2. The default and custom
@@ -186,12 +205,18 @@ as desktop. A return seek to frame zero/one also matches exactly afterward.
 The desktop reports a separate transformed timeline; these test times describe
 the output frame clock, not a newly inferred engine completion signal.
 
-The earlier browser-specific Node suite passed 26/26 tests. The current web npm suite passes 37/37, and the current isolated production-artifact build passes with only web/ and precompiled bindings, without Rust tools or parent sources. Current Edge production checks cover CPU/GPU, default/custom skin previews, audio-bearing exports, cancellation recovery, and SPA unmount; current particle package frames and component fingerprints are recorded in the linked conformance evidence.
+The earlier browser-specific Node suite passed 26/26 tests. On `b7a0246`
+(Node v26.8.2), the web `npm test` suite passes 39/39, `renderer-core` passes
+`294 passed; 0 failed; 0 ignored` (including `TestingSuite/Broken/HoloDreams+.zip`
+and `Hololive.scp`), `npm run build` passes, and `npm run test:standalone-build`
+passes with only `web/` and precompiled bindings, without Rust tools or parent
+sources. Current Edge 159 checks cover CPU/GPU, MV parity (max channel error 1,
+zero pixels over 2), default/custom skin previews, audio-bearing exports,
+cancellation recovery, and SPA unmount.
 
-Full project TypeScript still reports the pre-existing implicit-any binding in
-`src/routes/(site)/_site/levels/+page.ts:4`. Focused renderer TypeScript passes.
-Svelte checking reports zero errors and the existing Navbar image-alt warning;
-Vite also reports the existing unused `qrcode` import. Those files were not changed.
+`npx tsc --noEmit` reports zero errors (the earlier implicit-any binding in
+`src/routes/(site)/_site/levels/+page.ts` is resolved). `npm run check` reports
+zero errors and the single pre-existing `Navbar.svelte` image-alt warning.
 
 ## Acceptance scope
 
