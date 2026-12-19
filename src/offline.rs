@@ -1032,6 +1032,7 @@ impl<'a> FrameSession<'a> {
         backend: crate::render::RenderBackend,
         ui: crate::render_ui::RendererUiConfig,
     ) -> Result<RenderedFrame> {
+        ui.validate()?;
         let mut resources = (*self.render).clone();
         resources.backend = backend;
         resources.ui = ui;
@@ -1310,7 +1311,7 @@ pub(crate) fn render_prepared_frame(
         &resources.watermark,
         ui_state.time,
     )?;
-    crate::render_ui::render_gameplay_ui(
+    crate::render_ui::render_gameplay_ui_validated(
         &mut rgb,
         resources.width,
         resources.height,

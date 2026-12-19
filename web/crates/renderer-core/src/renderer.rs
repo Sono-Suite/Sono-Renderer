@@ -702,7 +702,13 @@ impl BrowserRenderer {
         rgb: &mut [u8],
     ) -> Result<()> {
         if let (Some(presentation), Some(state)) = (&self.presentation, &packet.ui_state) {
-            crate::render_ui::render_gameplay_ui(rgb, width, height, &presentation.config, state)?;
+            crate::render_ui::render_gameplay_ui_validated(
+                rgb,
+                width,
+                height,
+                &presentation.config,
+                state,
+            )?;
         }
         Ok(())
     }

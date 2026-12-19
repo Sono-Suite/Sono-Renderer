@@ -1183,3 +1183,18 @@ Extend existing performance and NSE-responsiveness requirements with systematic,
   - Watch VM preprocess and per-frame evaluation cost (ms).
 - Record exact hardware, GPU adapter/backend, driver, resolution, chart/skin/engine hashes, and command lines for every measurement.
 - Never claim speedups without comparable before/after measurements, and never loosen conformance or visual parity tolerances to hit a performance target.
+
+### High-leverage next optimization targets
+- **Zero-readback interactive GPU preview**: Render live desktop preview directly to a shared `wgpu::Texture` / swapchain viewport instead of synchronous `wait_map` + RGBA→RGB CPU readback (currently ~9.4 ms / 45% of a 20.7 ms 1080p60 frame), while reserving pipelined async double-buffered readback for offline export.
+- **Watch VM super-instructions and sparse scheduling**: Extend `CompiledWatchGraph` with fused super-instructions (e.g., `Get+Add+Set`, `Multiply+Add`, flattened branches), register-based local temporaries, and sparse/lazy active-entity scheduling to cut steady-state VM frame cost further below ~2.3 ms.
+- **Pre-compiled particle expressions and persistent SFX PCM cache**: Compile particle expression ASTs into flat indexed evaluators and cache decoded/resampled SFX PCM buffers by content hash so restarts and re-exports avoid repeated FFmpeg decodes.
+- **Zero-copy GPU MV decoding and single-pass compositing**: Decode MV frames toward NV12/YUV GPU textures with WGSL color conversion and apply brightness/dimming/fade in the same render pass as sprite compositing.
+- **Parallel and affine-fast-path CPU reference rasterizer**: Row/tile-parallelize the CPU fallback rasterizer (`src/runtime.rs`, currently ~528 ms/frame at 1080p), fast-path axis-aligned/affine quads to bypass Newton `inverse_bilinear`, and cache static background layers when transforms are unchanged.
+- **Optional hardware video encoding**: Probe and support optional hardware encoders (`h264_nvenc`, `h264_amf`, `h264_qsv`, `vaapi`) alongside deterministic `libx264`, using a bounded ring overlapping render, readback, audio mix, and encode.
+- **Content-addressed persistent prepared-asset cache**: Persist decoded 4096×4096 skin atlases, compiled Watch metadata, and decoded SFX PCM under `user_data_root()/cache/` (desktop) and IndexedDB/OPFS (browser) keyed by SHA-256 to make cold-launch chart-to-first-frame near-instant.
+- **Browser `OffscreenCanvas` Worker and `wasm-opt` tuning**: Offload Watch VM stepping and WebGPU drawing to an `OffscreenCanvas` Web Worker to keep the SvelteKit UI thread responsive, reuse shared/persistent `Float32Array` draw views, and benchmark `wasm-opt -O3` size/compile-time gains.
+- **Streaming near-1-GiB media inputs**: Replace full-buffer MV/FFmpeg `ArrayBuffer` clones in browser export with chunked/OPFS streaming or WebCodecs frame-accurate seeking to bound peak memory.
+
+### Optimization amendment authorization
+- The project owner explicitly authorizes extending this conformance goal with additional, reasonable, benchmark-backed optimization targets (without weakening, removing, or loosening any existing Sonolus correctness, parity, licensing, or compatibility criteria).
+- Every added optimization target must preserve generic Sonolus compatibility, record reproducible before/after measurements on identical workloads/hardware, and never trade correctness or visual parity for speed.

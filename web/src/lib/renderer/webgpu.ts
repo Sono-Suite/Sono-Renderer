@@ -24,6 +24,7 @@ export class WebGpuRenderer {
   private textures = new Map<number, CachedTexture>();
   private target?: GPUTexture;
   private readback?: GPUBuffer;
+  private rgbBuffer?: Uint8Array<ArrayBuffer>;
   private instanceBuffer?: GPUBuffer;
   private instanceCapacity = 0;
   private instanceData?: Float32Array<ArrayBuffer>;
@@ -70,6 +71,7 @@ export class WebGpuRenderer {
     this.textures.clear();
     this.target?.destroy(); this.target = undefined;
     this.readback?.destroy(); this.readback = undefined;
+    this.rgbBuffer = undefined;
     this.instanceBuffer?.destroy(); this.instanceBuffer = undefined;
     this.instanceCapacity = 0;
     this.instanceData = undefined;
@@ -114,6 +116,7 @@ export class WebGpuRenderer {
       this.target?.destroy(); this.readback?.destroy();
       this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
       this.readback = this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      this.rgbBuffer = new Uint8Array(new ArrayBuffer(width * height * 3));
       this.size = `${width}x${height}`;
     }
     const byteLength = INSTANCE_STRIDE * frame.draws.length;
@@ -170,11 +173,16 @@ export class WebGpuRenderer {
     await this.readback!.mapAsync(GPUMapMode.READ);
     try {
       const mapped = new Uint8Array(this.readback!.getMappedRange());
-      const rgb = new Uint8Array(width * height * 3);
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const offset = y * padded + x * 4;
-        const target = (y * width + x) * 3;
-        rgb[target] = mapped[offset]; rgb[target + 1] = mapped[offset + 1]; rgb[target + 2] = mapped[offset + 2];
+      const rgb = this.rgbBuffer!;
+      for (let y = 0; y < height; y++) {
+        let offset = y * padded;
+        let target = y * width * 3;
+        for (let x = 0; x < width; x++) {
+          rgb[target++] = mapped[offset];
+          rgb[target++] = mapped[offset + 1];
+          rgb[target++] = mapped[offset + 2];
+          offset += 4;
+        }
       }
       return rgb;
     } finally { this.readback!.unmap(); }

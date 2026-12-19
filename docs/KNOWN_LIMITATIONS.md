@@ -26,8 +26,10 @@ workflow, or packaged build has been validated.
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
   (`ExportValue` in `src/runtime.rs`, float `CallbackOrder(f32)` matching .NET
   `Single.CompareTo`, audio `last_play` loop guard `if !looping`, and
-  `f64::from(10.8_f32)` `LevelOption` assertion). The current uncommitted
-  batched working tree implements all 5 remaining official Sonolus v1.1.5
+  `f64::from(10.8_f32)` `LevelOption` assertion). Commit
+  `5d14c16651f8b25594083c64f176dc10c02a696c` on `dev` (CI run
+  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936),
+  `6/6` `success`) landed all 5 remaining official Sonolus v1.1.5
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
   (`4004`, `LevelWatchContext+885`) preprocess-only (),
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
@@ -36,14 +38,13 @@ workflow, or packaged build has been validated.
   `fmodf(fmodf(lhs, rhs) + rhs, rhs)`, and `RandomInteger`/`Random`
   () Unity.Mathematics
   xorshift32 PRNG + `saturating conversion`/`+Inf -> i32::MIN`. analysis output is not
-  an ARM64 Android runtime differential, and hosted CI has not yet re-run on
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
   and [conformance matrix](CONFORMANCE.md). The renderer's 256 MiB allocation
   safeguard is a project limit, not a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
   `Random`/`RandomInteger`, and mutable `StreamSet` now align with the
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-  tree, but lack an ARM64 Android runtime differential; seeding/state lifecycle
+  but lack an ARM64 Android runtime differential; seeding/state lifecycle
   and historical version applicability remain unverified. Set Watch
   Compatibility to Strict to reject compatibility-approximated operations,
   or use the default Permissive policy to run them with one warning per family
@@ -122,19 +123,42 @@ implementation, not a standard desktop workflow.
 
 - The native Linux x86-64 release build and archive were produced in Ubuntu
   24.04.5 LTS under WSL2, and GitHub Actions CI run
+  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)
+  on commit `5d14c16651f8b25594083c64f176dc10c02a696c` succeeded across all 6
+  jobs (`nse-engine-bundle` 29s, `windows-x86_64` **10m56s** down from 32m48s,
+  `browser-renderer-wasm` 1m37s, `linux-x86_64` 4m15s,
+  `browser-renderer-production (ubuntu-24.04)` 1m24s,
+  `browser-renderer-production (windows-2022)` 2m24s) and uploaded all 5
+  artifacts (`sono-renderer-nse-engine`, `sono-renderer-wasm`,
+  `sono-renderer-linux-x86_64`, `sono-renderer-web-ubuntu-24.04`,
+  `sono-renderer-web-windows-2022`). Prerelease `v1.0.3-preview.1` workflow run
+  [`50476550178`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50476550178)
+  **failed** (`gh release view v1.0.3-preview.1`: `release not found`):
+  `release-metadata` (`155749153328`, 18s), `pinned-resources` (`155749251888`,
+  23s), `linux-x86_64` (`155749369080`, 9m41s), `renderer-wasm` (`155749369137`,
+  3m9s), and `web-node` (`155750267333`, 2m13s) succeeded, while
+  `windows-x86_64` (`155749369076`, 9m34s) failed in
+  `cargo clippy --locked --all-targets` (`examples/watermark_validation.rs:165:5`
+  `error[E0061]`: missing argument #23 `Option<&Path>` to
+  `FrameSession::new_configured_with_sources_and_watermark` at
+  `src/offline.rs:756:12`), skipping `publish` (`155752068494`).
+  Hosted CI has not yet re-run on the new uncommitted optimization wave on top
+  of `5d14c16` (`render_ui.rs` + `upstream/render_ui.rs` + `renderer.rs` cached
+  validation & O(N) isolation groups, `gpu_render.rs` `PACK_RGB_SHADER`,
+  `webgpu.ts` reusable `rgbBuffer`, `Navbar.svelte` 0 warnings,
+  `src/runtime.rs` `QuadInverse` CPU rasterizer 2.48x faster,
+  `CompiledWatchGraph` `Const`/`GetConst`/`SetConst` 1.80x / 4.46x cumulative,
+  rebuilt WASM
+  `daafcd2278d7a3f309374b1632ccccec38a872bb1886071d371489a64e86d228`,
+  `sono_renderer_renderer_bg.wasm` `2,986,731` bytes, SHA-256
+  `0ab360102bdf0512589146ff6eb785d98ad63b956af64b0c4933530cde996b61`). Prior
+  commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` also passed CI run
   [`50453538593`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50453538593)
-  on commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` succeeded across all 6
-  jobs (33m7s) and uploaded all 5 artifacts (`sono-renderer-nse-engine`,
-  `sono-renderer-wasm`, `sono-renderer-linux-x86_64`,
-  `sono-renderer-web-ubuntu-24.04`, `sono-renderer-web-windows-2022`). Hosted
-  CI has not yet re-run on the current uncommitted batched working tree (which
-  includes the 5 v1.1.5 Watch VM fixes, generic WGPU/Watch/WebGPU optimizations,
-  in-app NSE/Skin updater, and `Arrow.scp` WGPU test). Linux
-  application feature parity (physical display/audio, UI-enabled export,
-  bare-metal GPU) and release tag workflow execution remain incomplete; Ubuntu
-  24.04 LTS is the acceptance baseline. macOS is outside the current support
-  target. Windows installers are unsigned, and packaged assets still require a
-  documented redistribution-rights review.
+  (`6/6`, 33m7s). Linux application feature parity (physical display/audio,
+  UI-enabled export, bare-metal GPU) and prerelease publication completion remain
+  incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is outside the
+  current support target. Windows installers are unsigned, and packaged assets
+  still require a documented redistribution-rights review.
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean

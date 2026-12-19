@@ -41,7 +41,7 @@
             <a href="/" class="justify-self-start">
                 <img
                     src="/pfp.png"
-                    alt="Nexint Profile Picture"
+                    alt="Nexint avatar"
                     class="h-8 w-8 rounded-full"
                 />
             </a>
