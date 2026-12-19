@@ -45,30 +45,40 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
-- New uncommitted optimization wave (2026-12-19, on top of `5d14c16`):
-  WASM was rebuilt (`buildSourceDigest`
-  `daafcd2278d7a3f309374b1632ccccec38a872bb1886071d371489a64e86d228`,
-  `sono_renderer_renderer_bg.wasm` `2,986,731` bytes, SHA-256
-  `0ab360102bdf0512589146ff6eb785d98ad63b956af64b0c4933530cde996b61`, 28/28
-  frontend methods matched), `render_ui.rs` + `upstream/render_ui.rs` +
-  `renderer.rs` add cached validation & O(N) isolation groups (UI `-34%` to
-  `-37%`, `0.110 -> 0.073 ms`), `webgpu.ts` adds reusable `rgbBuffer` saving
-  `6.22 MiB/frame` at 1080p, `Navbar.svelte` reports `0 errors, 0 warnings`,
-  `src/runtime.rs` `QuadInverse` CPU rasterizer improves 1080p Standard
-  `Baumkuchen x Retry Now` `364.35 -> 146.91 ms` (2.48x faster, `2.74 -> 6.81
-  FPS`, BG `100.41 -> 53.83 ms`, Sprites `260.64 -> 94.60 ms`, `12/12`
-  bit-for-bit identical SHA-1, `max_err=0`), and `CompiledWatchGraph`
-  `Const`/`GetConst`/`SetConst` improves `f1201..=f1320` `2.638 -> 1.466 ms`
-  (1.80x, 4.46x cumulative from `6.537 ms`, p50/p95 `1.490 / 1.842 ms`,
-  preprocess `66.86 ms` 3.99x cumulative, cold total `106.56 ms` 2.82x
-  cumulative, cold seeks `82.3–98.0 ms`, `8/8 + 5/5 + 10/10 + 5/5` Horizon
-  exact hash matches). Local checks pass: native `runtime::`+`watch_runtime::`
-  `210/210`, `renderer-core` `209/209`, `bench_cpu_raster` + `bench_watch_opt`
-  `2/2`, `render_ui::`+`gpu_render::` `64/64` + 1 ignored,
-  `cargo fmt --all -- --check` exit `0`, Edge 159 (`amd / gcn-5`) MV parity
-  PASS (`max_err=1`, prior batch), `npm test` `42/42`, `npm run check`
-  `0 errors, 0 warnings`, `tsc --noEmit` `0` errors, and `npm run build` PASS
-  (30.75s). Hosted CI has not yet re-run on this new batch.
+- Commits `4f51a67f9829eb1ce5d0a766568a57d75bc127ac` (`v1.0.3-preview.6`) and
+  `903e7818579a1a299da05366ed780416998c618b` (`v1.0.3-preview.7`, 2026-12-19):
+  Live GitHub prerelease
+  [`v1.0.3-preview.7`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.7)
+  passed `ci.yml` run
+  [`50535796625`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50535796625)
+  (`6/6` `success`) and `release.yml` run
+  [`50537831840`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50537831840)
+  (`7/7` `success`, publishing `Sono-Renderer-1.0.3-web-node.zip` `77,361,746`
+  B, SHA-256
+  `a64d9da774c15ab545668bf119b11f76e042b94aaee8c03ecb28cf2dde224e77`); prior
+  [`v1.0.3-preview.6`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.6)
+  passed `ci.yml` (`50522970485`, `6/6`) and `release.yml` (`50524911327`,
+  `7/7`). `web/` is wired with `next-sekai-defaults.scp` (`effects@v5`,
+  `particles@v3`, `backgrounds@v2`, `6,653,575` B, SHA-256
+  `0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac`); current
+  WASM manifest records `buildSourceDigest`
+  `3a7847feb04b1f89bb3082e0b7ed0cd6dcf3949673a5e83afe602e68e35fd820`,
+  `sono_renderer_renderer_bg.wasm` `3,012,773` B (SHA-256
+  `936798bcbfb7b6899cfb34c295bb676135b9c809e4fb17b102e36b3177eaf0a3`); local
+  `web/` checks pass: `npm test` `43/43`, `npm run check` `0 errors, 0
+  warnings`, `tsc --noEmit` `0` errors, and `npm run build` PASS. Also included
+  are `render_ui.rs` + `upstream/render_ui.rs` + `renderer.rs` cached
+  validation & O(N) isolation groups (UI `-34%` to `-37%`, `0.110 -> 0.073 ms`),
+  `webgpu.ts` reusable `rgbBuffer` (`-6.22 MiB/frame` at 1080p),
+  `Navbar.svelte` (`0 errors, 0 warnings`), `src/runtime.rs` `QuadInverse` CPU
+  rasterizer (`364.35 -> 146.91 ms`, 2.48x, `12/12` identical SHA-1),
+  `CompiledWatchGraph` `Const`/`GetConst`/`SetConst` (`2.638 -> 1.466 ms`,
+  1.80x / 4.46x cumulative), 7 `src/gui.rs` + `src/job_manager.rs` UI-thread
+  fixes, and the real 1,200-frame 1080p60 E2E video export benchmark (`Runtime
+  UI` `81.696 s -> 9.586 s`, 8.52×; total E2E `95.25 s -> 21.246 s`, 4.48×;
+  Render FPS `13.37 -> 67.1 FPS`, 5.02×; `0` CPU pixel diffs vs `HEAD`).
+  External deployment-origin HTTP cache checks and ARM64 Android runtime
+  differential remain open.
 - Commit `5d14c16651f8b25594083c64f176dc10c02a696c` on `dev` (2026-12-19):
   GitHub Actions CI run
   [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)
@@ -269,14 +279,14 @@ The earlier browser-specific Node suite passed 26/26 tests. On `b7a0246`
 and `Hololive.scp`), `npm run build` passes, and `npm run test:standalone-build`
 passes with only `web/` and precompiled bindings, without Rust tools or parent
 sources. On `5d14c16`, `web/` `npm test` passed `42/42` and `renderer-core`
-passed `293/0`. In the new uncommitted optimization wave on top of `5d14c16`,
-`web/` `npm test` passes `42/42`, `npm run check` reports `0 errors, 0
-warnings`, `tsc --noEmit` reports `0` errors, `npm run build` passes (30.75s),
-native `runtime::`+`watch_runtime::` pass `210/210`, `renderer-core` passes
-`209/209`, and `bench_cpu_raster` + `bench_watch_opt` pass `2/2` (hosted CI has
-not yet re-run on this new batch). Current Edge 159 checks cover CPU/GPU, MV parity (max channel error 1,
-zero pixels over 2), default/custom skin previews, audio-bearing exports,
-cancellation recovery, and SPA unmount.
+passed `293/0`. On `4f51a67` (`v1.0.3-preview.6`) and `903e781`
+(`v1.0.3-preview.7`), `web/` `npm test` passes `43/43`, `npm run check` reports
+`0 errors, 0 warnings`, `tsc --noEmit` reports `0` errors, `npm run build`
+passes, and `release.yml` job `web-node` (`155939635157`) verified the
+standalone build and Edge smoke test against the generated WASM and
+presentation archive. Current Edge 159 checks cover CPU/GPU, MV parity (max
+channel error 1, zero pixels over 2), default/custom skin previews,
+audio-bearing exports, cancellation recovery, and SPA unmount.
 
 `npx tsc --noEmit` reports zero errors (the earlier implicit-any binding in
 `src/routes/(site)/_site/levels/+page.ts` is resolved). `Navbar.svelte` now

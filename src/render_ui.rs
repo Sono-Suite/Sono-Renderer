@@ -7093,11 +7093,12 @@ fn build_cached_scaled_sprite(
     let bm_w = bitmap.width as usize;
     let rgba = bitmap.rgba.as_slice();
 
+    let x0_origin = f64::from(bounds.0) + 0.5 - matrix.tx;
+    let y0_origin = f64::from(bounds.1) + 0.5 - matrix.ty;
     let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
     let mut x_taps: Vec<(usize, usize, usize, f64, f64)> = Vec::with_capacity(dst_w);
     for lx in 0..dst_w {
-        let local_x =
-            (matrix.d * (f64::from(bounds.0 + lx as i32) + 0.5 - matrix.tx)) / determinant;
+        let local_x = (matrix.d * (x0_origin + lx as f64)) / determinant;
         let image_x = local_x - rect.x;
         if image_x < 0.0 || image_x >= rect.width {
             continue;
@@ -7111,8 +7112,7 @@ fn build_cached_scaled_sprite(
     }
 
     for ly in 0..dst_h {
-        let local_y =
-            (matrix.a * (f64::from(bounds.1 + ly as i32) + 0.5 - matrix.ty)) / determinant;
+        let local_y = (matrix.a * (y0_origin + ly as f64)) / determinant;
         let image_y = local_y - rect.y;
         if image_y < 0.0 || image_y >= rect.height {
             row_spans.push(None);

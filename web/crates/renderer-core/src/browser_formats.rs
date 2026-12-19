@@ -154,6 +154,7 @@ pub(crate) fn load_level(bytes: &[u8]) -> Result<formats::LevelData> {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn load_resources(
     engine: &EnginePackage,
     bytes: &[u8],

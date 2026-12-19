@@ -69,6 +69,15 @@ workflow, or packaged build has been validated.
   Windows toolchains. It requires `rustc` for native compilation and can fall
   back to the Watch VM. The VM remains the semantic reference. GCC is not
   guaranteed to make a complete render faster.
+- AMD Radeon DCC color-target corruption: **fixed on Vulkan** (`0/900` flips,
+  `10/10` E2E deterministic) by dropping unused `TEXTURE_BINDING`/`COPY_DST`;
+  **AMD hardware DX12** still shows `1/200`–`3/200` driver/silicon flips even
+  on fresh textures (WARP software DX12 is `40/40` deterministic).
+  `WGPU_BACKEND=vulkan|dx12|gl` is now honored.
+- `coconut-next-sekai-1@v3` particle `start > 1.0`: official Sonolus v1.1.5
+  `ParticleSystem` copies `Start`/`Duration` verbatim with no `[0, 1]` check;
+  our `src/formats.rs` still warns and skips 18 effects in `Compat` / rejects
+  in `Strict` pending test-expectation update.
 
 ## Presentation Studio
 
@@ -124,44 +133,41 @@ implementation, not a standard desktop workflow.
 
 ## Installation and validation
 
-- The native Linux x86-64 release build and archive were produced in Ubuntu
-  24.04.5 LTS under WSL2, and GitHub Actions CI run
-  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)
-  on commit `5d14c16651f8b25594083c64f176dc10c02a696c` succeeded across all 6
-  jobs (`nse-engine-bundle` 29s, `windows-x86_64` **10m56s** down from 32m48s,
-  `browser-renderer-wasm` 1m37s, `linux-x86_64` 4m15s,
-  `browser-renderer-production (ubuntu-24.04)` 1m24s,
-  `browser-renderer-production (windows-2022)` 2m24s) and uploaded all 5
-  artifacts (`sono-renderer-nse-engine`, `sono-renderer-wasm`,
-  `sono-renderer-linux-x86_64`, `sono-renderer-web-ubuntu-24.04`,
-  `sono-renderer-web-windows-2022`). Prerelease `v1.0.3-preview.1` workflow run
-  [`50476550178`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50476550178)
-  **failed** (`gh release view v1.0.3-preview.1`: `release not found`):
-  `release-metadata` (`155749153328`, 18s), `pinned-resources` (`155749251888`,
-  23s), `linux-x86_64` (`155749369080`, 9m41s), `renderer-wasm` (`155749369137`,
-  3m9s), and `web-node` (`155750267333`, 2m13s) succeeded, while
-  `windows-x86_64` (`155749369076`, 9m34s) failed in
-  `cargo clippy --locked --all-targets` (`examples/watermark_validation.rs:165:5`
-  `error[E0061]`: missing argument #23 `Option<&Path>` to
-  `FrameSession::new_configured_with_sources_and_watermark` at
-  `src/offline.rs:756:12`), skipping `publish` (`155752068494`).
-  Hosted CI has not yet re-run on the new uncommitted optimization wave on top
-  of `5d14c16` (`render_ui.rs` + `upstream/render_ui.rs` + `renderer.rs` cached
-  validation & O(N) isolation groups, `gpu_render.rs` `PACK_RGB_SHADER`,
-  `webgpu.ts` reusable `rgbBuffer`, `Navbar.svelte` 0 warnings,
-  `src/runtime.rs` `QuadInverse` CPU rasterizer 2.48x faster,
-  `CompiledWatchGraph` `Const`/`GetConst`/`SetConst` 1.80x / 4.46x cumulative,
-  rebuilt WASM
-  `daafcd2278d7a3f309374b1632ccccec38a872bb1886071d371489a64e86d228`,
-  `sono_renderer_renderer_bg.wasm` `2,986,731` bytes, SHA-256
-  `0ab360102bdf0512589146ff6eb785d98ad63b956af64b0c4933530cde996b61`). Prior
-  commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` also passed CI run
-  [`50453538593`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50453538593)
-  (`6/6`, 33m7s). Linux application feature parity (physical display/audio,
-  UI-enabled export, bare-metal GPU) and prerelease publication completion remain
-  incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is outside the
-  current support target. Windows installers are unsigned, and packaged assets
-  still require a documented redistribution-rights review.
+- Live GitHub prereleases
+  [`v1.0.3-preview.6`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.6)
+  (`4f51a67f9829eb1ce5d0a766568a57d75bc127ac`; `ci.yml`
+  [`50522970485`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50522970485)
+  `6/6`, `release.yml`
+  [`50524911327`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50524911327)
+  `7/7`) and
+  [`v1.0.3-preview.7`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.7)
+  (`903e7818579a1a299da05366ed780416998c618b`; `isPrerelease: true`,
+  `isDraft: false`, 12 attested assets; `ci.yml`
+  [`50535796625`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50535796625)
+  `6/6`, `release.yml`
+  [`50537831840`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50537831840)
+  `7/7` incl. `publish` `155950593159`) are published with full Windows
+  installer (`126,706,283` B), Windows portable ZIP (`130,574,104` B), Linux
+  tarball (`131,673,232` B), standalone `web-node.zip` (`77,361,746` B),
+  checksums, and manifests. True single-`.exe` zero-setup now embeds
+  `next-sekai-engine.zip` (`2.19.0`), `next-sekai-skin.scp` (`v4`),
+  `next-sekai-defaults.scp` (`effects@v5`, `particles@v3`, `backgrounds@v2`,
+  `6,653,575` B, SHA-256
+  `0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac`), and the
+  Presentation Pack (`6da6e312f308`), and the silent graceful-disable fallback
+  has been removed (`src/offline.rs`, `src/compatibility.rs`). Real
+  1,200-frame 1080p60 E2E video export (`Baumkuchen x Retry Now`, full stack:
+  UI + particles + SFX + BGM + FFmpeg `ultrafast`, `AMD Radeon(TM) Graphics /
+  Vulkan`) measured `Runtime UI` `81.696 s -> 9.586 s` (8.52×), total E2E
+  `95.25 s -> 21.246 s` (4.48×), Render FPS `13.37 -> 67.1 FPS` (5.02×), with
+  `0` CPU pixel diffs vs `HEAD`. Linux application feature parity (physical
+  display/audio, UI-enabled export, bare-metal GPU), ARM64 Android runtime
+  differential, intermittent AMD Vulkan alternate-hash investigation, and
+  external deployment-origin HTTP cache checks remain open; Ubuntu 24.04 LTS is
+  the acceptance baseline. macOS is outside the current support target. Windows
+  installers are unsigned, and packaged assets still require a documented
+  redistribution-rights review. (The earlier `v1.0.3-preview.1` workflow
+  failure on `examples/watermark_validation.rs:165:5` `E0061` is resolved.)
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean

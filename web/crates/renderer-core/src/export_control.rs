@@ -14,6 +14,7 @@ pub struct ExportControl {
 }
 
 impl ExportControl {
+    #[allow(dead_code)]
     pub fn with_log(log: impl Fn(String) + Send + Sync + 'static) -> Self {
         Self {
             log: Some(Arc::new(log)),
@@ -26,6 +27,7 @@ impl ExportControl {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
