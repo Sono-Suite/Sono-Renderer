@@ -29,17 +29,26 @@ workflow, or packaged build has been validated.
   `b7a024692cf01c8dadbc8e6dd44f2831c7819436` landed four Cpp2IL-guided fixes
   (`ExportValue` in `src/runtime.rs`, float `CallbackOrder(f32)` matching .NET
   `Single.CompareTo`, audio `last_play` loop guard `if !looping`, and
-  `f64::from(10.8_f32)` `LevelOption` assertion). Five intentional v1.1.5
-  policy divergences remain documented pending dedicated decision: `Set`
-  denied-write error vs silent skip, `EntityInput` `4004` in Watch jobs,
-  `StreamSet` Watch no-op, `Mod` `fmodf` vs Euclidean, and `RandomInteger` PRNG. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
+  `f64::from(10.8_f32)` `LevelOption` assertion). The current uncommitted
+  batched working tree implements all 5 remaining official Sonolus v1.1.5
+  (`versionCode 17`) ARM64 `libil2cpp.so` Watch VM fixes: `EntityInput`
+  (`4004`, `LevelWatchContext+885`) preprocess-only (`0x254d81c`, `0x253ab70`),
+  `Instructions.Set.Execute` denied-write (`0x2d8a5b8`) silent skip returning
+  `value`, `LevelWatchContext.StreamSet` (`LevelWatchContext.txt:8577`) no-op
+  returning `0.0`, `Instructions.Mod.Execute` (`0x25ad1a4`) exact binary32
+  `fmodf(fmodf(lhs, rhs) + rhs, rhs)`, and `RandomInteger`/`Random`
+  (`0x252ff70`, `0x253a234`, `0x253a194`, `0x2d4cfd0`) Unity.Mathematics
+  xorshift32 PRNG + ARM64 `FCVTZS`/`+Inf -> i32::MIN`. Static pseudo-IL is not
+  an ARM64 Android runtime differential, and hosted CI has not yet re-run on
+  these uncommitted edits. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
   and [conformance matrix](CONFORMANCE.md). The renderer's 256 MiB allocation
   safeguard is a project limit, not a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
-  `Random`/`RandomInteger`, and mutable `StreamSet` use documented
-  compatibility approximations; their official-client pointer/frame ABI,
-  random sequence/state lifecycle, and mutable-stream lifecycle remain
-  unverified. Set Watch Compatibility to Strict to reject these operations,
+  `Random`/`RandomInteger`, and mutable `StreamSet` now align with the
+  inspected static v1.1.5 ARM64 `libil2cpp.so` paths in the uncommitted working
+  tree, but lack an ARM64 Android runtime differential; seeding/state lifecycle
+  and historical version applicability remain unverified. Set Watch
+  Compatibility to Strict to reject compatibility-approximated operations,
   or use the default Permissive policy to run them with one warning per family
   per render job. Replay stream data can be attached through the Watch/offline
   frame APIs. Curved Draw operations use a tessellated CPU/GPU path but have
@@ -120,7 +129,10 @@ implementation, not a standard desktop workflow.
   on commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` succeeded across all 6
   jobs (33m7s) and uploaded all 5 artifacts (`sono-renderer-nse-engine`,
   `sono-renderer-wasm`, `sono-renderer-linux-x86_64`,
-  `sono-renderer-web-ubuntu-24.04`, `sono-renderer-web-windows-2022`). Linux
+  `sono-renderer-web-ubuntu-24.04`, `sono-renderer-web-windows-2022`). Hosted
+  CI has not yet re-run on the current uncommitted batched working tree (which
+  includes the 5 v1.1.5 Watch VM fixes, generic WGPU/Watch/WebGPU optimizations,
+  in-app NSE/Skin updater, and `Arrow.scp` WGPU test). Linux
   application feature parity (physical display/audio, UI-enabled export,
   bare-metal GPU) and release tag workflow execution remain incomplete; Ubuntu
   24.04 LTS is the acceptance baseline. macOS is outside the current support

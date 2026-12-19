@@ -2585,6 +2585,294 @@ pub struct WatchVm<'a> {
     draw_memory_reads: Vec<MemoryReadTrace>,
     draw_memory_operations: Vec<MemoryOperationTrace>,
     last_memory_writes: BTreeMap<(i64, usize), (usize, f64)>,
+    compiled_graph: Option<&'a CompiledWatchGraph>,
+    temp_fast_enabled: bool,
+    temp_fast: Vec<f64>,
+    temp_high_water: usize,
+}
+
+/// Compact pre-resolved Watch execution graph built once per immutable
+/// `WatchData.nodes` slice. Avoids per-node `serde_json::Value` inspection
+/// and string dispatch on the hot path while falling back cleanly to the
+/// generic evaluator for unsupported/rare ops or diagnostic modes.
+pub(crate) struct CompiledWatchGraph {
+    nodes: Vec<CompiledNode>,
+    args: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CompiledNode {
+    op: WatchOp,
+    args_len: u32,
+    /// For `WatchOp::Const`, stores `watch_single(value).to_bits()`.
+    /// For call nodes, stores `args_start as u64`.
+    payload: u64,
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchOp {
+    Const,
+    Execute,
+    Execute0,
+    If,
+    Switch,
+    SwitchWithDefault,
+    SwitchInteger,
+    SwitchIntegerWithDefault,
+    JumpLoop,
+    While,
+    DoWhile,
+    Block,
+    Break,
+    Get,
+    GetShifted,
+    Set,
+    SetAdd,
+    SetSubtract,
+    SetMultiply,
+    SetDivide,
+    SetMod,
+    SetRem,
+    SetPower,
+    SetShifted,
+    SetAddShifted,
+    SetSubtractShifted,
+    SetMultiplyShifted,
+    SetDivideShifted,
+    SetModShifted,
+    SetRemShifted,
+    SetPowerShifted,
+    IncrementPre,
+    IncrementPost,
+    DecrementPre,
+    DecrementPost,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Mod,
+    Rem,
+    Power,
+    Negate,
+    Abs,
+    Min,
+    Max,
+    Clamp,
+    Equal,
+    NotEqual,
+    Less,
+    LessOr,
+    Greater,
+    GreaterOr,
+    And,
+    Or,
+    Not,
+    Lerp,
+    LerpClamped,
+    Unlerp,
+    UnlerpClamped,
+    Remap,
+    RemapClamped,
+    Trunc,
+    Floor,
+    Ceil,
+    Round,
+    Frac,
+    Sign,
+    Sin,
+    Cos,
+    Tan,
+    Arcsin,
+    Arccos,
+    Arctan,
+    Arctan2,
+    Log,
+    EaseInQuad,
+    EaseOutQuad,
+    EaseInOutQuad,
+    EaseOutInQuad,
+    EaseInCubic,
+    EaseOutCubic,
+    EaseInOutCubic,
+    EaseOutInCubic,
+    HasSkinSprite,
+    HasEffectClip,
+    HasParticleEffect,
+    BeatToTime,
+    BeatToBPM,
+    TimeToScaledTime,
+    TimeToTimeScale,
+    Draw,
+    Generic,
+}
+
+#[derive(Clone, Copy)]
+struct FastReadRefs<'r> {
+    entity_data_array: Option<&'r [f64]>,
+    entity_shared_memory_array: Option<&'r [f64]>,
+    entity_info_array: Option<&'r [f64]>,
+    runtime_background: Option<&'r [f64; 8]>,
+}
+
+fn watch_op_from_name(name: &str) -> WatchOp {
+    match name {
+        "Execute" => WatchOp::Execute,
+        "Execute0" => WatchOp::Execute0,
+        "If" => WatchOp::If,
+        "Switch" => WatchOp::Switch,
+        "SwitchWithDefault" => WatchOp::SwitchWithDefault,
+        "SwitchInteger" => WatchOp::SwitchInteger,
+        "SwitchIntegerWithDefault" => WatchOp::SwitchIntegerWithDefault,
+        "JumpLoop" => WatchOp::JumpLoop,
+        "While" => WatchOp::While,
+        "DoWhile" => WatchOp::DoWhile,
+        "Block" => WatchOp::Block,
+        "Break" => WatchOp::Break,
+        "Get" => WatchOp::Get,
+        "GetShifted" => WatchOp::GetShifted,
+        "Set" => WatchOp::Set,
+        "SetAdd" => WatchOp::SetAdd,
+        "SetSubtract" => WatchOp::SetSubtract,
+        "SetMultiply" => WatchOp::SetMultiply,
+        "SetDivide" => WatchOp::SetDivide,
+        "SetMod" => WatchOp::SetMod,
+        "SetRem" => WatchOp::SetRem,
+        "SetPower" => WatchOp::SetPower,
+        "SetShifted" => WatchOp::SetShifted,
+        "SetAddShifted" => WatchOp::SetAddShifted,
+        "SetSubtractShifted" => WatchOp::SetSubtractShifted,
+        "SetMultiplyShifted" => WatchOp::SetMultiplyShifted,
+        "SetDivideShifted" => WatchOp::SetDivideShifted,
+        "SetModShifted" => WatchOp::SetModShifted,
+        "SetRemShifted" => WatchOp::SetRemShifted,
+        "SetPowerShifted" => WatchOp::SetPowerShifted,
+        "IncrementPre" => WatchOp::IncrementPre,
+        "IncrementPost" => WatchOp::IncrementPost,
+        "DecrementPre" => WatchOp::DecrementPre,
+        "DecrementPost" => WatchOp::DecrementPost,
+        "Add" => WatchOp::Add,
+        "Subtract" => WatchOp::Subtract,
+        "Multiply" => WatchOp::Multiply,
+        "Divide" => WatchOp::Divide,
+        "Mod" => WatchOp::Mod,
+        "Rem" => WatchOp::Rem,
+        "Power" => WatchOp::Power,
+        "Negate" => WatchOp::Negate,
+        "Abs" => WatchOp::Abs,
+        "Min" => WatchOp::Min,
+        "Max" => WatchOp::Max,
+        "Clamp" => WatchOp::Clamp,
+        "Equal" => WatchOp::Equal,
+        "NotEqual" => WatchOp::NotEqual,
+        "Less" => WatchOp::Less,
+        "LessOr" => WatchOp::LessOr,
+        "Greater" => WatchOp::Greater,
+        "GreaterOr" => WatchOp::GreaterOr,
+        "And" => WatchOp::And,
+        "Or" => WatchOp::Or,
+        "Not" => WatchOp::Not,
+        "Lerp" => WatchOp::Lerp,
+        "LerpClamped" => WatchOp::LerpClamped,
+        "Unlerp" => WatchOp::Unlerp,
+        "UnlerpClamped" => WatchOp::UnlerpClamped,
+        "Remap" => WatchOp::Remap,
+        "RemapClamped" => WatchOp::RemapClamped,
+        "Trunc" => WatchOp::Trunc,
+        "Floor" => WatchOp::Floor,
+        "Ceil" => WatchOp::Ceil,
+        "Round" => WatchOp::Round,
+        "Frac" => WatchOp::Frac,
+        "Sign" => WatchOp::Sign,
+        "Sin" => WatchOp::Sin,
+        "Cos" => WatchOp::Cos,
+        "Tan" => WatchOp::Tan,
+        "Arcsin" => WatchOp::Arcsin,
+        "Arccos" => WatchOp::Arccos,
+        "Arctan" => WatchOp::Arctan,
+        "Arctan2" => WatchOp::Arctan2,
+        "Log" => WatchOp::Log,
+        "EaseInQuad" => WatchOp::EaseInQuad,
+        "EaseOutQuad" => WatchOp::EaseOutQuad,
+        "EaseInOutQuad" => WatchOp::EaseInOutQuad,
+        "EaseOutInQuad" => WatchOp::EaseOutInQuad,
+        "EaseInCubic" => WatchOp::EaseInCubic,
+        "EaseOutCubic" => WatchOp::EaseOutCubic,
+        "EaseInOutCubic" => WatchOp::EaseInOutCubic,
+        "EaseOutInCubic" => WatchOp::EaseOutInCubic,
+        "HasSkinSprite" => WatchOp::HasSkinSprite,
+        "HasEffectClip" => WatchOp::HasEffectClip,
+        "HasParticleEffect" => WatchOp::HasParticleEffect,
+        "BeatToTime" => WatchOp::BeatToTime,
+        "BeatToBPM" => WatchOp::BeatToBPM,
+        "TimeToScaledTime" => WatchOp::TimeToScaledTime,
+        "TimeToTimeScale" => WatchOp::TimeToTimeScale,
+        "Draw" => WatchOp::Draw,
+        _ => WatchOp::Generic,
+    }
+}
+
+impl CompiledWatchGraph {
+    pub(crate) fn compile(raw_nodes: &[crate::watch::EngineNode]) -> Self {
+        let mut nodes = Vec::with_capacity(raw_nodes.len());
+        let mut args = Vec::with_capacity(raw_nodes.len().saturating_mul(2));
+        for node in raw_nodes {
+            if let Some(value) = node
+                .value
+                .as_ref()
+                .and_then(serde_json::Value::as_f64)
+                .map(watch_single)
+            {
+                nodes.push(CompiledNode {
+                    op: WatchOp::Const,
+                    args_len: 0,
+                    payload: value.to_bits(),
+                });
+                continue;
+            }
+            let Some(func) = node.func.as_deref() else {
+                nodes.push(CompiledNode {
+                    op: WatchOp::Generic,
+                    args_len: 0,
+                    payload: 0,
+                });
+                continue;
+            };
+            let op = watch_op_from_name(func);
+            if op == WatchOp::Generic {
+                nodes.push(CompiledNode {
+                    op: WatchOp::Generic,
+                    args_len: 0,
+                    payload: 0,
+                });
+                continue;
+            }
+            let start = args.len();
+            let mut valid = true;
+            for arg in &node.args {
+                let Some(child) = arg.as_u64().and_then(|value| u32::try_from(value).ok()) else {
+                    valid = false;
+                    break;
+                };
+                args.push(child);
+            }
+            if !valid || u32::try_from(node.args.len()).is_err() {
+                args.truncate(start);
+                nodes.push(CompiledNode {
+                    op: WatchOp::Generic,
+                    args_len: 0,
+                    payload: 0,
+                });
+                continue;
+            }
+            nodes.push(CompiledNode {
+                op,
+                args_len: node.args.len() as u32,
+                payload: start as u64,
+            });
+        }
+        Self { nodes, args }
+    }
 }
 
 /// Owned results from one completed callback. This lets a persistent worker
@@ -2776,7 +3064,33 @@ impl<'a> WatchVm<'a> {
             draw_memory_reads: Vec::new(),
             draw_memory_operations: Vec::new(),
             last_memory_writes: BTreeMap::new(),
+            compiled_graph: None,
+            temp_fast_enabled: false,
+            temp_fast: Vec::new(),
+            temp_high_water: 0,
         }
+    }
+
+    pub(crate) fn set_compiled_graph(&mut self, graph: Option<&'a CompiledWatchGraph>) {
+        self.compiled_graph = graph;
+    }
+
+    pub(crate) fn set_fast_temp_memory(&mut self, enabled: bool) {
+        self.temp_fast_enabled = enabled;
+    }
+
+    pub(crate) fn set_temp_scratch(&mut self, mut buf: Vec<f64>, high_water: usize) {
+        let clear_len = high_water.min(buf.len());
+        if clear_len > 0 {
+            buf[..clear_len].fill(0.0);
+        }
+        self.temp_fast = buf;
+        self.temp_high_water = 0;
+    }
+
+    pub(crate) fn take_temp_scratch(&mut self) -> (Vec<f64>, usize) {
+        let high_water = std::mem::take(&mut self.temp_high_water);
+        (std::mem::take(&mut self.temp_fast), high_water)
     }
 
     pub fn set_draw_tracing(&mut self, enabled: bool) {
@@ -3157,6 +3471,34 @@ impl<'a> WatchVm<'a> {
         self.evaluations = 0;
         self.depth = 0;
         self.break_signal = None;
+        if let Some(graph) = self.compiled_graph {
+            if self.context.execution_trace.is_none()
+                && self.diagnostics.is_none()
+                && !self.trace_draws
+                && !self.capture_draw_argument_values
+                && self.sono_gcc_program.is_none()
+                && !self.collect_accounting
+            {
+                let eda_arc = (!self.context.entity_data_array_writable)
+                    .then(|| Arc::clone(&self.context.entity_data_array));
+                let esma_arc = (!matches!(self.context.lifecycle_stage, Some(0 | 5)))
+                    .then(|| Arc::clone(&self.context.entity_shared_memory_array));
+                let eia_arc = Arc::clone(&self.context.entity_info_array);
+                let bg_arc = (!matches!(self.context.lifecycle_stage, Some(0 | 5)))
+                    .then(|| Arc::clone(&self.context.runtime_background));
+                let eda_guard = eda_arc.as_ref().and_then(|arc| arc.read().ok());
+                let esma_guard = esma_arc.as_ref().and_then(|arc| arc.read().ok());
+                let eia_guard = eia_arc.read().ok();
+                let bg_guard = bg_arc.as_ref().and_then(|arc| arc.read().ok());
+                let refs = FastReadRefs {
+                    entity_data_array: eda_guard.as_deref().map(Vec::as_slice),
+                    entity_shared_memory_array: esma_guard.as_deref().map(Vec::as_slice),
+                    entity_info_array: eia_guard.as_deref().map(Vec::as_slice),
+                    runtime_background: bg_guard.as_deref(),
+                };
+                return self.eval_compiled(graph, entry, refs);
+            }
+        }
         let result = self.eval(entry);
         if self.collect_accounting {
             for touched in &self.sono_gcc_touched_functions[..self.sono_gcc_touched_function_count]
@@ -3460,6 +3802,12 @@ impl<'a> WatchVm<'a> {
     }
 
     fn memory_get_untraced(&self, block: i64, slot: usize) -> f64 {
+        if self.temp_fast_enabled
+            && block == TEMPORARY_MEMORY_BLOCK
+            && slot < TEMPORARY_MEMORY_SLOTS
+        {
+            return self.temp_fast.get(slot).copied().unwrap_or(0.0);
+        }
         if block == 1004 {
             self.context
                 .runtime_background
@@ -3805,6 +4153,22 @@ impl<'a> WatchVm<'a> {
         if block == ENTITY_INFO_ARRAY_BLOCK || block == 4003 {
             return Ok(());
         }
+        if self.temp_fast_enabled
+            && block == TEMPORARY_MEMORY_BLOCK
+            && slot < TEMPORARY_MEMORY_SLOTS
+        {
+            if slot >= self.temp_fast.len() {
+                let new_len = (slot + 1)
+                    .next_power_of_two()
+                    .clamp(64, TEMPORARY_MEMORY_SLOTS);
+                self.temp_fast.resize(new_len, 0.0);
+            }
+            self.temp_fast[slot] = value;
+            if slot + 1 > self.temp_high_water {
+                self.temp_high_water = slot + 1;
+            }
+            return Ok(());
+        }
         self.memory.set(block, slot, value);
         if self.capture_draw_argument_values && block != 10000 {
             let operation = self
@@ -3981,21 +4345,12 @@ impl<'a> WatchVm<'a> {
                 }
                 let resource = integer(self.arg(index, 0)?, "resource id")?;
                 let exists = match name {
-                    "HasSkinSprite" => self
-                        .context
-                        .skin_sprites
-                        .iter()
-                        .any(|id| *id as i64 == resource),
-                    "HasEffectClip" => self
-                        .context
-                        .effect_clips
-                        .iter()
-                        .any(|id| *id as i64 == resource),
-                    _ => self
-                        .context
-                        .particle_effects
-                        .iter()
-                        .any(|id| *id as i64 == resource),
+                    "HasSkinSprite" => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.skin_sprites.contains(&id)),
+                    "HasEffectClip" => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.effect_clips.contains(&id)),
+                    _ => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.particle_effects.contains(&id)),
                 };
                 if name == "HasSkinSprite" {
                     if self.collect_accounting {
@@ -4049,7 +4404,8 @@ impl<'a> WatchVm<'a> {
                 if min == max {
                     return Ok(min);
                 }
-                let unit = f32::from_bits(0x3f80_0000 | (self.next_unity_random_u32() >> 9)) - 1.0_f32;
+                let unit =
+                    f32::from_bits(0x3f80_0000 | (self.next_unity_random_u32() >> 9)) - 1.0_f32;
                 let min_f = min as f32;
                 let max_f = max as f32;
                 Ok(f64::from((max_f - min_f) * unit + min_f).clamp(min, max))
@@ -5375,6 +5731,812 @@ impl<'a> WatchVm<'a> {
                 Ok(ease_curve(family, direction, value))
             }
             _ => bail!("unsupported Watch function {name} at node {index}"),
+        }
+    }
+
+    #[inline(always)]
+    fn memory_get_fast(&self, block: i64, slot: usize, refs: FastReadRefs<'_>) -> f64 {
+        if self.temp_fast_enabled
+            && block == TEMPORARY_MEMORY_BLOCK
+            && slot < TEMPORARY_MEMORY_SLOTS
+        {
+            return self.temp_fast.get(slot).copied().unwrap_or(0.0);
+        }
+        if block == ENTITY_DATA_ARRAY_BLOCK {
+            if let Some(slice) = refs.entity_data_array {
+                return slice.get(slot).copied().unwrap_or(0.0);
+            }
+            return self
+                .context
+                .entity_data_array
+                .read()
+                .ok()
+                .and_then(|values| values.get(slot).copied())
+                .unwrap_or(0.0);
+        }
+        if block == ENTITY_SHARED_MEMORY_ARRAY_BLOCK {
+            if let Some(slice) = refs.entity_shared_memory_array {
+                return slice.get(slot).copied().unwrap_or(0.0);
+            }
+            return self
+                .context
+                .entity_shared_memory_array
+                .read()
+                .ok()
+                .and_then(|values| values.get(slot).copied())
+                .unwrap_or(0.0);
+        }
+        if block == ENTITY_INFO_ARRAY_BLOCK {
+            if let Some(slice) = refs.entity_info_array {
+                return slice.get(slot).copied().unwrap_or(0.0);
+            }
+        }
+        if block == 1004 {
+            if let Some(bg) = refs.runtime_background {
+                return bg.get(slot).copied().unwrap_or(0.0);
+            }
+        }
+        if block == ENGINE_ROM_BLOCK {
+            return self.context.engine_rom.get(slot).copied().unwrap_or(0.0);
+        }
+        if block == 4001 {
+            let length = self
+                .context
+                .entity_data_length
+                .unwrap_or(LEGACY_ENTITY_DATA_LENGTH);
+            if !self.context.has_entity_data || slot >= length {
+                return 0.0;
+            }
+            let Some(index) = self
+                .context
+                .entity_id
+                .and_then(|id| id.checked_mul(length)?.checked_add(slot))
+            else {
+                return 0.0;
+            };
+            if let Some(slice) = refs.entity_data_array {
+                return slice.get(index).copied().unwrap_or(0.0);
+            }
+        }
+        if block == 4002 {
+            let length = self
+                .context
+                .entity_shared_memory_length
+                .unwrap_or(LEGACY_ENTITY_SHARED_MEMORY_LENGTH);
+            if !self.context.has_entity_shared_memory || slot >= length {
+                return 0.0;
+            }
+            let Some(index) = self
+                .context
+                .entity_id
+                .and_then(|id| id.checked_mul(length)?.checked_add(slot))
+            else {
+                return 0.0;
+            };
+            if let Some(slice) = refs.entity_shared_memory_array {
+                return slice.get(index).copied().unwrap_or(0.0);
+            }
+        }
+        self.memory_get_untraced(block, slot)
+    }
+
+    #[inline(always)]
+    fn memory_set_fast(&mut self, block: i64, slot: usize, value: f64, node: usize) -> Result<()> {
+        if self.temp_fast_enabled
+            && block == TEMPORARY_MEMORY_BLOCK
+            && slot < TEMPORARY_MEMORY_SLOTS
+        {
+            let value = watch_single(value);
+            if slot >= self.temp_fast.len() {
+                let new_len = (slot + 1)
+                    .next_power_of_two()
+                    .clamp(64, TEMPORARY_MEMORY_SLOTS);
+                self.temp_fast.resize(new_len, 0.0);
+            }
+            self.temp_fast[slot] = value;
+            if slot + 1 > self.temp_high_water {
+                self.temp_high_water = slot + 1;
+            }
+            return Ok(());
+        }
+        self.memory_set_untraced(block, slot, value, node)
+    }
+
+    fn eval_compiled(
+        &mut self,
+        graph: &CompiledWatchGraph,
+        index: usize,
+        refs: FastReadRefs<'_>,
+    ) -> Result<f64> {
+        let Some(&node) = graph.nodes.get(index) else {
+            return self.eval(index);
+        };
+        if node.op == WatchOp::Const {
+            self.evaluations += 1;
+            if self.evaluations > self.max_evaluations {
+                bail!("Watch execution exceeded the evaluation limit");
+            }
+            if self.depth >= MAX_CALL_DEPTH {
+                bail!("Watch execution exceeded the recursion limit at node {index}");
+            }
+            return Ok(f64::from_bits(node.payload));
+        }
+        if node.op == WatchOp::Generic {
+            return self.eval(index);
+        }
+        self.evaluations += 1;
+        if self.evaluations > self.max_evaluations {
+            bail!("Watch execution exceeded the evaluation limit");
+        }
+        if self.depth >= MAX_CALL_DEPTH {
+            bail!("Watch execution exceeded the recursion limit at node {index}");
+        }
+        if self.profiling {
+            self.profile_function_dispatches += 1;
+        }
+        let start = node.payload as usize;
+        let len = node.args_len as usize;
+        let args = &graph.args[start..start + len];
+        self.depth += 1;
+        let result = self.eval_compiled_op(graph, index, node.op, args, refs);
+        self.depth -= 1;
+        result.map(watch_single)
+    }
+
+    #[inline(always)]
+    fn eval_compiled_arg(
+        &mut self,
+        graph: &CompiledWatchGraph,
+        child: u32,
+        refs: FastReadRefs<'_>,
+    ) -> Result<f64> {
+        self.eval_compiled(graph, child as usize, refs)
+    }
+
+    fn eval_compiled_op(
+        &mut self,
+        graph: &CompiledWatchGraph,
+        index: usize,
+        op: WatchOp,
+        args: &[u32],
+        refs: FastReadRefs<'_>,
+    ) -> Result<f64> {
+        let count = args.len();
+        match op {
+            WatchOp::Execute => {
+                let mut result = 0.0;
+                for &child in args {
+                    result = self.eval_compiled(graph, child as usize, refs)?;
+                    if self.break_signal.is_some() {
+                        break;
+                    }
+                }
+                Ok(result)
+            }
+            WatchOp::Execute0 => {
+                for &child in args {
+                    self.eval_compiled(graph, child as usize, refs)?;
+                }
+                Ok(0.0)
+            }
+            WatchOp::If => {
+                if count != 3 {
+                    bail!("If requires exactly three arguments");
+                }
+                let test = self.eval_compiled_arg(graph, args[0], refs)?;
+                let selected = if test == 0.0 { args[2] } else { args[1] };
+                self.eval_compiled_arg(graph, selected, refs)
+            }
+            WatchOp::SwitchIntegerWithDefault => {
+                let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
+                if count < 2 {
+                    bail!("SwitchIntegerWithDefault requires a discriminant and default branch");
+                }
+                let selected = (0..count - 2)
+                    .find(|branch| discriminant == *branch as f64)
+                    .map(|branch| branch + 1)
+                    .unwrap_or(count - 1);
+                self.eval_compiled_arg(graph, args[selected], refs)
+            }
+            WatchOp::SwitchInteger => {
+                let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
+                let selected =
+                    (0..count.saturating_sub(1)).find(|branch| discriminant == *branch as f64);
+                match selected {
+                    Some(branch) => self.eval_compiled_arg(graph, args[branch + 1], refs),
+                    None => Ok(0.0),
+                }
+            }
+            WatchOp::SwitchWithDefault => {
+                if count < 2 || count % 2 != 0 {
+                    bail!("SwitchWithDefault requires a discriminant, test/consequent pairs, and default");
+                }
+                let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
+                for pair in 0..(count - 2) / 2 {
+                    if discriminant == self.eval_compiled_arg(graph, args[1 + pair * 2], refs)? {
+                        return self.eval_compiled_arg(graph, args[2 + pair * 2], refs);
+                    }
+                }
+                self.eval_compiled_arg(graph, args[count - 1], refs)
+            }
+            WatchOp::Switch => {
+                if count == 0 || count % 2 == 0 {
+                    bail!("Switch requires a discriminant and test/consequent pairs");
+                }
+                let discriminant = self.eval_compiled_arg(graph, args[0], refs)?;
+                for pair in 0..(count - 1) / 2 {
+                    if discriminant == self.eval_compiled_arg(graph, args[1 + pair * 2], refs)? {
+                        return self.eval_compiled_arg(graph, args[2 + pair * 2], refs);
+                    }
+                }
+                Ok(0.0)
+            }
+            WatchOp::JumpLoop => {
+                if count == 0 {
+                    return Ok(0.0);
+                }
+                let mut selected = 0;
+                loop {
+                    let result = self.eval_compiled_arg(graph, args[selected], refs)?;
+                    if self.break_signal.is_some() || selected == count - 1 {
+                        return Ok(result);
+                    }
+                    if !result.is_finite()
+                        || result.fract() != 0.0
+                        || result < 0.0
+                        || result >= count as f64
+                    {
+                        return Ok(0.0);
+                    }
+                    selected = result as usize;
+                }
+            }
+            WatchOp::While => {
+                if count != 1 && count != 2 {
+                    bail!("While requires a body, or a legacy condition and body; got {count} arguments");
+                }
+                let (condition, body) = if count == 1 {
+                    (None, args[0])
+                } else {
+                    (Some(args[0]), args[1])
+                };
+                self.block_depth += 1;
+                let loop_depth = self.block_depth;
+                let result = (|| -> Result<f64> {
+                    loop {
+                        if let Some(cond) = condition {
+                            if self.eval_compiled_arg(graph, cond, refs)? == 0.0 {
+                                return Ok(0.0);
+                            }
+                        }
+                        self.eval_compiled_arg(graph, body, refs)?;
+                    }
+                })();
+                self.block_depth -= 1;
+                self.finish_execution_block(loop_depth, result)
+            }
+            WatchOp::DoWhile => {
+                if count != 2 {
+                    bail!("DoWhile requires body and test arguments, got {count}");
+                }
+                self.block_depth += 1;
+                let loop_depth = self.block_depth;
+                let result = (|| -> Result<f64> {
+                    loop {
+                        self.eval_compiled_arg(graph, args[0], refs)?;
+                        if self.eval_compiled_arg(graph, args[1], refs)? == 0.0 {
+                            return Ok(0.0);
+                        }
+                    }
+                })();
+                self.block_depth -= 1;
+                self.finish_execution_block(loop_depth, result)
+            }
+            WatchOp::Block => {
+                if count != 1 {
+                    bail!("Block requires exactly one argument");
+                }
+                self.block_depth += 1;
+                let depth = self.block_depth;
+                let result = self.eval_compiled_arg(graph, args[0], refs);
+                self.block_depth -= 1;
+                self.finish_execution_block(depth, result)
+            }
+            WatchOp::Break => {
+                if count != 2 {
+                    bail!("Break requires a block count and return value");
+                }
+                let break_count = index_of(self.eval_compiled_arg(graph, args[0], refs)?)?;
+                let value = self.eval_compiled_arg(graph, args[1], refs)?;
+                if self.block_depth == 0 {
+                    bail!("Break executed outside a Block");
+                }
+                if break_count == 0 || break_count > self.block_depth {
+                    bail!(
+                        "Break count {break_count} is outside the active block depth {}",
+                        self.block_depth
+                    );
+                }
+                self.break_signal = Some((self.block_depth - break_count + 1, value));
+                Err(anyhow::Error::new(BreakUnwind))
+            }
+            WatchOp::Get => {
+                let block = self.eval_compiled_arg(graph, args[0], refs)?;
+                let slot = self.eval_compiled_arg(graph, args[1], refs)?;
+                let Ok(block) = integer(block, "block id") else {
+                    return Ok(0.0);
+                };
+                let Ok(slot) = index_of(slot) else {
+                    return Ok(0.0);
+                };
+                Ok(self.memory_get_fast(block, slot, refs))
+            }
+            WatchOp::GetShifted => {
+                let block = self.eval_compiled_arg(graph, args[0], refs)?;
+                let x = self.eval_compiled_arg(graph, args[1], refs)?;
+                let y = self.eval_compiled_arg(graph, args[2], refs)?;
+                let stride = self.eval_compiled_arg(graph, args[3], refs)?;
+                let Ok(block) = integer(block, "block id") else {
+                    return Ok(0.0);
+                };
+                let Ok(slot) = index_of(shifted_index(x, y, stride)) else {
+                    return Ok(0.0);
+                };
+                Ok(self.memory_get_fast(block, slot, refs))
+            }
+            WatchOp::Set
+            | WatchOp::SetAdd
+            | WatchOp::SetSubtract
+            | WatchOp::SetMultiply
+            | WatchOp::SetDivide
+            | WatchOp::SetMod
+            | WatchOp::SetRem
+            | WatchOp::SetPower => {
+                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
+                let slot =
+                    watch_memory_index(block, self.eval_compiled_arg(graph, args[1], refs)?)?;
+                let old = if op == WatchOp::Set {
+                    None
+                } else {
+                    Some(slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs)))
+                };
+                let value = self.eval_compiled_arg(graph, args[2], refs)?;
+                let result = if op == WatchOp::Set {
+                    value
+                } else {
+                    let old = old.unwrap_or(0.0);
+                    match op {
+                        WatchOp::SetAdd => old + value,
+                        WatchOp::SetSubtract => old - value,
+                        WatchOp::SetMultiply => old * value,
+                        WatchOp::SetDivide => old / value,
+                        WatchOp::SetMod => mathematical_modulus(old, value)?,
+                        WatchOp::SetRem => remainder(old, value),
+                        WatchOp::SetPower => old.powf(value),
+                        _ => unreachable!(),
+                    }
+                };
+                if let Some(s) = slot {
+                    self.memory_set_fast(block, s, result, index)?;
+                }
+                Ok(result)
+            }
+            WatchOp::SetShifted
+            | WatchOp::SetAddShifted
+            | WatchOp::SetSubtractShifted
+            | WatchOp::SetMultiplyShifted
+            | WatchOp::SetDivideShifted
+            | WatchOp::SetModShifted
+            | WatchOp::SetRemShifted
+            | WatchOp::SetPowerShifted => {
+                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
+                let x = self.eval_compiled_arg(graph, args[1], refs)?;
+                let y = self.eval_compiled_arg(graph, args[2], refs)?;
+                let stride = self.eval_compiled_arg(graph, args[3], refs)?;
+                let slot = watch_memory_index(block, shifted_index(x, y, stride))?;
+                let old = if op == WatchOp::SetShifted {
+                    None
+                } else {
+                    Some(slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs)))
+                };
+                let value = self.eval_compiled_arg(graph, args[4], refs)?;
+                let result = if op == WatchOp::SetShifted {
+                    value
+                } else {
+                    let old = old.unwrap_or(0.0);
+                    match op {
+                        WatchOp::SetAddShifted => old + value,
+                        WatchOp::SetSubtractShifted => old - value,
+                        WatchOp::SetMultiplyShifted => old * value,
+                        WatchOp::SetDivideShifted => old / value,
+                        WatchOp::SetModShifted => mathematical_modulus(old, value)?,
+                        WatchOp::SetRemShifted => remainder(old, value),
+                        WatchOp::SetPowerShifted => old.powf(value),
+                        _ => unreachable!(),
+                    }
+                };
+                if let Some(s) = slot {
+                    self.memory_set_fast(block, s, result, index)?;
+                }
+                Ok(result)
+            }
+            WatchOp::IncrementPre
+            | WatchOp::IncrementPost
+            | WatchOp::DecrementPre
+            | WatchOp::DecrementPost => {
+                if count != 2 {
+                    bail!("increment/decrement requires exactly 2 arguments, got {count}");
+                }
+                let block = integer(self.eval_compiled_arg(graph, args[0], refs)?, "block id")?;
+                let slot =
+                    watch_memory_index(block, self.eval_compiled_arg(graph, args[1], refs)?)?;
+                let old = slot.map_or(0.0, |s| self.memory_get_fast(block, s, refs));
+                let new = if matches!(op, WatchOp::IncrementPre | WatchOp::IncrementPost) {
+                    old + 1.0
+                } else {
+                    old - 1.0
+                };
+                if let Some(s) = slot {
+                    self.memory_set_fast(block, s, new, index)?;
+                }
+                Ok(
+                    if matches!(op, WatchOp::IncrementPre | WatchOp::DecrementPre) {
+                        old
+                    } else {
+                        new
+                    },
+                )
+            }
+            WatchOp::Add => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(acc + v);
+                }
+                Ok(acc)
+            }
+            WatchOp::Subtract => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(acc - v);
+                }
+                Ok(acc)
+            }
+            WatchOp::Multiply => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(acc * v);
+                }
+                Ok(acc)
+            }
+            WatchOp::Divide => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(acc / v);
+                }
+                Ok(acc)
+            }
+            WatchOp::Power => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(acc.powf(v));
+                }
+                Ok(acc)
+            }
+            WatchOp::Mod => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(mathematical_modulus(acc, v)?);
+                }
+                Ok(acc)
+            }
+            WatchOp::Rem => {
+                let Some((&first, rest)) = args.split_first() else {
+                    bail!("variadic function requires an argument");
+                };
+                let mut acc = watch_single(self.eval_compiled_arg(graph, first, refs)?);
+                for &child in rest {
+                    let v = watch_single(self.eval_compiled_arg(graph, child, refs)?);
+                    acc = watch_single(remainder(acc, v));
+                }
+                Ok(acc)
+            }
+            WatchOp::Min | WatchOp::Max => {
+                if count != 2 {
+                    bail!("Min/Max requires exactly two arguments");
+                }
+                let lhs = self.eval_compiled_arg(graph, args[0], refs)?;
+                let rhs = self.eval_compiled_arg(graph, args[1], refs)?;
+                Ok(if op == WatchOp::Min {
+                    lhs.min(rhs)
+                } else {
+                    lhs.max(rhs)
+                })
+            }
+            WatchOp::Equal
+            | WatchOp::NotEqual
+            | WatchOp::Greater
+            | WatchOp::GreaterOr
+            | WatchOp::Less
+            | WatchOp::LessOr => {
+                if count != 2 {
+                    bail!("comparison requires exactly two arguments");
+                }
+                let left = self.eval_compiled_arg(graph, args[0], refs)?;
+                let right = self.eval_compiled_arg(graph, args[1], refs)?;
+                Ok(truth(match op {
+                    WatchOp::Equal => left == right,
+                    WatchOp::NotEqual => left != right,
+                    WatchOp::Greater => left > right,
+                    WatchOp::GreaterOr => left >= right,
+                    WatchOp::Less => left < right,
+                    WatchOp::LessOr => left <= right,
+                    _ => unreachable!(),
+                }))
+            }
+            WatchOp::And => {
+                if count == 0 {
+                    bail!("And requires at least one argument");
+                }
+                let mut result = 0.0;
+                for &child in args {
+                    result = self.eval_compiled_arg(graph, child, refs)?;
+                    if result == 0.0 {
+                        return Ok(0.0);
+                    }
+                }
+                Ok(result)
+            }
+            WatchOp::Or => {
+                if count == 0 {
+                    bail!("Or requires at least one argument");
+                }
+                for &child in args {
+                    let value = self.eval_compiled_arg(graph, child, refs)?;
+                    if value != 0.0 {
+                        return Ok(value);
+                    }
+                }
+                Ok(0.0)
+            }
+            WatchOp::Negate
+            | WatchOp::Abs
+            | WatchOp::Not
+            | WatchOp::Trunc
+            | WatchOp::Floor
+            | WatchOp::Ceil
+            | WatchOp::Round
+            | WatchOp::Frac
+            | WatchOp::Sign
+            | WatchOp::Sin
+            | WatchOp::Cos
+            | WatchOp::Tan
+            | WatchOp::Arcsin
+            | WatchOp::Arccos
+            | WatchOp::Arctan
+            | WatchOp::Log
+            | WatchOp::EaseInQuad
+            | WatchOp::EaseOutQuad
+            | WatchOp::EaseInOutQuad
+            | WatchOp::EaseOutInQuad
+            | WatchOp::EaseInCubic
+            | WatchOp::EaseOutCubic
+            | WatchOp::EaseInOutCubic
+            | WatchOp::EaseOutInCubic => {
+                if count != 1 {
+                    bail!("unary Watch function requires exactly one argument");
+                }
+                let v = self.eval_compiled_arg(graph, args[0], refs)?;
+                Ok(match op {
+                    WatchOp::Negate => -v,
+                    WatchOp::Abs => v.abs(),
+                    WatchOp::Not => truth(v == 0.0),
+                    WatchOp::Trunc => trunc(v),
+                    WatchOp::Floor => floor(v),
+                    WatchOp::Ceil => ceil(v),
+                    WatchOp::Round => round(v),
+                    WatchOp::Frac => v - v.trunc(),
+                    WatchOp::Sign => v.signum(),
+                    WatchOp::Sin => v.sin(),
+                    WatchOp::Cos => v.cos(),
+                    WatchOp::Tan => v.tan(),
+                    WatchOp::Arcsin => v.asin(),
+                    WatchOp::Arccos => v.acos(),
+                    WatchOp::Arctan => v.atan(),
+                    WatchOp::Log => v.ln(),
+                    WatchOp::EaseInQuad => ease_curve("Quad", "In", v),
+                    WatchOp::EaseOutQuad => ease_curve("Quad", "Out", v),
+                    WatchOp::EaseInOutQuad => ease_curve("Quad", "InOut", v),
+                    WatchOp::EaseOutInQuad => ease_curve("Quad", "OutIn", v),
+                    WatchOp::EaseInCubic => ease_curve("Cubic", "In", v),
+                    WatchOp::EaseOutCubic => ease_curve("Cubic", "Out", v),
+                    WatchOp::EaseInOutCubic => ease_curve("Cubic", "InOut", v),
+                    WatchOp::EaseOutInCubic => ease_curve("Cubic", "OutIn", v),
+                    _ => unreachable!(),
+                })
+            }
+            WatchOp::Arctan2 => {
+                if count != 2 {
+                    bail!("Arctan2 requires exactly two arguments");
+                }
+                let y = self.eval_compiled_arg(graph, args[0], refs)?;
+                let x = self.eval_compiled_arg(graph, args[1], refs)?;
+                Ok(y.atan2(x))
+            }
+            WatchOp::Clamp => {
+                if count != 3 {
+                    bail!("Clamp requires exactly three arguments, got {count}");
+                }
+                let x = self.eval_compiled_arg(graph, args[0], refs)?;
+                let a = self.eval_compiled_arg(graph, args[1], refs)?;
+                let b = self.eval_compiled_arg(graph, args[2], refs)?;
+                Ok(if x < a {
+                    a
+                } else if x > b {
+                    b
+                } else {
+                    x
+                })
+            }
+            WatchOp::Lerp | WatchOp::LerpClamped => {
+                if count != 3 {
+                    bail!("Lerp requires exactly 3 arguments, got {count}");
+                }
+                let x = self.eval_compiled_arg(graph, args[0], refs)?;
+                let a = self.eval_compiled_arg(graph, args[1], refs)?;
+                let b = self.eval_compiled_arg(graph, args[2], refs)?;
+                let t = if op == WatchOp::LerpClamped {
+                    b.clamp(0.0, 1.0)
+                } else {
+                    b
+                };
+                Ok(single_add(x, single_multiply(single_subtract(a, x), t)))
+            }
+            WatchOp::Unlerp | WatchOp::UnlerpClamped => {
+                if count != 3 {
+                    bail!("Unlerp requires exactly 3 arguments, got {count}");
+                }
+                let x = self.eval_compiled_arg(graph, args[0], refs)?;
+                let a = self.eval_compiled_arg(graph, args[1], refs)?;
+                let b = self.eval_compiled_arg(graph, args[2], refs)?;
+                let t = single_divide(single_subtract(b, x), single_subtract(a, x));
+                Ok(if op == WatchOp::UnlerpClamped {
+                    t.clamp(0.0, 1.0)
+                } else {
+                    t
+                })
+            }
+            WatchOp::Remap | WatchOp::RemapClamped => {
+                if count != 5 {
+                    bail!("Remap requires exactly 5 arguments, got {count}");
+                }
+                let from_min = self.eval_compiled_arg(graph, args[0], refs)?;
+                let from_max = self.eval_compiled_arg(graph, args[1], refs)?;
+                let to_min = self.eval_compiled_arg(graph, args[2], refs)?;
+                let to_max = self.eval_compiled_arg(graph, args[3], refs)?;
+                let value = self.eval_compiled_arg(graph, args[4], refs)?;
+                let t = single_divide(
+                    single_subtract(value, from_min),
+                    single_subtract(from_max, from_min),
+                );
+                let t = if op == WatchOp::RemapClamped {
+                    t.clamp(0.0, 1.0)
+                } else {
+                    t
+                };
+                Ok(single_add(
+                    to_min,
+                    single_multiply(single_subtract(to_max, to_min), t),
+                ))
+            }
+            WatchOp::HasSkinSprite | WatchOp::HasEffectClip | WatchOp::HasParticleEffect => {
+                if count != 1 {
+                    bail!("Has* requires exactly one argument, got {count}");
+                }
+                let resource =
+                    integer(self.eval_compiled_arg(graph, args[0], refs)?, "resource id")?;
+                let exists = match op {
+                    WatchOp::HasSkinSprite => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.skin_sprites.contains(&id)),
+                    WatchOp::HasEffectClip => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.effect_clips.contains(&id)),
+                    _ => u32::try_from(resource)
+                        .is_ok_and(|id| self.context.particle_effects.contains(&id)),
+                };
+                Ok(truth(exists))
+            }
+            WatchOp::BeatToTime => {
+                if count != 1 {
+                    bail!("BeatToTime requires exactly one argument");
+                }
+                let beat = self.eval_compiled_arg(graph, args[0], refs)?;
+                self.context.beat_to_time(beat)
+            }
+            WatchOp::BeatToBPM => {
+                if count != 1 {
+                    bail!("BeatToBPM requires exactly one argument");
+                }
+                let beat = self.eval_compiled_arg(graph, args[0], refs)?;
+                self.context.bpm_at_beat(beat)
+            }
+            WatchOp::TimeToScaledTime => {
+                if count != 1 {
+                    bail!("TimeToScaledTime requires exactly one argument");
+                }
+                let time = self.eval_compiled_arg(graph, args[0], refs)?;
+                self.context.scaled_time(time)
+            }
+            WatchOp::TimeToTimeScale => {
+                if count != 1 {
+                    bail!("TimeToTimeScale requires exactly one argument");
+                }
+                let time = self.eval_compiled_arg(graph, args[0], refs)?;
+                self.context.time_to_timescale(time)
+            }
+            WatchOp::Draw => {
+                if count != 11 && count != 14 {
+                    bail!("Draw requires 11 or 14 arguments, got {count}");
+                }
+                let mut vals = [0.0_f64; 14];
+                for (i, &child) in args.iter().enumerate() {
+                    vals[i] = self.eval_compiled_arg(graph, child, refs)?;
+                }
+                if vals[0] == -1.0 {
+                    return Ok(0.0);
+                }
+                let sprite_id = integer(vals[0], "sprite id")?;
+                let sprite_id =
+                    u32::try_from(sprite_id).context("sprite id is outside u32 range")?;
+                self.display_list.sprites.push(SpriteDraw {
+                    sprite_id,
+                    corners: [
+                        [vals[1], vals[2]],
+                        [vals[3], vals[4]],
+                        [vals[5], vals[6]],
+                        [vals[7], vals[8]],
+                    ],
+                    z: if count == 14 {
+                        [vals[9], vals[11], vals[12], vals[13]]
+                    } else {
+                        [vals[9]; 4]
+                    },
+                    alpha: vals[10],
+                    source_uv: full_source_uv(),
+                    provenance: Some(DrawProvenance {
+                        entity_id: self.context.entity_id,
+                        archetype: self.context.entity_archetype.clone(),
+                        callback: self.context.callback_name.clone(),
+                        callback_node: self.context.callback_node,
+                        draw_node: index,
+                    }),
+                    trace: None,
+                });
+                Ok(0.0)
+            }
+            WatchOp::Const | WatchOp::Generic => self.eval(index),
         }
     }
 }

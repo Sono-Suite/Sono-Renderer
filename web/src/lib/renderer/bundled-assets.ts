@@ -1,4 +1,17 @@
+import { zipSync } from 'fflate';
+
 const CACHE_NAME = 'sono-bundled-assets-v1';
+
+export const NSE_NPM_PACKAGE = '@next-sekai/sonolus-next-sekai-engine';
+export const NSE_NPM_LATEST_URL = 'https://registry.npmjs.org/@next-sekai/sonolus-next-sekai-engine/latest';
+export const NSE_SKIN_NAME = 'coconut-next-sekai-1';
+export const NSE_SKIN_SERVER = 'https://coconut.sonolus.com/next-sekai';
+export const NSE_SKIN_API_URL = 'https://coconut.sonolus.com/next-sekai/sonolus/skins/coconut-next-sekai-1';
+
+const REPRODUCIBLE_ZIP_MTIME = new Date('2020-01-01T00:00:00.000Z');
+const SHA1_HEX_RE = /^[0-9a-f]{40}$/;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
 export type BundledNseAssets = {
   engineFile: File;
@@ -7,12 +20,56 @@ export type BundledNseAssets = {
   skinVersion: number;
   engineSha256: string;
   skinSha256: string;
+  skinSource: 'bundled' | 'updated-cache';
 };
 
 export type BundledPresentationAsset = {
   presentationFile: File;
   archiveSha256: string;
   archiveBytes: number;
+};
+
+export type NseSkinHashes = {
+  data: string;
+  texture: string;
+  thumbnail: string;
+};
+
+export type NseEngineUpdateCheckResult = {
+  ok: boolean;
+  localVersion: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  tarballUrl: string | null;
+  shasumSha1: string | null;
+  integrity: string | null;
+  error?: string;
+  corsOrNetworkError?: boolean;
+};
+
+export type NseSkinUpdateCheckResult = {
+  ok: boolean;
+  localVersion: number | null;
+  remoteVersion: number | null;
+  hashesMatch: boolean;
+  updateAvailable: boolean;
+  remoteHashes: NseSkinHashes | null;
+  error?: string;
+  corsOrNetworkError?: boolean;
+};
+
+export type NseUpdateCheckResult = {
+  engine: NseEngineUpdateCheckResult;
+  skin: NseSkinUpdateCheckResult;
+};
+
+export type NseSkinUpdateResult = {
+  name: string;
+  version: number;
+  archiveSha256: string;
+  archiveBytes: number;
+  hashes: NseSkinHashes;
+  skinFile: File;
 };
 
 type NseManifest = {
@@ -24,8 +81,38 @@ type NseManifest = {
 };
 
 type SkinManifest = {
-  official_item?: { name?: unknown; version?: unknown };
+  schema_version?: unknown;
+  official_item?: {
+    name?: unknown;
+    title?: unknown;
+    subtitle?: unknown;
+    author?: unknown;
+    version?: unknown;
+  };
+  upstream_content_sha1?: {
+    data?: unknown;
+    texture?: unknown;
+    thumbnail?: unknown;
+  };
   archive_sha256?: unknown;
+  archive_bytes?: unknown;
+};
+
+type SkinApiAsset = {
+  url?: unknown;
+  hash?: unknown;
+};
+
+type SkinApiItem = {
+  name?: unknown;
+  title?: unknown;
+  subtitle?: unknown;
+  author?: unknown;
+  version?: unknown;
+  data?: SkinApiAsset;
+  texture?: SkinApiAsset;
+  thumbnail?: SkinApiAsset;
+  [key: string]: unknown;
 };
 
 type PresentationManifest = {
@@ -66,9 +153,114 @@ async function openCache(cachesImpl: CacheStorage | undefined): Promise<Cache | 
   }
 }
 
-async function sha256Hex(bytes: ArrayBuffer, subtle: SubtleCrypto): Promise<string> {
-  const digest = await subtle.digest('SHA-256', bytes);
+async function sha1Hex(bytes: ArrayBuffer | Uint8Array, subtle: SubtleCrypto): Promise<string> {
+  const input = bytes instanceof Uint8Array
+    ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    : bytes;
+  const digest = await subtle.digest('SHA-1', input as ArrayBuffer);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(bytes: ArrayBuffer | Uint8Array, subtle: SubtleCrypto): Promise<string> {
+  const input = bytes instanceof Uint8Array
+    ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    : bytes;
+  const digest = await subtle.digest('SHA-256', input as ArrayBuffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function skinOverrideUrls(normalizedBase: string): { archiveUrl: string; manifestUrl: string } {
+  return {
+    archiveUrl: `${normalizedBase}/nse/__override__/next-sekai-skin.scp`,
+    manifestUrl: `${normalizedBase}/nse/__override__/next-sekai-skin-manifest.json`
+  };
+}
+
+function parseSemver(value: string): { major: number; minor: number; patch: number; prerelease: string | null } | null {
+  const match = SEMVER_RE.exec(value.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ?? null
+  };
+}
+
+/**
+ * Compare two SemVer strings (`a` vs `b`). Returns `< 0`, `0`, or `> 0`.
+ * Prerelease versions sort lower than the corresponding stable release.
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return a.localeCompare(b);
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.prerelease === pb.prerelease) return 0;
+  if (pa.prerelease === null) return 1;
+  if (pb.prerelease === null) return -1;
+  return pa.prerelease.localeCompare(pb.prerelease);
+}
+
+function extractSkinHashes(manifest: SkinManifest | null | undefined): NseSkinHashes | null {
+  const h = manifest?.upstream_content_sha1;
+  if (
+    typeof h?.data === 'string' && SHA1_HEX_RE.test(h.data) &&
+    typeof h.texture === 'string' && SHA1_HEX_RE.test(h.texture) &&
+    typeof h.thumbnail === 'string' && SHA1_HEX_RE.test(h.thumbnail)
+  ) {
+    return { data: h.data, texture: h.texture, thumbnail: h.thumbnail };
+  }
+  return null;
+}
+
+function isNetworkOrCorsError(reason: unknown): boolean {
+  return reason instanceof TypeError;
+}
+
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
+async function readVerifiedSkinOverride(
+  normalizedBase: string,
+  cache: Cache | null,
+  subtle: SubtleCrypto
+): Promise<{ bytes: ArrayBuffer; manifest: SkinManifest; version: number; sha256: string } | null> {
+  if (!cache) return null;
+  const { archiveUrl, manifestUrl } = skinOverrideUrls(normalizedBase);
+  try {
+    const manifestResponse = await cache.match(manifestUrl);
+    const archiveResponse = await cache.match(archiveUrl);
+    if (!manifestResponse?.ok || !archiveResponse?.ok) return null;
+
+    const manifest = await manifestResponse.json() as SkinManifest;
+    const expectedSha256 = manifest.archive_sha256;
+    const expectedBytes = manifest.archive_bytes;
+    const version = manifest.official_item?.version;
+    if (
+      manifest.official_item?.name !== NSE_SKIN_NAME ||
+      typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 ||
+      typeof expectedSha256 !== 'string' || !SHA256_HEX_RE.test(expectedSha256) ||
+      typeof expectedBytes !== 'number' || !Number.isSafeInteger(expectedBytes) || expectedBytes <= 0
+    ) {
+      await Promise.all([cache.delete(manifestUrl).catch(() => false), cache.delete(archiveUrl).catch(() => false)]);
+      return null;
+    }
+
+    const bytes = await archiveResponse.arrayBuffer();
+    if (bytes.byteLength !== expectedBytes || (await sha256Hex(bytes, subtle)) !== expectedSha256) {
+      await Promise.all([cache.delete(manifestUrl).catch(() => false), cache.delete(archiveUrl).catch(() => false)]);
+      return null;
+    }
+
+    return { bytes, manifest, version, sha256: expectedSha256 };
+  } catch {
+    await Promise.all([cache.delete(manifestUrl).catch(() => false), cache.delete(archiveUrl).catch(() => false)]);
+    return null;
+  }
 }
 
 async function fetchJsonWithOfflineFallback<T>(
@@ -213,18 +405,29 @@ export async function loadBundledNseAssets(base: string, options: LoaderOptions 
 
     const engineUrl = `${normalizedBase}/nse/next-sekai-engine.zip?sha256=${manifest.archive_sha256}`;
     const skinUrl = `${normalizedBase}/nse/next-sekai-skin.scp?sha256=${skinManifest.archive_sha256}`;
-    const [engineBytes, skinBytes] = await Promise.all([
-      fetchVerifiedArchive(
-        engineUrl,
-        manifest.archive_sha256,
-        undefined,
-        'engine archive',
-        cache,
-        fetchImpl,
-        subtle,
-        `${normalizedBase}/nse/next-sekai-engine.zip`
-      ),
-      fetchVerifiedArchive(
+    const overrideSkin = await readVerifiedSkinOverride(normalizedBase, cache, subtle);
+    const engineBytes = await fetchVerifiedArchive(
+      engineUrl,
+      manifest.archive_sha256,
+      undefined,
+      'engine archive',
+      cache,
+      fetchImpl,
+      subtle,
+      `${normalizedBase}/nse/next-sekai-engine.zip`
+    );
+
+    let skinBytes: ArrayBuffer;
+    let activeSkinVersion: number;
+    let activeSkinSha256: string;
+    let skinSource: 'bundled' | 'updated-cache';
+    if (overrideSkin) {
+      skinBytes = overrideSkin.bytes;
+      activeSkinVersion = overrideSkin.version;
+      activeSkinSha256 = overrideSkin.sha256;
+      skinSource = 'updated-cache';
+    } else {
+      skinBytes = await fetchVerifiedArchive(
         skinUrl,
         manifest.next_sekai_skin.archive_sha256,
         undefined,
@@ -233,16 +436,20 @@ export async function loadBundledNseAssets(base: string, options: LoaderOptions 
         fetchImpl,
         subtle,
         `${normalizedBase}/nse/next-sekai-skin.scp`
-      )
-    ]);
+      );
+      activeSkinVersion = skinManifest.official_item.version;
+      activeSkinSha256 = manifest.next_sekai_skin.archive_sha256;
+      skinSource = 'bundled';
+    }
 
     const assets: BundledNseAssets = {
       engineFile: new File([engineBytes], `Next SEKAI Engine ${manifest.engine_npm_version}.zip`, { type: 'application/zip' }),
-      skinFile: new File([skinBytes], `Next SEKAI Skin v${skinManifest.official_item.version}.scp`, { type: 'application/zip' }),
+      skinFile: new File([skinBytes], `Next SEKAI Skin v${activeSkinVersion}.scp`, { type: 'application/zip' }),
       engineVersion: manifest.engine_npm_version,
-      skinVersion: skinManifest.official_item.version,
+      skinVersion: activeSkinVersion,
       engineSha256: manifest.archive_sha256,
-      skinSha256: manifest.next_sekai_skin.archive_sha256
+      skinSha256: activeSkinSha256,
+      skinSource
     };
     nseMemoryCache.set(normalizedBase, assets);
     return assets;
@@ -312,4 +519,378 @@ export async function loadBundledPresentationAsset(base: string, options: Loader
   } finally {
     presentationInFlight.delete(normalizedBase);
   }
+}
+
+async function readActiveEngineVersion(
+  normalizedBase: string,
+  cache: Cache | null,
+  fetchImpl: typeof fetch
+): Promise<string | null> {
+  const mem = nseMemoryCache.get(normalizedBase);
+  if (mem?.engineVersion) return mem.engineVersion;
+  try {
+    const manifest = await fetchJsonWithOfflineFallback<NseManifest>(
+      `${normalizedBase}/nse/manifest.json`,
+      cache,
+      fetchImpl,
+      'manifest'
+    );
+    return typeof manifest.engine_npm_version === 'string' ? manifest.engine_npm_version : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readActiveSkinManifest(
+  normalizedBase: string,
+  cache: Cache | null,
+  fetchImpl: typeof fetch,
+  subtle: SubtleCrypto | undefined
+): Promise<SkinManifest | null> {
+  if (subtle) {
+    const override = await readVerifiedSkinOverride(normalizedBase, cache, subtle);
+    if (override) return override.manifest;
+  }
+  try {
+    return await fetchJsonWithOfflineFallback<SkinManifest>(
+      `${normalizedBase}/nse/next-sekai-skin-manifest.json`,
+      cache,
+      fetchImpl,
+      'NxSk manifest'
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opt-in check against npmjs for a newer Next SEKAI Engine release.
+ * Never throws on CORS, offline, HTTP, or malformed payload errors.
+ */
+export async function checkNseEngineUpdate(
+  base: string,
+  options: LoaderOptions = {}
+): Promise<NseEngineUpdateCheckResult> {
+  const normalizedBase = normalizeBase(base);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const cachesImpl = options.cachesImpl ?? globalThis.caches;
+  const cache = await openCache(cachesImpl);
+  const localVersion = await readActiveEngineVersion(normalizedBase, cache, fetchImpl);
+
+  try {
+    const response = await fetchImpl(NSE_NPM_LATEST_URL, {
+      cache: 'no-store',
+      headers: { accept: 'application/json' }
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        localVersion,
+        latestVersion: null,
+        updateAvailable: false,
+        tarballUrl: null,
+        shasumSha1: null,
+        integrity: null,
+        error: `npm registry returned HTTP ${response.status}`,
+        corsOrNetworkError: false
+      };
+    }
+    const payload = await response.json() as {
+      version?: unknown;
+      dist?: { tarball?: unknown; shasum?: unknown; integrity?: unknown };
+    };
+    const latestVersion = typeof payload.version === 'string' && payload.version.trim()
+      ? payload.version.trim()
+      : null;
+    if (!latestVersion) {
+      return {
+        ok: false,
+        localVersion,
+        latestVersion: null,
+        updateAvailable: false,
+        tarballUrl: null,
+        shasumSha1: null,
+        integrity: null,
+        error: 'npm registry response is missing a valid version',
+        corsOrNetworkError: false
+      };
+    }
+    const updateAvailable = localVersion === null || compareSemver(latestVersion, localVersion) > 0;
+    return {
+      ok: true,
+      localVersion,
+      latestVersion,
+      updateAvailable,
+      tarballUrl: typeof payload.dist?.tarball === 'string' ? payload.dist.tarball : null,
+      shasumSha1: typeof payload.dist?.shasum === 'string' ? payload.dist.shasum : null,
+      integrity: typeof payload.dist?.integrity === 'string' ? payload.dist.integrity : null
+    };
+  } catch (reason) {
+    return {
+      ok: false,
+      localVersion,
+      latestVersion: null,
+      updateAvailable: false,
+      tarballUrl: null,
+      shasumSha1: null,
+      integrity: null,
+      error: errorMessage(reason),
+      corsOrNetworkError: isNetworkOrCorsError(reason)
+    };
+  }
+}
+
+/**
+ * Opt-in check against the official Sonolus Next SEKAI server for a newer skin item
+ * or changed content SHA-1 hashes. Never throws on CORS, offline, or HTTP errors.
+ */
+export async function checkNextSekaiSkinUpdate(
+  base: string,
+  options: LoaderOptions = {}
+): Promise<NseSkinUpdateCheckResult> {
+  const normalizedBase = normalizeBase(base);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const cachesImpl = options.cachesImpl ?? globalThis.caches;
+  const subtle = options.subtleImpl ?? globalThis.crypto?.subtle;
+  const cache = await openCache(cachesImpl);
+  const localManifest = await readActiveSkinManifest(normalizedBase, cache, fetchImpl, subtle);
+  const localVersion = typeof localManifest?.official_item?.version === 'number'
+    ? localManifest.official_item.version
+    : null;
+  const localHashes = extractSkinHashes(localManifest);
+
+  try {
+    const response = await fetchImpl(NSE_SKIN_API_URL, {
+      cache: 'no-store',
+      headers: { accept: 'application/json' }
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        localVersion,
+        remoteVersion: null,
+        hashesMatch: false,
+        updateAvailable: false,
+        remoteHashes: null,
+        error: `Sonolus skin API returned HTTP ${response.status}`,
+        corsOrNetworkError: false
+      };
+    }
+    const body = await response.json() as { item?: SkinApiItem } & SkinApiItem;
+    const item = body.item ?? body;
+    const remoteVersion = typeof item.version === 'number' && Number.isSafeInteger(item.version)
+      ? item.version
+      : null;
+    const remoteData = typeof item.data?.hash === 'string' ? item.data.hash : null;
+    const remoteTexture = typeof item.texture?.hash === 'string' ? item.texture.hash : null;
+    const remoteThumbnail = typeof item.thumbnail?.hash === 'string' ? item.thumbnail.hash : null;
+    if (
+      item.name !== NSE_SKIN_NAME ||
+      remoteVersion === null ||
+      !remoteData || !SHA1_HEX_RE.test(remoteData) ||
+      !remoteTexture || !SHA1_HEX_RE.test(remoteTexture) ||
+      !remoteThumbnail || !SHA1_HEX_RE.test(remoteThumbnail)
+    ) {
+      return {
+        ok: false,
+        localVersion,
+        remoteVersion,
+        hashesMatch: false,
+        updateAvailable: false,
+        remoteHashes: null,
+        error: 'Sonolus skin API returned an unsupported item or invalid SHA-1 hashes',
+        corsOrNetworkError: false
+      };
+    }
+    const remoteHashes: NseSkinHashes = {
+      data: remoteData,
+      texture: remoteTexture,
+      thumbnail: remoteThumbnail
+    };
+    const hashesMatch = localHashes !== null
+      && localHashes.data === remoteHashes.data
+      && localHashes.texture === remoteHashes.texture
+      && localHashes.thumbnail === remoteHashes.thumbnail;
+    const updateAvailable = localVersion === null
+      || remoteVersion > localVersion
+      || (remoteVersion === localVersion && !hashesMatch);
+    return {
+      ok: true,
+      localVersion,
+      remoteVersion,
+      hashesMatch,
+      updateAvailable,
+      remoteHashes
+    };
+  } catch (reason) {
+    return {
+      ok: false,
+      localVersion,
+      remoteVersion: null,
+      hashesMatch: false,
+      updateAvailable: false,
+      remoteHashes: null,
+      error: errorMessage(reason),
+      corsOrNetworkError: isNetworkOrCorsError(reason)
+    };
+  }
+}
+
+/**
+ * Opt-in combined check for both NSE engine and Next SEKAI Skin updates.
+ */
+export async function checkForNseUpdates(
+  base: string,
+  options: LoaderOptions = {}
+): Promise<NseUpdateCheckResult> {
+  const [engine, skin] = await Promise.all([
+    checkNseEngineUpdate(base, options),
+    checkNextSekaiSkinUpdate(base, options)
+  ]);
+  return { engine, skin };
+}
+
+/**
+ * Download the official Next SEKAI Skin metadata + 3 blobs, verify every blob's SHA-1
+ * via Web Crypto (`SHA-1`), package into a valid `.scp` ZIP using `fflate`, and store
+ * it as an override in Cache API (`sono-bundled-assets-v1`) so subsequent reloads
+ * use the updated verified skin offline.
+ *
+ * Pre-bundled files under `static/nse/` are never modified.
+ */
+export async function updateNextSekaiSkin(
+  base: string,
+  options: LoaderOptions = {}
+): Promise<NseSkinUpdateResult> {
+  const normalizedBase = normalizeBase(base);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const cachesImpl = options.cachesImpl ?? globalThis.caches;
+  const subtle = options.subtleImpl ?? globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('browser Web Crypto (SHA-1/SHA-256) is unavailable');
+
+  const metaResponse = await fetchImpl(NSE_SKIN_API_URL, {
+    cache: 'no-store',
+    headers: { accept: 'application/json' }
+  });
+  if (!metaResponse.ok) {
+    throw new Error(`Official Next SEKAI skin API returned HTTP ${metaResponse.status}.`);
+  }
+  const body = await metaResponse.json() as { item?: SkinApiItem } & SkinApiItem;
+  const item = body.item ?? body;
+  const version = typeof item.version === 'number' && Number.isSafeInteger(item.version) ? item.version : null;
+  if (item.name !== NSE_SKIN_NAME || version === null || version < 1) {
+    throw new Error('Official Next SEKAI skin API returned an unsupported skin identity or version.');
+  }
+
+  const blobRoles = [
+    ['thumbnail', item.thumbnail],
+    ['data', item.data],
+    ['texture', item.texture]
+  ] as const;
+
+  const archiveEntries: Record<string, Uint8Array> = {};
+  const normalizedItem: SkinApiItem = structuredClone(item);
+  const verifiedHashes: Record<'data' | 'texture' | 'thumbnail', string> = {
+    data: '',
+    texture: '',
+    thumbnail: ''
+  };
+
+  for (const [role, asset] of blobRoles) {
+    if (typeof asset?.url !== 'string' || !asset.url || typeof asset.hash !== 'string' || !SHA1_HEX_RE.test(asset.hash)) {
+      throw new Error(`Official skin item is missing a valid ${role} URL or SHA-1 hash.`);
+    }
+    const resolvedUrl = new URL(asset.url, NSE_SKIN_SERVER).href;
+    const blobResponse = await fetchImpl(resolvedUrl, { cache: 'no-store' });
+    if (!blobResponse.ok) {
+      throw new Error(`Official skin ${role} request returned HTTP ${blobResponse.status}.`);
+    }
+    const bytes = new Uint8Array(await blobResponse.arrayBuffer());
+    const actualSha1 = await sha1Hex(bytes, subtle);
+    if (actualSha1 !== asset.hash) {
+      throw new Error(`Official skin ${role} SHA-1 mismatch: expected ${asset.hash}, received ${actualSha1}.`);
+    }
+    verifiedHashes[role] = actualSha1;
+    archiveEntries[`sonolus/repository/${asset.hash}`] = bytes;
+    const nextAsset = normalizedItem[role];
+    if (nextAsset && typeof nextAsset === 'object') {
+      nextAsset.url = `/sonolus/repository/${asset.hash}`;
+    }
+  }
+
+  archiveEntries[`sonolus/skins/${NSE_SKIN_NAME}`] = new TextEncoder().encode(
+    `${JSON.stringify({ item: normalizedItem })}\n`
+  );
+
+  const archiveBytes = zipSync(archiveEntries, { level: 6, mtime: REPRODUCIBLE_ZIP_MTIME });
+  const archiveSha256 = await sha256Hex(archiveBytes, subtle);
+  const overrideManifest = {
+    schema_version: 1,
+    skin: 'Next SEKAI Skin (NxSk)',
+    official_item: {
+      name: NSE_SKIN_NAME,
+      title: typeof item.title === 'string' ? item.title : 'Next SEKAI',
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle : 'Next SEKAI',
+      author: typeof item.author === 'string' ? item.author : '',
+      version
+    },
+    source: NSE_SKIN_API_URL,
+    server: NSE_SKIN_SERVER,
+    upstream_content_sha1: verifiedHashes,
+    archive_sha256: archiveSha256,
+    archive_bytes: archiveBytes.byteLength
+  };
+
+  const cache = await openCache(cachesImpl);
+  if (!cache) {
+    throw new Error('Browser Cache API is unavailable; cannot persist verified skin update.');
+  }
+  const { archiveUrl, manifestUrl } = skinOverrideUrls(normalizedBase);
+  await cache.put(
+    archiveUrl,
+    new Response(archiveBytes.slice(0), {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'public, max-age=31536000, immutable'
+      }
+    })
+  );
+  await cache.put(
+    manifestUrl,
+    new Response(JSON.stringify(overrideManifest), {
+      headers: { 'Content-Type': 'application/json' }
+    })
+  );
+
+  nseMemoryCache.delete(normalizedBase);
+  const skinFile = new File([archiveBytes], `Next SEKAI Skin v${version}.scp`, { type: 'application/zip' });
+  return {
+    name: NSE_SKIN_NAME,
+    version,
+    archiveSha256,
+    archiveBytes: archiveBytes.byteLength,
+    hashes: verifiedHashes,
+    skinFile
+  };
+}
+
+/**
+ * Remove only the cached skin override entries so the next load falls back
+ * to the immutable pre-bundled Next SEKAI Skin.
+ */
+export async function resetBundledSkinOverride(
+  base: string,
+  options: LoaderOptions = {}
+): Promise<boolean> {
+  const normalizedBase = normalizeBase(base);
+  const cachesImpl = options.cachesImpl ?? globalThis.caches;
+  const cache = await openCache(cachesImpl);
+  nseMemoryCache.delete(normalizedBase);
+  if (!cache) return false;
+  const { archiveUrl, manifestUrl } = skinOverrideUrls(normalizedBase);
+  const [deletedArchive, deletedManifest] = await Promise.all([
+    cache.delete(archiveUrl).catch(() => false),
+    cache.delete(manifestUrl).catch(() => false)
+  ]);
+  return Boolean(deletedArchive || deletedManifest);
 }

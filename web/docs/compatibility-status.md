@@ -45,6 +45,26 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
+- Current uncommitted batched working tree (2026-12-19): WASM was rebuilt
+  (`buildSourceDigest`
+  `92a309eecdb84316036a5fa6cd8ad3ed18a7b378ea6cc8623fbed7bfe684ccdb`,
+  `sono_renderer_renderer_bg.wasm` SHA-256
+  `58233410c075f2ed7f6db8ef875f024fc1c290a87230d7b1c7123c9ee4fd7dca`, 28/28
+  frontend methods matched) with mirrored `particles.rs` (byte-identical to
+  `src/particles.rs`, SHA-256
+  `255E0A91187CCD6E805637F2D1181A3B2A5A5901025A0B0D99C4B3B50C540A4D`), mirrored
+  `watch_runtime.rs` (flat `CompiledWatchGraph` / zero-clone `VmContext` /
+  linear `pending` partition), and WebGPU instanced same-atlas draw batching
+  (`web/src/lib/renderer/sprites.wgsl`, `web/src/lib/renderer/webgpu.ts`,
+  `stepMode: 'instance'`, `arrayStride: 144`). `web/src/lib/renderer/bundled-assets.ts`
+  adds opt-in NSE/Skin update check, SHA-1 verified `fflate` `.scp` Cache API
+  override, `Reset to bundled`, and pre-bundled helper banner. Local checks
+  pass: `renderer-core` `293/0`, `web/` `npm test` `42/42`, `npm run check`
+  `0` errors, `tsc --noEmit` `0` errors, and `npm run build` PASS. Real
+  hardware Edge 159 (`amd / gcn-5`) MV parity passes
+  (`maximumChannelError: 1`, `pixelsOverTwo: 0`,
+  `meanAbsoluteError: 0.0021064814814814813`). Hosted CI has not yet re-run on
+  these uncommitted edits.
 - Commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` (2026-12-19): WASM manifest
   `web/static/renderer-wasm/sono_renderer_renderer.manifest.json` records
   `formatVersion` `2`, `bindgenVersion` `0.2.129`, `buildSourceDigest`
@@ -210,9 +230,13 @@ The earlier browser-specific Node suite passed 26/26 tests. On `b7a0246`
 `294 passed; 0 failed; 0 ignored` (including `TestingSuite/Broken/HoloDreams+.zip`
 and `Hololive.scp`), `npm run build` passes, and `npm run test:standalone-build`
 passes with only `web/` and precompiled bindings, without Rust tools or parent
-sources. Current Edge 159 checks cover CPU/GPU, MV parity (max channel error 1,
-zero pixels over 2), default/custom skin previews, audio-bearing exports,
-cancellation recovery, and SPA unmount.
+sources. In the current uncommitted batched working tree, `web/` `npm test`
+passes `42/42`, `renderer-core` passes `293/0`, `npm run check` reports `0`
+errors, `tsc --noEmit` reports `0` errors, and `npm run build` passes (hosted
+CI has not yet re-run on these uncommitted edits). Current Edge 159 checks
+cover CPU/GPU, MV parity (max channel error 1, zero pixels over 2),
+default/custom skin previews, audio-bearing exports, cancellation recovery, and
+SPA unmount.
 
 `npx tsc --noEmit` reports zero errors (the earlier implicit-any binding in
 `src/routes/(site)/_site/levels/+page.ts` is resolved). `npm run check` reports
