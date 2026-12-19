@@ -48,10 +48,10 @@ impl RendererUiConfig {
     }
 }
 `;
-writeFileSync(path.join(destination, 'render_ui.rs'), '// Copied from Sono-Renderer src/render_ui.rs (MIT). Browser loading adaptations described in UPSTREAM.md.\n' + ui);
-writeFileSync(path.join(destination, 'sono_overlay_scoring.rs'), '// Copied from Sono-Renderer src/sono_overlay_scoring.rs (MIT).\n' + read('sono_overlay_scoring.rs').split('#[cfg(test)]\nmod tests')[0]);
+writeFileSync(path.join(destination, 'render_ui.rs'), '// Copied from Sono-Renderer src/render_ui.rs (SYP v1.1.0). Browser loading adaptations described in UPSTREAM.md.\n' + ui);
+writeFileSync(path.join(destination, 'sono_overlay_scoring.rs'), '// Copied from Sono-Renderer src/sono_overlay_scoring.rs (SYP v1.1.0).\n' + read('sono_overlay_scoring.rs').split('#[cfg(test)]\nmod tests')[0]);
 const pack = read('presentation_assets.rs');
 const types = pack.slice(pack.indexOf('pub const ASSET_PACK_FORMAT'), pack.indexOf('#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]\npub struct InspectedPresentationAsset'));
-writeFileSync(path.join(destination, 'presentation_assets.rs'), '// Copied presentation pack schema types from Sono-Renderer (MIT). Browser resolution is in browser_presentation.rs.\nuse serde::{Deserialize, Serialize};\nuse serde_json::Value;\nuse std::{collections::BTreeMap, path::PathBuf};\n' + types);
+writeFileSync(path.join(destination, 'presentation_assets.rs'), '// Copied presentation pack schema types from Sono-Renderer (SYP v1.1.0). Browser resolution is in browser_presentation.rs.\nuse serde::{Deserialize, Serialize};\nuse serde_json::Value;\nuse std::{collections::BTreeMap, path::PathBuf};\n' + types);
 mkdirSync(path.join(root, 'crates/renderer-core/resources'), { recursive: true });
 writeFileSync(path.join(root, 'crates/renderer-core/resources/default-ui.json'), readFileSync(path.join(upstream, 'ui-profiles/default.json')));

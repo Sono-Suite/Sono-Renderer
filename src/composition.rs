@@ -12159,9 +12159,19 @@ mod tests {
     fn real_ffmpeg_template_reuse_across_ordinary_sources_portrait_and_gameplay() -> Result<()> {
         use anyhow::ensure;
 
+        let root = std::env::current_dir()?;
+        let test1 = root.join("TestingSuite/Test1.mp4");
+        let test2 = root.join("TestingSuite/Test2.mp4");
+        let gameplay_fixture =
+            root.join("TestingSuite/Next Sekai Engine/levels/larp 64x/render.mp4");
+        if !test1.is_file() || !test2.is_file() || !gameplay_fixture.is_file() {
+            eprintln!(
+                "skipping real_ffmpeg_template_reuse_across_ordinary_sources_portrait_and_gameplay: local TestingSuite fixtures unavailable"
+            );
+            return Ok(());
+        }
         let tools = crate::ffmpeg::inspect_existing()?
             .context("presentation-template acceptance requires the app-managed FFmpeg pair")?;
-        let root = std::env::current_dir()?;
         let temp = tempfile::tempdir()?;
         let validation_dir = root.join("artifacts/presentation-template-validation");
         fs::create_dir_all(&validation_dir)?;

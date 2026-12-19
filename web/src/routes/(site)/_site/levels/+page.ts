@@ -1,7 +1,6 @@
+import type { PageLoad } from './$types';
 
-
-
-export function load({ url }) {
+export const load: PageLoad = ({ url }) => {
     const rawPage = Number(url.searchParams.get('page') ?? 0);
 
     return {
@@ -10,4 +9,4 @@ export function load({ url }) {
             : 0,
         search: url.searchParams.get('search') ?? ''
     };
-}
+};

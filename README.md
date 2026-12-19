@@ -66,7 +66,7 @@ Sonolus 1.1.5 is released. Sono-Renderer was initially built and tested against
 Start at the [documentation index](docs/README.md). It links the current
 architecture, build and test guides, conformance sources, compatibility
 matrices, feature guides, and preserved historical reports. Original
-Sono-Renderer software is licensed under the [MIT License](LICENSE). Bundled
+Sono-Renderer software is licensed under the [SYP License v1.1.0](LICENSE). Bundled
 presentation resources and third-party source retain their separate terms;
 see [ASSET_LICENSES.md](ASSET_LICENSES.md) before reusing or redistributing
 them.
@@ -76,7 +76,7 @@ them.
 
 I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much much quicker.
 
-Note 2: I will not enforce any copyright restrictions on this project (for code I "own") due to the nature of this project (enforcement over AI code is iffy, and I don't wanna end up doing paperwork). MIT is only here as a placeholder because I had to pick a license and because of warranty and liability issues, still technically applies but like whatever. Screw you copyright.
+Note 2: I will not enforce any copyright restrictions on this project (for code I "own") due to the nature of this project (enforcement over AI code is iffy, and I don't wanna end up doing paperwork). The repository uses the custom "Screw You Paperwork" (SYP) v1.1.0 license in [LICENSE](LICENSE) for warranty, liability, and basic credit terms. Screw you copyright.
 
 Please do not ask me what you are allowed to do with this license :P
 

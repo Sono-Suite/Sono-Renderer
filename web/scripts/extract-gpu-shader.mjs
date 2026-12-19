@@ -8,4 +8,4 @@ const output = path.join(root, 'src/lib/renderer/sprites.wgsl');
 if (existsSync(output)) throw new Error('Refusing to overwrite the browser shader; review upstream changes manually.');
 const shader = readFileSync(source, 'utf8').match(/const SHADER: &str = r#"([\s\S]*?)"#;/)?.[1];
 if (!shader) throw new Error('Upstream WGSL shader was not found.');
-writeFileSync(output, '// Copied from Sono-Renderer src/gpu_render.rs (MIT). See crates/renderer-core/UPSTREAM.md.\n' + shader);
+writeFileSync(output, '// Copied from Sono-Renderer src/gpu_render.rs (SYP v1.1.0). See crates/renderer-core/UPSTREAM.md.\n' + shader);
