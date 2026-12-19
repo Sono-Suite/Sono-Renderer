@@ -13,7 +13,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+#[allow(dead_code)]
 const UI_PROFILE_FORMAT: &str = "sono-renderer-gameplay-ui-profile";
+#[allow(dead_code)]
 const UI_PROFILE_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -933,6 +935,7 @@ fn recommended_glyph_family(fonts: &BTreeMap<String, UiBitmapFont>, role: &str) 
     (candidates.len() == 1).then(|| candidates[0].clone())
 }
 
+#[allow(dead_code)]
 fn apply_reference_glyph_import_report(
     report: &mut AssetPackImportReport,
     config: &RendererUiConfig,
@@ -1032,6 +1035,7 @@ pub(crate) fn collect_ui_element_assets(elements: &[UiElement], assets: &mut BTr
     }
 }
 
+#[allow(dead_code)]
 fn slugify_ui_id(value: &str) -> String {
     let mut result = String::new();
     for character in value.chars() {
@@ -1049,6 +1053,7 @@ fn slugify_ui_id(value: &str) -> String {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn unique_ui_element_id(elements: &[UiElement], base: &str) -> String {
     let occupied: BTreeSet<&str> = elements.iter().map(|element| element.id.as_str()).collect();
     if !occupied.contains(base) {
@@ -1906,6 +1911,7 @@ impl RendererUiConfig {
 
     /// Convert profile-relative resources into explicit paths before a profile
     /// is embedded in the shared renderer configuration.
+    #[allow(dead_code)]
     pub(crate) fn resolve_profile_resources(&mut self, profile_path: &Path) {
         let base = profile_path
             .parent()
@@ -1922,6 +1928,7 @@ impl RendererUiConfig {
 
     /// Resolve resources in an embedded config relative to its containing
     /// renderer configuration file.
+    #[allow(dead_code)]
     pub(crate) fn resolve_config_resources(&mut self, base: &Path) {
         fn resolve(path: &mut PathBuf, base: &Path) {
             if !path.as_os_str().is_empty() && !path.is_absolute() {
@@ -5739,6 +5746,7 @@ fn draw_builtin_glyph(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn measure_watermark_text(
     text: &str,
     font_size: f64,
@@ -5760,6 +5768,7 @@ pub(crate) fn measure_watermark_text(
     [width, font_size * lines.len() as f64]
 }
 
+#[allow(dead_code)]
 pub(crate) fn render_watermark_text(
     rgb: &mut [u8],
     width: u32,
@@ -5817,6 +5826,7 @@ pub(crate) fn render_watermark_text(
     );
 }
 
+#[allow(dead_code)]
 pub(crate) fn render_watermark_image(
     rgb: &mut [u8],
     width: u32,
@@ -6471,11 +6481,12 @@ fn build_cached_scaled_sprite(
     let bm_w = bitmap.width as usize;
     let rgba = bitmap.rgba.as_slice();
 
+    let x0_origin = f64::from(bounds.0) + 0.5 - matrix.tx;
+    let y0_origin = f64::from(bounds.1) + 0.5 - matrix.ty;
     let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
     let mut x_taps: Vec<(usize, usize, usize, f64, f64)> = Vec::with_capacity(dst_w);
     for lx in 0..dst_w {
-        let local_x =
-            (matrix.d * (f64::from(bounds.0 + lx as i32) + 0.5 - matrix.tx)) / determinant;
+        let local_x = (matrix.d * (x0_origin + lx as f64)) / determinant;
         let image_x = local_x - rect.x;
         if image_x < 0.0 || image_x >= rect.width {
             continue;
@@ -6489,8 +6500,7 @@ fn build_cached_scaled_sprite(
     }
 
     for ly in 0..dst_h {
-        let local_y =
-            (matrix.a * (f64::from(bounds.1 + ly as i32) + 0.5 - matrix.ty)) / determinant;
+        let local_y = (matrix.a * (y0_origin + ly as f64)) / determinant;
         let image_y = local_y - rect.y;
         if image_y < 0.0 || image_y >= rect.height {
             row_spans.push(None);

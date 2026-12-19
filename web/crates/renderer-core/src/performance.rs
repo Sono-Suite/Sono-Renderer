@@ -1,4 +1,5 @@
 #[derive(Debug, Clone, Default)]
+#[allow(dead_code)]
 pub struct SonoGccCompilationMetrics {
     pub cache_state: String,
     pub cache_lookup_ms: f64,

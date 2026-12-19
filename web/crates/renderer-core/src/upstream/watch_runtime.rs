@@ -395,6 +395,7 @@ impl SonoGccCallbackMetrics {
 }
 
 impl FrameRuntimeProfile {
+    #[allow(dead_code)]
     pub(crate) fn accumulate(&mut self, other: &Self) {
         self.frame_count += other.frame_count;
         self.frame += other.frame;
@@ -841,6 +842,7 @@ impl WatchRuntime {
 
     /// Apply extra work/entity caps for the opt-in compatibility probe. Normal
     /// rendering keeps its existing limits and behavior.
+    #[allow(dead_code)]
     pub(crate) fn set_compatibility_safety_limits(
         &mut self,
         callback_evaluation_cap: usize,
@@ -857,6 +859,7 @@ impl WatchRuntime {
         )
     }
 
+    #[allow(dead_code)]
     pub(crate) fn set_export_control(&mut self, control: crate::export_control::ExportControl) {
         self.export_control = control;
         if self.execution_mode == WatchExecutionMode::SonoGcc {
@@ -1026,6 +1029,7 @@ impl WatchRuntime {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {

@@ -632,7 +632,8 @@ pub(crate) fn clear_atlas_cache() -> usize {
 }
 
 fn gpu() -> Result<Gpu> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
@@ -926,10 +927,53 @@ fn submit_frame<'a>(
     } else {
         1 - scratch.next_slot
     };
+    let stride = width.checked_mul(4).context("frame row overflow")?;
+    let padded =
+        stride.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let rgb_bytes = u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|px| px.checked_mul(3))
+        .context("RGB frame size overflow")?;
+    #[cfg(test)]
+    let capture_rgba_active = RGBA_CAPTURE.with(|s| s.borrow().is_some());
+    #[cfg(not(test))]
+    let capture_rgba_active = false;
+    let width_quads = width / 4;
+    // On Vulkan (tested on AMD Radeon(TM) Graphics / Vulkan / IntegratedGpu),
+    // prefer copy_texture_to_buffer + 4-pixel unrolled CPU unpack into the
+    // caller's reused buffer: with 1-frame-ahead overlap it matches or beats
+    // the compute packer (95.7 fps seq / 116.6 fps pipe, 4.333s total export)
+    // while saving the per-slot compute output buffers (~12.4 MB VRAM at 1080p).
+    #[cfg(test)]
+    let allow_packed_backend = true;
+    #[cfg(not(test))]
+    let allow_packed_backend = gpu.adapter_info.backend != wgpu::Backend::Vulkan;
+    let use_packed_readback = cfg!(target_endian = "little")
+        && allow_packed_backend
+        && !capture_rgba_active
+        && width % 4 == 0
+        && width_quads > 0
+        && rgb_bytes <= gpu.max_storage_binding
+        && width_quads.div_ceil(16) <= 65_535
+        && height.div_ceil(16) <= 65_535;
+    // Keep framebuffer usage minimal: on AMD Radeon(TM) Graphics / Vulkan /
+    // IntegratedGpu, adding TEXTURE_BINDING triggers intermittent color-target
+    // corruption on reused framebuffers even when the texture is never bound
+    // by a shader (measured 59/750 flips with TEXTURE_BINDING vs 0/900 without).
+    let mut fb_usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+    #[cfg(test)]
+    {
+        if matches!(base, FrameBase::UploadReference(_)) {
+            fb_usage |= wgpu::TextureUsages::COPY_DST;
+        }
+    }
+    if use_packed_readback {
+        fb_usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+    }
     let reuse_fb = scratch.slots[slot]
         .framebuffer
         .as_ref()
-        .is_some_and(|(w, h, _, _)| *w == width && *h == height);
+        .is_some_and(|(w, h, tex, _)| *w == width && *h == height && tex.usage() == fb_usage);
     if !reuse_fb {
         let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("offscreen RGBA framebuffer"),
@@ -942,10 +986,7 @@ fn submit_frame<'a>(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: fb_usage,
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
@@ -976,35 +1017,6 @@ fn submit_frame<'a>(
             frame_profile.atlas_cache_upload += start.elapsed();
         }
     }
-    let stride = width.checked_mul(4).context("frame row overflow")?;
-    let padded =
-        stride.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let rgb_bytes = u64::from(width)
-        .checked_mul(u64::from(height))
-        .and_then(|px| px.checked_mul(3))
-        .context("RGB frame size overflow")?;
-    #[cfg(test)]
-    let capture_rgba_active = RGBA_CAPTURE.with(|s| s.borrow().is_some());
-    #[cfg(not(test))]
-    let capture_rgba_active = false;
-    let width_quads = width / 4;
-    // On Vulkan (tested on AMD Radeon(TM) Graphics / Vulkan / IntegratedGpu),
-    // prefer copy_texture_to_buffer + 4-pixel unrolled CPU unpack into the
-    // caller's reused buffer: with 1-frame-ahead overlap it matches or beats
-    // the compute packer (95.7 fps seq / 116.6 fps pipe, 4.333s total export)
-    // while saving the per-slot compute output buffers (~12.4 MB VRAM at 1080p).
-    #[cfg(test)]
-    let allow_packed_backend = true;
-    #[cfg(not(test))]
-    let allow_packed_backend = gpu.adapter_info.backend != wgpu::Backend::Vulkan;
-    let use_packed_readback = cfg!(target_endian = "little")
-        && allow_packed_backend
-        && !capture_rgba_active
-        && width % 4 == 0
-        && width_quads > 0
-        && rgb_bytes <= gpu.max_storage_binding
-        && width_quads.div_ceil(16) <= 65_535
-        && height.div_ceil(16) <= 65_535;
     let readback_setup_start = collect_profile.then(std::time::Instant::now);
     if use_packed_readback {
         let reuse_compute = scratch.slots[slot]
