@@ -25,7 +25,7 @@ const sourceSha256 = createHash('sha256').update(sourceBytes).digest('hex');
 if (sourceSha256 !== expectedSourceSha256) {
   throw new Error(`Source archive SHA-256 mismatch: expected ${expectedSourceSha256}, got ${sourceSha256}.`);
 }
-const termsBytes = await readFile(termsPath);
+const termsBytes = Buffer.from((await readFile(termsPath, 'utf8')).replace(/\r\n/g, '\n'), 'utf8');
 const termsSha256 = createHash('sha256').update(termsBytes).digest('hex');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 const sourceFiles = unzipSync(sourceBytes);
