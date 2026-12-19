@@ -611,6 +611,12 @@ enum Command {
         /// Select a skin resource by name instead of the engine metadata default.
         #[arg(long)]
         skin_name: Option<String>,
+        /// Select an effect resource by name instead of the engine metadata default.
+        #[arg(long)]
+        effect_name: Option<String>,
+        /// Select a background resource by name instead of the engine metadata default.
+        #[arg(long)]
+        background_name: Option<String>,
         #[arg(long, default_value_t = 0.0)]
         time: f64,
         /// Advance Watch from frame zero at this FPS before reporting the requested time.
@@ -733,6 +739,12 @@ enum Command {
         /// Select a skin resource by name instead of the engine metadata default.
         #[arg(long)]
         skin_name: Option<String>,
+        /// Select an effect resource by name instead of the engine metadata default.
+        #[arg(long)]
+        effect_name: Option<String>,
+        /// Select a background resource by name instead of the engine metadata default.
+        #[arg(long)]
+        background_name: Option<String>,
         #[arg(long)]
         start_time: Option<f64>,
         #[arg(long, conflicts_with = "whole_chart")]
@@ -2146,6 +2158,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             watch_trace_output,
             resources,
             skin_name,
+            effect_name,
+            background_name,
             time,
             advance_from_zero_fps,
             execution_mode,
@@ -2302,9 +2316,9 @@ fn run_cli(cli: Cli) -> Result<()> {
                         assets.sprites.len()
                     );
                 }
-                let effect_name = defaults
-                    .get("effects")
-                    .map(String::as_str)
+                let effect_name = effect_name
+                    .as_deref()
+                    .or_else(|| defaults.get("effects").map(String::as_str))
                     .or(package.metadata.effect_name.as_deref());
                 if effect_name.is_none() && has_effect_bindings {
                     anyhow::bail!(
@@ -2374,9 +2388,9 @@ fn run_cli(cli: Cli) -> Result<()> {
             };
             let background_assets = match (
                 resource_path,
-                defaults
-                    .get("backgrounds")
-                    .map(String::as_str)
+                background_name
+                    .as_deref()
+                    .or_else(|| defaults.get("backgrounds").map(String::as_str))
                     .or(package.metadata.background_name.as_deref()),
             ) {
                 (Some(resources), Some(background_name)) => {
@@ -2902,6 +2916,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             particle_resources,
             particle_name,
             skin_name,
+            effect_name,
+            background_name,
             start_time,
             duration,
             whole_chart,
@@ -3021,6 +3037,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 resource_overrides: renderer::render::ResourceOverrides {
                     particles: particle_resources,
                     particle_name,
+                    effect_name,
+                    background_name,
                     ..Default::default()
                 },
                 output: Some(output.clone()),
@@ -5750,6 +5768,38 @@ mod cli_tests {
                 skin_name: Some(name),
                 ..
             } if name == "chosen-skin"
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [
+                    watch.as_slice(),
+                    &["--effect-name", "chosen-effect", "--background-name", "chosen-bg"],
+                ]
+                .concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RunWatch {
+                effect_name: Some(effect),
+                background_name: Some(bg),
+                ..
+            } if effect == "chosen-effect" && bg == "chosen-bg"
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [
+                    video.as_slice(),
+                    &["--effect-name", "chosen-effect", "--background-name", "chosen-bg"],
+                ]
+                .concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RenderVideo {
+                effect_name: Some(effect),
+                background_name: Some(bg),
+                ..
+            } if effect == "chosen-effect" && bg == "chosen-bg"
         ));
     }
 

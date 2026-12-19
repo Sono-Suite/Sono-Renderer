@@ -3905,25 +3905,38 @@ fn render_isolated_ui_group(
             0,
         )?;
     }
-    for (index, (pixel, alpha)) in isolated_rgb
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .zip(isolated_alpha.iter().copied())
-        .enumerate()
-    {
-        if alpha == 0 {
-            continue;
-        }
-        let local_x = index % isolated_width as usize;
-        let local_y = index / isolated_width as usize;
-        let target_x = left as usize + local_x;
-        let target_y = top as usize + local_y;
-        let offset = (target_y * width as usize + target_x) * 3;
-        let inverse_alpha = 255_u16 - u16::from(alpha);
-        for channel in 0..3 {
-            rgb[offset + channel] = (u16::from(pixel[channel])
-                + (u16::from(rgb[offset + channel]) * inverse_alpha + 127) / 255)
+    let isolated_w = isolated_width as usize;
+    let isolated_h = isolated_height as usize;
+    let frame_w = width as usize;
+    let left_u = left as usize;
+    let top_u = top as usize;
+    for local_y in 0..isolated_h {
+        let src_row_start = local_y * isolated_w;
+        let alpha_row = &isolated_alpha[src_row_start..src_row_start + isolated_w];
+        let rgb_row = &isolated_rgb[src_row_start * 3..(src_row_start + isolated_w) * 3];
+        let dst_row_start = ((top_u + local_y) * frame_w + left_u) * 3;
+        let dst_row = &mut rgb[dst_row_start..dst_row_start + isolated_w * 3];
+        for (local_x, &alpha) in alpha_row.iter().enumerate() {
+            if alpha == 0 {
+                continue;
+            }
+            let src_off = local_x * 3;
+            let dst_off = local_x * 3;
+            if alpha == 255 {
+                dst_row[dst_off] = rgb_row[src_off];
+                dst_row[dst_off + 1] = rgb_row[src_off + 1];
+                dst_row[dst_off + 2] = rgb_row[src_off + 2];
+                continue;
+            }
+            let inverse_alpha = 255_u16 - u16::from(alpha);
+            dst_row[dst_off] = (u16::from(rgb_row[src_off])
+                + (u16::from(dst_row[dst_off]) * inverse_alpha + 127) / 255)
+                .min(255) as u8;
+            dst_row[dst_off + 1] = (u16::from(rgb_row[src_off + 1])
+                + (u16::from(dst_row[dst_off + 1]) * inverse_alpha + 127) / 255)
+                .min(255) as u8;
+            dst_row[dst_off + 2] = (u16::from(rgb_row[src_off + 2])
+                + (u16::from(dst_row[dst_off + 2]) * inverse_alpha + 127) / 255)
                 .min(255) as u8;
         }
     }
@@ -3942,6 +3955,33 @@ fn collect_element_output_bounds(
     output_bounds: &mut Option<(i32, i32, i32, i32)>,
     depth: usize,
 ) {
+    collect_element_output_bounds_inner(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        width,
+        height,
+        output_bounds,
+        None,
+        depth,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_element_output_bounds_inner(
+    element: &UiElement,
+    parent: UiRect,
+    parent_matrix: UiMatrix,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    width: u32,
+    height: u32,
+    output_bounds: &mut Option<(i32, i32, i32, i32)>,
+    flow_pos: Option<(f64, f64)>,
+    depth: usize,
+) {
     if depth > 32
         || !element.enabled
         || element
@@ -3958,8 +3998,15 @@ fn collect_element_output_bounds(
         .filter_map(|style| style.opacity)
         .next_back()
         .unwrap_or(1.0);
-    let (rect, world) =
-        element_geometry(element, parent, parent_matrix, config, state, style_opacity);
+    let (rect, world) = element_geometry_with_flow(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        style_opacity,
+        flow_pos,
+    );
     if let Some((left, top, right, bottom)) = transformed_bounds(world, rect, width, height) {
         *output_bounds = Some(match *output_bounds {
             Some((min_x, min_y, max_x, max_y)) => (
@@ -3971,6 +4018,9 @@ fn collect_element_output_bounds(
             None => (left, top, right, bottom),
         });
     }
+    if element.children.is_empty() {
+        return;
+    }
     let pad = element.layout.padding;
     let child_parent = UiRect {
         x: pad[0] * rect.width,
@@ -3978,25 +4028,28 @@ fn collect_element_output_bounds(
         width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
         height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
     };
-    let mut children: Vec<_> = element.children.iter().enumerate().collect();
-    children.sort_by_key(|(_, child)| child.z_index);
+    let mut children: Vec<_> = element.children.iter().collect();
+    children.sort_by_key(|child| child.z_index);
     let mut flow_cursor = 0.0;
-    for (_, child) in children {
-        let mut child = child.clone();
-        if let Some(flow) = &element.layout.flow {
-            match flow.direction {
+    for child in children {
+        let child_flow = element
+            .layout
+            .flow
+            .as_ref()
+            .map(|flow| match flow.direction {
                 UiFlowDirection::Row => {
-                    child.layout.x = flow_cursor;
+                    let x = flow_cursor;
                     flow_cursor += child.layout.width + flow.gap;
+                    (x, child.layout.y)
                 }
                 UiFlowDirection::Column => {
-                    child.layout.y = flow_cursor;
+                    let y = flow_cursor;
                     flow_cursor += child.layout.height + flow.gap;
+                    (child.layout.x, y)
                 }
-            }
-        }
-        collect_element_output_bounds(
-            &child,
+            });
+        collect_element_output_bounds_inner(
+            child,
             child_parent,
             world,
             config,
@@ -4004,6 +4057,7 @@ fn collect_element_output_bounds(
             width,
             height,
             output_bounds,
+            child_flow,
             depth + 1,
         );
     }
@@ -4017,10 +4071,100 @@ const UI_GLOW_GAIN: f64 = 0.04;
 const UI_BACKLIGHT_SIGMA: f64 = 14.6;
 const UI_BACKLIGHT_GAIN: f64 = 0.015;
 
-/// Retain emission above 255 until draw opacity and destination blending have
-/// been applied. Clipping the source first flattens the late-pop response.
+/// Small, bounded raster effects used by profile-backed HUD layers. The
+/// strength expressions are evaluated from the same resolved frame state as
+/// transforms and opacity, so seeking and MP4 export use identical values.
+struct BlurScratch {
+    row_bounds: Vec<Option<(usize, usize)>>,
+    horiz_row_bounds: Vec<Option<(usize, usize)>>,
+    horizontal: Vec<f64>,
+    output: Vec<f64>,
+}
+
+impl BlurScratch {
+    const fn new() -> Self {
+        Self {
+            row_bounds: Vec::new(),
+            horiz_row_bounds: Vec::new(),
+            horizontal: Vec::new(),
+            output: Vec::new(),
+        }
+    }
+}
+
+struct EffectScratch {
+    isolated_rgb: Vec<u8>,
+    isolated_alpha: Vec<u8>,
+    effect_rgb: Vec<f64>,
+    effect_alpha: Vec<f64>,
+    blur: BlurScratch,
+}
+
+impl EffectScratch {
+    const fn new() -> Self {
+        Self {
+            isolated_rgb: Vec::new(),
+            isolated_alpha: Vec::new(),
+            effect_rgb: Vec::new(),
+            effect_alpha: Vec::new(),
+            blur: BlurScratch::new(),
+        }
+    }
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct ScaledSpriteCacheKey {
+    rgba_ptr: usize,
+    rgba_len: usize,
+    bm_width: u32,
+    bm_height: u32,
+    source: [u32; 4],
+    dst_w: u32,
+    dst_h: u32,
+    x0_origin_bits: u64,
+    y0_origin_bits: u64,
+    a_bits: u64,
+    d_bits: u64,
+    rect_x_bits: u64,
+    rect_y_bits: u64,
+    rect_w_bits: u64,
+    rect_h_bits: u64,
+}
+
+struct CachedScaledSprite {
+    source_alive: std::sync::Weak<Vec<u8>>,
+    width: usize,
+    pixels: Vec<[u8; 4]>,
+    row_spans: Vec<Option<(usize, usize)>>,
+    bytes: usize,
+}
+
+const SCALED_SPRITE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
+const SCALED_SPRITE_CACHE_MAX_ENTRY_BYTES: usize = 2 * 1024 * 1024;
+
+struct ScaledSpriteCache {
+    entries: std::collections::HashMap<ScaledSpriteCacheKey, CachedScaledSprite>,
+    total_bytes: usize,
+}
+
+impl ScaledSpriteCache {
+    fn new() -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+            total_bytes: 0,
+        }
+    }
+}
+
+thread_local! {
+    static UI_EFFECT_SCRATCH: std::cell::RefCell<EffectScratch> =
+        const { std::cell::RefCell::new(EffectScratch::new()) };
+    static UI_SCALED_SPRITE_CACHE: std::cell::RefCell<ScaledSpriteCache> =
+        std::cell::RefCell::new(ScaledSpriteCache::new());
+}
+
 #[allow(clippy::too_many_arguments)]
-fn apply_ui_raster_effects(
+fn apply_ui_raster_effects_into(
     rgb: &[u8],
     alpha: &[u8],
     width: u32,
@@ -4029,9 +4173,17 @@ fn apply_ui_raster_effects(
     config: &RendererUiConfig,
     state: &UiFrameState,
     source_pixel_scale: f64,
-) -> Result<(Vec<f64>, Vec<f64>)> {
-    let mut output_rgb: Vec<f64> = rgb.iter().map(|value| f64::from(*value)).collect();
-    let mut output_alpha: Vec<f64> = alpha.iter().map(|value| f64::from(*value)).collect();
+    output_rgb: &mut Vec<f64>,
+    output_alpha: &mut Vec<f64>,
+    blur_scratch: &mut BlurScratch,
+) -> Result<()> {
+    let pixel_count = width as usize * height as usize;
+    output_rgb.clear();
+    output_rgb.reserve(pixel_count * 3);
+    output_rgb.extend(rgb.iter().map(|value| f64::from(*value)));
+    output_alpha.clear();
+    output_alpha.reserve(pixel_count);
+    output_alpha.extend(alpha.iter().map(|value| f64::from(*value)));
     for effect in effects {
         match effect {
             UiRasterEffect::Glow { strength, blur } => {
@@ -4042,15 +4194,19 @@ fn apply_ui_raster_effects(
                     continue;
                 }
                 let sigma = (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
-                let blurred = gaussian_blur_ui_alpha(&output_alpha, width, height, sigma)?;
+                gaussian_blur_ui_alpha_into(output_alpha, width, height, sigma, blur_scratch)?;
                 let amount = strength * UI_GLOW_GAIN;
-                for (index, blurred_alpha) in blurred.into_iter().enumerate() {
+                for (index, &blurred_alpha) in blur_scratch.output.iter().enumerate() {
+                    if blurred_alpha == 0.0 {
+                        continue;
+                    }
                     // Neutral emission fits the reference's default Glow;
                     // see the calibration report for native-kernel limits.
                     let emission = blurred_alpha * amount;
-                    for channel in 0..3 {
-                        output_rgb[index * 3 + channel] += emission;
-                    }
+                    let rgb_off = index * 3;
+                    output_rgb[rgb_off] += emission;
+                    output_rgb[rgb_off + 1] += emission;
+                    output_rgb[rgb_off + 2] += emission;
                     output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                 }
             }
@@ -4066,35 +4222,113 @@ fn apply_ui_raster_effects(
                 }
                 if *backlight {
                     let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
-                    let blurred = gaussian_blur_ui_alpha(&output_alpha, width, height, sigma)?;
-                    for (index, blurred_alpha) in blurred.into_iter().enumerate() {
+                    gaussian_blur_ui_alpha_into(output_alpha, width, height, sigma, blur_scratch)?;
+                    for (index, &blurred_alpha) in blur_scratch.output.iter().enumerate() {
                         // Backlight is spatial illumination outside the matte,
                         // not a permanent multiplier on the foreground PNG.
-                        let emission = (blurred_alpha - output_alpha[index]).max(0.0)
-                            * strength
-                            * UI_BACKLIGHT_GAIN;
-                        for channel in 0..3 {
-                            output_rgb[index * 3 + channel] += emission;
+                        let diff = blurred_alpha - output_alpha[index];
+                        if diff <= 0.0 {
+                            continue;
                         }
+                        let emission = diff * strength * UI_BACKLIGHT_GAIN;
+                        let rgb_off = index * 3;
+                        output_rgb[rgb_off] += emission;
+                        output_rgb[rgb_off + 1] += emission;
+                        output_rgb[rgb_off + 2] += emission;
                         output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                     }
                 } else {
-                    for channel in &mut output_rgb {
-                        *channel *= 1.0 + strength / 100.0;
+                    let factor = 1.0 + strength / 100.0;
+                    for channel in output_rgb.iter_mut() {
+                        *channel *= factor;
                     }
                 }
             }
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn apply_ui_raster_effects(
+    rgb: &[u8],
+    alpha: &[u8],
+    width: u32,
+    height: u32,
+    effects: &[UiRasterEffect],
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    source_pixel_scale: f64,
+) -> Result<(Vec<f64>, Vec<f64>)> {
+    let mut output_rgb = Vec::new();
+    let mut output_alpha = Vec::new();
+    let mut blur = BlurScratch::new();
+    apply_ui_raster_effects_into(
+        rgb,
+        alpha,
+        width,
+        height,
+        effects,
+        config,
+        state,
+        source_pixel_scale,
+        &mut output_rgb,
+        &mut output_alpha,
+        &mut blur,
+    )?;
     Ok((output_rgb, output_alpha))
 }
 
-fn gaussian_blur_ui_alpha(alpha: &[f64], width: u32, height: u32, sigma: f64) -> Result<Vec<f64>> {
+fn gaussian_blur_ui_alpha_into(
+    alpha: &[f64],
+    width: u32,
+    height: u32,
+    sigma: f64,
+    scratch: &mut BlurScratch,
+) -> Result<()> {
     let pixel_count = width as usize * height as usize;
     if width == 0 || height == 0 || alpha.len() != pixel_count {
         bail!("gameplay UI raster effect received inconsistent image dimensions");
     }
+    let w = width as usize;
+    let h = height as usize;
+    scratch.row_bounds.clear();
+    scratch.row_bounds.reserve(h);
+    let mut nz_min_x = w;
+    let mut nz_max_x = 0_usize;
+    let mut nz_min_y = h;
+    let mut nz_max_y = 0_usize;
+    for y in 0..h {
+        let row = &alpha[y * w..(y + 1) * w];
+        let mut first = None;
+        let mut last = 0_usize;
+        for (x, &value) in row.iter().enumerate() {
+            if value != 0.0 {
+                if first.is_none() {
+                    first = Some(x);
+                }
+                last = x;
+            }
+        }
+        if let Some(rx0) = first {
+            nz_min_x = nz_min_x.min(rx0);
+            nz_max_x = nz_max_x.max(last);
+            nz_min_y = nz_min_y.min(y);
+            nz_max_y = nz_max_y.max(y);
+            scratch.row_bounds.push(Some((rx0, last)));
+        } else {
+            scratch.row_bounds.push(None);
+        }
+    }
+    scratch.output.clear();
+    scratch.output.resize(pixel_count, 0.0);
+    if nz_min_y > nz_max_y {
+        return Ok(());
+    }
+
     let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as i32;
+    let radius_u = radius as usize;
     let mut kernel: Vec<f64> = (-radius..=radius)
         .map(|offset| (-(f64::from(offset).powi(2)) / (2.0 * sigma * sigma)).exp())
         .collect();
@@ -4102,35 +4336,85 @@ fn gaussian_blur_ui_alpha(alpha: &[f64], width: u32, height: u32, sigma: f64) ->
     for weight in &mut kernel {
         *weight /= total;
     }
-    let mut horizontal = vec![0.0; pixel_count];
-    let mut output = vec![0.0; pixel_count];
-    let w = width as i32;
-    let h = height as i32;
-    for y in 0..h {
-        for x in 0..w {
-            let index = y as usize * width as usize + x as usize;
-            for (kernel_index, offset) in (-radius..=radius).enumerate() {
-                let sample_x = x + offset;
-                if (0..w).contains(&sample_x) {
-                    horizontal[index] += alpha[y as usize * width as usize + sample_x as usize]
-                        * kernel[kernel_index];
-                }
+
+    let out_x0 = nz_min_x.saturating_sub(radius_u);
+    let out_x1 = (nz_max_x + radius_u).min(w - 1);
+    let out_w = out_x1 - out_x0 + 1;
+    let out_y0 = nz_min_y.saturating_sub(radius_u);
+    let out_y1 = (nz_max_y + radius_u).min(h - 1);
+    let nz_h = nz_max_y - nz_min_y + 1;
+
+    // Compact horizontal pass storing only rows in [nz_min_y..=nz_max_y] and
+    // columns in [out_x0..=out_x1]. Iterating `offset` outside keeps the exact
+    // same IEEE-754 left-to-right summation order as the scalar reference while
+    // turning both passes into contiguous, auto-vectorizable slice SAXPY loops
+    // and skipping zero rows and empty margins completely.
+    scratch.horizontal.clear();
+    scratch.horizontal.resize(nz_h * out_w, 0.0);
+    scratch.horiz_row_bounds.clear();
+    scratch.horiz_row_bounds.reserve(nz_h);
+    let w_i = w as i32;
+    let out_x0_i = out_x0 as i32;
+    let out_x1_i = out_x1 as i32;
+    for y in nz_min_y..=nz_max_y {
+        let Some((rx0, rx1)) = scratch.row_bounds[y] else {
+            scratch.horiz_row_bounds.push(None);
+            continue;
+        };
+        let hx0 = rx0.saturating_sub(radius_u);
+        let hx1 = (rx1 + radius_u).min(w - 1);
+        scratch
+            .horiz_row_bounds
+            .push(Some((hx0 - out_x0, hx1 - out_x0)));
+        let src_row = &alpha[y * w..(y + 1) * w];
+        let dst_row_base = (y - nz_min_y) * out_w;
+        let rx0_i = rx0 as i32;
+        let rx1_i = rx1 as i32;
+        let hx0_i = hx0 as i32;
+        let hx1_i = hx1 as i32;
+        for (kernel_index, &weight) in kernel.iter().enumerate() {
+            let offset = kernel_index as i32 - radius;
+            let x_start = hx0_i.max(rx0_i - offset).max(out_x0_i);
+            let x_end = hx1_i.min(rx1_i - offset).min(out_x1_i).min(w_i - 1);
+            if x_start > x_end {
+                continue;
+            }
+            let len = (x_end - x_start + 1) as usize;
+            let src_start = (x_start + offset) as usize;
+            let dst_start = dst_row_base + (x_start - out_x0_i) as usize;
+            let src_slice = &src_row[src_start..src_start + len];
+            let dst_slice = &mut scratch.horizontal[dst_start..dst_start + len];
+            for (dst, &src) in dst_slice.iter_mut().zip(src_slice.iter()) {
+                *dst += src * weight;
             }
         }
     }
-    for y in 0..h {
-        for x in 0..w {
-            let index = y as usize * width as usize + x as usize;
-            for (kernel_index, offset) in (-radius..=radius).enumerate() {
-                let sample_y = y + offset;
-                if (0..h).contains(&sample_y) {
-                    output[index] += horizontal[sample_y as usize * width as usize + x as usize]
-                        * kernel[kernel_index];
-                }
+
+    let nz_min_y_i = nz_min_y as i32;
+    let nz_max_y_i = nz_max_y as i32;
+    for y in out_y0..=out_y1 {
+        let y_i = y as i32;
+        let dst_row_base = y * w + out_x0;
+        for (kernel_index, &weight) in kernel.iter().enumerate() {
+            let offset = kernel_index as i32 - radius;
+            let sy = y_i + offset;
+            if sy < nz_min_y_i || sy > nz_max_y_i {
+                continue;
+            }
+            let local_sy = (sy - nz_min_y_i) as usize;
+            let Some((lx0, lx1)) = scratch.horiz_row_bounds[local_sy] else {
+                continue;
+            };
+            let src_row_base = local_sy * out_w + lx0;
+            let len = lx1 - lx0 + 1;
+            let src_slice = &scratch.horizontal[src_row_base..src_row_base + len];
+            let dst_slice = &mut scratch.output[dst_row_base + lx0..dst_row_base + lx0 + len];
+            for (dst, &src) in dst_slice.iter_mut().zip(src_slice.iter()) {
+                *dst += src * weight;
             }
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -4170,21 +4454,9 @@ impl UiMatrix {
             },
         }
     }
-
-    fn inverse_point(self, x: f64, y: f64) -> Option<[f64; 2]> {
-        let determinant = self.a * self.d - self.b * self.c;
-        if determinant.abs() < f64::EPSILON {
-            return None;
-        }
-        let px = x - self.tx;
-        let py = y - self.ty;
-        Some([
-            (self.d * px - self.c * py) / determinant,
-            (-self.b * px + self.a * py) / determinant,
-        ])
-    }
 }
 
+#[cfg(test)]
 fn element_geometry(
     element: &UiElement,
     parent: UiRect,
@@ -4193,7 +4465,37 @@ fn element_geometry(
     state: &UiFrameState,
     style_opacity: f64,
 ) -> (UiRect, UiMatrix) {
-    let mut bounds = layout_rect(&element.layout, parent);
+    element_geometry_with_flow(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        style_opacity,
+        None,
+    )
+}
+
+fn element_geometry_with_flow(
+    element: &UiElement,
+    parent: UiRect,
+    parent_matrix: UiMatrix,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    style_opacity: f64,
+    flow_pos: Option<(f64, f64)>,
+) -> (UiRect, UiMatrix) {
+    let mut bounds = if let Some((fx, fy)) = flow_pos {
+        let margin = element.layout.margin;
+        UiRect {
+            x: parent.x + fx * parent.width + margin[0] * parent.width,
+            y: parent.y + fy * parent.height + margin[1] * parent.height,
+            width: (element.layout.width - margin[0] - margin[2]).max(0.0) * parent.width,
+            height: (element.layout.height - margin[1] - margin[3]).max(0.0) * parent.height,
+        }
+    } else {
+        layout_rect(&element.layout, parent)
+    };
     let (opacity, offset_x, offset_y, scale_x, scale_y, rotation) =
         animation_values(element, config, state);
     bounds.x += offset_x;
@@ -4338,7 +4640,36 @@ fn render_element(
     element: &UiElement,
     parent: UiRect,
     parent_matrix: UiMatrix,
+    alpha_target: Option<&mut [u8]>,
+    depth: usize,
+) -> Result<()> {
+    render_element_inner(
+        rgb,
+        width,
+        height,
+        config,
+        state,
+        element,
+        parent,
+        parent_matrix,
+        alpha_target,
+        None,
+        depth,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_element_inner(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    element: &UiElement,
+    parent: UiRect,
+    parent_matrix: UiMatrix,
     mut alpha_target: Option<&mut [u8]>,
+    flow_pos: Option<(f64, f64)>,
     depth: usize,
 ) -> Result<()> {
     if depth > 32
@@ -4361,15 +4692,28 @@ fn render_element(
             parent,
             parent_matrix,
             alpha_target,
+            flow_pos,
+            false,
             depth,
         );
     }
+    let has_active_effect = element.raster_effects.iter().any(|effect| {
+        let strength = match effect {
+            UiRasterEffect::Glow { strength, .. } | UiRasterEffect::Light { strength, .. } => {
+                strength
+            }
+        };
+        evaluate_expression(strength, config, state)
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0)
+            > 0.0
+    });
 
     // Render effect-bearing layers into a small premultiplied surface. This
     // keeps the Glow/Light pass local to the authored element and lets it run
     // before the same Normal/Add blend operation used by the rest of the HUD.
     let mut bounds = None;
-    collect_element_output_bounds(
+    collect_element_output_bounds_inner(
         element,
         parent,
         parent_matrix,
@@ -4378,6 +4722,7 @@ fn render_element(
         width,
         height,
         &mut bounds,
+        flow_pos,
         depth,
     );
     let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
@@ -4391,10 +4736,20 @@ fn render_element(
             }
         }
     }
-    let (_, effect_world) =
-        element_geometry(element, parent, parent_matrix, config, state, style_opacity);
+    let (_, effect_world) = element_geometry_with_flow(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        style_opacity,
+        flow_pos,
+    );
     let layer_blend_mode = effect_world.blend_mode;
     let draw_opacity = effect_world.opacity.clamp(0.0, 1.0);
+    if draw_opacity <= 0.0 {
+        return Ok(());
+    }
     let glyph_scale = match &element.kind {
         UiElementKind::Counter {
             font_size,
@@ -4417,25 +4772,29 @@ fn render_element(
         * (effect_world.a * effect_world.d - effect_world.b * effect_world.c)
             .abs()
             .sqrt();
-    let glow_padding = element
-        .raster_effects
-        .iter()
-        .filter_map(|effect| {
-            let (strength, sigma) = match effect {
-                UiRasterEffect::Glow { strength, blur } => {
-                    (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
-                }
-                UiRasterEffect::Light {
-                    strength,
-                    backlight: true,
-                } => (strength, UI_BACKLIGHT_SIGMA),
-                _ => return None,
-            };
-            (evaluate_expression(strength, config, state).unwrap_or(0.0) > 0.0)
-                .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
-        })
-        .max()
-        .unwrap_or(0);
+    let glow_padding = if has_active_effect {
+        element
+            .raster_effects
+            .iter()
+            .filter_map(|effect| {
+                let (strength, sigma) = match effect {
+                    UiRasterEffect::Glow { strength, blur } => {
+                        (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
+                    }
+                    UiRasterEffect::Light {
+                        strength,
+                        backlight: true,
+                    } => (strength, UI_BACKLIGHT_SIGMA),
+                    _ => return None,
+                };
+                (evaluate_expression(strength, config, state).unwrap_or(0.0) > 0.0)
+                    .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
+            })
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
     left = (left - glow_padding).max(0);
     top = (top - glow_padding).max(0);
     right = (right + glow_padding).min(width as i32);
@@ -4445,73 +4804,321 @@ fn render_element(
     }
     let isolated_width = (right - left) as u32;
     let isolated_height = (bottom - top) as u32;
-    let mut isolated_rgb = vec![0; isolated_width as usize * isolated_height as usize * 3];
-    let mut isolated_alpha = vec![0; isolated_width as usize * isolated_height as usize];
-    let mut isolated_matrix = parent_matrix;
-    isolated_matrix.tx -= f64::from(left);
-    isolated_matrix.ty -= f64::from(top);
-    // Sono-Overlay calls obj.effect() before obj.draw(..., alpha). Evaluate
-    // the source glyph and filters at full alpha, then apply the layer's
-    // complete authored/animated opacity exactly once below.
-    isolated_matrix.opacity = 1.0;
-    let mut unfiltered = element.clone();
-    unfiltered.raster_effects.clear();
-    unfiltered.opacity = 1.0;
-    unfiltered
-        .animations
-        .retain(|animation| animation.property != UiAnimationProperty::Opacity);
-    for style in &mut unfiltered.style_rules {
-        style.opacity = None;
-    }
-    render_element_unfiltered(
-        &mut isolated_rgb,
-        isolated_width,
-        isolated_height,
-        config,
-        state,
-        &unfiltered,
-        parent,
-        isolated_matrix,
-        Some(&mut isolated_alpha),
-        depth,
-    )?;
-    let (effect_rgb, effect_alpha) = apply_ui_raster_effects(
-        &isolated_rgb,
-        &isolated_alpha,
-        isolated_width,
-        isolated_height,
-        &element.raster_effects,
-        config,
-        state,
-        source_pixel_scale,
-    )?;
-    for (index, source_alpha) in effect_alpha.iter().enumerate() {
-        let source_a = (source_alpha / 255.0 * draw_opacity).clamp(0.0, 1.0);
-        if source_a <= 0.0 {
-            continue;
-        }
-        let x = left as usize + index % isolated_width as usize;
-        let y = top as usize + index / isolated_width as usize;
-        let target_index = y * width as usize + x;
-        for channel in 0..3 {
-            let source = effect_rgb[index * 3 + channel] * draw_opacity;
-            let destination = f64::from(rgb[target_index * 3 + channel]);
-            let output = match layer_blend_mode {
-                UiBlendMode::Normal => source + destination * (1.0 - source_a),
-                UiBlendMode::Add => source + destination,
-            };
-            rgb[target_index * 3 + channel] = output.round().clamp(0.0, 255.0) as u8;
-        }
-        if let Some(destination_alpha) = alpha_target.as_deref_mut() {
-            let destination_a = f64::from(destination_alpha[target_index]) / 255.0;
-            destination_alpha[target_index] = ((source_a + destination_a * (1.0 - source_a))
-                * 255.0)
-                .round()
-                .clamp(0.0, 255.0) as u8;
-        }
-    }
+    let iso_w = isolated_width as usize;
+    let iso_h = isolated_height as usize;
+    let iso_pixels = iso_w * iso_h;
+    let frame_w = width as usize;
+    let left_u = left as usize;
+    let top_u = top as usize;
 
-    Ok(())
+    UI_EFFECT_SCRATCH.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        scratch.isolated_rgb.clear();
+        scratch.isolated_rgb.resize(iso_pixels * 3, 0);
+        scratch.isolated_alpha.clear();
+        scratch.isolated_alpha.resize(iso_pixels, 0);
+        let mut isolated_matrix = parent_matrix;
+        isolated_matrix.tx -= f64::from(left);
+        isolated_matrix.ty -= f64::from(top);
+        // Sono-Overlay calls obj.effect() before obj.draw(..., alpha). Evaluate
+        // the source glyph and filters at full alpha, then apply the layer's
+        // complete authored/animated opacity exactly once below.
+        isolated_matrix.opacity = 1.0;
+        let EffectScratch {
+            isolated_rgb,
+            isolated_alpha,
+            effect_rgb,
+            effect_alpha,
+            blur,
+        } = &mut *scratch;
+        render_element_unfiltered(
+            isolated_rgb,
+            isolated_width,
+            isolated_height,
+            config,
+            state,
+            element,
+            parent,
+            isolated_matrix,
+            Some(isolated_alpha.as_mut_slice()),
+            flow_pos,
+            true,
+            depth,
+        )?;
+        if !has_active_effect {
+            // Exact original premultiplied f64 rounding without allocating Vec<f64>
+            // or invoking the blur pipeline when every effect strength is zero.
+            match layer_blend_mode {
+                UiBlendMode::Normal => {
+                    for ly in 0..iso_h {
+                        let row_off = ly * iso_w;
+                        let dst_row_off = (top_u + ly) * frame_w + left_u;
+                        for lx in 0..iso_w {
+                            let index = row_off + lx;
+                            let a_byte = isolated_alpha[index];
+                            if a_byte == 0 {
+                                continue;
+                            }
+                            let source_a =
+                                (f64::from(a_byte) / 255.0 * draw_opacity).clamp(0.0, 1.0);
+                            if source_a <= 0.0 {
+                                continue;
+                            }
+                            let inv_a = 1.0 - source_a;
+                            let target_index = dst_row_off + lx;
+                            let dst_off = target_index * 3;
+                            let src_off = index * 3;
+                            rgb[dst_off] = (f64::from(isolated_rgb[src_off]) * draw_opacity
+                                + f64::from(rgb[dst_off]) * inv_a)
+                                .round()
+                                .clamp(0.0, 255.0) as u8;
+                            rgb[dst_off + 1] = (f64::from(isolated_rgb[src_off + 1]) * draw_opacity
+                                + f64::from(rgb[dst_off + 1]) * inv_a)
+                                .round()
+                                .clamp(0.0, 255.0)
+                                as u8;
+                            rgb[dst_off + 2] = (f64::from(isolated_rgb[src_off + 2]) * draw_opacity
+                                + f64::from(rgb[dst_off + 2]) * inv_a)
+                                .round()
+                                .clamp(0.0, 255.0)
+                                as u8;
+                            if let Some(destination_alpha) = alpha_target.as_deref_mut() {
+                                let destination_a =
+                                    f64::from(destination_alpha[target_index]) / 255.0;
+                                destination_alpha[target_index] =
+                                    ((source_a + destination_a * inv_a) * 255.0)
+                                        .round()
+                                        .clamp(0.0, 255.0)
+                                        as u8;
+                            }
+                        }
+                    }
+                }
+                UiBlendMode::Add => {
+                    for ly in 0..iso_h {
+                        let row_off = ly * iso_w;
+                        let dst_row_off = (top_u + ly) * frame_w + left_u;
+                        for lx in 0..iso_w {
+                            let index = row_off + lx;
+                            let a_byte = isolated_alpha[index];
+                            if a_byte == 0 {
+                                continue;
+                            }
+                            let source_a =
+                                (f64::from(a_byte) / 255.0 * draw_opacity).clamp(0.0, 1.0);
+                            if source_a <= 0.0 {
+                                continue;
+                            }
+                            let target_index = dst_row_off + lx;
+                            let dst_off = target_index * 3;
+                            let src_off = index * 3;
+                            rgb[dst_off] = (f64::from(isolated_rgb[src_off]) * draw_opacity
+                                + f64::from(rgb[dst_off]))
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                            rgb[dst_off + 1] = (f64::from(isolated_rgb[src_off + 1]) * draw_opacity
+                                + f64::from(rgb[dst_off + 1]))
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                            rgb[dst_off + 2] = (f64::from(isolated_rgb[src_off + 2]) * draw_opacity
+                                + f64::from(rgb[dst_off + 2]))
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                            if let Some(destination_alpha) = alpha_target.as_deref_mut() {
+                                let destination_a =
+                                    f64::from(destination_alpha[target_index]) / 255.0;
+                                destination_alpha[target_index] =
+                                    ((source_a + destination_a * (1.0 - source_a)) * 255.0)
+                                        .round()
+                                        .clamp(0.0, 255.0)
+                                        as u8;
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(());
+        }
+
+        // Crop raster effects to the tight non-zero alpha bounding box expanded
+        // by glow_padding (outside that box both Glow and backlight are identically 0).
+        let mut nz_min_x = iso_w;
+        let mut nz_max_x = 0_usize;
+        let mut nz_min_y = iso_h;
+        let mut nz_max_y = 0_usize;
+        for ly in 0..iso_h {
+            let row = &isolated_alpha[ly * iso_w..(ly + 1) * iso_w];
+            for (lx, &a) in row.iter().enumerate() {
+                if a != 0 {
+                    nz_min_x = nz_min_x.min(lx);
+                    nz_max_x = nz_max_x.max(lx);
+                    nz_min_y = nz_min_y.min(ly);
+                    nz_max_y = nz_max_y.max(ly);
+                }
+            }
+        }
+        if nz_min_y > nz_max_y {
+            return Ok(());
+        }
+        let mut eff_pad = glow_padding.max(0) as usize;
+        let spatial_effect_count = element
+            .raster_effects
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    UiRasterEffect::Glow { .. }
+                        | UiRasterEffect::Light {
+                            backlight: true,
+                            ..
+                        }
+                )
+            })
+            .count();
+        if spatial_effect_count > 1 {
+            // Multiple sequential spatial passes can expand the support slightly
+            // beyond a single radius (Glow then backlight); sum their radii.
+            eff_pad = element
+                .raster_effects
+                .iter()
+                .filter_map(|effect| {
+                    let (strength, sigma) = match effect {
+                        UiRasterEffect::Glow { strength, blur } => {
+                            (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
+                        }
+                        UiRasterEffect::Light {
+                            strength,
+                            backlight: true,
+                        } => (strength, UI_BACKLIGHT_SIGMA),
+                        _ => return None,
+                    };
+                    (evaluate_expression(strength, config, state).unwrap_or(0.0) > 0.0).then_some(
+                        ((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as usize,
+                    )
+                })
+                .sum();
+        }
+        let cx0 = nz_min_x.saturating_sub(eff_pad);
+        let cx1 = (nz_max_x + eff_pad).min(iso_w - 1);
+        let cy0 = nz_min_y.saturating_sub(eff_pad);
+        let cy1 = (nz_max_y + eff_pad).min(iso_h - 1);
+        let cw = cx1 - cx0 + 1;
+        let ch = cy1 - cy0 + 1;
+
+        let (src_rgb_slice, src_alpha_slice, comp_w, comp_h, comp_x0, comp_y0);
+        let mut cropped_rgb;
+        let mut cropped_alpha;
+        if cw * ch < iso_pixels * 4 / 5 {
+            cropped_rgb = Vec::with_capacity(cw * ch * 3);
+            cropped_alpha = Vec::with_capacity(cw * ch);
+            for ly in cy0..=cy1 {
+                let row_start = ly * iso_w + cx0;
+                cropped_rgb.extend_from_slice(&isolated_rgb[row_start * 3..(row_start + cw) * 3]);
+                cropped_alpha.extend_from_slice(&isolated_alpha[row_start..row_start + cw]);
+            }
+            src_rgb_slice = cropped_rgb.as_slice();
+            src_alpha_slice = cropped_alpha.as_slice();
+            comp_w = cw;
+            comp_h = ch;
+            comp_x0 = left_u + cx0;
+            comp_y0 = top_u + cy0;
+        } else {
+            src_rgb_slice = isolated_rgb.as_slice();
+            src_alpha_slice = isolated_alpha.as_slice();
+            comp_w = iso_w;
+            comp_h = iso_h;
+            comp_x0 = left_u;
+            comp_y0 = top_u;
+        }
+
+        apply_ui_raster_effects_into(
+            src_rgb_slice,
+            src_alpha_slice,
+            comp_w as u32,
+            comp_h as u32,
+            &element.raster_effects,
+            config,
+            state,
+            source_pixel_scale,
+            effect_rgb,
+            effect_alpha,
+            blur,
+        )?;
+        match layer_blend_mode {
+            UiBlendMode::Normal => {
+                for ly in 0..comp_h {
+                    let row_off = ly * comp_w;
+                    let dst_row_off = (comp_y0 + ly) * frame_w + comp_x0;
+                    for lx in 0..comp_w {
+                        let index = row_off + lx;
+                        let source_a = (effect_alpha[index] / 255.0 * draw_opacity).clamp(0.0, 1.0);
+                        if source_a <= 0.0 {
+                            continue;
+                        }
+                        let inv_a = 1.0 - source_a;
+                        let target_index = dst_row_off + lx;
+                        let dst_off = target_index * 3;
+                        let src_off = index * 3;
+                        rgb[dst_off] = (effect_rgb[src_off] * draw_opacity
+                            + f64::from(rgb[dst_off]) * inv_a)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                        rgb[dst_off + 1] = (effect_rgb[src_off + 1] * draw_opacity
+                            + f64::from(rgb[dst_off + 1]) * inv_a)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                        rgb[dst_off + 2] = (effect_rgb[src_off + 2] * draw_opacity
+                            + f64::from(rgb[dst_off + 2]) * inv_a)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                        if let Some(destination_alpha) = alpha_target.as_deref_mut() {
+                            let destination_a = f64::from(destination_alpha[target_index]) / 255.0;
+                            destination_alpha[target_index] =
+                                ((source_a + destination_a * inv_a) * 255.0)
+                                    .round()
+                                    .clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+            }
+            UiBlendMode::Add => {
+                for ly in 0..comp_h {
+                    let row_off = ly * comp_w;
+                    let dst_row_off = (comp_y0 + ly) * frame_w + comp_x0;
+                    for lx in 0..comp_w {
+                        let index = row_off + lx;
+                        let source_a = (effect_alpha[index] / 255.0 * draw_opacity).clamp(0.0, 1.0);
+                        if source_a <= 0.0 {
+                            continue;
+                        }
+                        let target_index = dst_row_off + lx;
+                        let dst_off = target_index * 3;
+                        let src_off = index * 3;
+                        rgb[dst_off] = (effect_rgb[src_off] * draw_opacity
+                            + f64::from(rgb[dst_off]))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                        rgb[dst_off + 1] = (effect_rgb[src_off + 1] * draw_opacity
+                            + f64::from(rgb[dst_off + 1]))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                        rgb[dst_off + 2] = (effect_rgb[src_off + 2] * draw_opacity
+                            + f64::from(rgb[dst_off + 2]))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                        if let Some(destination_alpha) = alpha_target.as_deref_mut() {
+                            let destination_a = f64::from(destination_alpha[target_index]) / 255.0;
+                            destination_alpha[target_index] =
+                                ((source_a + destination_a * (1.0 - source_a)) * 255.0)
+                                    .round()
+                                    .clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4525,6 +5132,8 @@ fn render_element_unfiltered(
     parent: UiRect,
     parent_matrix: UiMatrix,
     mut alpha_target: Option<&mut [u8]>,
+    flow_pos: Option<(f64, f64)>,
+    override_opacity_one: bool,
     depth: usize,
 ) -> Result<()> {
     if depth > 32 || !element.enabled {
@@ -4545,13 +5154,25 @@ fn render_element_unfiltered(
             style_border = style.border.or(style_border);
             style_tint = style.tint.or(style_tint);
             style_asset = style.asset.as_deref().or(style_asset);
-            if let Some(value) = style.opacity {
-                style_opacity = value;
+            if !override_opacity_one {
+                if let Some(value) = style.opacity {
+                    style_opacity = value;
+                }
             }
         }
     }
-    let (rect, world) =
-        element_geometry(element, parent, parent_matrix, config, state, style_opacity);
+    let (rect, mut world) = element_geometry_with_flow(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        style_opacity,
+        flow_pos,
+    );
+    if override_opacity_one {
+        world.opacity = 1.0;
+    }
     match &element.kind {
         UiElementKind::Group | UiElementKind::Container => {}
         UiElementKind::Overlay { color } => {
@@ -4732,6 +5353,9 @@ fn render_element_unfiltered(
             }
         }
     }
+    if element.children.is_empty() {
+        return Ok(());
+    }
     let pad = element.layout.padding;
     let child_parent = UiRect {
         x: pad[0] * rect.width,
@@ -4739,35 +5363,37 @@ fn render_element_unfiltered(
         width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
         height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
     };
-    let mut children: Vec<_> = element.children.iter().enumerate().collect();
-    children.sort_by_key(|(_, child)| child.z_index);
+    let mut children: Vec<_> = element.children.iter().collect();
+    children.sort_by_key(|child| child.z_index);
     let mut flow_cursor = 0.0;
-    for (_, child) in children {
-        let mut child_layout = child.layout.clone();
-        if let Some(flow) = &element.layout.flow {
-            match flow.direction {
+    for child in children {
+        let child_flow = element
+            .layout
+            .flow
+            .as_ref()
+            .map(|flow| match flow.direction {
                 UiFlowDirection::Row => {
-                    child_layout.x = flow_cursor;
-                    flow_cursor += child_layout.width + flow.gap;
+                    let x = flow_cursor;
+                    flow_cursor += child.layout.width + flow.gap;
+                    (x, child.layout.y)
                 }
                 UiFlowDirection::Column => {
-                    child_layout.y = flow_cursor;
-                    flow_cursor += child_layout.height + flow.gap;
+                    let y = flow_cursor;
+                    flow_cursor += child.layout.height + flow.gap;
+                    (child.layout.x, y)
                 }
-            }
-        }
-        let mut child = child.clone();
-        child.layout = child_layout;
-        render_element(
+            });
+        render_element_inner(
             rgb,
             width,
             height,
             config,
             state,
-            &child,
+            child,
             child_parent,
             world,
             alpha_target.as_deref_mut(),
+            child_flow,
             depth + 1,
         )?;
     }
@@ -5482,6 +6108,7 @@ fn draw_ui_text(
     let scale = font_size / 7.0;
     let mut chars_drawn = 0;
     let lines: Vec<_> = text.split('\n').take(16).collect();
+    let line_count = lines.len();
     for (line_index, line) in lines.into_iter().enumerate() {
         let chars: Vec<char> = line.chars().take(256 - chars_drawn).collect();
         chars_drawn += chars.len();
@@ -5496,7 +6123,7 @@ fn draw_ui_text(
             .iter()
             .map(|(_, glyph_height, _)| *glyph_height)
             .fold(font_size, f64::max);
-        let block_height = line_height * text.split('\n').take(16).count() as f64;
+        let block_height = line_height * line_count as f64;
         let glyph_positions = text_glyph_positions(
             rect.width,
             &metrics,
@@ -5999,20 +6626,75 @@ fn draw_transformed_shape(
     color: [u8; 4],
     mut alpha_target: Option<&mut [u8]>,
 ) {
-    if rect.width <= 0.0 || rect.height <= 0.0 {
+    if rect.width <= 0.0 || rect.height <= 0.0 || matrix.opacity <= 0.0 || color[3] == 0 {
+        return;
+    }
+    let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+    if determinant.abs() < f64::EPSILON {
         return;
     }
     let Some(bounds) = transformed_bounds(matrix, rect, width, height) else {
         return;
     };
     let radius = radius.min(rect.width.min(rect.height) * 0.5);
+    let radius_sq = radius * radius;
+    let opacity = matrix.opacity.clamp(0.0, 1.0);
+    let alpha = (f64::from(color[3]) * opacity).round() as u16;
+    if alpha == 0 {
+        return;
+    }
+    let axis_aligned = matrix.b == 0.0 && matrix.c == 0.0;
     for y in bounds.1..bounds.3 {
-        for x in bounds.0..bounds.2 {
-            let Some([local_x, local_y]) =
-                matrix.inverse_point(f64::from(x) + 0.5, f64::from(y) + 0.5)
-            else {
+        let py = f64::from(y) + 0.5 - matrix.ty;
+        if axis_aligned {
+            let shape_y = (matrix.a * py) / determinant - rect.y;
+            if shape_y < 0.0 || shape_y >= rect.height {
                 continue;
-            };
+            }
+            for x in bounds.0..bounds.2 {
+                let px = f64::from(x) + 0.5 - matrix.tx;
+                let shape_x = (matrix.d * px) / determinant - rect.x;
+                if shape_x < 0.0 || shape_x >= rect.width || !predicate(shape_x, shape_y) {
+                    continue;
+                }
+                if radius > 0.0 {
+                    let cx = if shape_x < radius {
+                        radius
+                    } else if shape_x > rect.width - radius {
+                        rect.width - radius
+                    } else {
+                        shape_x
+                    };
+                    let cy = if shape_y < radius {
+                        radius
+                    } else if shape_y > rect.height - radius {
+                        rect.height - radius
+                    } else {
+                        shape_y
+                    };
+                    let dx = shape_x - cx;
+                    let dy = shape_y - cy;
+                    if dx * dx + dy * dy > radius_sq {
+                        continue;
+                    }
+                }
+                blend_pixel_precomputed(
+                    rgb,
+                    width,
+                    x,
+                    y,
+                    color,
+                    alpha,
+                    matrix.blend_mode,
+                    alpha_target.as_deref_mut(),
+                );
+            }
+            continue;
+        }
+        for x in bounds.0..bounds.2 {
+            let px = f64::from(x) + 0.5 - matrix.tx;
+            let local_x = (matrix.d * px - matrix.c * py) / determinant;
+            let local_y = (-matrix.b * px + matrix.a * py) / determinant;
             let shape_x = local_x - rect.x;
             let shape_y = local_y - rect.y;
             if shape_x < 0.0
@@ -6038,18 +6720,19 @@ fn draw_transformed_shape(
                 } else {
                     shape_y
                 };
-                if (shape_x - cx).powi(2) + (shape_y - cy).powi(2) > radius.powi(2) {
+                let dx = shape_x - cx;
+                let dy = shape_y - cy;
+                if dx * dx + dy * dy > radius_sq {
                     continue;
                 }
             }
-            blend_pixel(
+            blend_pixel_precomputed(
                 rgb,
                 width,
-                height,
                 x,
                 y,
                 color,
-                matrix.opacity,
+                alpha,
                 matrix.blend_mode,
                 alpha_target.as_deref_mut(),
             );
@@ -6096,7 +6779,13 @@ fn draw_transformed_image_masked(
     mask: Option<&UiBitmap>,
     mut alpha_target: Option<&mut [u8]>,
 ) {
-    if rect.width <= 0.0 || rect.height <= 0.0 || source[2] == 0 || source[3] == 0 {
+    if rect.width <= 0.0
+        || rect.height <= 0.0
+        || source[2] == 0
+        || source[3] == 0
+        || matrix.opacity <= 0.0
+        || tint.is_some_and(|t| t[3] == 0)
+    {
         return;
     }
     if source[0]
@@ -6108,51 +6797,544 @@ fn draw_transformed_image_masked(
     {
         return;
     }
+    let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+    if determinant.abs() < f64::EPSILON {
+        return;
+    }
     let Some(bounds) = transformed_bounds(matrix, rect, width, height) else {
         return;
     };
-    for y in bounds.1..bounds.3 {
-        for x in bounds.0..bounds.2 {
-            let Some([local_x, local_y]) =
-                matrix.inverse_point(f64::from(x) + 0.5, f64::from(y) + 0.5)
-            else {
-                continue;
+    let opacity = matrix.opacity.clamp(0.0, 1.0);
+    let active_mask = mask.filter(|m| m.width == bitmap.width && m.height == bitmap.height);
+    let src_x0 = f64::from(source[0]);
+    let src_y0 = f64::from(source[1]);
+    let src_w = f64::from(source[2]);
+    let src_h = f64::from(source[3]);
+    let bm_w = bitmap.width as usize;
+    let rgba = bitmap.rgba.as_slice();
+    let frame_w = width as usize;
+
+    // Fast path for axis-aligned unmasked draws (`b == 0 && c == 0`): reuse a
+    // bounded thread-local cache of exact pre-sampled RGBA sprites keyed by the
+    // exact IEEE-754 sampling parameters. Static HUD panels, gauges, digits, and
+    // settled combo/judgment sprites bypass bilinear sampling completely.
+    if matrix.b == 0.0 && matrix.c == 0.0 && active_mask.is_none() {
+        let blend_mode = matrix.blend_mode;
+        let dst_w = (bounds.2 - bounds.0) as u32;
+        let dst_h = (bounds.3 - bounds.1) as u32;
+        let entry_bytes = dst_w as usize * dst_h as usize * 4;
+        let cacheable = entry_bytes <= SCALED_SPRITE_CACHE_MAX_ENTRY_BYTES;
+        if cacheable {
+            let key = ScaledSpriteCacheKey {
+                rgba_ptr: Arc::as_ptr(&bitmap.rgba) as usize,
+                rgba_len: rgba.len(),
+                bm_width: bitmap.width,
+                bm_height: bitmap.height,
+                source,
+                dst_w,
+                dst_h,
+                x0_origin_bits: (f64::from(bounds.0) + 0.5 - matrix.tx).to_bits(),
+                y0_origin_bits: (f64::from(bounds.1) + 0.5 - matrix.ty).to_bits(),
+                a_bits: matrix.a.to_bits(),
+                d_bits: matrix.d.to_bits(),
+                rect_x_bits: rect.x.to_bits(),
+                rect_y_bits: rect.y.to_bits(),
+                rect_w_bits: rect.width.to_bits(),
+                rect_h_bits: rect.height.to_bits(),
             };
+            let hit = UI_SCALED_SPRITE_CACHE.with(|cell| {
+                let mut cache = cell.borrow_mut();
+                if let Some(entry) = cache.entries.get(&key) {
+                    if entry.source_alive.strong_count() > 0 {
+                        blit_cached_sprite(
+                            rgb,
+                            width,
+                            bounds.0,
+                            bounds.1,
+                            entry,
+                            tint,
+                            opacity,
+                            blend_mode,
+                            alpha_target.as_deref_mut(),
+                        );
+                        return true;
+                    }
+                    cache.total_bytes = cache.total_bytes.saturating_sub(entry.bytes);
+                    cache.entries.remove(&key);
+                }
+                false
+            });
+            if hit {
+                return;
+            }
+            let entry = build_cached_scaled_sprite(bitmap, source, bounds, matrix, rect);
+            blit_cached_sprite(
+                rgb,
+                width,
+                bounds.0,
+                bounds.1,
+                &entry,
+                tint,
+                opacity,
+                blend_mode,
+                alpha_target.as_deref_mut(),
+            );
+            UI_SCALED_SPRITE_CACHE.with(|cell| {
+                let mut cache = cell.borrow_mut();
+                if cache.total_bytes + entry.bytes > SCALED_SPRITE_CACHE_MAX_BYTES {
+                    cache.entries.clear();
+                    cache.total_bytes = 0;
+                }
+                cache.total_bytes += entry.bytes;
+                cache.entries.insert(key, entry);
+            });
+            return;
+        }
+        let left_f = f64::from(source[0] as i32);
+        let top_f = f64::from(source[1] as i32);
+        let right_i = (source[0] + source[2] - 1) as i32;
+        let bottom_i = (source[1] + source[3] - 1) as i32;
+        let right_f = f64::from(right_i);
+        let bottom_f = f64::from(bottom_i);
+
+        let mut x_taps: Vec<(i32, usize, usize, f64, f64)> = Vec::with_capacity(dst_w as usize);
+        for x in bounds.0..bounds.2 {
+            let local_x = (matrix.d * (f64::from(x) + 0.5 - matrix.tx)) / determinant;
+            let image_x = local_x - rect.x;
+            if image_x < 0.0 || image_x >= rect.width {
+                continue;
+            }
+            let source_x = src_x0 + image_x / rect.width * src_w;
+            let sample_x = (source_x - 0.5).clamp(left_f, right_f);
+            let x0 = sample_x.floor() as i32;
+            let x1 = (x0 + 1).min(right_i);
+            let tx = sample_x - f64::from(x0);
+            x_taps.push((x, x0 as usize * 4, x1 as usize * 4, 1.0 - tx, tx));
+        }
+        if x_taps.is_empty() {
+            return;
+        }
+        let has_alpha_target = alpha_target.is_some();
+        for y in bounds.1..bounds.3 {
+            let local_y = (matrix.a * (f64::from(y) + 0.5 - matrix.ty)) / determinant;
+            let image_y = local_y - rect.y;
+            if image_y < 0.0 || image_y >= rect.height {
+                continue;
+            }
+            let source_y = src_y0 + image_y / rect.height * src_h;
+            let sample_y = (source_y - 0.5).clamp(top_f, bottom_f);
+            let y0 = sample_y.floor() as i32;
+            let y1 = (y0 + 1).min(bottom_i);
+            let ty = sample_y - f64::from(y0);
+            let inv_ty = 1.0 - ty;
+            let row0 = y0 as usize * bm_w * 4;
+            let row1 = y1 as usize * bm_w * 4;
+            let dst_row = y as usize * frame_w;
+            if !has_alpha_target && tint.is_none() && blend_mode == UiBlendMode::Normal {
+                for &(x, x0_off, x1_off, inv_tx, tx) in &x_taps {
+                    let o00 = row0 + x0_off;
+                    let o10 = row0 + x1_off;
+                    let o01 = row1 + x0_off;
+                    let o11 = row1 + x1_off;
+                    if (rgba[o00 + 3] | rgba[o10 + 3] | rgba[o01 + 3] | rgba[o11 + 3]) == 0 {
+                        continue;
+                    }
+                    let color = sample_rgba_bilinear_precomputed(
+                        rgba,
+                        o00,
+                        o10,
+                        o01,
+                        o11,
+                        inv_tx * inv_ty,
+                        tx * inv_ty,
+                        inv_tx * ty,
+                        tx * ty,
+                    );
+                    let alpha = (f64::from(color[3]) * opacity).round() as u16;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    let offset = (dst_row + x as usize) * 3;
+                    if alpha == 255 {
+                        rgb[offset] = color[0];
+                        rgb[offset + 1] = color[1];
+                        rgb[offset + 2] = color[2];
+                    } else {
+                        let inv_a = 255 - alpha;
+                        rgb[offset] = ((u16::from(rgb[offset]) * inv_a
+                            + u16::from(color[0]) * alpha)
+                            / 255) as u8;
+                        rgb[offset + 1] = ((u16::from(rgb[offset + 1]) * inv_a
+                            + u16::from(color[1]) * alpha)
+                            / 255) as u8;
+                        rgb[offset + 2] = ((u16::from(rgb[offset + 2]) * inv_a
+                            + u16::from(color[2]) * alpha)
+                            / 255) as u8;
+                    }
+                }
+            } else {
+                for &(x, x0_off, x1_off, inv_tx, tx) in &x_taps {
+                    let o00 = row0 + x0_off;
+                    let o10 = row0 + x1_off;
+                    let o01 = row1 + x0_off;
+                    let o11 = row1 + x1_off;
+                    if (rgba[o00 + 3] | rgba[o10 + 3] | rgba[o01 + 3] | rgba[o11 + 3]) == 0 {
+                        continue;
+                    }
+                    let mut color = sample_rgba_bilinear_precomputed(
+                        rgba,
+                        o00,
+                        o10,
+                        o01,
+                        o11,
+                        inv_tx * inv_ty,
+                        tx * inv_ty,
+                        inv_tx * ty,
+                        tx * ty,
+                    );
+                    if let Some(tint) = tint {
+                        color[0] = (u16::from(color[0]) * u16::from(tint[0]) / 255) as u8;
+                        color[1] = (u16::from(color[1]) * u16::from(tint[1]) / 255) as u8;
+                        color[2] = (u16::from(color[2]) * u16::from(tint[2]) / 255) as u8;
+                        color[3] = (u16::from(color[3]) * u16::from(tint[3]) / 255) as u8;
+                    }
+                    let alpha = (f64::from(color[3]) * opacity).round() as u16;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    blend_pixel_precomputed(
+                        rgb,
+                        width,
+                        x,
+                        y,
+                        color,
+                        alpha,
+                        blend_mode,
+                        alpha_target.as_deref_mut(),
+                    );
+                }
+            }
+        }
+        return;
+    }
+
+    for y in bounds.1..bounds.3 {
+        let py = f64::from(y) + 0.5 - matrix.ty;
+        for x in bounds.0..bounds.2 {
+            let px = f64::from(x) + 0.5 - matrix.tx;
+            let local_x = (matrix.d * px - matrix.c * py) / determinant;
+            let local_y = (-matrix.b * px + matrix.a * py) / determinant;
             let image_x = local_x - rect.x;
             let image_y = local_y - rect.y;
             if image_x < 0.0 || image_y < 0.0 || image_x >= rect.width || image_y >= rect.height {
                 continue;
             }
-            let source_x = f64::from(source[0]) + image_x / rect.width * f64::from(source[2]);
-            let source_y = f64::from(source[1]) + image_y / rect.height * f64::from(source[3]);
+            let source_x = src_x0 + image_x / rect.width * src_w;
+            let source_y = src_y0 + image_y / rect.height * src_h;
             let mut color = sample_rgba_bilinear(bitmap, source_x, source_y, source);
-            if let Some(mask) = mask {
-                let mask_alpha = if mask.width == bitmap.width && mask.height == bitmap.height {
-                    sample_rgba_bilinear(mask, source_x, source_y, source)[3]
-                } else {
-                    255
-                };
-                color[3] = (u16::from(color[3]) * u16::from(mask_alpha) / 255) as u8;
+            if color[3] == 0 {
+                continue;
             }
-            if let Some(tint) = tint {
-                for channel in 0..4 {
-                    color[channel] =
-                        (u16::from(color[channel]) * u16::from(tint[channel]) / 255) as u8;
+            if let Some(mask) = active_mask {
+                let mask_alpha = sample_rgba_bilinear(mask, source_x, source_y, source)[3];
+                color[3] = (u16::from(color[3]) * u16::from(mask_alpha) / 255) as u8;
+                if color[3] == 0 {
+                    continue;
                 }
             }
-            blend_pixel(
+            if let Some(tint) = tint {
+                color[0] = (u16::from(color[0]) * u16::from(tint[0]) / 255) as u8;
+                color[1] = (u16::from(color[1]) * u16::from(tint[1]) / 255) as u8;
+                color[2] = (u16::from(color[2]) * u16::from(tint[2]) / 255) as u8;
+                color[3] = (u16::from(color[3]) * u16::from(tint[3]) / 255) as u8;
+                if color[3] == 0 {
+                    continue;
+                }
+            }
+            let alpha = (f64::from(color[3]) * opacity).round() as u16;
+            if alpha == 0 {
+                continue;
+            }
+            blend_pixel_precomputed(
                 rgb,
                 width,
-                height,
                 x,
                 y,
                 color,
-                matrix.opacity,
+                alpha,
                 matrix.blend_mode,
                 alpha_target.as_deref_mut(),
             );
         }
     }
+}
+
+fn build_cached_scaled_sprite(
+    bitmap: &UiBitmap,
+    source: [u32; 4],
+    bounds: (i32, i32, i32, i32),
+    matrix: UiMatrix,
+    rect: UiRect,
+) -> CachedScaledSprite {
+    let dst_w = (bounds.2 - bounds.0) as usize;
+    let dst_h = (bounds.3 - bounds.1) as usize;
+    let mut pixels = vec![[0_u8; 4]; dst_w * dst_h];
+    let mut row_spans = Vec::with_capacity(dst_h);
+    let src_x0 = f64::from(source[0]);
+    let src_y0 = f64::from(source[1]);
+    let src_w = f64::from(source[2]);
+    let src_h = f64::from(source[3]);
+    let left_f = f64::from(source[0] as i32);
+    let top_f = f64::from(source[1] as i32);
+    let right_i = (source[0] + source[2] - 1) as i32;
+    let bottom_i = (source[1] + source[3] - 1) as i32;
+    let right_f = f64::from(right_i);
+    let bottom_f = f64::from(bottom_i);
+    let bm_w = bitmap.width as usize;
+    let rgba = bitmap.rgba.as_slice();
+
+    let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+    let mut x_taps: Vec<(usize, usize, usize, f64, f64)> = Vec::with_capacity(dst_w);
+    for lx in 0..dst_w {
+        let local_x =
+            (matrix.d * (f64::from(bounds.0 + lx as i32) + 0.5 - matrix.tx)) / determinant;
+        let image_x = local_x - rect.x;
+        if image_x < 0.0 || image_x >= rect.width {
+            continue;
+        }
+        let source_x = src_x0 + image_x / rect.width * src_w;
+        let sample_x = (source_x - 0.5).clamp(left_f, right_f);
+        let x0 = sample_x.floor() as i32;
+        let x1 = (x0 + 1).min(right_i);
+        let tx = sample_x - f64::from(x0);
+        x_taps.push((lx, x0 as usize * 4, x1 as usize * 4, 1.0 - tx, tx));
+    }
+
+    for ly in 0..dst_h {
+        let local_y =
+            (matrix.a * (f64::from(bounds.1 + ly as i32) + 0.5 - matrix.ty)) / determinant;
+        let image_y = local_y - rect.y;
+        if image_y < 0.0 || image_y >= rect.height {
+            row_spans.push(None);
+            continue;
+        }
+        let source_y = src_y0 + image_y / rect.height * src_h;
+        let sample_y = (source_y - 0.5).clamp(top_f, bottom_f);
+        let y0 = sample_y.floor() as i32;
+        let y1 = (y0 + 1).min(bottom_i);
+        let ty = sample_y - f64::from(y0);
+        let inv_ty = 1.0 - ty;
+        let row0 = y0 as usize * bm_w * 4;
+        let row1 = y1 as usize * bm_w * 4;
+        let dst_row = ly * dst_w;
+        let mut first = None;
+        let mut last = 0_usize;
+        for &(lx, x0_off, x1_off, inv_tx, tx) in &x_taps {
+            let o00 = row0 + x0_off;
+            let o10 = row0 + x1_off;
+            let o01 = row1 + x0_off;
+            let o11 = row1 + x1_off;
+            if (rgba[o00 + 3] | rgba[o10 + 3] | rgba[o01 + 3] | rgba[o11 + 3]) == 0 {
+                continue;
+            }
+            let color = sample_rgba_bilinear_precomputed(
+                rgba,
+                o00,
+                o10,
+                o01,
+                o11,
+                inv_tx * inv_ty,
+                tx * inv_ty,
+                inv_tx * ty,
+                tx * ty,
+            );
+            if color[3] == 0 {
+                continue;
+            }
+            pixels[dst_row + lx] = color;
+            if first.is_none() {
+                first = Some(lx);
+            }
+            last = lx;
+        }
+        row_spans.push(first.map(|x0| (x0, last)));
+    }
+    let bytes = pixels.len() * 4;
+    CachedScaledSprite {
+        source_alive: Arc::downgrade(&bitmap.rgba),
+        width: dst_w,
+        pixels,
+        row_spans,
+        bytes,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blit_cached_sprite(
+    rgb: &mut [u8],
+    width: u32,
+    left: i32,
+    top: i32,
+    sprite: &CachedScaledSprite,
+    tint: Option<[u8; 4]>,
+    opacity: f64,
+    blend_mode: UiBlendMode,
+    mut alpha_target: Option<&mut [u8]>,
+) {
+    let frame_w = width as usize;
+    let left_u = left as usize;
+    let top_u = top as usize;
+    let src_w = sprite.width;
+    if alpha_target.is_none() && tint.is_none() && blend_mode == UiBlendMode::Normal {
+        if opacity == 1.0 {
+            for (ly, span) in sprite.row_spans.iter().enumerate() {
+                let Some((x0, x1)) = *span else {
+                    continue;
+                };
+                let src_row = &sprite.pixels[ly * src_w + x0..=ly * src_w + x1];
+                let dst_start = ((top_u + ly) * frame_w + left_u + x0) * 3;
+                let dst_row = &mut rgb[dst_start..dst_start + src_row.len() * 3];
+                for (i, &color) in src_row.iter().enumerate() {
+                    let a = color[3];
+                    if a == 0 {
+                        continue;
+                    }
+                    let off = i * 3;
+                    if a == 255 {
+                        dst_row[off] = color[0];
+                        dst_row[off + 1] = color[1];
+                        dst_row[off + 2] = color[2];
+                    } else {
+                        let alpha = u16::from(a);
+                        let inv_a = 255 - alpha;
+                        dst_row[off] = ((u16::from(dst_row[off]) * inv_a
+                            + u16::from(color[0]) * alpha)
+                            / 255) as u8;
+                        dst_row[off + 1] = ((u16::from(dst_row[off + 1]) * inv_a
+                            + u16::from(color[1]) * alpha)
+                            / 255) as u8;
+                        dst_row[off + 2] = ((u16::from(dst_row[off + 2]) * inv_a
+                            + u16::from(color[2]) * alpha)
+                            / 255) as u8;
+                    }
+                }
+            }
+        } else {
+            for (ly, span) in sprite.row_spans.iter().enumerate() {
+                let Some((x0, x1)) = *span else {
+                    continue;
+                };
+                let src_row = &sprite.pixels[ly * src_w + x0..=ly * src_w + x1];
+                let dst_start = ((top_u + ly) * frame_w + left_u + x0) * 3;
+                let dst_row = &mut rgb[dst_start..dst_start + src_row.len() * 3];
+                for (i, &color) in src_row.iter().enumerate() {
+                    if color[3] == 0 {
+                        continue;
+                    }
+                    let alpha = (f64::from(color[3]) * opacity).round() as u16;
+                    if alpha == 0 {
+                        continue;
+                    }
+                    let off = i * 3;
+                    if alpha == 255 {
+                        dst_row[off] = color[0];
+                        dst_row[off + 1] = color[1];
+                        dst_row[off + 2] = color[2];
+                    } else {
+                        let inv_a = 255 - alpha;
+                        dst_row[off] = ((u16::from(dst_row[off]) * inv_a
+                            + u16::from(color[0]) * alpha)
+                            / 255) as u8;
+                        dst_row[off + 1] = ((u16::from(dst_row[off + 1]) * inv_a
+                            + u16::from(color[1]) * alpha)
+                            / 255) as u8;
+                        dst_row[off + 2] = ((u16::from(dst_row[off + 2]) * inv_a
+                            + u16::from(color[2]) * alpha)
+                            / 255) as u8;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    for (ly, span) in sprite.row_spans.iter().enumerate() {
+        let Some((x0, x1)) = *span else {
+            continue;
+        };
+        let y = top + ly as i32;
+        let src_row = &sprite.pixels[ly * src_w + x0..=ly * src_w + x1];
+        for (i, &mut_color) in src_row.iter().enumerate() {
+            if mut_color[3] == 0 {
+                continue;
+            }
+            let mut color = mut_color;
+            if let Some(tint) = tint {
+                color[0] = (u16::from(color[0]) * u16::from(tint[0]) / 255) as u8;
+                color[1] = (u16::from(color[1]) * u16::from(tint[1]) / 255) as u8;
+                color[2] = (u16::from(color[2]) * u16::from(tint[2]) / 255) as u8;
+                color[3] = (u16::from(color[3]) * u16::from(tint[3]) / 255) as u8;
+                if color[3] == 0 {
+                    continue;
+                }
+            }
+            let alpha = (f64::from(color[3]) * opacity).round() as u16;
+            if alpha == 0 {
+                continue;
+            }
+            blend_pixel_precomputed(
+                rgb,
+                width,
+                left + (x0 + i) as i32,
+                y,
+                color,
+                alpha,
+                blend_mode,
+                alpha_target.as_deref_mut(),
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn sample_rgba_bilinear_precomputed(
+    rgba: &[u8],
+    o00: usize,
+    o10: usize,
+    o01: usize,
+    o11: usize,
+    w00: f64,
+    w10: f64,
+    w01: f64,
+    w11: f64,
+) -> [u8; 4] {
+    let sa00 = f64::from(rgba[o00 + 3]) / 255.0;
+    let sa10 = f64::from(rgba[o10 + 3]) / 255.0;
+    let sa01 = f64::from(rgba[o01 + 3]) / 255.0;
+    let sa11 = f64::from(rgba[o11 + 3]) / 255.0;
+    let alpha = sa00 * w00 + sa10 * w10 + sa01 * w01 + sa11 * w11;
+    if alpha <= f64::EPSILON {
+        return [0, 0, 0, 0];
+    }
+    let r = f64::from(rgba[o00]) * sa00 * w00
+        + f64::from(rgba[o10]) * sa10 * w10
+        + f64::from(rgba[o01]) * sa01 * w01
+        + f64::from(rgba[o11]) * sa11 * w11;
+    let g = f64::from(rgba[o00 + 1]) * sa00 * w00
+        + f64::from(rgba[o10 + 1]) * sa10 * w10
+        + f64::from(rgba[o01 + 1]) * sa01 * w01
+        + f64::from(rgba[o11 + 1]) * sa11 * w11;
+    let b = f64::from(rgba[o00 + 2]) * sa00 * w00
+        + f64::from(rgba[o10 + 2]) * sa10 * w10
+        + f64::from(rgba[o01 + 2]) * sa01 * w01
+        + f64::from(rgba[o11 + 2]) * sa11 * w11;
+    [
+        (r / alpha).round().clamp(0.0, 255.0) as u8,
+        (g / alpha).round().clamp(0.0, 255.0) as u8,
+        (b / alpha).round().clamp(0.0, 255.0) as u8,
+        (alpha * 255.0).round().clamp(0.0, 255.0) as u8,
+    ]
 }
 
 fn sample_rgba_bilinear(bitmap: &UiBitmap, x: f64, y: f64, source: [u32; 4]) -> [u8; 4] {
@@ -6166,34 +7348,32 @@ fn sample_rgba_bilinear(bitmap: &UiBitmap, x: f64, y: f64, source: [u32; 4]) -> 
     let y0 = sample_y.floor() as i32;
     let x1 = (x0 + 1).min(right);
     let y1 = (y0 + 1).min(bottom);
-    let tx = sample_x - f64::from(x0);
-    let ty = sample_y - f64::from(y0);
-    let samples = [
-        (x0, y0, (1.0 - tx) * (1.0 - ty)),
-        (x1, y0, tx * (1.0 - ty)),
-        (x0, y1, (1.0 - tx) * ty),
-        (x1, y1, tx * ty),
-    ];
-    let mut alpha = 0.0;
-    let mut premultiplied = [0.0; 3];
-    for (sx, sy, weight) in samples {
-        let offset = (sy as usize * bitmap.width as usize + sx as usize) * 4;
-        let sample_alpha = f64::from(bitmap.rgba[offset + 3]) / 255.0;
-        alpha += sample_alpha * weight;
-        for channel in 0..3 {
-            premultiplied[channel] +=
-                f64::from(bitmap.rgba[offset + channel]) * sample_alpha * weight;
-        }
-    }
-    if alpha <= f64::EPSILON {
+    let bm_w = bitmap.width as usize;
+    let rgba = bitmap.rgba.as_slice();
+    let row0 = y0 as usize * bm_w * 4;
+    let row1 = y1 as usize * bm_w * 4;
+    let o00 = row0 + x0 as usize * 4;
+    let o10 = row0 + x1 as usize * 4;
+    let o01 = row1 + x0 as usize * 4;
+    let o11 = row1 + x1 as usize * 4;
+    if (rgba[o00 + 3] | rgba[o10 + 3] | rgba[o01 + 3] | rgba[o11 + 3]) == 0 {
         return [0, 0, 0, 0];
     }
-    [
-        (premultiplied[0] / alpha).round().clamp(0.0, 255.0) as u8,
-        (premultiplied[1] / alpha).round().clamp(0.0, 255.0) as u8,
-        (premultiplied[2] / alpha).round().clamp(0.0, 255.0) as u8,
-        (alpha * 255.0).round().clamp(0.0, 255.0) as u8,
-    ]
+    let tx = sample_x - f64::from(x0);
+    let ty = sample_y - f64::from(y0);
+    let inv_tx = 1.0 - tx;
+    let inv_ty = 1.0 - ty;
+    sample_rgba_bilinear_precomputed(
+        rgba,
+        o00,
+        o10,
+        o01,
+        o11,
+        inv_tx * inv_ty,
+        tx * inv_ty,
+        inv_tx * ty,
+        tx * ty,
+    )
 }
 
 fn transformed_bounds(
@@ -6242,6 +7422,94 @@ fn transformed_bounds(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[inline]
+fn blend_pixel_precomputed(
+    rgb: &mut [u8],
+    width: u32,
+    x: i32,
+    y: i32,
+    color: [u8; 4],
+    alpha: u16,
+    blend_mode: UiBlendMode,
+    alpha_target: Option<&mut [u8]>,
+) {
+    let pixel_index = y as usize * width as usize + x as usize;
+    let offset = pixel_index * 3;
+    if let Some(alpha_plane) = alpha_target {
+        if alpha == 255 && blend_mode == UiBlendMode::Normal {
+            rgb[offset] = color[0];
+            rgb[offset + 1] = color[1];
+            rgb[offset + 2] = color[2];
+            alpha_plane[pixel_index] = 255;
+            return;
+        }
+        let source_alpha = f64::from(alpha) / 255.0;
+        let destination_alpha = f64::from(alpha_plane[pixel_index]) / 255.0;
+        let inv_source_alpha = 1.0 - source_alpha;
+        let output_alpha = source_alpha + destination_alpha * inv_source_alpha;
+        let output_alpha_byte = (output_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+        match blend_mode {
+            UiBlendMode::Normal => {
+                rgb[offset] = (f64::from(color[0]) * source_alpha
+                    + f64::from(rgb[offset]) * inv_source_alpha)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                rgb[offset + 1] = (f64::from(color[1]) * source_alpha
+                    + f64::from(rgb[offset + 1]) * inv_source_alpha)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                rgb[offset + 2] = (f64::from(color[2]) * source_alpha
+                    + f64::from(rgb[offset + 2]) * inv_source_alpha)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+            UiBlendMode::Add => {
+                rgb[offset] = (f64::from(color[0]) * source_alpha + f64::from(rgb[offset]))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                rgb[offset + 1] = (f64::from(color[1]) * source_alpha + f64::from(rgb[offset + 1]))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                rgb[offset + 2] = (f64::from(color[2]) * source_alpha + f64::from(rgb[offset + 2]))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+        }
+        alpha_plane[pixel_index] = output_alpha_byte;
+        return;
+    }
+    match blend_mode {
+        UiBlendMode::Normal => {
+            if alpha == 255 {
+                rgb[offset] = color[0];
+                rgb[offset + 1] = color[1];
+                rgb[offset + 2] = color[2];
+            } else {
+                let inv_alpha = 255 - alpha;
+                rgb[offset] = ((u16::from(rgb[offset]) * inv_alpha + u16::from(color[0]) * alpha)
+                    / 255) as u8;
+                rgb[offset + 1] = ((u16::from(rgb[offset + 1]) * inv_alpha
+                    + u16::from(color[1]) * alpha)
+                    / 255) as u8;
+                rgb[offset + 2] = ((u16::from(rgb[offset + 2]) * inv_alpha
+                    + u16::from(color[2]) * alpha)
+                    / 255) as u8;
+            }
+        }
+        UiBlendMode::Add => {
+            rgb[offset] =
+                (u16::from(rgb[offset]) + (u16::from(color[0]) * alpha + 127) / 255).min(255) as u8;
+            rgb[offset + 1] = (u16::from(rgb[offset + 1])
+                + (u16::from(color[1]) * alpha + 127) / 255)
+                .min(255) as u8;
+            rgb[offset + 2] = (u16::from(rgb[offset + 2])
+                + (u16::from(color[2]) * alpha + 127) / 255)
+                .min(255) as u8;
+        }
+    }
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
 fn blend_pixel(
     rgb: &mut [u8],
     width: u32,
@@ -6260,39 +7528,7 @@ fn blend_pixel(
     if alpha == 0 {
         return;
     }
-    let offset = (y as usize * width as usize + x as usize) * 3;
-    if let Some(alpha_plane) = alpha_target {
-        let alpha_offset = y as usize * width as usize + x as usize;
-        let source_alpha = f64::from(alpha) / 255.0;
-        let destination_alpha = f64::from(alpha_plane[alpha_offset]) / 255.0;
-        let output_alpha = source_alpha + destination_alpha * (1.0 - source_alpha);
-        let output_alpha_byte = (output_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
-        for channel in 0..3 {
-            let source_premultiplied = f64::from(color[channel]) * source_alpha;
-            let destination_premultiplied = f64::from(rgb[offset + channel]);
-            let output = match blend_mode {
-                UiBlendMode::Normal => {
-                    source_premultiplied + destination_premultiplied * (1.0 - source_alpha)
-                }
-                UiBlendMode::Add => source_premultiplied + destination_premultiplied,
-            };
-            rgb[offset + channel] = output.round().clamp(0.0, 255.0) as u8;
-        }
-        alpha_plane[alpha_offset] = output_alpha_byte;
-        return;
-    }
-    for channel in 0..3 {
-        rgb[offset + channel] = match blend_mode {
-            UiBlendMode::Normal => {
-                ((u16::from(rgb[offset + channel]) * (255 - alpha)
-                    + u16::from(color[channel]) * alpha)
-                    / 255) as u8
-            }
-            UiBlendMode::Add => (u16::from(rgb[offset + channel])
-                + (u16::from(color[channel]) * alpha + 127) / 255)
-                .min(255) as u8,
-        };
-    }
+    blend_pixel_precomputed(rgb, width, x, y, color, alpha, blend_mode, alpha_target);
 }
 
 fn draw_value_panel(
@@ -6513,6 +7749,267 @@ mod tests {
             })
             .collect();
         config
+    }
+
+    #[test]
+    fn optimized_ui_blur_and_image_paths_match_reference_bit_for_bit() {
+        fn ref_blur(alpha: &[f64], width: u32, height: u32, sigma: f64) -> Vec<f64> {
+            let pixel_count = width as usize * height as usize;
+            let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as i32;
+            let mut kernel: Vec<f64> = (-radius..=radius)
+                .map(|offset| (-(f64::from(offset).powi(2)) / (2.0 * sigma * sigma)).exp())
+                .collect();
+            let total: f64 = kernel.iter().sum();
+            for weight in &mut kernel {
+                *weight /= total;
+            }
+            let mut horizontal = vec![0.0; pixel_count];
+            let mut output = vec![0.0; pixel_count];
+            let w = width as i32;
+            let h = height as i32;
+            for y in 0..h {
+                for x in 0..w {
+                    let index = y as usize * width as usize + x as usize;
+                    for (kernel_index, offset) in (-radius..=radius).enumerate() {
+                        let sample_x = x + offset;
+                        if (0..w).contains(&sample_x) {
+                            horizontal[index] += alpha
+                                [y as usize * width as usize + sample_x as usize]
+                                * kernel[kernel_index];
+                        }
+                    }
+                }
+            }
+            for y in 0..h {
+                for x in 0..w {
+                    let index = y as usize * width as usize + x as usize;
+                    for (kernel_index, offset) in (-radius..=radius).enumerate() {
+                        let sample_y = y + offset;
+                        if (0..h).contains(&sample_y) {
+                            output[index] += horizontal
+                                [sample_y as usize * width as usize + x as usize]
+                                * kernel[kernel_index];
+                        }
+                    }
+                }
+            }
+            output
+        }
+
+        let w = 240u32;
+        let h = 180u32;
+        let mut alpha = vec![0.0_f64; (w * h) as usize];
+        for y in 40..120 {
+            for x in 60..160 {
+                if (x + y) % 3 == 0 {
+                    alpha[y * w as usize + x] = ((x * 7 + y * 13) % 256) as f64;
+                }
+            }
+        }
+        alpha[0] = 123.0;
+        alpha[(w * h - 1) as usize] = 255.0;
+        for sigma in [0.25, 1.2, 5.0 * 0.24 * 1.05, 14.6 * 1.05] {
+            let expected = ref_blur(&alpha, w, h, sigma);
+            let mut scratch = BlurScratch::new();
+            gaussian_blur_ui_alpha_into(&alpha, w, h, sigma, &mut scratch).unwrap();
+            assert_eq!(expected.len(), scratch.output.len());
+            for (i, (e, a)) in expected.iter().zip(scratch.output.iter()).enumerate() {
+                assert_eq!(
+                    e.to_bits(),
+                    a.to_bits(),
+                    "blur mismatch sigma={sigma} idx={i}: exp={e} act={a}"
+                );
+            }
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn ref_draw_image(
+            rgb: &mut [u8],
+            width: u32,
+            height: u32,
+            matrix: UiMatrix,
+            rect: UiRect,
+            bitmap: &UiBitmap,
+            source: [u32; 4],
+            tint: Option<[u8; 4]>,
+            mut alpha_target: Option<&mut [u8]>,
+        ) {
+            let Some(bounds) = transformed_bounds(matrix, rect, width, height) else {
+                return;
+            };
+            for y in bounds.1..bounds.3 {
+                for x in bounds.0..bounds.2 {
+                    let det = matrix.a * matrix.d - matrix.b * matrix.c;
+                    if det.abs() < f64::EPSILON {
+                        continue;
+                    }
+                    let px = f64::from(x) + 0.5 - matrix.tx;
+                    let py = f64::from(y) + 0.5 - matrix.ty;
+                    let local_x = (matrix.d * px - matrix.c * py) / det;
+                    let local_y = (-matrix.b * px + matrix.a * py) / det;
+                    let image_x = local_x - rect.x;
+                    let image_y = local_y - rect.y;
+                    if image_x < 0.0
+                        || image_y < 0.0
+                        || image_x >= rect.width
+                        || image_y >= rect.height
+                    {
+                        continue;
+                    }
+                    let sx = f64::from(source[0]) + image_x / rect.width * f64::from(source[2]);
+                    let sy = f64::from(source[1]) + image_y / rect.height * f64::from(source[3]);
+                    let left = source[0] as i32;
+                    let top = source[1] as i32;
+                    let right = (source[0] + source[2] - 1) as i32;
+                    let bottom = (source[1] + source[3] - 1) as i32;
+                    let sample_x = (sx - 0.5).clamp(f64::from(left), f64::from(right));
+                    let sample_y = (sy - 0.5).clamp(f64::from(top), f64::from(bottom));
+                    let x0 = sample_x.floor() as i32;
+                    let y0 = sample_y.floor() as i32;
+                    let x1 = (x0 + 1).min(right);
+                    let y1 = (y0 + 1).min(bottom);
+                    let tx = sample_x - f64::from(x0);
+                    let ty = sample_y - f64::from(y0);
+                    let samples = [
+                        (x0, y0, (1.0 - tx) * (1.0 - ty)),
+                        (x1, y0, tx * (1.0 - ty)),
+                        (x0, y1, (1.0 - tx) * ty),
+                        (x1, y1, tx * ty),
+                    ];
+                    let mut a = 0.0;
+                    let mut premul = [0.0; 3];
+                    for (sx, sy, wgt) in samples {
+                        let off = (sy as usize * bitmap.width as usize + sx as usize) * 4;
+                        let sa = f64::from(bitmap.rgba[off + 3]) / 255.0;
+                        a += sa * wgt;
+                        for ch in 0..3 {
+                            premul[ch] += f64::from(bitmap.rgba[off + ch]) * sa * wgt;
+                        }
+                    }
+                    let mut color = if a <= f64::EPSILON {
+                        [0; 4]
+                    } else {
+                        [
+                            (premul[0] / a).round().clamp(0.0, 255.0) as u8,
+                            (premul[1] / a).round().clamp(0.0, 255.0) as u8,
+                            (premul[2] / a).round().clamp(0.0, 255.0) as u8,
+                            (a * 255.0).round().clamp(0.0, 255.0) as u8,
+                        ]
+                    };
+                    if let Some(tint) = tint {
+                        for ch in 0..4 {
+                            color[ch] = (u16::from(color[ch]) * u16::from(tint[ch]) / 255) as u8;
+                        }
+                    }
+                    blend_pixel(
+                        rgb,
+                        width,
+                        height,
+                        x,
+                        y,
+                        color,
+                        matrix.opacity,
+                        matrix.blend_mode,
+                        alpha_target.as_deref_mut(),
+                    );
+                }
+            }
+        }
+
+        let bw = 64u32;
+        let bh = 48u32;
+        let mut rgba = Vec::with_capacity((bw * bh * 4) as usize);
+        for y in 0..bh {
+            for x in 0..bw {
+                let a = if x < 5 || x >= bw - 5 {
+                    0
+                } else {
+                    ((x * 19 + y * 31) % 256) as u8
+                };
+                rgba.extend_from_slice(&[
+                    ((x * 7) % 256) as u8,
+                    ((y * 11) % 256) as u8,
+                    ((x + y) * 5 % 256) as u8,
+                    a,
+                ]);
+            }
+        }
+        let bm = UiBitmap {
+            width: bw,
+            height: bh,
+            rgba: Arc::new(rgba),
+        };
+        for (a, d, tx, ty, opacity, tint, with_alpha) in [
+            (1.375, 1.375, 10.3, 12.7, 1.0, None, false),
+            (0.625, 0.625, 5.2, 8.9, 0.73, None, false),
+            (1.05, 1.05, 3.1, 4.4, 0.81, Some([255, 240, 220, 250]), true),
+            (1.0, 1.0, 0.0, 0.0, 0.5, Some([255, 255, 255, 255]), false),
+        ] {
+            let m = UiMatrix {
+                a,
+                b: 0.0,
+                c: 0.0,
+                d,
+                tx,
+                ty,
+                opacity,
+                blend_mode: UiBlendMode::Normal,
+            };
+            let r = UiRect {
+                x: 2.3,
+                y: 1.7,
+                width: 80.5,
+                height: 61.3,
+            };
+            let mut rgb_exp = vec![42u8; 200 * 160 * 3];
+            let mut rgb_act = rgb_exp.clone();
+            let mut a_exp = with_alpha.then(|| vec![17u8; 200 * 160]);
+            let mut a_act = a_exp.clone();
+            ref_draw_image(
+                &mut rgb_exp,
+                200,
+                160,
+                m,
+                r,
+                &bm,
+                [2, 3, 55, 40],
+                tint,
+                a_exp.as_deref_mut(),
+            );
+            draw_transformed_image_masked(
+                &mut rgb_act,
+                200,
+                160,
+                m,
+                r,
+                &bm,
+                [2, 3, 55, 40],
+                tint,
+                None,
+                a_act.as_deref_mut(),
+            );
+            assert_eq!(
+                rgb_exp, rgb_act,
+                "image mismatch a={a} op={opacity} tint={tint:?} alpha={with_alpha}"
+            );
+            assert_eq!(a_exp, a_act);
+            let mut rgb_hit = vec![42u8; 200 * 160 * 3];
+            let mut a_hit = with_alpha.then(|| vec![17u8; 200 * 160]);
+            draw_transformed_image_masked(
+                &mut rgb_hit,
+                200,
+                160,
+                m,
+                r,
+                &bm,
+                [2, 3, 55, 40],
+                tint,
+                None,
+                a_hit.as_deref_mut(),
+            );
+            assert_eq!(rgb_exp, rgb_hit, "cache hit mismatch a={a} op={opacity}");
+            assert_eq!(a_exp, a_hit);
+        }
     }
 
     #[test]
