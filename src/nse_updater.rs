@@ -39,12 +39,17 @@ pub const NSE_ENGINE_MANIFEST_FILENAME: &str = "next-sekai-engine-manifest.json"
 pub const BUNDLED_ENGINE_MANIFEST_FILENAME: &str = "manifest.json";
 pub const NSE_SKIN_SCP_FILENAME: &str = "next-sekai-skin.scp";
 pub const NSE_SKIN_MANIFEST_FILENAME: &str = "next-sekai-skin-manifest.json";
+pub const NSE_DEFAULTS_SCP_FILENAME: &str = "next-sekai-defaults.scp";
+pub const NSE_DEFAULTS_MANIFEST_FILENAME: &str = "next-sekai-defaults-manifest.json";
 
 const EMBEDDED_NSE_ENGINE_ZIP: &[u8] = include_bytes!("../assets/nse/next-sekai-engine.zip");
 const EMBEDDED_NSE_ENGINE_MANIFEST: &[u8] = include_bytes!("../assets/nse/manifest.json");
 const EMBEDDED_NSE_SKIN_SCP: &[u8] = include_bytes!("../assets/nse/next-sekai-skin.scp");
 const EMBEDDED_NSE_SKIN_MANIFEST: &[u8] =
     include_bytes!("../assets/nse/next-sekai-skin-manifest.json");
+const EMBEDDED_NSE_DEFAULTS_SCP: &[u8] = include_bytes!("../assets/nse/next-sekai-defaults.scp");
+const EMBEDDED_NSE_DEFAULTS_MANIFEST: &[u8] =
+    include_bytes!("../assets/nse/next-sekai-defaults-manifest.json");
 
 const MAX_JSON_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
@@ -99,10 +104,27 @@ pub struct NseSkinStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NseDefaultsItemStatus {
+    pub kind: String,
+    pub name: String,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NseDefaultsStatus {
+    pub source: NseAssetSource,
+    pub path: Option<PathBuf>,
+    pub items: Vec<NseDefaultsItemStatus>,
+    pub archive_sha256: Option<String>,
+    pub archive_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalNseStatus {
     pub cache_dir: PathBuf,
     pub engine: NseEngineStatus,
     pub skin: NseSkinStatus,
+    pub defaults: NseDefaultsStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +222,35 @@ struct SkinOfficialItem {
     version: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DefaultsManifest {
+    schema_version: u64,
+    #[serde(default)]
+    bundle: String,
+    official_items: Vec<DefaultsOfficialItem>,
+    #[serde(default)]
+    server: String,
+    archive_sha256: String,
+    archive_bytes: u64,
+    #[serde(default)]
+    contents: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DefaultsOfficialItem {
+    kind: String,
+    name: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    subtitle: String,
+    #[serde(default)]
+    author: String,
+    version: u64,
+    #[serde(default)]
+    source: String,
+}
+
 /// Directory for verified, user-local NSE & Next Sekai Skin updates.
 pub fn nse_cache_dir() -> PathBuf {
     user_data_root().join("nse")
@@ -225,8 +276,8 @@ pub fn bundled_nse_dir() -> Option<PathBuf> {
 }
 
 /// Return true when `path` refers to the renderer's bundled, cached, or
-/// embedded official Next SEKAI skin-only archive (which does not include
-/// separate effects, particles, or background packages).
+/// embedded official Next SEKAI skin-only archive (which is paired with
+/// `next-sekai-defaults.scp` for effects, particles, and background packages).
 pub fn is_active_nse_skin_path(path: &Path) -> bool {
     if path.file_name().and_then(|name| name.to_str()) != Some(NSE_SKIN_SCP_FILENAME) {
         return false;
@@ -265,7 +316,18 @@ pub fn resolve_active_nse_skin_path() -> Option<PathBuf> {
     resolve_active_skin_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir).path
 }
 
-/// Inspect active local NSE engine and skin status without making any network calls.
+/// Resolve the active Next SEKAI Defaults SCP (`effects`, `particles`, `backgrounds`):
+/// 1. Verified updated cache in `user_data_root()/nse/` (when >= fallback versions)
+/// 2. On-disk `assets/nse/` next to the executable
+/// 3. Embedded bytes extracted atomically to `user_data_root()/nse/embedded/`
+pub fn resolve_active_nse_defaults_path() -> Option<PathBuf> {
+    let cache_dir = nse_cache_dir();
+    let bundled_dir = bundled_nse_dir();
+    let embedded_dir = embedded_nse_dir();
+    resolve_active_defaults_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir).path
+}
+
+/// Inspect active local NSE engine, skin, and defaults status without making any network calls.
 pub fn read_local_nse_status() -> LocalNseStatus {
     let cache_dir = nse_cache_dir();
     let bundled_dir = bundled_nse_dir();
@@ -277,6 +339,11 @@ pub fn read_local_nse_status() -> LocalNseStatus {
             &embedded_dir,
         ),
         skin: resolve_active_skin_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir),
+        defaults: resolve_active_defaults_with_embedded(
+            &cache_dir,
+            bundled_dir.as_deref(),
+            &embedded_dir,
+        ),
         cache_dir,
     }
 }
@@ -287,6 +354,7 @@ fn read_local_nse_status_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> Loc
         cache_dir: cache_dir.to_path_buf(),
         engine: resolve_active_engine_in(cache_dir, bundled_dir),
         skin: resolve_active_skin_in(cache_dir, bundled_dir),
+        defaults: resolve_active_defaults_in(cache_dir, bundled_dir),
     }
 }
 
@@ -309,6 +377,62 @@ fn embedded_skin_manifest() -> Option<SkinManifest> {
         return None;
     }
     Some(manifest)
+}
+
+fn embedded_defaults_manifest() -> Option<DefaultsManifest> {
+    let manifest: DefaultsManifest = serde_json::from_slice(EMBEDDED_NSE_DEFAULTS_MANIFEST).ok()?;
+    if !defaults_manifest_has_required_kinds(&manifest)
+        || EMBEDDED_NSE_DEFAULTS_SCP.len() as u64 != manifest.archive_bytes
+    {
+        return None;
+    }
+    Some(manifest)
+}
+
+fn defaults_manifest_has_required_kinds(manifest: &DefaultsManifest) -> bool {
+    const REQUIRED: &[&str] = &["effects", "particles", "backgrounds"];
+    REQUIRED.iter().all(|kind| {
+        manifest
+            .official_items
+            .iter()
+            .any(|item| item.kind == *kind && item.name == NSE_OFFICIAL_ENGINE_ITEM)
+    })
+}
+
+fn defaults_items_status(manifest: &DefaultsManifest) -> Vec<NseDefaultsItemStatus> {
+    manifest
+        .official_items
+        .iter()
+        .map(|item| NseDefaultsItemStatus {
+            kind: item.kind.clone(),
+            name: item.name.clone(),
+            version: item.version,
+        })
+        .collect()
+}
+
+fn defaults_versions_at_least(
+    candidate: &[NseDefaultsItemStatus],
+    baseline: &[DefaultsOfficialItem],
+) -> bool {
+    baseline.iter().all(|base| {
+        candidate
+            .iter()
+            .find(|item| item.kind == base.kind && item.name == base.name)
+            .is_some_and(|item| item.version >= base.version)
+    })
+}
+
+fn defaults_status_versions_at_least(
+    candidate: &[NseDefaultsItemStatus],
+    baseline: &[NseDefaultsItemStatus],
+) -> bool {
+    baseline.iter().all(|base| {
+        candidate
+            .iter()
+            .find(|item| item.kind == base.kind && item.name == base.name)
+            .is_some_and(|item| item.version >= base.version)
+    })
 }
 
 fn ensure_embedded_file(
@@ -428,6 +552,45 @@ fn resolve_active_skin_with_embedded(
     }
 }
 
+fn resolve_active_defaults_with_embedded(
+    cache_dir: &Path,
+    bundled_dir: Option<&Path>,
+    embedded_dir: &Path,
+) -> NseDefaultsStatus {
+    let existing = resolve_active_defaults_in(cache_dir, bundled_dir);
+    let Some(embedded_manifest) = embedded_defaults_manifest() else {
+        return existing;
+    };
+    match existing.source {
+        NseAssetSource::UpdatedCache => {
+            if defaults_versions_at_least(&existing.items, &embedded_manifest.official_items) {
+                return existing;
+            }
+        }
+        NseAssetSource::Bundled | NseAssetSource::Embedded => return existing,
+        NseAssetSource::Missing => {}
+    }
+    if let Some(path) = ensure_embedded_file(
+        embedded_dir,
+        NSE_DEFAULTS_SCP_FILENAME,
+        NSE_DEFAULTS_MANIFEST_FILENAME,
+        EMBEDDED_NSE_DEFAULTS_SCP,
+        EMBEDDED_NSE_DEFAULTS_MANIFEST,
+        &embedded_manifest.archive_sha256,
+        embedded_manifest.archive_bytes,
+    ) {
+        NseDefaultsStatus {
+            source: NseAssetSource::Embedded,
+            path: Some(path),
+            items: defaults_items_status(&embedded_manifest),
+            archive_sha256: Some(embedded_manifest.archive_sha256),
+            archive_bytes: Some(embedded_manifest.archive_bytes),
+        }
+    } else {
+        existing
+    }
+}
+
 fn validate_engine_candidate(
     archive_path: &Path,
     manifest_path: &Path,
@@ -459,6 +622,25 @@ fn validate_skin_candidate(
     let text = fs::read_to_string(manifest_path).ok()?;
     let manifest: SkinManifest = serde_json::from_str(&text).ok()?;
     if manifest.official_item.name != NSE_SKIN_NAME {
+        return None;
+    }
+    let (sha256, bytes) = sha256_file(archive_path).ok()?;
+    if bytes != manifest.archive_bytes || !sha256.eq_ignore_ascii_case(&manifest.archive_sha256) {
+        return None;
+    }
+    Some((manifest, archive_path.to_path_buf()))
+}
+
+fn validate_defaults_candidate(
+    archive_path: &Path,
+    manifest_path: &Path,
+) -> Option<(DefaultsManifest, PathBuf)> {
+    if !archive_path.is_file() || !manifest_path.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(manifest_path).ok()?;
+    let manifest: DefaultsManifest = serde_json::from_str(&text).ok()?;
+    if !defaults_manifest_has_required_kinds(&manifest) {
         return None;
     }
     let (sha256, bytes) = sha256_file(archive_path).ok()?;
@@ -628,6 +810,80 @@ fn resolve_active_skin_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> NseSk
                     archive_sha256: None,
                     archive_bytes: None,
                     hashes: None,
+                }
+            }
+        }
+    }
+}
+
+fn resolve_active_defaults_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> NseDefaultsStatus {
+    let cached = validate_defaults_candidate(
+        &cache_dir.join(NSE_DEFAULTS_SCP_FILENAME),
+        &cache_dir.join(NSE_DEFAULTS_MANIFEST_FILENAME),
+    );
+    let bundled = bundled_dir.and_then(|dir| {
+        validate_defaults_candidate(
+            &dir.join(NSE_DEFAULTS_SCP_FILENAME),
+            &dir.join(NSE_DEFAULTS_MANIFEST_FILENAME),
+        )
+    });
+
+    match (cached, bundled) {
+        (Some((c, c_path)), Some((b, b_path))) => {
+            let c_items = defaults_items_status(&c);
+            let b_items = defaults_items_status(&b);
+            if defaults_status_versions_at_least(&c_items, &b_items) {
+                NseDefaultsStatus {
+                    source: NseAssetSource::UpdatedCache,
+                    path: Some(c_path),
+                    items: c_items,
+                    archive_sha256: Some(c.archive_sha256),
+                    archive_bytes: Some(c.archive_bytes),
+                }
+            } else {
+                NseDefaultsStatus {
+                    source: NseAssetSource::Bundled,
+                    path: Some(b_path),
+                    items: b_items,
+                    archive_sha256: Some(b.archive_sha256),
+                    archive_bytes: Some(b.archive_bytes),
+                }
+            }
+        }
+        (Some((c, c_path)), None) => NseDefaultsStatus {
+            source: NseAssetSource::UpdatedCache,
+            path: Some(c_path),
+            items: defaults_items_status(&c),
+            archive_sha256: Some(c.archive_sha256),
+            archive_bytes: Some(c.archive_bytes),
+        },
+        (None, Some((b, b_path))) => NseDefaultsStatus {
+            source: NseAssetSource::Bundled,
+            path: Some(b_path),
+            items: defaults_items_status(&b),
+            archive_sha256: Some(b.archive_sha256),
+            archive_bytes: Some(b.archive_bytes),
+        },
+        (None, None) => {
+            if let Some(path) = bundled_dir
+                .map(|dir| dir.join(NSE_DEFAULTS_SCP_FILENAME))
+                .filter(|p| p.is_file())
+            {
+                let (sha256, bytes) = sha256_file(&path).ok().unzip();
+                NseDefaultsStatus {
+                    source: NseAssetSource::Bundled,
+                    path: Some(path),
+                    items: Vec::new(),
+                    archive_sha256: sha256,
+                    archive_bytes: bytes,
+                }
+            } else {
+                NseDefaultsStatus {
+                    source: NseAssetSource::Missing,
+                    path: None,
+                    items: Vec::new(),
+                    archive_sha256: None,
+                    archive_bytes: None,
                 }
             }
         }
@@ -1640,6 +1896,55 @@ mod tests {
         assert!(!check.hashes_match);
     }
 
+    fn write_fake_defaults_bundle(dir: &Path, effect_v: u64, particle_v: u64, background_v: u64) {
+        fs::create_dir_all(dir).unwrap();
+        let payload = format!("fake-defaults-{effect_v}-{particle_v}-{background_v}").into_bytes();
+        let sha256 = sha256_hex(&payload);
+        fs::write(dir.join(NSE_DEFAULTS_SCP_FILENAME), &payload).unwrap();
+        let manifest = DefaultsManifest {
+            schema_version: 1,
+            bundle: "Next SEKAI Defaults".to_owned(),
+            official_items: vec![
+                DefaultsOfficialItem {
+                    kind: "effects".to_owned(),
+                    name: NSE_OFFICIAL_ENGINE_ITEM.to_owned(),
+                    title: String::new(),
+                    subtitle: String::new(),
+                    author: String::new(),
+                    version: effect_v,
+                    source: String::new(),
+                },
+                DefaultsOfficialItem {
+                    kind: "particles".to_owned(),
+                    name: NSE_OFFICIAL_ENGINE_ITEM.to_owned(),
+                    title: String::new(),
+                    subtitle: String::new(),
+                    author: String::new(),
+                    version: particle_v,
+                    source: String::new(),
+                },
+                DefaultsOfficialItem {
+                    kind: "backgrounds".to_owned(),
+                    name: NSE_OFFICIAL_ENGINE_ITEM.to_owned(),
+                    title: String::new(),
+                    subtitle: String::new(),
+                    author: String::new(),
+                    version: background_v,
+                    source: String::new(),
+                },
+            ],
+            server: NSE_OFFICIAL_SERVER.to_owned(),
+            archive_sha256: sha256,
+            archive_bytes: payload.len() as u64,
+            contents: BTreeMap::new(),
+        };
+        fs::write(
+            dir.join(NSE_DEFAULTS_MANIFEST_FILENAME),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn embedded_nse_bundle_extracts_atomically_when_cache_and_bundled_are_absent() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1666,18 +1971,52 @@ mod tests {
         assert_eq!(Some(skin_sha), skin.archive_sha256);
         assert_eq!(Some(skin_len), skin.archive_bytes);
 
-        // Updated cache with newer version supersedes embedded without deleting embedded.
+        let defaults = resolve_active_defaults_with_embedded(&cache, None, &embedded);
+        assert_eq!(defaults.source, NseAssetSource::Embedded);
+        let defaults_path = defaults.path.expect("embedded defaults path");
+        assert!(defaults_path.is_file());
+        assert_eq!(
+            defaults_path.file_name().and_then(|n| n.to_str()),
+            Some(NSE_DEFAULTS_SCP_FILENAME)
+        );
+        let (defaults_sha, defaults_len) = sha256_file(&defaults_path).unwrap();
+        assert_eq!(defaults_len, 6_653_575);
+        assert_eq!(
+            defaults_sha,
+            "0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac"
+        );
+        assert_eq!(Some(defaults_sha), defaults.archive_sha256);
+        assert_eq!(Some(defaults_len), defaults.archive_bytes);
+        assert_eq!(defaults.items.len(), 3);
+
+        // Updated cache with newer versions supersedes embedded without deleting embedded.
         write_fake_engine_bundle(&cache, "9.99.0", NSE_ENGINE_MANIFEST_FILENAME);
         let updated = resolve_active_engine_with_embedded(&cache, None, &embedded);
         assert_eq!(updated.source, NseAssetSource::UpdatedCache);
         assert_eq!(updated.version.as_deref(), Some("9.99.0"));
 
+        write_fake_defaults_bundle(&cache, 99, 99, 99);
+        let updated_defaults = resolve_active_defaults_with_embedded(&cache, None, &embedded);
+        assert_eq!(updated_defaults.source, NseAssetSource::UpdatedCache);
+        assert!(updated_defaults.items.iter().all(|i| i.version == 99));
+
+        // Corrupted cache falls back cleanly to embedded.
+        fs::write(cache.join(NSE_DEFAULTS_SCP_FILENAME), b"corrupted").unwrap();
+        let fallback_defaults = resolve_active_defaults_with_embedded(&cache, None, &embedded);
+        assert_eq!(fallback_defaults.source, NseAssetSource::Embedded);
+        assert_eq!(fallback_defaults.archive_bytes, Some(6_653_575));
+
         // On-disk bundled dir supersedes embedded when no newer cache exists.
         let bundled = tmp.path().join("bundled");
         write_fake_engine_bundle(&bundled, "2.25.0", BUNDLED_ENGINE_MANIFEST_FILENAME);
+        write_fake_defaults_bundle(&bundled, 10, 10, 10);
         let empty_cache = tmp.path().join("empty-cache");
         let on_disk = resolve_active_engine_with_embedded(&empty_cache, Some(&bundled), &embedded);
         assert_eq!(on_disk.source, NseAssetSource::Bundled);
         assert_eq!(on_disk.version.as_deref(), Some("2.25.0"));
+        let on_disk_defaults =
+            resolve_active_defaults_with_embedded(&empty_cache, Some(&bundled), &embedded);
+        assert_eq!(on_disk_defaults.source, NseAssetSource::Bundled);
+        assert!(on_disk_defaults.items.iter().all(|i| i.version == 10));
     }
 }

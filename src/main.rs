@@ -1888,6 +1888,28 @@ fn run_cli(cli: Cli) -> Result<()> {
                         .map(|p| p.display().to_string())
                         .unwrap_or_else(|| "missing".into())
                 );
+                let defaults_items = if status.defaults.items.is_empty() {
+                    "unknown".to_owned()
+                } else {
+                    status
+                        .defaults
+                        .items
+                        .iter()
+                        .map(|item| format!("{}={}@v{}", item.kind, item.name, item.version))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                println!(
+                    "Defaults: [{}] ({}) {}",
+                    defaults_items,
+                    status.defaults.source.as_str(),
+                    status
+                        .defaults
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
                 println!("Cache directory: {}", status.cache_dir.display());
             }
         }
@@ -2943,13 +2965,6 @@ fn run_cli(cli: Cli) -> Result<()> {
                 None => renderer::render::RenderConfig::auto_output_path_for_level(&level)
                     .context("output MP4 path is required (--output <FILE>)")?,
             };
-            if engine_was_omitted {
-                println!(
-                    "using default Next SEKAI bundle: engine={}, skin={}",
-                    engine.display(),
-                    resources.display()
-                );
-            }
             let option_overrides = level_options
                 .iter()
                 .map(|value| parse_level_option_override(value))
@@ -2993,7 +3008,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 notifications.enabled = false;
             }
             print_notification_diagnostics(&notifications);
-            let config = renderer::render::RenderConfig {
+            let mut config = renderer::render::RenderConfig {
                 engine,
                 resources,
                 level,
@@ -3047,6 +3062,23 @@ fn run_cli(cli: Cli) -> Result<()> {
                     && !sequential_sfx_prepass,
                 frame_pipeline: !sequential_frames,
             };
+            config.apply_zero_setup_defaults()?;
+            if engine_was_omitted {
+                let defaults_label = config
+                    .resource_overrides
+                    .effects
+                    .as_ref()
+                    .or(config.resource_overrides.particles.as_ref())
+                    .or(config.resource_overrides.background.as_ref())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "none".into());
+                println!(
+                    "using default Next SEKAI bundle: engine={}, skin={}, defaults={}",
+                    config.engine.display(),
+                    config.resources.display(),
+                    defaults_label
+                );
+            }
             let report =
                 render_with_diagnostics(&config, renderer::export_progress::terminal_sink());
             flush_cli_notifications();

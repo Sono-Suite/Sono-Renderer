@@ -240,9 +240,26 @@ jobs:
       - name: Validate localization resources
         shell: pwsh
         run: ./scripts/validate-locales.ps1
-      - name: Install pinned Inno Setup 6
+      - name: Ensure Inno Setup 6 is installed
         shell: pwsh
-        run: choco install innosetup --yes --no-progress --version=6.4.3
+        run: |
+          $iscc = (Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            foreach ($candidate in @(
+              'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+              'C:\Program Files\Inno Setup 6\ISCC.exe'
+            )) {
+              if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $iscc = $candidate
+                break
+              }
+            }
+          }
+          if ($iscc) {
+            Write-Host "Reusing preinstalled Inno Setup 6: $iscc"
+          } else {
+            choco install innosetup --yes --no-progress
+          }
       - name: Locate the Windows resource compiler
         shell: pwsh
         run: |

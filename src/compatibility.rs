@@ -355,16 +355,6 @@ fn validate_selected_resource(
     category: &str,
     name: &str,
 ) -> (ResourceIntegrity, Option<String>) {
-    if category != "skins" && crate::nse_updater::is_active_nse_skin_path(path) {
-        if let Ok(false) = selected_manifest_exists(path, category, name) {
-            return (
-                ResourceIntegrity::OptionalMissing,
-                Some(format!(
-                    "bundled Next SEKAI skin does not include optional {category} resource {name:?}; rendering continues without it"
-                )),
-            );
-        }
-    }
     if category == "effects" {
         return match formats::load_effect_assets(path, name) {
             Ok(assets) => validate_effect_assets(&assets),
@@ -608,29 +598,14 @@ fn run_bounded_dynamic(
             .map(|name| formats::load_skin_sprite_names(resource_path, name))
             .transpose()?
             .unwrap_or_default();
-        let allow_missing_optional = crate::nse_updater::is_active_nse_skin_path(resource_path);
         let effect_names = defaults
             .get("effects")
-            .map(|name| {
-                if allow_missing_optional {
-                    formats::load_effect_clip_names_optional(resource_path, name)
-                        .map(Option::unwrap_or_default)
-                } else {
-                    formats::load_effect_clip_names(resource_path, name)
-                }
-            })
+            .map(|name| formats::load_effect_clip_names(resource_path, name))
             .transpose()?
             .unwrap_or_default();
         let particle_names = defaults
             .get("particles")
-            .map(|name| {
-                if allow_missing_optional {
-                    formats::load_particle_effect_names_optional(resource_path, name)
-                        .map(Option::unwrap_or_default)
-                } else {
-                    formats::load_particle_effect_names(resource_path, name)
-                }
-            })
+            .map(|name| formats::load_particle_effect_names(resource_path, name))
             .transpose()?
             .unwrap_or_default();
         runtime.bind_skin_sprite_names(&skin_names)?;
