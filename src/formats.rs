@@ -92,8 +92,9 @@ impl EngineMetadata {
     }
 }
 
-/// Locate the pinned NxSk archive beside the bundled engine or alongside the
-/// installed application. External engine paths do not change the app bundle.
+/// Locate the active NxSk archive beside the selected engine, in the verified
+/// user-local NSE update cache, or alongside the installed application.
+/// External engine paths do not change the app bundle.
 pub fn bundled_next_sekai_skin_path(engine_path: &Path) -> Option<PathBuf> {
     if let Some(candidate) = engine_path
         .parent()
@@ -101,6 +102,9 @@ pub fn bundled_next_sekai_skin_path(engine_path: &Path) -> Option<PathBuf> {
         .filter(|path| path.is_file())
     {
         return Some(candidate);
+    }
+    if let Some(active) = crate::nse_updater::resolve_active_nse_skin_path() {
+        return Some(active);
     }
     let executable = std::env::current_exe().ok()?;
     executable

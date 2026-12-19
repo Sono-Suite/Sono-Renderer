@@ -476,6 +476,7 @@ struct ParallelCallbackTask {
 
 struct ParallelCallbackBatch {
     nodes: Arc<Vec<crate::watch::EngineNode>>,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
     temporary_memory_floor: usize,
     tasks: Vec<ParallelCallbackTask>,
     global_memory: Memory,
@@ -666,6 +667,8 @@ fn execute_parallel_callback(
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
         WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
+    vm.set_compiled_graph(Some(&batch.compiled_graph));
+    vm.set_fast_temp_memory(true);
     vm.set_profiling(batch.profiling);
     vm.set_accounting(batch.collect_vm_accounting);
     vm.set_sono_gcc_program(batch.sono_gcc_program.clone());
@@ -735,6 +738,8 @@ pub struct WatchRuntime<'a> {
     watch: &'a WatchData,
     level_entity_count: usize,
     temporary_memory_floor: usize,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
+    temp_scratch: (Vec<f64>, usize),
     compatibility_callback_evaluation_cap: Option<usize>,
     compatibility_runtime_entity_cap: Option<usize>,
     archetype_defs: Vec<WatchArchetype>,
@@ -1098,12 +1103,15 @@ impl<'a> WatchRuntime<'a> {
         // a graph-wide analysis, so cache it once instead of repeating an
         // O(node-count) scan for every lifecycle callback VM.
         let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
+        let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
         let mut runtime = Self {
             export_control: Default::default(),
             watch,
             level_entity_count,
             temporary_memory_floor,
+            compiled_graph,
+            temp_scratch: (Vec::new(), 0),
             compatibility_callback_evaluation_cap: None,
             compatibility_runtime_entity_cap: None,
             archetype_defs,
@@ -1621,12 +1629,12 @@ impl<'a> WatchRuntime<'a> {
         }
 
         let phase_start = self.profiling.then(std::time::Instant::now);
-        let leaving: Vec<usize> = self
-            .active_entity_ids
-            .iter()
-            .copied()
-            .filter(|&id| !in_spawn_range(&self.entities[id], timeline))
-            .collect();
+        let mut leaving = Vec::new();
+        for &id in &self.active_entity_ids {
+            if !in_spawn_range(&self.entities[id], timeline) {
+                leaving.push(id);
+            }
+        }
         for id in leaving {
             self.invoke_entity(id, LifecycleStage::Terminate)?;
             self.set_entity_active(id, false);
@@ -1635,17 +1643,22 @@ impl<'a> WatchRuntime<'a> {
             self.pending.push(id);
         }
 
-        let entering: Vec<usize> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|&id| in_spawn_range(&self.entities[id], timeline))
-            .collect();
-        for id in &entering {
-            self.set_entity_active(*id, true);
-            self.set_entity_info_active(*id, true);
+        let mut entering = Vec::new();
+        let mut keep = 0usize;
+        for read in 0..self.pending.len() {
+            let id = self.pending[read];
+            if in_spawn_range(&self.entities[id], timeline) {
+                entering.push(id);
+            } else {
+                self.pending[keep] = id;
+                keep += 1;
+            }
         }
-        self.pending.retain(|id| !entering.contains(id));
+        self.pending.truncate(keep);
+        for &id in &entering {
+            self.set_entity_active(id, true);
+            self.set_entity_info_active(id, true);
+        }
         if self.parallel_scheduling_available() {
             self.run_parallel_entity_stage(&entering, LifecycleStage::Initialize)?;
             for &id in &entering {
@@ -1689,17 +1702,19 @@ impl<'a> WatchRuntime<'a> {
             active_entity_count: self.active_entity_ids.len(),
             callbacks: self.callback_log.clone(),
             spawned: (initial_entity_count..self.entities.len()).collect(),
-            display_list: self.frame_display_list.clone(),
+            display_list: std::mem::take(&mut self.frame_display_list),
             scheduled_life_changes: self.scheduled_life_changes.clone(),
-            scheduled_effects: self.frame_scheduled_effects.clone(),
-            scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
-            scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
-            audio_events: self.frame_audio_events.clone(),
-            destroyed_particle_effects: self.frame_destroyed_particle_effects.clone(),
-            particle_events: self.frame_particle_events.clone(),
-            debug_events: self.frame_debug_events.clone(),
-            function_counts: self.frame_function_counts.clone(),
-            skin_checks: self.frame_skin_checks.clone(),
+            scheduled_effects: std::mem::take(&mut self.frame_scheduled_effects),
+            scheduled_looped_effects: std::mem::take(&mut self.frame_scheduled_looped_effects),
+            scheduled_looped_effect_stops: std::mem::take(
+                &mut self.frame_scheduled_looped_effect_stops,
+            ),
+            audio_events: std::mem::take(&mut self.frame_audio_events),
+            destroyed_particle_effects: std::mem::take(&mut self.frame_destroyed_particle_effects),
+            particle_events: std::mem::take(&mut self.frame_particle_events),
+            debug_events: std::mem::take(&mut self.frame_debug_events),
+            function_counts: std::mem::take(&mut self.frame_function_counts),
+            skin_checks: std::mem::take(&mut self.frame_skin_checks),
             vm_evaluations: self.frame_vm_evaluations,
             spawn_requests_produced: self.frame_spawn_requests,
             runtime_background_quad: self
@@ -2166,6 +2181,7 @@ impl<'a> WatchRuntime<'a> {
 
         let batch = Arc::new(ParallelCallbackBatch {
             nodes: self.watch.nodes.clone(),
+            compiled_graph: self.compiled_graph.clone(),
             temporary_memory_floor: self.temporary_memory_floor,
             tasks,
             global_memory: self.global_memory.clone(),
@@ -2236,7 +2252,9 @@ impl<'a> WatchRuntime<'a> {
         self.frame_profile.sono_gcc_region_dispatch += output.sono_gcc_profile_times.0;
         self.frame_profile.sono_gcc_vm_cut_evaluation += output.sono_gcc_profile_times.1;
         self.frame_profile.sono_gcc_native_execution += output.sono_gcc_profile_times.2;
-        self.record_sono_gcc_callback_profile(
+        record_sono_gcc_callback_profile(
+            self.profiling,
+            &mut self.frame_profile,
             stage,
             &callback.task.archetype_name,
             SonoGccCallbackMetrics::from_output(output),
@@ -2255,38 +2273,6 @@ impl<'a> WatchRuntime<'a> {
                 self.frame_profile.parallel_speculative_callbacks += 1;
             }
         }
-    }
-
-    fn record_sono_gcc_callback_profile(
-        &mut self,
-        stage: LifecycleStage,
-        archetype: &str,
-        metrics: SonoGccCallbackMetrics,
-    ) {
-        if !self.profiling {
-            return;
-        }
-        for index in 0..crate::sono_gcc::REGION_SIZE_BUCKET_COUNT {
-            self.frame_profile.sono_gcc_region_size_executions[index] +=
-                metrics.region_sizes[index];
-            self.frame_profile.sono_gcc_region_size_cut_calls[index] += metrics.cut_sizes[index];
-            self.frame_profile.sono_gcc_small_region_bypasses[index] += metrics.bypass_sizes[index];
-        }
-        for (name, count) in metrics.cut_operations {
-            *self
-                .frame_profile
-                .sono_gcc_cut_operation_counts
-                .entry(name)
-                .or_default() += count;
-        }
-        let identity = format!("{stage:?}/{archetype}");
-        let hotspot = self
-            .frame_profile
-            .sono_gcc_callback_hotspots
-            .entry(identity)
-            .or_default();
-        hotspot.0 += metrics.regions;
-        hotspot.1 += metrics.cuts;
     }
 
     fn commit_parallel_callback(
@@ -2393,6 +2379,10 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2400,13 +2390,32 @@ impl<'a> WatchRuntime<'a> {
             self.frame_profile.callback_vm_construction += start.elapsed();
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
+        if let Some(target) = self
+            .diagnostic_target
+            .filter(|target| target.entity_id == id && target.stage == stage)
+        {
+            vm.enable_limit_diagnostics(target.event_capacity)?;
+        }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
+        std::mem::swap(&mut vm.context, &mut self.context);
         vm.context.entity_data_array_writable = stage == LifecycleStage::Preprocess;
         vm.context.lifecycle_stage = Some(stage as u8);
         vm.context.entity_id = Some(id);
-        vm.context.entity_archetype = Some(archetype_name.clone());
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        match &mut vm.context.entity_archetype {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(&archetype_name);
+            }
+            None => vm.context.entity_archetype = Some(archetype_name.clone()),
+        }
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         vm.context.has_entity_data = self.entities[id].has_entity_data;
@@ -2416,12 +2425,6 @@ impl<'a> WatchRuntime<'a> {
             archetype_index as f64,
             if self.entities[id].active { 1.0 } else { 0.0 },
         ]);
-        if let Some(target) = self
-            .diagnostic_target
-            .filter(|target| target.entity_id == id && target.stage == stage)
-        {
-            vm.enable_limit_diagnostics(target.event_capacity)?;
-        }
         if let Some(start) = phase_start {
             self.frame_profile.callback_context_setup += start.elapsed();
         }
@@ -2433,6 +2436,15 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.entity_data_array_writable = false;
+        self.context.lifecycle_stage = None;
+        self.context.entity_id = None;
+        self.context.callback_node = None;
+        self.context.has_entity_data = false;
+        self.context.has_entity_shared_memory = false;
+        self.context.entity_info = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2444,7 +2456,9 @@ impl<'a> WatchRuntime<'a> {
         self.frame_profile.sono_gcc_region_dispatch += dispatch;
         self.frame_profile.sono_gcc_vm_cut_evaluation += cuts;
         self.frame_profile.sono_gcc_native_execution += native;
-        self.record_sono_gcc_callback_profile(
+        record_sono_gcc_callback_profile(
+            self.profiling,
+            &mut self.frame_profile,
             stage,
             &archetype_name,
             SonoGccCallbackMetrics::from_vm(&vm),
@@ -2540,6 +2554,10 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2548,8 +2566,15 @@ impl<'a> WatchRuntime<'a> {
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        std::mem::swap(&mut vm.context, &mut self.context);
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         if let Some(start) = phase_start {
@@ -2563,6 +2588,9 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.callback_node = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2574,7 +2602,9 @@ impl<'a> WatchRuntime<'a> {
         self.frame_profile.sono_gcc_region_dispatch += dispatch;
         self.frame_profile.sono_gcc_vm_cut_evaluation += cuts;
         self.frame_profile.sono_gcc_native_execution += native;
-        self.record_sono_gcc_callback_profile(
+        record_sono_gcc_callback_profile(
+            self.profiling,
+            &mut self.frame_profile,
             stage,
             "<global>",
             SonoGccCallbackMetrics::from_vm(&vm),
@@ -2826,6 +2856,49 @@ fn map_imports(
         }
     }
     Ok(result)
+}
+
+fn stage_name(stage: LifecycleStage) -> &'static str {
+    match stage {
+        LifecycleStage::Preprocess => "Preprocess",
+        LifecycleStage::SpawnTime => "SpawnTime",
+        LifecycleStage::DespawnTime => "DespawnTime",
+        LifecycleStage::UpdateSpawn => "UpdateSpawn",
+        LifecycleStage::Initialize => "Initialize",
+        LifecycleStage::UpdateSequential => "UpdateSequential",
+        LifecycleStage::UpdateParallel => "UpdateParallel",
+        LifecycleStage::Terminate => "Terminate",
+    }
+}
+
+fn record_sono_gcc_callback_profile(
+    profiling: bool,
+    frame_profile: &mut FrameRuntimeProfile,
+    stage: LifecycleStage,
+    archetype: &str,
+    metrics: SonoGccCallbackMetrics,
+) {
+    if !profiling {
+        return;
+    }
+    for index in 0..crate::sono_gcc::REGION_SIZE_BUCKET_COUNT {
+        frame_profile.sono_gcc_region_size_executions[index] += metrics.region_sizes[index];
+        frame_profile.sono_gcc_region_size_cut_calls[index] += metrics.cut_sizes[index];
+        frame_profile.sono_gcc_small_region_bypasses[index] += metrics.bypass_sizes[index];
+    }
+    for (name, count) in metrics.cut_operations {
+        *frame_profile
+            .sono_gcc_cut_operation_counts
+            .entry(name)
+            .or_default() += count;
+    }
+    let identity = format!("{stage:?}/{archetype}");
+    let hotspot = frame_profile
+        .sono_gcc_callback_hotspots
+        .entry(identity)
+        .or_default();
+    hotspot.0 += metrics.regions;
+    hotspot.1 += metrics.cuts;
 }
 
 fn callback_ref(archetype: &WatchArchetype, stage: LifecycleStage) -> Option<&Value> {

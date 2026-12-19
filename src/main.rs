@@ -519,6 +519,21 @@ enum Command {
         action: CacheAction,
     },
     FfmpegInfo,
+    /// Show the active Next SEKAI Engine (NSE) and Next SEKAI Skin (NxSk) versions and source.
+    NseStatus {
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check for and optionally install updated Next SEKAI Engine (NSE) and Skin (NxSk) bundles.
+    NseUpdate {
+        /// Check remote registries without downloading or modifying the local cache.
+        #[arg(long)]
+        check_only: bool,
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
     ValidateProject {
         engine: PathBuf,
         resources: PathBuf,
@@ -1815,6 +1830,108 @@ fn run_cli(cli: Cli) -> Result<()> {
             eprintln!("FFmpeg: {}", installation.ffmpeg.display());
             eprintln!("FFprobe: {}", installation.ffprobe.display());
             println!("{}", serde_json::to_string_pretty(&installation)?);
+        }
+        Command::NseStatus { json } => {
+            let status = renderer::nse_updater::read_local_nse_status();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!(
+                    "Engine: {} ({}) {}",
+                    status.engine.version.as_deref().unwrap_or("unknown"),
+                    status.engine.source.as_str(),
+                    status
+                        .engine
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
+                println!(
+                    "Skin: {} v{} ({}) {}",
+                    status.skin.name.as_deref().unwrap_or("unknown"),
+                    status
+                        .skin
+                        .version
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "?".into()),
+                    status.skin.source.as_str(),
+                    status
+                        .skin
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
+                println!("Cache directory: {}", status.cache_dir.display());
+            }
+        }
+        Command::NseUpdate { check_only, json } => {
+            if check_only {
+                let check = renderer::nse_updater::check_nse_updates()?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&check)?);
+                } else {
+                    println!(
+                        "Engine: local {} -> remote {} ({})",
+                        check.engine.local_version.as_deref().unwrap_or("none"),
+                        check.engine.remote_version,
+                        if check.engine.update_available {
+                            "update available"
+                        } else {
+                            "up to date"
+                        }
+                    );
+                    println!(
+                        "Skin: local v{} -> remote v{} ({})",
+                        check
+                            .skin
+                            .local_version
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "none".into()),
+                        check.skin.remote_version,
+                        if check.skin.update_available {
+                            "update available"
+                        } else {
+                            "up to date"
+                        }
+                    );
+                }
+            } else {
+                let engine_result = renderer::nse_updater::update_nse_engine()?;
+                let skin_result = renderer::nse_updater::update_nse_skin()?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "engine": engine_result,
+                            "skin": skin_result,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "Engine: {} {} ({})",
+                        engine_result.version,
+                        if engine_result.updated {
+                            "updated"
+                        } else {
+                            "already up to date"
+                        },
+                        engine_result.path.display()
+                    );
+                    println!(
+                        "Skin: {} v{} {} ({})",
+                        skin_result.name,
+                        skin_result.version,
+                        if skin_result.updated {
+                            "updated"
+                        } else {
+                            "already up to date"
+                        },
+                        skin_result.path.display()
+                    );
+                }
+            }
         }
         Command::ValidateProject {
             engine,

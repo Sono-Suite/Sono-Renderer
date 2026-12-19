@@ -2345,6 +2345,153 @@ fn supplied_arrow_skin_loads_and_renders_with_next_sekai_engine() {
 }
 
 #[test]
+fn supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference() {
+    use sha1::{Digest, Sha1};
+
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let arrow_scp = repo.join("TestingSuite/Broken/Arrow.scp");
+    let engine_path = repo.join("assets/nse/next-sekai-engine.zip");
+    let level_path = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
+        eprintln!(
+            "skipping supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference: local Arrow.scp/NSE fixtures are unavailable"
+        );
+        return;
+    }
+
+    let engine = renderer::formats::load_engine(&engine_path).unwrap();
+    let skin_name = engine
+        .metadata
+        .skin_name
+        .as_deref()
+        .unwrap_or(renderer::formats::NEXT_SEKAI_SKIN_NAME);
+    let level = renderer::formats::load_level(&level_path).unwrap();
+
+    let mut ui_cpu = renderer::render_ui::RendererUiConfig::default();
+    ui_cpu.mode = renderer::render_ui::GameplayUiMode::Off;
+    ui_cpu.enabled = false;
+    let ui_gpu = ui_cpu.clone();
+
+    let mut gpu_session = match renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui_gpu,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Wgpu,
+        true,
+        false,
+    ) {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!(
+                "No hardware GPU adapter available for supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference: {error:#}"
+            );
+            return;
+        }
+    };
+
+    let mut cpu_session = renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui_cpu,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Cpu,
+        true,
+        false,
+    )
+    .unwrap();
+
+    let mut adapter_printed = false;
+    let mut non_empty_frames = 0usize;
+    let mut worst_max_err = 0_u8;
+    let mut worst_mae = 0.0_f64;
+
+    for frame_index in [30_u64, 150, 450, 900] {
+        let gpu_frame = gpu_session.render_global_frame(frame_index).unwrap();
+        let cpu_frame = cpu_session.render_global_frame(frame_index).unwrap();
+
+        let adapter = gpu_frame
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.adapter.as_deref())
+            .expect("wgpu frame profile must record hardware adapter info");
+        if !adapter_printed {
+            eprintln!("Arrow.scp WGPU adapter: {adapter}");
+            adapter_printed = true;
+        }
+
+        assert_eq!(gpu_frame.rgb.len(), 320 * 180 * 3);
+        assert_eq!(cpu_frame.rgb.len(), 320 * 180 * 3);
+        assert_eq!(
+            gpu_frame.report.display_list.sprites.len(),
+            cpu_frame.report.display_list.sprites.len(),
+            "frame {frame_index}: draw count mismatch between WGPU and CPU"
+        );
+
+        let mut max_err = 0_u8;
+        let mut sum_err = 0_u64;
+        for (&gpu_ch, &cpu_ch) in gpu_frame.rgb.iter().zip(cpu_frame.rgb.iter()) {
+            let diff = gpu_ch.abs_diff(cpu_ch);
+            if diff > max_err {
+                max_err = diff;
+            }
+            sum_err += u64::from(diff);
+        }
+        let mae = sum_err as f64 / gpu_frame.rgb.len() as f64;
+        let gpu_hash = hex::encode(Sha1::digest(&gpu_frame.rgb));
+        let cpu_hash = hex::encode(Sha1::digest(&cpu_frame.rgb));
+
+        eprintln!(
+            "Arrow.scp frame {frame_index}: draws={} max_err={max_err} mae={mae:.6} gpu_sha1={gpu_hash} cpu_sha1={cpu_hash}",
+            gpu_frame.report.display_list.sprites.len()
+        );
+
+        worst_max_err = worst_max_err.max(max_err);
+        worst_mae = worst_mae.max(mae);
+        if gpu_frame.rgb.iter().any(|&channel| channel != 0) {
+            non_empty_frames += 1;
+        }
+    }
+
+    assert!(
+        non_empty_frames > 0,
+        "Arrow.scp + NSE produced only blank WGPU frames across sampled frames"
+    );
+    assert!(
+        worst_max_err <= 2,
+        "Arrow.scp WGPU vs CPU max channel error {worst_max_err} exceeded tolerance 2 (worst_mae={worst_mae:.6})"
+    );
+}
+
+#[test]
 fn watch_vm_unlerp_uses_range_then_value_and_clamps_only_when_requested() {
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": 10}, {"value": 20}, {"value": 15}, {"value": 5}, {"value": 25},
