@@ -483,12 +483,23 @@ impl<'a> EventSession<'a> {
 
         let sprite_names = formats::load_skin_sprite_names(resources_path, skin_name)?;
         runtime.bind_skin_sprite_names(&sprite_names)?;
+        let allow_missing_effects = sources.effects.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
+        let allow_missing_particles = sources.particles.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
+        let allow_missing_background = sources.background.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
         if let Some(name) = effect_name {
             let names = formats::load_effect_clip_names_optional(
                 sources.effects.as_deref().unwrap_or(resources_path),
                 name,
             )
             .with_context(|| format!("resolving selected effect resource {name:?}"))?;
+            if names.is_none() && allow_missing_effects {
+                eprintln!(
+                    "info: bundled Next SEKAI skin does not include optional effect resource {name:?}; SFX disabled for this render"
+                );
+            }
             if watch
                 .effect
                 .get("clips")
@@ -499,18 +510,31 @@ impl<'a> EventSession<'a> {
             }
         }
         if let Some(name) = particle_name {
-            let names = formats::load_particle_effect_names(
-                sources.particles.as_deref().unwrap_or(resources_path),
-                name,
-            )
-            .with_context(|| format!("resolving selected particle resource {name:?}"))?;
+            let names = if allow_missing_particles {
+                let loaded = formats::load_particle_effect_names_optional(resources_path, name)
+                    .with_context(|| format!("resolving selected particle resource {name:?}"))?;
+                if loaded.is_none() {
+                    eprintln!(
+                        "info: bundled Next SEKAI skin does not include optional particle resource {name:?}; particles disabled for this render"
+                    );
+                }
+                loaded
+            } else {
+                Some(
+                    formats::load_particle_effect_names(
+                        sources.particles.as_deref().unwrap_or(resources_path),
+                        name,
+                    )
+                    .with_context(|| format!("resolving selected particle resource {name:?}"))?,
+                )
+            };
             if watch
                 .particle
                 .get("effects")
                 .and_then(serde_json::Value::as_array)
                 .is_some()
             {
-                runtime.bind_particle_effect_names(&names)?;
+                runtime.bind_particle_effect_names(&names.unwrap_or_default())?;
             }
         } else if particles_enabled
             && watch
@@ -522,13 +546,32 @@ impl<'a> EventSession<'a> {
             bail!("engine declares particle effects but no particle resource was selected");
         }
         if let Some(name) = background_name {
-            let quad = formats::load_background_runtime_quad(
-                sources.background.as_deref().unwrap_or(resources_path),
-                name,
-                f64::from(width) / f64::from(height),
-            )
-            .with_context(|| format!("resolving selected background resource {name:?}"))?;
-            runtime.set_runtime_background_quad(quad)?;
+            let quad = if allow_missing_background {
+                let loaded = formats::load_background_runtime_quad_optional(
+                    resources_path,
+                    name,
+                    f64::from(width) / f64::from(height),
+                )
+                .with_context(|| format!("resolving selected background resource {name:?}"))?;
+                if loaded.is_none() {
+                    eprintln!(
+                        "info: bundled Next SEKAI skin does not include optional background resource {name:?}; using default solid background"
+                    );
+                }
+                loaded
+            } else {
+                Some(
+                    formats::load_background_runtime_quad(
+                        sources.background.as_deref().unwrap_or(resources_path),
+                        name,
+                        f64::from(width) / f64::from(height),
+                    )
+                    .with_context(|| format!("resolving selected background resource {name:?}"))?,
+                )
+            };
+            if let Some(quad) = quad {
+                runtime.set_runtime_background_quad(quad)?;
+            }
         }
         Ok(Self { stepper })
     }
@@ -828,12 +871,23 @@ impl<'a> FrameSession<'a> {
         let bindings = skin_bindings(watch)?;
         let sprite_names = skin.sprites.keys().cloned().collect();
         runtime.bind_skin_sprite_names(&sprite_names)?;
+        let allow_missing_effects = sources.effects.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
+        let allow_missing_particles = sources.particles.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
+        let allow_missing_background = sources.background.is_none()
+            && crate::nse_updater::is_active_nse_skin_path(resources_path);
         if let Some(name) = effect_name {
             let names = formats::load_effect_clip_names_optional(
                 sources.effects.as_deref().unwrap_or(resources_path),
                 name,
             )
             .with_context(|| format!("resolving selected effect resource {name:?}"))?;
+            if names.is_none() && allow_missing_effects {
+                eprintln!(
+                    "info: bundled Next SEKAI skin does not include optional effect resource {name:?}; SFX disabled for this render"
+                );
+            }
             if watch
                 .effect
                 .get("clips")
@@ -846,35 +900,65 @@ impl<'a> FrameSession<'a> {
         let mut particles = None;
         let mut particle_bindings = BTreeMap::new();
         if let Some(name) = particle_name {
-            let names = formats::load_particle_effect_names(
-                sources.particles.as_deref().unwrap_or(resources_path),
-                name,
-            )
-            .with_context(|| format!("resolving selected particle resource {name:?}"))?;
-            if particles_enabled {
-                particles = Some(
-                    formats::load_particle_assets(
+            let names = if allow_missing_particles {
+                let loaded = formats::load_particle_effect_names_optional(resources_path, name)
+                    .with_context(|| format!("resolving selected particle resource {name:?}"))?;
+                if loaded.is_none() {
+                    eprintln!(
+                        "info: bundled Next SEKAI skin does not include optional particle resource {name:?}; particles disabled for this render"
+                    );
+                }
+                loaded
+            } else {
+                Some(
+                    formats::load_particle_effect_names(
                         sources.particles.as_deref().unwrap_or(resources_path),
                         name,
                     )
-                    .with_context(|| format!("loading selected particle resource {name:?}"))?,
-                );
-            }
-            let effect_names: std::collections::BTreeSet<String> = particles
-                .as_ref()
-                .map(|assets| assets.effects.keys().cloned().collect())
-                .unwrap_or_default();
-            if watch
+                    .with_context(|| format!("resolving selected particle resource {name:?}"))?,
+                )
+            };
+            if let Some(names) = names {
+                if particles_enabled {
+                    particles = if allow_missing_particles {
+                        formats::load_particle_assets_optional(resources_path, name).with_context(
+                            || format!("loading selected particle resource {name:?}"),
+                        )?
+                    } else {
+                        Some(
+                            formats::load_particle_assets(
+                                sources.particles.as_deref().unwrap_or(resources_path),
+                                name,
+                            )
+                            .with_context(|| {
+                                format!("loading selected particle resource {name:?}")
+                            })?,
+                        )
+                    };
+                }
+                let effect_names: std::collections::BTreeSet<String> = particles
+                    .as_ref()
+                    .map(|assets| assets.effects.keys().cloned().collect())
+                    .unwrap_or_default();
+                if watch
+                    .particle
+                    .get("effects")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some()
+                {
+                    runtime.bind_particle_effect_names(&names)?;
+                    particle_bindings = particle_effect_bindings(watch)?
+                        .into_iter()
+                        .filter(|(_, name)| effect_names.contains(name))
+                        .collect();
+                }
+            } else if watch
                 .particle
                 .get("effects")
                 .and_then(serde_json::Value::as_array)
                 .is_some()
             {
-                runtime.bind_particle_effect_names(&names)?;
-                particle_bindings = particle_effect_bindings(watch)?
-                    .into_iter()
-                    .filter(|(_, name)| effect_names.contains(name))
-                    .collect();
+                runtime.bind_particle_effect_names(&std::collections::BTreeSet::new())?;
             }
         } else if particles_enabled
             && watch
@@ -885,15 +969,26 @@ impl<'a> FrameSession<'a> {
         {
             bail!("engine declares particle effects but no particle resource was selected");
         }
-        let background = background_name
-            .map(|name| {
+        let background = match background_name {
+            Some(name) if allow_missing_background => {
+                let loaded = formats::load_background_assets_optional(resources_path, name)
+                    .with_context(|| format!("resolving selected background resource {name:?}"))?;
+                if loaded.is_none() {
+                    eprintln!(
+                        "info: bundled Next SEKAI skin does not include optional background resource {name:?}; using default solid background"
+                    );
+                }
+                loaded
+            }
+            Some(name) => Some(
                 formats::load_background_assets(
                     sources.background.as_deref().unwrap_or(resources_path),
                     name,
                 )
-                .with_context(|| format!("resolving selected background resource {name:?}"))
-            })
-            .transpose()?;
+                .with_context(|| format!("resolving selected background resource {name:?}"))?,
+            ),
+            None => None,
+        };
         let background_reference_quad = background
             .as_ref()
             .map(|assets| {

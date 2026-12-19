@@ -1389,7 +1389,7 @@ impl RendererUiConfig {
             elements: seed.elements.clone(),
             variables: seed.variables.clone(),
             timeline: seed.timeline.clone(),
-            asset_pack: Some(resource_root.join("assets/presentation-pack.json")),
+            asset_pack: Some(crate::presentation_assets::default_presentation_pack_path()),
             asset_root: None,
             assets: seed.assets.clone(),
             fonts: seed.fonts.clone(),

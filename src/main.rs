@@ -680,11 +680,36 @@ enum Command {
     },
     /// Render a deterministic Watch segment or whole chart to MP4 with level music.
     RenderVideo {
-        engine: PathBuf,
-        resources: PathBuf,
-        level: PathBuf,
-        music: PathBuf,
-        output: PathBuf,
+        /// Optional positional engine ZIP (legacy form). Omit to use the bundled/cached Next SEKAI Engine.
+        #[arg(value_name = "ENGINE")]
+        engine_pos: Option<PathBuf>,
+        /// Optional positional resource SCP/ZIP (legacy form). Omit to use the bundled/cached Next SEKAI Skin.
+        #[arg(value_name = "RESOURCES")]
+        resources_pos: Option<PathBuf>,
+        /// Optional positional level/chart path (legacy form).
+        #[arg(value_name = "LEVEL")]
+        level_pos: Option<PathBuf>,
+        /// Optional positional music/BGM path (legacy form).
+        #[arg(value_name = "MUSIC")]
+        music_pos: Option<PathBuf>,
+        /// Optional positional output MP4 path (legacy form).
+        #[arg(value_name = "OUTPUT")]
+        output_pos: Option<PathBuf>,
+        /// Explicit engine ZIP override (defaults to active Next SEKAI Engine).
+        #[arg(long = "engine")]
+        engine_opt: Option<PathBuf>,
+        /// Explicit resource SCP/ZIP override (defaults to active Next SEKAI Skin).
+        #[arg(long = "resources")]
+        resources_opt: Option<PathBuf>,
+        /// Level or chart file path.
+        #[arg(long = "level")]
+        level_opt: Option<PathBuf>,
+        /// Music / BGM audio file path.
+        #[arg(long = "music", alias = "bgm-file", alias = "audio")]
+        music_opt: Option<PathBuf>,
+        /// Output MP4 file path (defaults to `<level_dir>/<level_stem>.mp4`).
+        #[arg(long = "output")]
+        output_opt: Option<PathBuf>,
         /// Optional presentation asset; not used in gameplay rendering.
         #[arg(long)]
         cover: Option<PathBuf>,
@@ -2837,11 +2862,16 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("wrote {}x{} PPM to {}", width, height, output.display());
         }
         Command::RenderVideo {
-            engine,
-            resources,
-            level,
-            music,
-            output,
+            engine_pos,
+            resources_pos,
+            level_pos,
+            music_pos,
+            output_pos,
+            engine_opt,
+            resources_opt,
+            level_opt,
+            music_opt,
+            output_opt,
             cover,
             custom_mv,
             no_mv,
@@ -2882,6 +2912,44 @@ fn run_cli(cli: Cli) -> Result<()> {
             sequential_frames,
         } => {
             let _optional_cover = cover;
+            let engine_explicit = engine_opt.or(engine_pos);
+            let resources_explicit = resources_opt.or(resources_pos);
+            let engine_was_omitted = engine_explicit.is_none();
+            let engine = match engine_explicit {
+                Some(path) => path,
+                None => renderer::nse_updater::resolve_active_nse_engine_path().context(
+                    "no active Next SEKAI Engine could be resolved; pass --engine <ZIP>",
+                )?,
+            };
+            let resources = match resources_explicit {
+                Some(path) => path,
+                None if engine_was_omitted => {
+                    renderer::nse_updater::resolve_active_nse_skin_path().context(
+                        "no active Next SEKAI Skin could be resolved; pass --resources <SCP>",
+                    )?
+                }
+                None => anyhow::bail!(
+                    "explicit --engine requires --resources <SCP/ZIP> (or omit --engine to use the bundled Next SEKAI Engine & Skin)"
+                ),
+            };
+            let level = level_opt
+                .or(level_pos)
+                .context("level input is required (--level <FILE>)")?;
+            let music = music_opt
+                .or(music_pos)
+                .context("music/BGM input is required (--music <FILE>)")?;
+            let output = match output_opt.or(output_pos) {
+                Some(path) => path,
+                None => renderer::render::RenderConfig::auto_output_path_for_level(&level)
+                    .context("output MP4 path is required (--output <FILE>)")?,
+            };
+            if engine_was_omitted {
+                println!(
+                    "using default Next SEKAI bundle: engine={}, skin={}",
+                    engine.display(),
+                    resources.display()
+                );
+            }
             let option_overrides = level_options
                 .iter()
                 .map(|value| parse_level_option_override(value))
@@ -5231,6 +5299,32 @@ mod cli_tests {
             "52",
         ];
         assert!(super::Cli::try_parse_from(invalid_quality.drain(..)).is_err());
+        let zero_setup = super::Cli::try_parse_from([
+            "renderer",
+            "render-video",
+            "--level",
+            "level.json",
+            "--music",
+            "music.mp3",
+            "--output",
+            "out.mp4",
+        ])
+        .unwrap();
+        assert!(matches!(
+            zero_setup.command,
+            super::Command::RenderVideo {
+                engine_pos: None,
+                resources_pos: None,
+                engine_opt: None,
+                resources_opt: None,
+                level_opt: Some(level),
+                music_opt: Some(music),
+                output_opt: Some(output),
+                ..
+            } if level == PathBuf::from("level.json")
+                && music == PathBuf::from("music.mp3")
+                && output == PathBuf::from("out.mp4")
+        ));
     }
 
     #[test]
