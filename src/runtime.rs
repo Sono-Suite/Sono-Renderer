@@ -62,10 +62,6 @@ fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option<bool> {
     crate::watch_block_policy::watch_block_write_allowed(block, stage)
 }
 
-fn watch_block_name(block: i64) -> Option<&'static str> {
-    crate::watch_block_policy::watch_block_name(block)
-}
-
 /// Static implementation status for a Watch function name. This is a
 /// conservative capability inventory maintained beside the VM dispatcher;
 /// it says whether this build has an implementation arm, not whether a graph
@@ -217,6 +213,7 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         | "Subtract"
         | "Switch"
         | "SwitchInteger"
+        | "StreamSet"
         | "SwitchIntegerWithDefault"
         | "SwitchWithDefault"
         | "Tan"
@@ -232,7 +229,6 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         name if is_supported_easing(name) => Yes,
         "Random"
         | "RandomInteger"
-        | "StreamSet"
         | "StackInit"
         | "StackEnter"
         | "StackLeave"
@@ -2521,15 +2517,19 @@ fn same_entry(left: Option<&f64>, right: Option<&f64>) -> bool {
     }
 }
 
-fn random_integer_bound(value: f64, label: &str) -> Result<i32> {
-    if !value.is_finite() {
-        bail!("{label} must be finite, got {value}");
+/// Match Sonolus v1.1.5 `Instructions.RandomInteger.Interpret` (`0x2d4cfd0`):
+/// `FCVTZS W9, S0; FMOV S1, +Inf; FCMP S0, S1; CSEL W1, 0x80000000, W9, EQ`.
+fn random_integer_bound(value: f64) -> i32 {
+    let value = value as f32;
+    if value == f32::INFINITY {
+        i32::MIN
+    } else if value.is_nan() {
+        0
+    } else {
+        // Rust `f32 as i32` truncates toward zero and saturates to
+        // `i32::MIN..=i32::MAX`, matching ARM64 `FCVTZS`.
+        value as i32
     }
-
-    // Engine 1.1.4's Watch instruction passes Single bounds through an
-    // ARM64 float-to-int32 conversion before calling its random context.
-    // Preserve that precision and toward-zero conversion on both VMs.
-    Ok((value as f32) as i32)
 }
 
 pub struct WatchVm<'a> {
@@ -2816,17 +2816,32 @@ impl<'a> WatchVm<'a> {
         Ok(())
     }
 
-    fn next_random_u64(&self) -> u64 {
-        const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
-        let state = self
-            .context
-            .random_state
-            .fetch_add(STEP, Ordering::Relaxed)
-            .wrapping_add(STEP);
-        let mut mixed = state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
+    /// Advance the `Unity.Mathematics.Random` xorshift32 state used by Sonolus
+    /// v1.1.5 `LevelWatchContext.GetRandom` (`0x253a194`) and
+    /// `LevelWatchContext.GetRandomInteger` (`0x253a234`), returning the
+    /// pre-step state word used by the caller.
+    fn next_unity_random_u32(&self) -> u32 {
+        loop {
+            let current = self.context.random_state.load(Ordering::Relaxed);
+            let state = current as u32;
+            let mut next = state;
+            next ^= next << 13;
+            next ^= next >> 17;
+            next ^= next << 5;
+            if self
+                .context
+                .random_state
+                .compare_exchange_weak(
+                    current,
+                    u64::from(next),
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+            {
+                return state;
+            }
+        }
     }
 
     fn stack_pointer(&self) -> i32 {
@@ -3605,13 +3620,13 @@ impl<'a> WatchVm<'a> {
     ) -> Result<()> {
         let value = watch_single(value);
         // Enforce the official Watch write-access table before modifying the
-        // memory overlay. Some blocks still have additional storage/bounds
-        // rules below.
+        // memory overlay. Verified against Sonolus v1.1.5 ARM64
+        // `Instructions.Set.Execute` (`0x2d8a5b8`) and
+        // `LevelWatchContext.GetBlockWritableRange` (`0x253ab70`): when the
+        // writable range is 0 (denied), the write is silently skipped and the
+        // caller still returns the assigned/computed value.
         if watch_block_write_allowed(block, self.context.lifecycle_stage) == Some(false) {
-            bail!(
-                "{} writes are not permitted during this Watch lifecycle stage",
-                watch_block_name(block).unwrap_or("Watch memory")
-            );
+            return Ok(());
         }
         if block == 4000
             && self
@@ -3788,13 +3803,7 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == ENTITY_INFO_ARRAY_BLOCK || block == 4003 {
-            bail!("Entity Info memory blocks are read-only");
-        }
-        if block == 4001 && self.context.lifecycle_stage != Some(0) {
-            bail!("Entity Data is read-only outside preprocessing");
-        }
-        if block == 4002 && !matches!(self.context.lifecycle_stage, Some(0 | 5)) {
-            bail!("Entity Shared Memory is read-only in this lifecycle stage");
+            return Ok(());
         }
         self.memory.set(block, slot, value);
         if self.capture_draw_argument_values && block != 10000 {
@@ -4040,28 +4049,26 @@ impl<'a> WatchVm<'a> {
                 if min == max {
                     return Ok(min);
                 }
-                let fraction = (self.next_random_u64() >> 11) as f64 / 9_007_199_254_740_991.0;
-                Ok((min * (1.0 - fraction) + max * fraction).clamp(min, max))
+                let unit = f32::from_bits(0x3f80_0000 | (self.next_unity_random_u32() >> 9)) - 1.0_f32;
+                let min_f = min as f32;
+                let max_f = max as f32;
+                Ok(f64::from((max_f - min_f) * unit + min_f).clamp(min, max))
             }
             "RandomInteger" => {
                 self.note_approximate_operation(name)?;
                 if count != 2 {
                     bail!("RandomInteger requires exactly two arguments, got {count}");
                 }
-                let min = random_integer_bound(self.arg(index, 0)?, "RandomInteger minimum")?;
-                let max = random_integer_bound(self.arg(index, 1)?, "RandomInteger maximum")?;
-                if min >= max {
-                    bail!("RandomInteger bounds must form a non-empty int32 half-open range, got [{min}, {max})");
-                }
-                let width = (i64::from(max) - i64::from(min)) as u64;
-                let threshold = 0_u64.wrapping_sub(width) % width;
-                let sample = loop {
-                    let sample = self.next_random_u64();
-                    if sample >= threshold {
-                        break sample % width;
-                    }
-                };
-                Ok((i64::from(min) + sample as i64) as f64)
+                let min = random_integer_bound(self.arg(index, 0)?);
+                let max = random_integer_bound(self.arg(index, 1)?);
+                // Sonolus v1.1.5 LevelWatchContext.GetRandomInteger (0x253a234):
+                // uint range = (uint)(max - min);
+                // uint offset = (uint)(((ulong)state * (ulong)range) >> 32);
+                // return min + (int)offset;  (wrapping i32, cast via SCVTF S0, W0)
+                let range = (max as u32).wrapping_sub(min as u32);
+                let sample = self.next_unity_random_u32();
+                let offset = ((u64::from(sample) * u64::from(range)) >> 32) as u32;
+                Ok(f64::from(min.wrapping_add(offset as i32) as f32))
             }
             "StreamHas" | "StreamGetValue" | "StreamGetPreviousKey" | "StreamGetNextKey" => {
                 if count != 2 {
@@ -4095,39 +4102,15 @@ impl<'a> WatchVm<'a> {
                 }
             }
             "StreamSet" => {
-                self.note_approximate_operation(name)?;
+                // Sonolus v1.1.5 LevelWatchContext.StreamSet (LevelWatchContext.txt:8577)
+                // is a no-op; Instructions.StreamSet.Interpret evaluates all
+                // three operands and returns without mutating Watch streams.
                 if count != 3 {
                     bail!("StreamSet requires exactly three arguments, got {count}");
                 }
-                let id = integer(self.arg(index, 0)?, "stream id")?;
-                let key = self.arg(index, 1)?;
-                let value = self.arg(index, 2)?;
-                if !key.is_finite() || !value.is_finite() {
-                    bail!("StreamSet key and value must be finite");
-                }
-                let mut streams = self
-                    .context
-                    .streams
-                    .write()
-                    .map_err(|_| anyhow::anyhow!("Watch stream state lock was poisoned"))?;
-                if let Some((_, existing_value)) = streams
-                    .get_mut(&(id, 0))
-                    .and_then(|events| events.iter_mut().find(|(existing, _)| *existing == key))
-                {
-                    *existing_value = value;
-                } else {
-                    if self.context.stream_entry_count.load(Ordering::Relaxed)
-                        >= MAX_RUNTIME_STREAM_ENTRIES
-                    {
-                        bail!("StreamSet exceeds the {MAX_RUNTIME_STREAM_ENTRIES}-entry Watch stream limit");
-                    }
-                    let events = streams.entry((id, 0)).or_default();
-                    let index = events.partition_point(|(existing, _)| *existing < key);
-                    events.insert(index, (key, value));
-                    self.context
-                        .stream_entry_count
-                        .fetch_add(1, Ordering::Relaxed);
-                }
+                let _id = self.arg(index, 0)?;
+                let _key = self.arg(index, 1)?;
+                let _value = self.arg(index, 2)?;
                 Ok(0.0)
             }
             "ExportValue" => {
@@ -6131,11 +6114,7 @@ fn approximate_operation_warning(name: &str) -> Option<(&'static str, &'static s
     match name {
         "Random" | "RandomInteger" => Some((
             "random",
-            "Compatibility warning: This engine uses Random/RandomInteger. Sono-Renderer executes them with deterministic SplitMix64, but the sequence and seeding may differ from the official Sonolus client.",
-        )),
-        "StreamSet" => Some((
-            "stream_set",
-            "Compatibility warning: This engine uses StreamSet. Sono-Renderer uses ordered replace-on-equal-key mutation shared with replay streams; callback and replay mutation semantics may differ from the official client.",
+            "Compatibility warning: This engine uses Random/RandomInteger. Sono-Renderer matches Sonolus v1.1.5 Unity.Mathematics.Random xorshift32 stepping, but uses a deterministic renderer seed instead of UnityEngine.Random.value.",
         )),
         "StackInit"
         | "StackEnter"
@@ -6684,12 +6663,31 @@ mod approximate_watch_operation_tests {
         assert!(first_values[3] >= -5.0 && first_values[3] < 9.0);
         assert_eq!(first.take_compatibility_warnings().len(), 1);
 
+        // Sonolus v1.1.5 LevelWatchContext.GetRandomInteger (0x253a234) does
+        // not reject min >= max; it computes uint range = (uint)(max - min) and
+        // returns min + (int)(((ulong)state * (ulong)range) >> 32).
+        let mut edge = Vec::new();
+        let empty_integer = call(&mut edge, "RandomInteger", &[3.0, 3.0]);
+        let wrapped_integer = call(&mut edge, "RandomInteger", &[5.0, 3.0]);
+        let mut edge_vm = vm_with_seed(&edge, 0x1234_5678);
+        assert_eq!(edge_vm.execute(empty_integer).unwrap(), 3.0);
+        let expected_offset =
+            ((u64::from(0x8798_5aa5_u32) * u64::from(3_u32.wrapping_sub(5_u32))) >> 32) as u32;
+        assert_eq!(
+            edge_vm.execute(wrapped_integer).unwrap(),
+            f64::from(5_i32.wrapping_add(expected_offset as i32) as f32)
+        );
+        // Verify xorshift32 step matches exact ARM64 sequence in GetRandomInteger.
+        let mut state_after_empty = 0x1234_5678_u32;
+        state_after_empty ^= state_after_empty << 13;
+        state_after_empty ^= state_after_empty >> 17;
+        state_after_empty ^= state_after_empty << 5;
+        assert_eq!(state_after_empty, 0x8798_5aa5_u32);
+
         let mut invalid = Vec::new();
         let reversed = call(&mut invalid, "Random", &[4.0, 3.0]);
-        let empty_integer = call(&mut invalid, "RandomInteger", &[3.0, 3.0]);
         let mut invalid_vm = WatchVm::new(&invalid);
         assert!(error_chain(invalid_vm.execute(reversed).unwrap_err()).contains("ordered"));
-        assert!(invalid_vm.execute(empty_integer).is_err());
     }
 
     #[test]
@@ -6771,19 +6769,16 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn random_integer_bounds_match_single_to_int32_toward_zero_conversion() {
-        assert_eq!(random_integer_bound(1.75, "minimum").unwrap(), 1);
-        assert_eq!(random_integer_bound(-1.75, "minimum").unwrap(), -1);
-        assert_eq!(
-            random_integer_bound(2_147_483_648.0, "maximum").unwrap(),
-            i32::MAX
-        );
-        assert_eq!(
-            random_integer_bound(-2_147_483_672.0, "minimum").unwrap(),
-            i32::MIN
-        );
-        assert!(random_integer_bound(f64::INFINITY, "maximum").is_err());
-        assert!(random_integer_bound(f64::NAN, "maximum").is_err());
+    fn random_integer_bounds_match_sonolus_v1_1_5_arm64_fcvtzs_and_pos_inf_cast() {
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.RandomInteger.Interpret (0x2d4cfd0):
+        // FCVTZS W9, S0; FCMP S0, +Inf; CSEL W1, 0x80000000, W9, EQ.
+        assert_eq!(random_integer_bound(1.75), 1);
+        assert_eq!(random_integer_bound(-1.75), -1);
+        assert_eq!(random_integer_bound(2_147_483_648.0), i32::MAX);
+        assert_eq!(random_integer_bound(-2_147_483_672.0), i32::MIN);
+        assert_eq!(random_integer_bound(f64::INFINITY), i32::MIN);
+        assert_eq!(random_integer_bound(f64::NEG_INFINITY), i32::MIN);
+        assert_eq!(random_integer_bound(f64::NAN), 0);
     }
 
     #[test]
@@ -6857,7 +6852,9 @@ mod approximate_watch_operation_tests {
     }
 
     #[test]
-    fn stream_set_upserts_sorted_replay_visible_values_and_returns_zero() {
+    fn stream_set_is_a_no_op_in_watch_mode_and_returns_zero() {
+        // Verified against Sonolus v1.1.5 LevelWatchContext.StreamSet
+        // (LevelWatchContext.txt:8577): single `Return` (no-op).
         let mut nodes = Vec::new();
         let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
         let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
@@ -6869,20 +6866,17 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(set_late).unwrap(), 0.0);
         assert_eq!(vm.execute(set_early).unwrap(), 0.0);
         assert_eq!(vm.execute(set_duplicate).unwrap(), 0.0);
-        assert_eq!(vm.execute(has).unwrap(), 1.0);
-        assert_eq!(vm.execute(value).unwrap(), 21.0);
-        assert_eq!(vm.execute(next).unwrap(), 3.0);
+        assert_eq!(vm.execute(has).unwrap(), 0.0);
+        assert_eq!(vm.execute(value).unwrap(), 0.0);
+        assert_eq!(vm.execute(next).unwrap(), 1.0);
         assert_eq!(
             vm.context
                 .stream_entry_count
                 .load(std::sync::atomic::Ordering::Relaxed),
-            2
+            0
         );
-        assert_eq!(
-            vm.context.streams.read().unwrap()[&(7, 0)],
-            vec![(1.0, 12.0), (3.0, 30.0)]
-        );
-        assert_eq!(vm.take_compatibility_warnings().len(), 1);
+        assert!(vm.context.streams.read().unwrap().is_empty());
+        assert!(vm.take_compatibility_warnings().is_empty());
     }
 
     #[test]
@@ -6928,9 +6922,6 @@ mod approximate_watch_operation_tests {
     #[test]
     fn stream_queries_match_documented_lookup_cases_and_validate_arity() {
         let mut nodes = Vec::new();
-        let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
-        let set_middle = call(&mut nodes, "StreamSet", &[7.0, 2.0, 20.0]);
-        let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
         let has_exact = call(&mut nodes, "StreamHas", &[7.0, 1.0]);
         let has_missing = call(&mut nodes, "StreamHas", &[7.0, 2.5]);
         let value_before = call(&mut nodes, "StreamGetValue", &[7.0, 0.0]);
@@ -6951,9 +6942,11 @@ mod approximate_watch_operation_tests {
         let previous_exact_last = call(&mut nodes, "StreamGetPreviousKey", &[7.0, 3.0]);
 
         let mut vm = WatchVm::new(&nodes);
-        assert_eq!(vm.execute(set_late).unwrap(), 0.0);
-        assert_eq!(vm.execute(set_middle).unwrap(), 0.0);
-        assert_eq!(vm.execute(set_early).unwrap(), 0.0);
+        vm.context
+            .streams
+            .write()
+            .unwrap()
+            .insert((7, 0), vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]);
         assert_eq!(vm.execute(has_exact).unwrap(), 1.0);
         assert_eq!(vm.execute(has_missing).unwrap(), 0.0);
         assert_eq!(vm.execute(value_before).unwrap(), 10.0);
@@ -7017,17 +7010,16 @@ mod approximate_watch_operation_tests {
     #[test]
     fn stream_get_value_returns_stored_values_for_exact_keys_and_endpoints() {
         let mut nodes = Vec::new();
-        let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
-        let set_middle = call(&mut nodes, "StreamSet", &[7.0, 2.0, 20.0]);
-        let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
         let at_first = call(&mut nodes, "StreamGetValue", &[7.0, 1.0]);
         let at_exact_middle = call(&mut nodes, "StreamGetValue", &[7.0, 2.0]);
         let at_last = call(&mut nodes, "StreamGetValue", &[7.0, 3.0]);
 
         let mut vm = WatchVm::new(&nodes);
-        assert_eq!(vm.execute(set_late).unwrap(), 0.0);
-        assert_eq!(vm.execute(set_middle).unwrap(), 0.0);
-        assert_eq!(vm.execute(set_early).unwrap(), 0.0);
+        vm.context
+            .streams
+            .write()
+            .unwrap()
+            .insert((7, 0), vec![(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)]);
         assert_eq!(vm.execute(at_first).unwrap(), 10.0);
         assert_eq!(vm.execute(at_exact_middle).unwrap(), 20.0);
         assert_eq!(vm.execute(at_last).unwrap(), 30.0);
@@ -10203,10 +10195,13 @@ mod watch_set_block_access_tests {
                         "Set storage for block {block} during {stage:?}"
                     );
                 } else {
-                    let error = result.expect_err("a denied Watch block write must fail");
-                    assert!(
-                        format!("{error:#}").contains("writes are not permitted"),
-                        "block {block} during {stage:?} must be rejected by the access policy, got {error:#}"
+                    // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8)
+                    // and LevelWatchContext.GetBlockWritableRange (0x253ab70): a denied write
+                    // skips BlockWrite without throwing and still returns `value`.
+                    assert_eq!(
+                        result.unwrap(),
+                        VALUE,
+                        "denied Set return for block {block} during {stage:?}"
                     );
                     assert_eq!(
                         vm.memory_get_untraced(block, 0),

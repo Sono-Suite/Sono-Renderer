@@ -3453,11 +3453,12 @@ mod ui_configuration_tests {
         runtime.set_export_control(control.clone());
         runtime.preprocess().unwrap();
         let messages = messages.lock().unwrap();
-        assert_eq!(messages.len(), 3);
+        // StreamSet is a proven no-op in Sonolus v1.1.5 Watch mode
+        // (LevelWatchContext.txt:8577) and emits no approximation warning.
+        assert_eq!(messages.len(), 2);
         assert!(messages
             .iter()
             .any(|message| message.contains("Random/RandomInteger")));
-        assert!(messages.iter().any(|message| message.contains("StreamSet")));
         assert!(messages
             .iter()
             .any(|message| message.contains("stack operations")));
@@ -3686,8 +3687,10 @@ mod ui_configuration_tests {
         let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
         runtime.set_parallel_updates(true, Some(3)).unwrap();
 
-        let error = runtime.frame(0.0).unwrap_err();
-        assert!(format!("{error:#}").contains("Level Memory"));
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8)
+        // and LevelWatchContext.GetBlockWritableRange (0x253ab70): a denied write
+        // skips BlockWrite without throwing and leaves Level Memory untouched.
+        assert!(runtime.frame(0.0).is_ok());
         assert_eq!(runtime.global_memory.get(2000, 0), 0.0);
     }
 

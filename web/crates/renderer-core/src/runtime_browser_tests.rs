@@ -13,16 +13,17 @@ mod watch_block_write_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8)
+        // and LevelWatchContext.GetBlockWritableRange (0x253ab70): a denied write
+        // skips BlockWrite without throwing and returns the assigned value.
         vm.memory.set(1001, 0, 7.0);
         vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSequential as u8);
-        let runtime_update_error = vm.execute(3).unwrap_err();
-        assert!(format!("{runtime_update_error:#}").contains("Runtime Update"));
+        assert_eq!(vm.execute(3).unwrap(), 88.0);
         assert_eq!(vm.memory.get(1001, 0), 7.0);
 
         vm.memory.set(4000, 0, 11.0);
         vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSpawn as u8);
-        let entity_memory_error = vm.execute(7).unwrap_err();
-        assert!(format!("{entity_memory_error:#}").contains("Entity Memory"));
+        assert_eq!(vm.execute(7).unwrap(), 99.0);
         assert_eq!(vm.memory.get(4000, 0), 11.0);
     }
 }
@@ -322,8 +323,10 @@ mod watch_set_tests {
         assert_eq!(vm.execute(7).unwrap(), -1.0);
         assert_eq!(vm.execute(10).unwrap(), 2.0);
         assert_eq!(vm.execute(11).unwrap(), -1.0);
-        // This catches loss of the dividend when adding a much larger modulus.
-        assert_eq!(vm.execute(14).unwrap(), 1.0);
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.Mod.Execute (0x25ad1a4):
+        // fmodf(fmodf(lhs, rhs) + rhs, rhs). In binary32, 1e308 rounds to +Inf,
+        // and fmodf(fmodf(1.0, +Inf) + +Inf, +Inf) returns NaN.
+        assert!(vm.execute(14).unwrap().is_nan());
         // The official pages specify folding each value from first to last.
         assert_eq!(vm.execute(16).unwrap(), 0.0);
         assert_eq!(vm.execute(17).unwrap(), -1.0);

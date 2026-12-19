@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 /// Round a renderer-hosted Watch value to the binary32 precision used by the
 /// Sonolus 1.1.4 node, stack, and memory representations. The renderer keeps
@@ -83,20 +83,13 @@ pub(crate) fn single_divide(left: f64, right: f64) -> f64 {
     watch_single(watch_single(left) / watch_single(right))
 }
 
-/// Evaluate the renderer's Sonolus `Mod` operation.
-///
-/// Sonolus 0.6.0 release notes say `Mod` changed to mathematical modulo, while
-/// the separately documented `Rem` function was added in 0.7.0. The current
-/// `Mod` function documentation does not specify the
-/// negative-divisor convention, so this preserves the renderer's established
-/// nonnegative residue convention while using `rem_euclid` to avoid the
-/// precision loss caused by adding the modulus to every result.
+/// Evaluate Sonolus `Mod` using the exact binary32 formula verified from
+/// Sonolus v1.1.5 `Instructions.Mod.Execute` (`0x25ad1a4`):
+/// `fmodf(fmodf(lhs, rhs) + rhs, rhs)`.
 pub(crate) fn mathematical_modulus(left: f64, right: f64) -> Result<f64> {
-    if right == 0.0 {
-        bail!("modulus by zero");
-    }
-
-    Ok(left.rem_euclid(right.abs()))
+    let lhs = left as f32;
+    let rhs = right as f32;
+    Ok(f64::from(((lhs % rhs) + rhs) % rhs))
 }
 
 /// Evaluate Sonolus `Rem` using floating-point remainder semantics.
@@ -160,12 +153,18 @@ mod tests {
     }
 
     #[test]
-    fn mathematical_modulus_matches_floor_remainder_for_positive_divisors() {
+    fn mathematical_modulus_matches_sonolus_v1_1_5_fmodf_formula() {
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.Mod.Execute (0x25ad1a4):
+        // fmodf(fmodf(lhs, rhs) + rhs, rhs).
         for (left, right, expected) in [
             (-7.0, 3.0, 2.0),
             (7.0, 3.0, 1.0),
             (-7.5, 2.0, 0.5),
-            (1.0, 1.0e308, 1.0),
+            (-7.0, -3.0, -1.0),
+            (7.0, -3.0, -2.0),
+            (-1.0e-20, 1.0, 0.0),
+            // In binary32, fmodf(1.0, 1e30) + 1e30 rounds to 1e30, then fmodf returns 0.0.
+            (1.0, 1.0e30, 0.0),
         ] {
             assert_eq!(
                 mathematical_modulus(left, right).unwrap(),
@@ -173,15 +172,8 @@ mod tests {
                 "{left} Mod {right}"
             );
         }
-    }
-
-    #[test]
-    fn mathematical_modulus_rejects_zero_divisors() {
-        assert!(mathematical_modulus(1.0, 0.0)
-            .unwrap_err()
-            .to_string()
-            .contains("modulus by zero"));
-        assert!(mathematical_modulus(1.0, -0.0).is_err());
+        assert!(mathematical_modulus(1.0, 0.0).unwrap().is_nan());
+        assert!(mathematical_modulus(1.0, -0.0).unwrap().is_nan());
     }
 
     #[test]

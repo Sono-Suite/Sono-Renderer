@@ -6,41 +6,75 @@ use std::{
     collections::HashMap,
     sync::{mpsc, Arc, Mutex, OnceLock},
 };
-use wgpu::util::DeviceExt;
 
 const SHADER: &str = r#"
 struct Params {
-  corners: array<vec4<f32>, 4>,
+  c0: vec4<f32>,
+  c1: vec4<f32>,
+  c2: vec4<f32>,
+  c3: vec4<f32>,
   atlas: vec4<f32>, // x, y, width, height
   source_uv_rect: vec4<f32>, // u0, v0, u1, v1
   frame: vec4<f32>, // width, height, aspect, alpha
   tint: vec4<f32>,
-  sampling: vec4<f32>, // interpolation, background flag, padding
+  sampling: vec4<f32>, // interpolation, background flag, mask flag, lightweight flag
 };
-@group(0) @binding(0) var<uniform> p: Params;
-@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(0) var tex: texture_2d<f32>;
 
-struct Out { @builtin(position) pos: vec4<f32>, };
-@vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
-  let x0 = min(min(p.corners[0].x, p.corners[1].x), min(p.corners[2].x, p.corners[3].x));
-  let x1 = max(max(p.corners[0].x, p.corners[1].x), max(p.corners[2].x, p.corners[3].x));
-  let y0 = min(min(p.corners[0].y, p.corners[1].y), min(p.corners[2].y, p.corners[3].y));
-  let y1 = max(max(p.corners[0].y, p.corners[1].y), max(p.corners[2].y, p.corners[3].y));
-  let px0 = clamp(floor((x0 / p.frame.z + 1.0) * 0.5 * p.frame.x), 0.0, p.frame.x);
-  let px1 = clamp(ceil((x1 / p.frame.z + 1.0) * 0.5 * p.frame.x), 0.0, p.frame.x);
-  let py0 = clamp(floor((1.0-y1) * 0.5 * p.frame.y), 0.0, p.frame.y);
-  let py1 = clamp(ceil((1.0-y0) * 0.5 * p.frame.y), 0.0, p.frame.y);
+struct VsIn {
+  @builtin(vertex_index) index: u32,
+  @location(0) c0: vec4<f32>,
+  @location(1) c1: vec4<f32>,
+  @location(2) c2: vec4<f32>,
+  @location(3) c3: vec4<f32>,
+  @location(4) atlas: vec4<f32>,
+  @location(5) source_uv_rect: vec4<f32>,
+  @location(6) frame: vec4<f32>,
+  @location(7) tint: vec4<f32>,
+  @location(8) sampling: vec4<f32>,
+};
+
+struct Out {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) @interpolate(flat) c0: vec4<f32>,
+  @location(1) @interpolate(flat) c1: vec4<f32>,
+  @location(2) @interpolate(flat) c2: vec4<f32>,
+  @location(3) @interpolate(flat) c3: vec4<f32>,
+  @location(4) @interpolate(flat) atlas: vec4<f32>,
+  @location(5) @interpolate(flat) source_uv_rect: vec4<f32>,
+  @location(6) @interpolate(flat) frame: vec4<f32>,
+  @location(7) @interpolate(flat) tint: vec4<f32>,
+  @location(8) @interpolate(flat) sampling: vec4<f32>,
+};
+
+@vertex fn vs(in: VsIn) -> Out {
+  let x0 = min(min(in.c0.x, in.c1.x), min(in.c2.x, in.c3.x));
+  let x1 = max(max(in.c0.x, in.c1.x), max(in.c2.x, in.c3.x));
+  let y0 = min(min(in.c0.y, in.c1.y), min(in.c2.y, in.c3.y));
+  let y1 = max(max(in.c0.y, in.c1.y), max(in.c2.y, in.c3.y));
+  let px0 = clamp(floor((x0 / in.frame.z + 1.0) * 0.5 * in.frame.x), 0.0, in.frame.x);
+  let px1 = clamp(ceil((x1 / in.frame.z + 1.0) * 0.5 * in.frame.x), 0.0, in.frame.x);
+  let py0 = clamp(floor((1.0-y1) * 0.5 * in.frame.y), 0.0, in.frame.y);
+  let py1 = clamp(ceil((1.0-y0) * 0.5 * in.frame.y), 0.0, in.frame.y);
   var points = array<vec2<f32>, 6>(
     vec2(px0,py0), vec2(px1,py0), vec2(px0,py1),
     vec2(px0,py1), vec2(px1,py0), vec2(px1,py1));
-  let q = points[index];
+  let q = points[in.index];
   var out: Out;
-  out.pos = vec4(q.x / p.frame.x * 2.0 - 1.0, 1.0 - q.y / p.frame.y * 2.0, 0.0, 1.0);
+  out.pos = vec4(q.x / in.frame.x * 2.0 - 1.0, 1.0 - q.y / in.frame.y * 2.0, 0.0, 1.0);
+  out.c0 = in.c0;
+  out.c1 = in.c1;
+  out.c2 = in.c2;
+  out.c3 = in.c3;
+  out.atlas = in.atlas;
+  out.source_uv_rect = in.source_uv_rect;
+  out.frame = in.frame;
+  out.tint = in.tint;
+  out.sampling = in.sampling;
   return out;
 }
 
-fn invbilinear(coord: vec2<f32>) -> vec2<f32> {
-  let p00=p.corners[0].xy; let p10=p.corners[3].xy; let p01=p.corners[1].xy; let p11=p.corners[2].xy;
+fn invbilinear(coord: vec2<f32>, p00: vec2<f32>, p01: vec2<f32>, p11: vec2<f32>, p10: vec2<f32>) -> vec2<f32> {
   let cross=p11-p10-p01+p00;
   var uv=vec2<f32>(0.5,0.5);
   for (var i=0u; i<12u; i=i+1u) {
@@ -57,59 +91,64 @@ fn invbilinear(coord: vec2<f32>) -> vec2<f32> {
   if max(abs(point.x-coord.x),abs(point.y-coord.y))<1e-5 { return uv; }
   return vec2(-1000.0,-1000.0);
 }
-fn sample_at(x0: i32, y0: i32, fx: f32, fy: f32) -> vec4<f32> {
-  let xlo=i32(p.atlas.x); let ylo=i32(p.atlas.y);
-  let xhi=xlo+i32(p.atlas.z)-1; let yhi=ylo+i32(p.atlas.w)-1;
+fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32) -> vec4<f32> {
+  let xlo=i32(atlas.x); let ylo=i32(atlas.y);
+  let xhi=xlo+i32(atlas.z)-1; let yhi=ylo+i32(atlas.w)-1;
   let a=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0,ylo,yhi)),0);
-  if p.sampling.x < 0.5 { return a; }
+  if interp < 0.5 { return a; }
   let b=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0,ylo,yhi)),0);
   let c=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
   let d=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
   return floor(((a*(1.0-fx)+b*fx)*(1.0-fy)+(c*(1.0-fx)+d*fx)*fy)*255.0+0.5)/255.0;
 }
-fn triangle_uv(coord: vec2<f32>, ids: vec3<u32>) -> vec2<f32> {
-  let a=p.corners[ids.x].xy; let ab=p.corners[ids.y].xy-a; let ac=p.corners[ids.z].xy-a; let ap=coord-a;
+fn triangle_uv(coord: vec2<f32>, corners: array<vec4<f32>, 4>, ids: vec3<u32>) -> vec2<f32> {
+  let a=corners[ids.x].xy; let ab=corners[ids.y].xy-a; let ac=corners[ids.z].xy-a; let ap=coord-a;
   let det=ab.x*ac.y-ab.y*ac.x;
   if abs(det)<1e-12 { return vec2(-1000.0); }
   let beta=(ap.x*ac.y-ap.y*ac.x)/det; let gamma=(ab.x*ap.y-ab.y*ap.x)/det;
   let bary=vec3(1.0-beta-gamma,beta,gamma);
   if min(min(bary.x,bary.y),bary.z)<-1e-7 { return vec2(-1000.0); }
-  let w=bary*vec3(p.corners[ids.x].z,p.corners[ids.y].z,p.corners[ids.z].z);
+  let w=bary*vec3(corners[ids.x].z,corners[ids.y].z,corners[ids.z].z);
   let sum=w.x+w.y+w.z;
   if abs(sum)<1e-12 { return vec2(-1000.0); }
   var uv=array<vec2<f32>,4>(vec2(0.0,0.0),vec2(0.0,1.0),vec2(1.0,1.0),vec2(1.0,0.0));
   return (w.x*uv[ids.x]+w.y*uv[ids.y]+w.z*uv[ids.z])/sum;
 }
-fn lightweight_uv(coord: vec2<f32>) -> vec2<f32> {
-  let uv=triangle_uv(coord,vec3<u32>(0u,1u,2u));
+fn lightweight_uv(coord: vec2<f32>, corners: array<vec4<f32>, 4>) -> vec2<f32> {
+  let uv=triangle_uv(coord,corners,vec3<u32>(0u,1u,2u));
   if uv.x>-999.0 { return uv; }
-  return triangle_uv(coord,vec3<u32>(0u,2u,3u));
+  return triangle_uv(coord,corners,vec3<u32>(0u,2u,3u));
 }
-@fragment fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-  if p.sampling.z > 0.5 { return vec4(p.tint.rgb, p.frame.w); }
-  let coord=vec2((frag.x/p.frame.x*2.0-1.0)*p.frame.z, 1.0-frag.y/p.frame.y*2.0);
+@fragment fn fs(in: Out) -> @location(0) vec4<f32> {
+  if in.sampling.z > 0.5 { return vec4(in.tint.rgb, in.frame.w); }
+  let coord=vec2((in.pos.x/in.frame.x*2.0-1.0)*in.frame.z, 1.0-in.pos.y/in.frame.y*2.0);
   var uv=vec2<f32>(0.0);
-  if p.sampling.w > 0.5 { uv=lightweight_uv(coord); } else { uv=invbilinear(coord); }
-  if p.sampling.w > 0.5 {
+  if in.sampling.w > 0.5 {
+    let corners = array<vec4<f32>, 4>(in.c0, in.c1, in.c2, in.c3);
+    uv=lightweight_uv(coord, corners);
+  } else {
+    uv=invbilinear(coord, in.c0.xy, in.c1.xy, in.c2.xy, in.c3.xy);
+  }
+  if in.sampling.w > 0.5 {
     if uv.x < -999.0 { discard; }
   } else {
     if uv.x < -1e-7 || uv.x > 1.0000001 || uv.y < -1e-7 || uv.y > 1.0000001 { discard; }
   }
   uv = vec2(
-    p.source_uv_rect.x + clamp(uv.x, 0.0, 1.0) * (p.source_uv_rect.z - p.source_uv_rect.x),
-    p.source_uv_rect.y + clamp(uv.y, 0.0, 1.0) * (p.source_uv_rect.w - p.source_uv_rect.y));
+    in.source_uv_rect.x + clamp(uv.x, 0.0, 1.0) * (in.source_uv_rect.z - in.source_uv_rect.x),
+    in.source_uv_rect.y + clamp(uv.y, 0.0, 1.0) * (in.source_uv_rect.w - in.source_uv_rect.y));
   var texel: vec4<f32>;
-  if p.sampling.y > 0.5 {
-    let tx=p.atlas.x+clamp(uv.x,0.0,1.0)*(p.atlas.z-1.0);
-    let ty=p.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*(p.atlas.w-1.0);
-    texel=sample_at(i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
+  if in.sampling.y > 0.5 {
+    let tx=in.atlas.x+clamp(uv.x,0.0,1.0)*(in.atlas.z-1.0);
+    let ty=in.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*(in.atlas.w-1.0);
+    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
   } else {
-    let tx=p.atlas.x+clamp(uv.x,0.0,1.0)*p.atlas.z-0.5;
-    let ty=p.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*p.atlas.w-0.5;
-    texel=sample_at(i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
+    let tx=in.atlas.x+clamp(uv.x,0.0,1.0)*in.atlas.z-0.5;
+    let ty=in.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*in.atlas.w-0.5;
+    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
   }
-  let rgb=texel.rgb*p.tint.rgb;
-  return vec4(rgb, texel.a*p.frame.w*p.tint.a);
+  let rgb=texel.rgb*in.tint.rgb;
+  return vec4(rgb, texel.a*in.frame.w*in.tint.a);
 }
 "#;
 
@@ -201,9 +240,19 @@ struct Gpu {
     adapter_info: wgpu::AdapterInfo,
 }
 
+#[derive(Default)]
+struct FrameScratch {
+    framebuffer: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
+    readback: Option<(u32, u32, u32, wgpu::Buffer)>,
+    instance_buffer: Option<(u64, wgpu::Buffer)>,
+    instance_bytes: Vec<u8>,
+    batches: Vec<(usize, std::ops::Range<u32>)>,
+}
+
 pub(crate) struct GpuRenderer {
     gpu: Gpu,
     atlases: Mutex<HashMap<[u8; 20], CachedAtlas>>,
+    scratch: Mutex<FrameScratch>,
     atlas_clock: std::sync::atomic::AtomicU64,
     adapter: String,
 }
@@ -212,7 +261,9 @@ const GPU_ATLAS_CACHE_MAX_ENTRIES: usize = 8;
 const GPU_ATLAS_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 struct CachedAtlas {
+    #[cfg_attr(not(test), allow(dead_code))]
     texture: Arc<wgpu::Texture>,
+    bind_group: Arc<wgpu::BindGroup>,
     byte_len: u64,
     last_used: u64,
 }
@@ -261,6 +312,7 @@ impl GpuRenderer {
             ),
             gpu,
             atlases: Mutex::new(HashMap::new()),
+            scratch: Mutex::new(FrameScratch::default()),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
         })
     }
@@ -278,7 +330,7 @@ impl GpuRenderer {
         width: u32,
         height: u32,
         identity: AtlasIdentity,
-    ) -> Result<(Arc<wgpu::Texture>, bool)> {
+    ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
         let mut cache = self
             .atlases
             .lock()
@@ -287,7 +339,7 @@ impl GpuRenderer {
             cached.last_used = self
                 .atlas_clock
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return Ok((cached.texture.clone(), false));
+            return Ok((cached.texture.clone(), cached.bind_group.clone(), false));
         }
         let byte_len = u64::from(width)
             .saturating_mul(u64::from(height))
@@ -343,12 +395,22 @@ impl GpuRenderer {
                 depth_or_array_layers: 1,
             },
         );
+        let view = texture.create_view(&Default::default());
+        let bind_group = Arc::new(self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ordered sprite atlas binding"),
+            layout: &self.gpu.layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        }));
         let texture = Arc::new(texture);
         if byte_len <= GPU_ATLAS_CACHE_MAX_BYTES {
             cache.insert(
                 identity,
                 CachedAtlas {
                     texture: texture.clone(),
+                    bind_group: bind_group.clone(),
                     byte_len,
                     last_used: self
                         .atlas_clock
@@ -356,7 +418,7 @@ impl GpuRenderer {
                 },
             );
         }
-        Ok((texture, true))
+        Ok((texture, bind_group, true))
     }
 }
 
@@ -414,32 +476,29 @@ fn gpu() -> Result<Gpu> {
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("sprite draw layout"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: std::num::NonZeroU64::new(
-                        std::mem::size_of::<Params>() as u64
-                    ),
-                },
-                count: None,
+        label: Some("sprite atlas layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-        ],
+            count: None,
+        }],
     });
+    const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+        0 => Float32x4,
+        1 => Float32x4,
+        2 => Float32x4,
+        3 => Float32x4,
+        4 => Float32x4,
+        5 => Float32x4,
+        6 => Float32x4,
+        7 => Float32x4,
+        8 => Float32x4,
+    ];
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("sprite pipeline layout"),
         bind_group_layouts: &[Some(&layout)],
@@ -452,7 +511,11 @@ fn gpu() -> Result<Gpu> {
             module: &shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
-            buffers: &[],
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Params>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCE_ATTRIBUTES,
+            })],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -486,6 +549,40 @@ fn gpu() -> Result<Gpu> {
     })
 }
 
+fn unpack_rgba_to_rgb(mapped: &[u8], width: u32, height: u32, padded: u32) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    let stride = w * 4;
+    let padded_usize = padded as usize;
+    let mut rgb = vec![0u8; w * h * 3];
+    for row in 0..h {
+        let src = &mapped[row * padded_usize..row * padded_usize + stride];
+        let dst = &mut rgb[row * w * 3..(row + 1) * w * 3];
+        let mut src_chunks = src.chunks_exact(16);
+        let mut dst_chunks = dst.chunks_exact_mut(12);
+        for (s, d) in src_chunks.by_ref().zip(dst_chunks.by_ref()) {
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+            d[3] = s[4];
+            d[4] = s[5];
+            d[5] = s[6];
+            d[6] = s[8];
+            d[7] = s[9];
+            d[8] = s[10];
+            d[9] = s[12];
+            d[10] = s[13];
+            d[11] = s[14];
+        }
+        for (s, d) in src_chunks.remainder().chunks_exact(4).zip(dst_chunks.into_remainder().chunks_exact_mut(3)) {
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+        }
+    }
+    rgb
+}
+
 fn render(
     renderer: &GpuRenderer,
     atlases: &[(&[u8], u32, u32, AtlasIdentity)],
@@ -497,29 +594,40 @@ fn render(
     mut profile: Option<&mut GpuFrameProfile>,
 ) -> Result<Vec<u8>> {
     let gpu = &renderer.gpu;
-    let encode_start;
     let target_setup_start = profile.as_ref().map(|_| std::time::Instant::now());
     if let Some(p) = profile.as_deref_mut() {
-        p.draw_calls = draws.len();
         p.adapter = Some(renderer.adapter.clone());
     }
+    #[cfg(test)]
     let validation_scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("offscreen RGBA framebuffer"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
+    let mut scratch = renderer
+        .scratch
+        .lock()
+        .map_err(|_| anyhow::anyhow!("wgpu frame scratch lock was poisoned"))?;
+    let reuse_fb = scratch
+        .framebuffer
+        .as_ref()
+        .is_some_and(|(w, h, _, _)| *w == width && *h == height);
+    if !reuse_fb {
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("offscreen RGBA framebuffer"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        scratch.framebuffer = Some((width, height, tex, view));
+    }
     if let (Some(start), Some(p)) = (target_setup_start, profile.as_deref_mut()) {
         p.render_target_setup = start.elapsed();
     }
@@ -527,50 +635,62 @@ fn render(
         FrameBase::Clear(rgb) => wgpu::LoadOp::Clear(base_clear_color(rgb)),
         #[cfg(test)]
         FrameBase::UploadReference(rgb) => {
-            upload_reference_base(gpu, &tex, width, height, rgb);
+            let (_, _, tex, _) = scratch.framebuffer.as_ref().unwrap();
+            upload_reference_base(gpu, tex, width, height, rgb);
             wgpu::LoadOp::Load
         }
     };
-    let mut resident = Vec::with_capacity(atlases.len());
+    let mut atlas_bindings = Vec::with_capacity(atlases.len());
     for (input, iw, ih, identity) in atlases {
         let atlas_cache_start = profile.as_ref().map(|_| std::time::Instant::now());
-        let (atlas, uploaded) = renderer.atlas_texture(input, *iw, *ih, *identity)?;
+        let (_atlas, bind_group, uploaded) = renderer.atlas_texture(input, *iw, *ih, *identity)?;
         if uploaded {
             if let Some(p) = profile.as_deref_mut() {
                 p.atlas_uploads += 1;
             }
         }
-        resident.push(atlas.create_view(&Default::default()));
+        atlas_bindings.push(bind_group);
         if let (Some(start), Some(p)) = (atlas_cache_start, profile.as_deref_mut()) {
             p.atlas_cache_upload += start.elapsed();
         }
     }
-    let view = tex.create_view(&Default::default());
     let stride = width.checked_mul(4).context("frame row overflow")?;
     let padded =
         stride.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let readback_setup_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("framebuffer readback"),
-        size: u64::from(padded) * u64::from(height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+    let reuse_rb = scratch
+        .readback
+        .as_ref()
+        .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
+    if !reuse_rb {
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("framebuffer readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        scratch.readback = Some((width, height, padded, readback));
+    }
     if let (Some(start), Some(p)) = (readback_setup_start, profile.as_deref_mut()) {
         p.readback_buffer_setup = start.elapsed();
     }
-    encode_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let parameter_alignment = u64::from(gpu.device.limits().min_uniform_buffer_offset_alignment);
-    let parameter_size = std::mem::size_of::<Params>() as u64;
-    let parameter_stride = parameter_size.div_ceil(parameter_alignment) * parameter_alignment;
-    let parameter_buffer_size = parameter_stride
+    let encode_start = profile.as_ref().map(|_| std::time::Instant::now());
+    let param_size = std::mem::size_of::<Params>();
+    let instance_buffer_size = (param_size as u64)
         .checked_mul(draws.len() as u64)
-        .context("draw parameter buffer size overflow")?
-        .max(parameter_size);
-    let parameter_buffer_len = usize::try_from(parameter_buffer_size)
-        .context("draw parameter buffer does not fit host address space")?;
-    let mut parameter_bytes = vec![0; parameter_buffer_len];
-    let mut draw_bindings = Vec::with_capacity(draws.len());
+        .context("draw instance buffer size overflow")?;
+    let instance_buffer_len = usize::try_from(instance_buffer_size)
+        .context("draw instance buffer does not fit host address space")?;
+    let FrameScratch {
+        framebuffer,
+        readback,
+        instance_buffer,
+        instance_bytes,
+        batches,
+    } = &mut *scratch;
+    instance_bytes.clear();
+    instance_bytes.reserve(instance_buffer_len);
+    batches.clear();
     for (draw_index, draw) in draws.iter().enumerate() {
         let [x, y, w, h] = draw.rect;
         let params = Params {
@@ -614,43 +734,40 @@ fn render(
                 },
             ],
         };
-        let byte_offset = draw_index * parameter_stride as usize;
-        parameter_bytes[byte_offset..byte_offset + std::mem::size_of::<Params>()]
-            .copy_from_slice(bytemuck::bytes_of(&params));
-        let dynamic_offset = u32::try_from(draw_index as u64 * parameter_stride)
-            .context("draw parameter dynamic offset exceeds wgpu's u32 limit")?;
-        draw_bindings.push((draw.atlas, dynamic_offset));
+        instance_bytes.extend_from_slice(bytemuck::bytes_of(&params));
+        let idx = draw_index as u32;
+        if let Some((last_atlas, range)) = batches.last_mut() {
+            if *last_atlas == draw.atlas {
+                range.end = idx + 1;
+                continue;
+            }
+        }
+        batches.push((draw.atlas, idx..idx + 1));
     }
-    let parameter_buffer = gpu
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ordered draw parameter array"),
-            contents: &parameter_bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-    let atlas_bindings = resident
-        .iter()
-        .map(|view| {
-            gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("ordered sprite atlas binding"),
-                layout: &gpu.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &parameter_buffer,
-                            offset: 0,
-                            size: std::num::NonZeroU64::new(parameter_size),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                ],
-            })
-        })
-        .collect::<Vec<_>>();
+    if let Some(p) = profile.as_deref_mut() {
+        p.draw_calls = batches.len();
+    }
+    if !draws.is_empty() {
+        let need_new_buf = instance_buffer
+            .as_ref()
+            .is_none_or(|(cap, _)| *cap < instance_buffer_size);
+        if need_new_buf {
+            let new_cap = instance_buffer_size
+                .next_power_of_two()
+                .max(param_size as u64 * 64);
+            let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ordered draw instance array"),
+                size: new_cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            *instance_buffer = Some((new_cap, buf));
+        }
+        let (_, buf) = instance_buffer.as_ref().unwrap();
+        gpu.queue.write_buffer(buf, 0, instance_bytes);
+    }
+    let (_, _, tex, view) = framebuffer.as_ref().unwrap();
+    let (_, _, _, readback_buf) = readback.as_ref().unwrap();
     let mut encoder = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -660,7 +777,7 @@ fn render(
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ordered Sonolus draw list"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
+                view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -673,21 +790,29 @@ fn render(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&gpu.pipeline);
-        for (atlas, dynamic_offset) in draw_bindings {
-            pass.set_bind_group(0, &atlas_bindings[atlas], &[dynamic_offset]);
-            pass.draw(0..6, 0..1);
+        if !batches.is_empty() {
+            let (_, buf) = instance_buffer.as_ref().unwrap();
+            pass.set_pipeline(&gpu.pipeline);
+            pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
+            let mut bound_atlas: Option<usize> = None;
+            for (atlas, range) in batches.iter() {
+                if bound_atlas != Some(*atlas) {
+                    pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
+                    bound_atlas = Some(*atlas);
+                }
+                pass.draw(0..6, range.clone());
+            }
         }
     }
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
-            texture: &tex,
+            texture: tex,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
+            buffer: readback_buf,
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded),
@@ -706,7 +831,7 @@ fn render(
         p.readback_bytes = u64::from(padded) * u64::from(height);
     }
     let wait_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let slice = readback.slice(..);
+    let slice = readback_buf.slice(..);
     let (tx, rx) = mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
@@ -714,6 +839,7 @@ fn render(
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .context("waiting for wgpu framebuffer")?;
+    #[cfg(test)]
     if let Some(error) = pollster::block_on(validation_scope.pop()) {
         bail!("wgpu frame rendering failed validation: {error}");
     }
@@ -727,22 +853,20 @@ fn render(
     let mapped = slice
         .get_mapped_range()
         .context("getting mapped wgpu framebuffer")?;
-    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-    for row in 0..height as usize {
-        for pixel in
-            mapped[row * padded as usize..row * padded as usize + stride as usize].chunks_exact(4)
-        {
-            #[cfg(test)]
-            RGBA_CAPTURE.with(|s| {
-                if let Some(rgba) = s.borrow_mut().as_mut() {
-                    rgba.extend_from_slice(pixel);
-                }
-            });
-            rgb.extend_from_slice(&pixel[..3]);
+    #[cfg(test)]
+    RGBA_CAPTURE.with(|s| {
+        if let Some(rgba) = s.borrow_mut().as_mut() {
+            rgba.reserve(width as usize * height as usize * 4);
+            for row in 0..height as usize {
+                rgba.extend_from_slice(
+                    &mapped[row * padded as usize..row * padded as usize + stride as usize],
+                );
+            }
         }
-    }
+    });
+    let rgb = unpack_rgba_to_rgb(&mapped, width, height, padded);
     drop(mapped);
-    readback.unmap();
+    readback_buf.unmap();
     if let (Some(start), Some(p)) = (unpack_start, profile.as_deref_mut()) {
         p.unpack = start.elapsed();
     }
@@ -1305,24 +1429,24 @@ mod tests {
         let gpu = GpuRenderer::shared().unwrap();
         let pixels: Vec<u8> = (32..56).collect();
         let identity = atlas_identity(&pixels, 3, 2);
-        let (first, uploaded) = gpu.atlas_texture(&pixels, 3, 2, identity).unwrap();
+        let (first, _, uploaded) = gpu.atlas_texture(&pixels, 3, 2, identity).unwrap();
         assert!(uploaded);
 
-        let (cached, uploaded) = gpu.atlas_texture(&pixels, 3, 2, identity).unwrap();
+        let (cached, _, uploaded) = gpu.atlas_texture(&pixels, 3, 2, identity).unwrap();
         assert!(!uploaded);
         assert!(Arc::ptr_eq(&first, &cached));
 
         let mut changed_pixels = pixels.clone();
         changed_pixels[9] ^= 0x40;
         let changed_identity = atlas_identity(&changed_pixels, 3, 2);
-        let (changed, uploaded) = gpu
+        let (changed, _, uploaded) = gpu
             .atlas_texture(&changed_pixels, 3, 2, changed_identity)
             .unwrap();
         assert!(uploaded);
         assert!(!Arc::ptr_eq(&first, &changed));
 
         let reshaped_identity = atlas_identity(&pixels, 2, 3);
-        let (reshaped, uploaded) = gpu.atlas_texture(&pixels, 2, 3, reshaped_identity).unwrap();
+        let (reshaped, _, uploaded) = gpu.atlas_texture(&pixels, 2, 3, reshaped_identity).unwrap();
         assert!(uploaded);
         assert!(!Arc::ptr_eq(&first, &reshaped));
     }
