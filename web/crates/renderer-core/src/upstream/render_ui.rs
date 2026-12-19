@@ -2946,9 +2946,32 @@ pub fn render_overlay(
     segment_start: f64,
     segment_duration: f64,
     config: &RendererUiConfig,
-    mut value: impl FnMut(&UiValueProvider) -> Result<f64>,
+    value: impl FnMut(&UiValueProvider) -> Result<f64>,
 ) -> Result<()> {
     config.validate()?;
+    render_overlay_validated(
+        rgb,
+        width,
+        height,
+        time,
+        segment_start,
+        segment_duration,
+        config,
+        value,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_overlay_validated(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    time: f64,
+    segment_start: f64,
+    segment_duration: f64,
+    config: &RendererUiConfig,
+    mut value: impl FnMut(&UiValueProvider) -> Result<f64>,
+) -> Result<()> {
     if !config.enabled {
         return Ok(());
     }
@@ -3065,10 +3088,22 @@ pub fn render_gameplay_ui(
     state: &UiFrameState,
 ) -> Result<()> {
     config.validate()?;
+    render_gameplay_ui_validated(rgb, width, height, config, state)
+}
+
+/// Render gameplay UI using a config that has already passed `config.validate()`.
+/// Callers must re-validate after mutating any config field.
+pub(crate) fn render_gameplay_ui_validated(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> Result<()> {
     match config.mode {
         GameplayUiMode::Off => Ok(()),
         GameplayUiMode::Legacy => {
-            render_overlay(
+            render_overlay_validated(
                 rgb,
                 width,
                 height,
@@ -3144,31 +3179,35 @@ fn render_custom_ui(
         width: design_w,
         height: design_h,
     };
-    let mut ordered: Vec<_> = config.elements.iter().enumerate().collect();
-    ordered.sort_by_key(|(_, element)| element.z_index);
-    let mut rendered_isolation_groups = std::collections::BTreeSet::new();
-    for (_, element) in ordered {
+    let mut ordered: Vec<&UiElement> = config.elements.iter().collect();
+    ordered.sort_by_key(|element| element.z_index);
+    // Index isolation groups in one linear pass over `ordered`, which is already
+    // stably sorted by `z_index`. Tracking `(max_z, first_ordered_idx_at_max_z, members)`
+    // with strict `>` preserves the exact trigger point (including z-index ties) and
+    // member draw order of the original scan.
+    let mut isolation_groups: std::collections::HashMap<&str, (i32, usize, Vec<&UiElement>)> =
+        std::collections::HashMap::new();
+    for (ordered_idx, element) in ordered.iter().enumerate() {
         if let Some(group_name) = element.isolation_group.as_deref() {
-            let group_last_z = config
-                .elements
-                .iter()
-                .filter(|candidate| candidate.isolation_group.as_deref() == Some(group_name))
-                .map(|candidate| candidate.z_index)
-                .max()
-                .unwrap_or(element.z_index);
-            if element.z_index != group_last_z {
-                continue;
+            let entry = isolation_groups
+                .entry(group_name)
+                .or_insert_with(|| (element.z_index, ordered_idx, Vec::new()));
+            if element.z_index > entry.0 {
+                entry.0 = element.z_index;
+                entry.1 = ordered_idx;
             }
-            if !rendered_isolation_groups.insert(group_name.to_owned()) {
-                continue;
+            entry.2.push(*element);
+        }
+    }
+    for (ordered_idx, element) in ordered.into_iter().enumerate() {
+        if let Some(group_name) = element.isolation_group.as_deref() {
+            if let Some((_, trigger_idx, group)) = isolation_groups.get(group_name) {
+                if ordered_idx == *trigger_idx {
+                    render_isolated_ui_group(
+                        rgb, width, height, config, state, group, screen, root,
+                    )?;
+                }
             }
-            let mut group: Vec<_> = config
-                .elements
-                .iter()
-                .filter(|candidate| candidate.isolation_group.as_deref() == Some(group_name))
-                .collect();
-            group.sort_by_key(|candidate| candidate.z_index);
-            render_isolated_ui_group(rgb, width, height, config, state, &group, screen, root)?;
             continue;
         }
         let element_root = element.responsive_group.as_deref().map_or(root, |group| {
@@ -5830,5 +5869,108 @@ impl RendererUiConfig {
         self.loaded_events = events;
         self.external_data_loaded = true;
         self.validate()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn isolation_group_order_matches_z_index_ties_and_non_grouped_elements() {
+        let solid =
+            |id: &str, z_index: i32, isolation_group: Option<&str>, color: [u8; 4]| UiElement {
+                id: id.into(),
+                z_index,
+                isolation_group: isolation_group.map(str::to_owned),
+                kind: UiElementKind::Rectangle {
+                    color,
+                    border: None,
+                    radius: 0.0,
+                },
+                ..UiElement::default()
+            };
+        let mut config = RendererUiConfig {
+            mode: GameplayUiMode::Custom,
+            enabled: true,
+            design_size: [4, 4],
+            fit: UiFitMode::Stretch,
+            elements: vec![
+                solid("g-low", 1, Some("g"), [255, 0, 0, 255]),
+                solid("mid", 2, None, [0, 255, 0, 255]),
+                solid("g-tie-a", 5, Some("g"), [0, 0, 255, 255]),
+                solid("tie-mid", 5, None, [20, 40, 60, 255]),
+                solid("g-tie-b", 5, Some("g"), [255, 255, 0, 255]),
+            ],
+            ..RendererUiConfig::default()
+        };
+        config.validate().unwrap();
+        let state = UiFrameState::default();
+        let mut actual = vec![0u8; 4 * 4 * 3];
+        render_gameplay_ui(&mut actual, 4, 4, &config, &state).unwrap();
+        assert_eq!(&actual[..3], &[20, 40, 60]);
+
+        config.elements.push(UiElement {
+            id: "g2-a".into(),
+            z_index: 3,
+            isolation_group: Some("g2".into()),
+            blend_mode: UiBlendMode::Add,
+            kind: UiElementKind::Rectangle {
+                color: [100, 0, 0, 255],
+                border: None,
+                radius: 0.0,
+            },
+            ..UiElement::default()
+        });
+        config.elements.push(UiElement {
+            id: "g2-b".into(),
+            z_index: 7,
+            isolation_group: Some("g2".into()),
+            blend_mode: UiBlendMode::Add,
+            kind: UiElementKind::Rectangle {
+                color: [0, 120, 0, 255],
+                border: None,
+                radius: 0.0,
+            },
+            ..UiElement::default()
+        });
+        config
+            .elements
+            .push(solid("under-g2", 6, None, [10, 10, 10, 255]));
+        config.validate().unwrap();
+        let mut with_g2 = vec![0u8; 4 * 4 * 3];
+        render_gameplay_ui(&mut with_g2, 4, 4, &config, &state).unwrap();
+        assert_eq!(&with_g2[..3], &[100, 120, 0]);
+        let mut validated_path = vec![0u8; 4 * 4 * 3];
+        render_gameplay_ui_validated(&mut validated_path, 4, 4, &config, &state).unwrap();
+        assert_eq!(with_g2, validated_path);
+    }
+
+    #[test]
+    fn public_render_entry_points_still_reject_invalid_configs() {
+        let mut rgb = vec![0u8; 8 * 8 * 3];
+        let state = UiFrameState::default();
+
+        let invalid_size = RendererUiConfig {
+            design_size: [0, 8],
+            ..RendererUiConfig::default()
+        };
+        assert!(render_gameplay_ui(&mut rgb, 8, 8, &invalid_size, &state).is_err());
+        assert!(render_overlay(&mut rgb, 8, 8, 0.0, 0.0, 1.0, &invalid_size, |_| Ok(0.0)).is_err());
+
+        let invalid_legacy = RendererUiConfig {
+            mode: GameplayUiMode::Legacy,
+            enabled: true,
+            primary_metric: UiMetric {
+                enabled: true,
+                maximum: Some(-1.0),
+                ..UiMetric::default()
+            },
+            ..RendererUiConfig::default()
+        };
+        assert!(render_gameplay_ui(&mut rgb, 8, 8, &invalid_legacy, &state).is_err());
+        assert!(
+            render_overlay(&mut rgb, 8, 8, 0.0, 0.0, 1.0, &invalid_legacy, |_| Ok(0.0)).is_err()
+        );
     }
 }
