@@ -63,7 +63,14 @@ def main() -> None:
                 raise SystemExit(f"presentation path escaped the assets directory: {info.filename!r}")
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
-                if not target.is_file() or target.read_bytes() != payload:
+                existing_bytes = target.read_bytes() if target.is_file() else None
+                same_bytes = existing_bytes == payload
+                same_text_eol = (
+                    existing_bytes is not None
+                    and target.suffix.lower() in {".json", ".md"}
+                    and existing_bytes.replace(b"\r\n", b"\n") == payload.replace(b"\r\n", b"\n")
+                )
+                if not target.is_file() or (not same_bytes and not same_text_eol):
                     raise SystemExit(f"presentation pack conflicts with an existing runtime asset: {target}")
             else:
                 target.write_bytes(payload)
