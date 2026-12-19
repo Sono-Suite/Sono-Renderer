@@ -2,7 +2,14 @@
   import { base } from '$app/paths';
   import { onMount } from 'svelte';
   import { RendererWorkerClient, type RendererSummary, type RenderedPixels } from '$lib/renderer/client';
-  import { loadBundledNseAssets, loadBundledPresentationAsset } from '$lib/renderer/bundled-assets';
+  import {
+    checkForNseUpdates,
+    loadBundledNseAssets,
+    loadBundledPresentationAsset,
+    resetBundledSkinOverride,
+    updateNextSekaiSkin,
+    type NseUpdateCheckResult
+  } from '$lib/renderer/bundled-assets';
   import { WatchEffectPlayer } from '$lib/renderer/audio-effects';
   import { exportManager } from '$lib/renderer/export-manager';
   import { exportPresets, type ExportSettings, type ExportTelemetry, type ExportResult } from '$lib/renderer/export-types';
@@ -27,6 +34,13 @@
   let engineFile = $state<File | null>(null);
   let bundledEngineFile = $state<File | null>(null);
   let bundledSkinFile = $state<File | null>(null);
+  let bundledEngineVersion = $state('');
+  let bundledSkinVersion = $state<number | null>(null);
+  let bundledSkinSource = $state<'bundled' | 'updated-cache'>('bundled');
+  let updateChecking = $state(false);
+  let skinUpdating = $state(false);
+  let updateStatus = $state('');
+  let updateCheck = $state<NseUpdateCheckResult | null>(null);
   let bundledPresentationFile = $state<File | null>(null);
   let bundledPresentationPromise: Promise<File> | null = null;
   let engineSelectionGeneration = 0;
@@ -160,15 +174,109 @@
       await client.loadNextSekaiSkin(assets.skinFile);
       bundledSkinFile = assets.skinFile;
       bundledEngineFile = assets.engineFile;
+      bundledEngineVersion = assets.engineVersion;
+      bundledSkinVersion = assets.skinVersion;
+      bundledSkinSource = assets.skinSource;
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         engineFile = assets.engineFile;
         error = '';
-        status = `Verified bundled Next SEKAI Engine ${assets.engineVersion} and NxSk item v${assets.skinVersion}.`;
+        const sourceLabel = assets.skinSource === 'updated-cache' ? 'cached update' : 'bundled';
+        status = `Verified bundled Next SEKAI Engine ${assets.engineVersion} and NxSk item v${assets.skinVersion} (${sourceLabel}).`;
       }
     } catch (reason) {
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         error = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
       }
+    }
+  }
+
+  async function handleCheckForUpdates() {
+    if (updateChecking || skinUpdating) return;
+    updateChecking = true;
+    updateStatus = 'Checking npm registry and Sonolus server for updates…';
+    try {
+      const result = await checkForNseUpdates(base);
+      updateCheck = result;
+      const parts: string[] = [];
+      if (result.engine.ok) {
+        if (result.engine.updateAvailable) {
+          parts.push(`Engine update available: ${result.engine.localVersion ?? 'unknown'} → ${result.engine.latestVersion}.`);
+        } else {
+          parts.push(`Engine ${result.engine.localVersion ?? result.engine.latestVersion} is up to date.`);
+        }
+      } else {
+        parts.push(
+          result.engine.corsOrNetworkError
+            ? 'Engine check unavailable (offline or blocked by CORS).'
+            : `Engine check failed: ${result.engine.error}.`
+        );
+      }
+      if (result.skin.ok) {
+        if (result.skin.updateAvailable) {
+          const reason = result.skin.localVersion !== null && result.skin.remoteVersion === result.skin.localVersion
+            ? 'content hashes changed'
+            : `v${result.skin.localVersion ?? '?'} → v${result.skin.remoteVersion}`;
+          parts.push(`Skin update available (${reason}).`);
+        } else {
+          parts.push(`Skin v${result.skin.localVersion ?? result.skin.remoteVersion} is up to date.`);
+        }
+      } else {
+        parts.push(
+          result.skin.corsOrNetworkError
+            ? 'Skin check unavailable (offline or blocked by CORS).'
+            : `Skin check failed: ${result.skin.error}.`
+        );
+      }
+      updateStatus = parts.join(' ');
+    } finally {
+      updateChecking = false;
+    }
+  }
+
+  async function handleUpdateSkin() {
+    if (skinUpdating || updateChecking) return;
+    skinUpdating = true;
+    updateStatus = 'Downloading and SHA-1 verifying updated Next SEKAI Skin…';
+    try {
+      const updated = await updateNextSekaiSkin(base);
+      if (client) await client.loadNextSekaiSkin(updated.skinFile);
+      bundledSkinFile = updated.skinFile;
+      bundledSkinVersion = updated.version;
+      bundledSkinSource = 'updated-cache';
+      updateCheck = updateCheck
+        ? {
+            ...updateCheck,
+            skin: {
+              ...updateCheck.skin,
+              localVersion: updated.version,
+              hashesMatch: true,
+              updateAvailable: false
+            }
+          }
+        : null;
+      loadedFiles = null;
+      updateStatus = `Updated and verified Next SEKAI Skin v${updated.version} (stored offline in browser cache).`;
+    } catch (reason) {
+      updateStatus = `Skin update failed (${messageOf(reason)}). Pre-bundled skin remains active.`;
+    } finally {
+      skinUpdating = false;
+    }
+  }
+
+  async function handleResetSkinToBundled() {
+    if (skinUpdating || updateChecking) return;
+    skinUpdating = true;
+    updateStatus = 'Restoring pre-bundled Next SEKAI Skin…';
+    try {
+      await resetBundledSkinOverride(base);
+      await loadBundledNse(engineSelectionGeneration);
+      updateCheck = null;
+      loadedFiles = null;
+      updateStatus = `Reset to pre-bundled Next SEKAI Skin${bundledSkinVersion ? ` v${bundledSkinVersion}` : ''}.`;
+    } catch (reason) {
+      updateStatus = `Could not reset skin override (${messageOf(reason)}).`;
+    } finally {
+      skinUpdating = false;
     }
   }
 
@@ -803,6 +911,10 @@
       Engine files and skin are here, if not already pre-bundled.
     </a>
 
+    <p class="mt-3 max-w-3xl rounded-lg border border-cyan-900/20 bg-cyan-50/70 px-3 py-2 text-sm text-cyan-950 dark:border-cyan-200/20 dark:bg-cyan-950/30 dark:text-cyan-100">
+      <strong>Next SEKAI Engine + Next SEKAI Skin + Presentation Pack are pre-bundled</strong> — you only need a <strong>Level</strong> file and <strong>MP3</strong> (plus an optional MV). Custom Engine, Skin, and Resource inputs below remain available if you want to override them.
+    </p>
+
     <div class="my-8 grid gap-4">
       <label class="grid gap-2 font-semibold">
         <span>Engine package</span>
@@ -811,8 +923,28 @@
       </label>
       <div class="flex flex-wrap items-center gap-3">
         <button class="min-h-10 rounded-lg border border-cyan-900 px-4 py-2 font-semibold text-cyan-950 disabled:cursor-wait disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={useBundledNse} disabled={!bundledEngineFile || busy}>Use bundled Next SEKAI engine</button>
-        {#if bundledEngineFile}<small class="text-sm text-slate-600 dark:text-slate-300">Verified bundled engine: {bundledEngineFile.name}</small>{/if}
+        <button class="min-h-10 rounded-lg border border-slate-400 px-4 py-2 font-semibold text-slate-800 disabled:cursor-wait disabled:opacity-50 dark:border-slate-600 dark:text-slate-200" onclick={handleCheckForUpdates} disabled={busy || updateChecking || skinUpdating}>
+          {updateChecking ? 'Checking…' : 'Check for NSE / Skin updates'}
+        </button>
+        {#if updateCheck?.skin.ok && updateCheck.skin.updateAvailable}
+          <button class="min-h-10 rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 font-semibold text-emerald-950 disabled:cursor-wait disabled:opacity-50 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-100" onclick={handleUpdateSkin} disabled={busy || skinUpdating || updateChecking}>
+            {skinUpdating ? 'Updating Skin…' : `Update Skin${updateCheck.skin.remoteVersion ? ` (v${updateCheck.skin.remoteVersion})` : ''}`}
+          </button>
+        {/if}
+        {#if bundledSkinSource === 'updated-cache'}
+          <button class="min-h-10 rounded-lg border border-amber-700 px-4 py-2 font-semibold text-amber-950 disabled:cursor-wait disabled:opacity-50 dark:border-amber-400 dark:text-amber-100" onclick={handleResetSkinToBundled} disabled={busy || skinUpdating || updateChecking}>
+            Reset to bundled
+          </button>
+        {/if}
+        {#if bundledEngineFile}
+          <small class="text-sm text-slate-600 dark:text-slate-300">
+            Active: {bundledEngineVersion ? `NSE ${bundledEngineVersion}` : bundledEngineFile.name}{bundledSkinVersion !== null ? ` · NxSk v${bundledSkinVersion} (${bundledSkinSource === 'updated-cache' ? 'cached update' : 'bundled'})` : ''}
+          </small>
+        {/if}
       </div>
+      {#if updateStatus}
+        <p class="m-0 text-sm text-slate-700 dark:text-slate-300" aria-live="polite">{updateStatus}</p>
+      {/if}
       <label class="grid gap-2 font-semibold">
         <span>Level data</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />

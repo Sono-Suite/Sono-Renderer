@@ -396,14 +396,18 @@ impl GpuRenderer {
             },
         );
         let view = texture.create_view(&Default::default());
-        let bind_group = Arc::new(self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ordered sprite atlas binding"),
-            layout: &self.gpu.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        }));
+        let bind_group = Arc::new(
+            self.gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ordered sprite atlas binding"),
+                    layout: &self.gpu.layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    }],
+                }),
+        );
         let texture = Arc::new(texture);
         if byte_len <= GPU_ATLAS_CACHE_MAX_BYTES {
             cache.insert(
@@ -574,7 +578,11 @@ fn unpack_rgba_to_rgb(mapped: &[u8], width: u32, height: u32, padded: u32) -> Ve
             d[10] = s[13];
             d[11] = s[14];
         }
-        for (s, d) in src_chunks.remainder().chunks_exact(4).zip(dst_chunks.into_remainder().chunks_exact_mut(3)) {
+        for (s, d) in src_chunks
+            .remainder()
+            .chunks_exact(4)
+            .zip(dst_chunks.into_remainder().chunks_exact_mut(3))
+        {
             d[0] = s[0];
             d[1] = s[1];
             d[2] = s[2];

@@ -476,6 +476,7 @@ struct ParallelCallbackTask {
 
 struct ParallelCallbackBatch {
     nodes: Arc<Vec<crate::watch::EngineNode>>,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
     temporary_memory_floor: usize,
     tasks: Vec<ParallelCallbackTask>,
     global_memory: Memory,
@@ -666,6 +667,8 @@ fn execute_parallel_callback(
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
         WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
+    vm.set_compiled_graph(Some(&batch.compiled_graph));
+    vm.set_fast_temp_memory(true);
     vm.set_profiling(batch.profiling);
     vm.set_accounting(batch.collect_vm_accounting);
     vm.set_sono_gcc_program(batch.sono_gcc_program.clone());
@@ -735,6 +738,8 @@ pub struct WatchRuntime {
     watch: WatchData,
     level_entity_count: usize,
     temporary_memory_floor: usize,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
+    temp_scratch: (Vec<f64>, usize),
     compatibility_callback_evaluation_cap: Option<usize>,
     compatibility_runtime_entity_cap: Option<usize>,
     archetype_defs: Vec<WatchArchetype>,
@@ -1098,12 +1103,15 @@ impl WatchRuntime {
         // a graph-wide analysis, so cache it once instead of repeating an
         // O(node-count) scan for every lifecycle callback VM.
         let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
+        let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
         let mut runtime = Self {
             export_control: Default::default(),
             watch: watch.clone(),
             level_entity_count,
             temporary_memory_floor,
+            compiled_graph,
+            temp_scratch: (Vec::new(), 0),
             compatibility_callback_evaluation_cap: None,
             compatibility_runtime_entity_cap: None,
             archetype_defs,
@@ -1621,12 +1629,12 @@ impl WatchRuntime {
         }
 
         let phase_start = self.profiling.then(std::time::Instant::now);
-        let leaving: Vec<usize> = self
-            .active_entity_ids
-            .iter()
-            .copied()
-            .filter(|&id| !in_spawn_range(&self.entities[id], timeline))
-            .collect();
+        let mut leaving = Vec::new();
+        for &id in &self.active_entity_ids {
+            if !in_spawn_range(&self.entities[id], timeline) {
+                leaving.push(id);
+            }
+        }
         for id in leaving {
             self.invoke_entity(id, LifecycleStage::Terminate)?;
             self.set_entity_active(id, false);
@@ -1635,17 +1643,22 @@ impl WatchRuntime {
             self.pending.push(id);
         }
 
-        let entering: Vec<usize> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|&id| in_spawn_range(&self.entities[id], timeline))
-            .collect();
-        for id in &entering {
-            self.set_entity_active(*id, true);
-            self.set_entity_info_active(*id, true);
+        let mut entering = Vec::new();
+        let mut keep = 0usize;
+        for read in 0..self.pending.len() {
+            let id = self.pending[read];
+            if in_spawn_range(&self.entities[id], timeline) {
+                entering.push(id);
+            } else {
+                self.pending[keep] = id;
+                keep += 1;
+            }
         }
-        self.pending.retain(|id| !entering.contains(id));
+        self.pending.truncate(keep);
+        for &id in &entering {
+            self.set_entity_active(id, true);
+            self.set_entity_info_active(id, true);
+        }
         if self.parallel_scheduling_available() {
             self.run_parallel_entity_stage(&entering, LifecycleStage::Initialize)?;
             for &id in &entering {
@@ -1689,17 +1702,19 @@ impl WatchRuntime {
             active_entity_count: self.active_entity_ids.len(),
             callbacks: self.callback_log.clone(),
             spawned: (initial_entity_count..self.entities.len()).collect(),
-            display_list: self.frame_display_list.clone(),
+            display_list: std::mem::take(&mut self.frame_display_list),
             scheduled_life_changes: self.scheduled_life_changes.clone(),
-            scheduled_effects: self.frame_scheduled_effects.clone(),
-            scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
-            scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
-            audio_events: self.frame_audio_events.clone(),
-            destroyed_particle_effects: self.frame_destroyed_particle_effects.clone(),
-            particle_events: self.frame_particle_events.clone(),
-            debug_events: self.frame_debug_events.clone(),
-            function_counts: self.frame_function_counts.clone(),
-            skin_checks: self.frame_skin_checks.clone(),
+            scheduled_effects: std::mem::take(&mut self.frame_scheduled_effects),
+            scheduled_looped_effects: std::mem::take(&mut self.frame_scheduled_looped_effects),
+            scheduled_looped_effect_stops: std::mem::take(
+                &mut self.frame_scheduled_looped_effect_stops,
+            ),
+            audio_events: std::mem::take(&mut self.frame_audio_events),
+            destroyed_particle_effects: std::mem::take(&mut self.frame_destroyed_particle_effects),
+            particle_events: std::mem::take(&mut self.frame_particle_events),
+            debug_events: std::mem::take(&mut self.frame_debug_events),
+            function_counts: std::mem::take(&mut self.frame_function_counts),
+            skin_checks: std::mem::take(&mut self.frame_skin_checks),
             vm_evaluations: self.frame_vm_evaluations,
             spawn_requests_produced: self.frame_spawn_requests,
             runtime_background_quad: self
@@ -2166,6 +2181,7 @@ impl WatchRuntime {
 
         let batch = Arc::new(ParallelCallbackBatch {
             nodes: self.watch.nodes.clone(),
+            compiled_graph: self.compiled_graph.clone(),
             temporary_memory_floor: self.temporary_memory_floor,
             tasks,
             global_memory: self.global_memory.clone(),
@@ -2363,6 +2379,10 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2370,13 +2390,32 @@ impl WatchRuntime {
             self.frame_profile.callback_vm_construction += start.elapsed();
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
+        if let Some(target) = self
+            .diagnostic_target
+            .filter(|target| target.entity_id == id && target.stage == stage)
+        {
+            vm.enable_limit_diagnostics(target.event_capacity)?;
+        }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
+        std::mem::swap(&mut vm.context, &mut self.context);
         vm.context.entity_data_array_writable = stage == LifecycleStage::Preprocess;
         vm.context.lifecycle_stage = Some(stage as u8);
         vm.context.entity_id = Some(id);
-        vm.context.entity_archetype = Some(archetype_name.clone());
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        match &mut vm.context.entity_archetype {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(&archetype_name);
+            }
+            None => vm.context.entity_archetype = Some(archetype_name.clone()),
+        }
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         vm.context.has_entity_data = self.entities[id].has_entity_data;
@@ -2386,12 +2425,6 @@ impl WatchRuntime {
             archetype_index as f64,
             if self.entities[id].active { 1.0 } else { 0.0 },
         ]);
-        if let Some(target) = self
-            .diagnostic_target
-            .filter(|target| target.entity_id == id && target.stage == stage)
-        {
-            vm.enable_limit_diagnostics(target.event_capacity)?;
-        }
         if let Some(start) = phase_start {
             self.frame_profile.callback_context_setup += start.elapsed();
         }
@@ -2403,6 +2436,15 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.entity_data_array_writable = false;
+        self.context.lifecycle_stage = None;
+        self.context.entity_id = None;
+        self.context.callback_node = None;
+        self.context.has_entity_data = false;
+        self.context.has_entity_shared_memory = false;
+        self.context.entity_info = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2512,6 +2554,10 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2520,8 +2566,15 @@ impl WatchRuntime {
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        std::mem::swap(&mut vm.context, &mut self.context);
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         if let Some(start) = phase_start {
@@ -2535,6 +2588,9 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.callback_node = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2800,6 +2856,19 @@ fn map_imports(
         }
     }
     Ok(result)
+}
+
+fn stage_name(stage: LifecycleStage) -> &'static str {
+    match stage {
+        LifecycleStage::Preprocess => "Preprocess",
+        LifecycleStage::SpawnTime => "SpawnTime",
+        LifecycleStage::DespawnTime => "DespawnTime",
+        LifecycleStage::UpdateSpawn => "UpdateSpawn",
+        LifecycleStage::Initialize => "Initialize",
+        LifecycleStage::UpdateSequential => "UpdateSequential",
+        LifecycleStage::UpdateParallel => "UpdateParallel",
+        LifecycleStage::Terminate => "Terminate",
+    }
 }
 
 fn callback_ref(archetype: &WatchArchetype, stage: LifecycleStage) -> Option<&Value> {

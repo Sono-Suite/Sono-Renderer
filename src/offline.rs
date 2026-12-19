@@ -1212,12 +1212,7 @@ pub(crate) fn render_prepared_frame(
     let backend_start = profile_enabled.then(std::time::Instant::now);
     let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
         let q = &report.runtime_background_quad;
-        [
-            [q[0], q[1]],
-            [q[2], q[3]],
-            [q[4], q[5]],
-            [q[6], q[7]],
-        ]
+        [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
     } else {
         anyhow::bail!("Runtime Background quad has invalid length");
     };

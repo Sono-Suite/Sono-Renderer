@@ -15792,9 +15792,42 @@ impl Desktop {
         self.save_onboarding_preferences();
     }
 
+    fn apply_default_nse_bundle(&mut self) -> bool {
+        let engine = crate::nse_updater::resolve_active_nse_engine_path();
+        let skin = crate::nse_updater::resolve_active_nse_skin_path();
+        let mut applied = false;
+        if let Some(path) = engine {
+            self.config.engine = path;
+            applied = true;
+        }
+        if let Some(path) = skin {
+            self.config.resources = path;
+        }
+        if applied {
+            self.quick_validation_config = None;
+            self.quick_validation_result = None;
+            self.summary = "Selected the active Next SEKAI Engine and Skin.".into();
+            self.error = false;
+        } else {
+            self.summary = "No bundled or cached Next SEKAI Engine was found.".into();
+            self.error = true;
+        }
+        applied
+    }
+
     fn start_quick_validation(&mut self, ctx: &egui::Context) {
         if self.quick_validation_job.is_some() {
             return;
+        }
+        if self.config.engine.as_os_str().is_empty() {
+            if let Some(engine) = crate::nse_updater::resolve_active_nse_engine_path() {
+                self.config.engine = engine;
+                if self.config.resources.as_os_str().is_empty() {
+                    if let Some(skin) = crate::nse_updater::resolve_active_nse_skin_path() {
+                        self.config.resources = skin;
+                    }
+                }
+            }
         }
         let config = self.config.clone();
         let worker_config = config.clone();
@@ -16048,10 +16081,16 @@ impl Desktop {
             }
         });
         ui.label(self.app_text("quick.description"));
-        ui.label("Engine, level, and resources are required. Music is required while Include music is on. MV and separate particle/effect/background packages are optional.");
-        if ui.button("Open an existing project...").clicked() {
-            self.pick_open_project();
-        }
+        ui.label("Leave Engine empty to use the active Next SEKAI Engine & Skin (only Level + MP3 + optional MV needed), or select any custom engine/skin/resources below.");
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Use bundled Next Sekai Engine").clicked() {
+                self.apply_default_nse_bundle();
+            }
+            if ui.button("Open an existing project...").clicked() {
+                self.pick_open_project();
+            }
+            ui.weak("Run `Sono-Renderer nse-status` or `nse-update` to check/update the cached NSE & Skin.");
+        });
         ui.collapsing("Project and reusable profiles", |ui| {
             self.project_controls(ui);
             self.project_workflow_ui(ui);
