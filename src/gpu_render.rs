@@ -237,13 +237,58 @@ struct Gpu {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    pack_pipeline: wgpu::ComputePipeline,
+    pack_layout: wgpu::BindGroupLayout,
+    max_storage_binding: u64,
     adapter_info: wgpu::AdapterInfo,
+}
+
+const PACK_RGB_SHADER: &str = r#"
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> dst_rgb: array<u32>;
+
+fn load_rgb(x: u32, y: u32) -> u32 {
+    let c = textureLoad(src_tex, vec2<i32>(i32(x), i32(y)), 0);
+    let r = u32(clamp(round(c.r * 255.0), 0.0, 255.0));
+    let g = u32(clamp(round(c.g * 255.0), 0.0, 255.0));
+    let b = u32(clamp(round(c.b * 255.0), 0.0, 255.0));
+    return r | (g << 8u) | (b << 16u);
+}
+
+@compute @workgroup_size(16, 16, 1)
+fn pack_rgb(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = textureDimensions(src_tex);
+    let width_quads = dims.x >> 2u;
+    if (gid.x >= width_quads || gid.y >= dims.y) {
+        return;
+    }
+    let x = gid.x << 2u;
+    let p0 = load_rgb(x, gid.y);
+    let p1 = load_rgb(x + 1u, gid.y);
+    let p2 = load_rgb(x + 2u, gid.y);
+    let p3 = load_rgb(x + 3u, gid.y);
+    let out = (gid.y * width_quads + gid.x) * 3u;
+    dst_rgb[out] = p0 | (p1 << 24u);
+    dst_rgb[out + 1u] = (p1 >> 8u) | (p2 << 16u);
+    dst_rgb[out + 2u] = (p2 >> 16u) | (p3 << 8u);
+}
+"#;
+
+struct PackedReadback {
+    width: u32,
+    height: u32,
+    rgb_bytes: u64,
+    #[allow(dead_code)]
+    gpu_buf: wgpu::Buffer,
+    readback_buf: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
 }
 
 #[derive(Default)]
 struct FrameScratch {
     framebuffer: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     readback: Option<(u32, u32, u32, wgpu::Buffer)>,
+    packed_readback: Option<PackedReadback>,
     instance_buffer: Option<(u64, wgpu::Buffer)>,
     instance_bytes: Vec<u8>,
     batches: Vec<(usize, std::ops::Range<u32>)>,
@@ -541,6 +586,49 @@ fn gpu() -> Result<Gpu> {
         multiview_mask: None,
         cache: None,
     });
+    let pack_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("GPU RGBA-to-RGB readback packer"),
+        source: wgpu::ShaderSource::Wgsl(PACK_RGB_SHADER.into()),
+    });
+    let pack_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("GPU RGBA-to-RGB pack layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let pack_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("GPU RGBA-to-RGB pack pipeline layout"),
+        bind_group_layouts: &[Some(&pack_layout)],
+        immediate_size: 0,
+    });
+    let pack_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("GPU RGBA-to-RGB pack pipeline"),
+        layout: Some(&pack_pipeline_layout),
+        module: &pack_shader,
+        entry_point: Some("pack_rgb"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let max_storage_binding = device.limits().max_storage_buffer_binding_size as u64;
     if let Some(error) = pollster::block_on(validation_scope.pop()) {
         bail!("validating wgpu shader and pipeline: {error}");
     }
@@ -549,6 +637,9 @@ fn gpu() -> Result<Gpu> {
         queue,
         pipeline,
         layout,
+        pack_pipeline,
+        pack_layout,
+        max_storage_binding,
         adapter_info,
     })
 }
@@ -630,11 +721,13 @@ fn render(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
         scratch.framebuffer = Some((width, height, tex, view));
+        scratch.packed_readback = None;
     }
     if let (Some(start), Some(p)) = (target_setup_start, profile.as_deref_mut()) {
         p.render_target_setup = start.elapsed();
@@ -665,19 +758,79 @@ fn render(
     let stride = width.checked_mul(4).context("frame row overflow")?;
     let padded =
         stride.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let rgb_bytes = u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|px| px.checked_mul(3))
+        .context("RGB frame size overflow")?;
+    #[cfg(test)]
+    let capture_rgba_active = RGBA_CAPTURE.with(|s| s.borrow().is_some());
+    #[cfg(not(test))]
+    let capture_rgba_active = false;
+    let width_quads = width / 4;
+    let use_packed_readback = cfg!(target_endian = "little")
+        && !capture_rgba_active
+        && width % 4 == 0
+        && width_quads > 0
+        && rgb_bytes <= gpu.max_storage_binding
+        && width_quads.div_ceil(16) <= 65_535
+        && height.div_ceil(16) <= 65_535;
     let readback_setup_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let reuse_rb = scratch
-        .readback
-        .as_ref()
-        .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
-    if !reuse_rb {
-        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("framebuffer readback"),
-            size: u64::from(padded) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        scratch.readback = Some((width, height, padded, readback));
+    if use_packed_readback {
+        let reuse_packed = scratch
+            .packed_readback
+            .as_ref()
+            .is_some_and(|p| p.width == width && p.height == height && p.rgb_bytes == rgb_bytes);
+        if !reuse_packed {
+            let gpu_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("packed RGB compute output"),
+                size: rgb_bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            });
+            let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("packed RGB framebuffer readback"),
+                size: rgb_bytes,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let (_, _, _, view) = scratch.framebuffer.as_ref().unwrap();
+            let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GPU RGBA-to-RGB pack bind group"),
+                layout: &gpu.pack_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: gpu_buf.as_entire_binding(),
+                    },
+                ],
+            });
+            scratch.packed_readback = Some(PackedReadback {
+                width,
+                height,
+                rgb_bytes,
+                gpu_buf,
+                readback_buf,
+                bind_group,
+            });
+        }
+    } else {
+        let reuse_rb = scratch
+            .readback
+            .as_ref()
+            .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
+        if !reuse_rb {
+            let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("framebuffer readback"),
+                size: u64::from(padded) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            scratch.readback = Some((width, height, padded, readback));
+        }
     }
     if let (Some(start), Some(p)) = (readback_setup_start, profile.as_deref_mut()) {
         p.readback_buffer_setup = start.elapsed();
@@ -692,6 +845,7 @@ fn render(
     let FrameScratch {
         framebuffer,
         readback,
+        packed_readback,
         instance_buffer,
         instance_bytes,
         batches,
@@ -775,7 +929,6 @@ fn render(
         gpu.queue.write_buffer(buf, 0, instance_bytes);
     }
     let (_, _, tex, view) = framebuffer.as_ref().unwrap();
-    let (_, _, _, readback_buf) = readback.as_ref().unwrap();
     let mut encoder = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -812,31 +965,52 @@ fn render(
             }
         }
     }
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: tex,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: readback_buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(height),
+    let readback_buf = if use_packed_readback {
+        let packed = packed_readback.as_ref().unwrap();
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("pack RGBA framebuffer to RGB"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&gpu.pack_pipeline);
+            pass.set_bind_group(0, &packed.bind_group, &[]);
+            pass.dispatch_workgroups(width_quads.div_ceil(16), height.div_ceil(16), 1);
+        }
+        encoder.copy_buffer_to_buffer(&packed.gpu_buf, 0, &packed.readback_buf, 0, rgb_bytes);
+        &packed.readback_buf
+    } else {
+        let (_, _, _, rb) = readback.as_ref().unwrap();
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
             },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
+            wgpu::TexelCopyBufferInfo {
+                buffer: rb,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        rb
+    };
     gpu.queue.submit(Some(encoder.finish()));
     if let (Some(start), Some(p)) = (encode_start, profile.as_deref_mut()) {
         p.encode_submit = start.elapsed();
-        p.readback_bytes = u64::from(padded) * u64::from(height);
+        p.readback_bytes = if use_packed_readback {
+            rgb_bytes
+        } else {
+            u64::from(padded) * u64::from(height)
+        };
     }
     let wait_start = profile.as_ref().map(|_| std::time::Instant::now());
     let slice = readback_buf.slice(..);
@@ -861,18 +1035,22 @@ fn render(
     let mapped = slice
         .get_mapped_range()
         .context("getting mapped wgpu framebuffer")?;
-    #[cfg(test)]
-    RGBA_CAPTURE.with(|s| {
-        if let Some(rgba) = s.borrow_mut().as_mut() {
-            rgba.reserve(width as usize * height as usize * 4);
-            for row in 0..height as usize {
-                rgba.extend_from_slice(
-                    &mapped[row * padded as usize..row * padded as usize + stride as usize],
-                );
+    let rgb = if use_packed_readback {
+        mapped.to_vec()
+    } else {
+        #[cfg(test)]
+        RGBA_CAPTURE.with(|s| {
+            if let Some(rgba) = s.borrow_mut().as_mut() {
+                rgba.reserve(width as usize * height as usize * 4);
+                for row in 0..height as usize {
+                    rgba.extend_from_slice(
+                        &mapped[row * padded as usize..row * padded as usize + stride as usize],
+                    );
+                }
             }
-        }
-    });
-    let rgb = unpack_rgba_to_rgb(&mapped, width, height, padded);
+        });
+        unpack_rgba_to_rgb(&mapped, width, height, padded)
+    };
     drop(mapped);
     readback_buf.unmap();
     if let (Some(start), Some(p)) = (unpack_start, profile.as_deref_mut()) {
@@ -1534,5 +1712,68 @@ mod tests {
             excess == 0,
             "{excess} particle framebuffer channels differ by more than two"
         );
+    }
+
+    #[test]
+    fn gpu_packed_readback_matches_rgba_unpack_bit_for_bit() {
+        let renderer = GpuRenderer::shared().unwrap();
+        let width = 64u32;
+        let height = 16u32;
+        let aspect = f64::from(width) / f64::from(height);
+        let mut atlas = Vec::with_capacity((width * height * 4) as usize);
+        let mut expected = Vec::with_capacity((width * height * 3) as usize);
+        for i in 0..(width * height) {
+            let r = (i % 256) as u8;
+            let g = ((i * 7 + 13) % 256) as u8;
+            let b = ((i * 17 + 251) % 256) as u8;
+            atlas.extend_from_slice(&[r, g, b, 255]);
+            expected.extend_from_slice(&[r, g, b]);
+        }
+        let id = atlas_identity(&atlas, width, height);
+        let make_draw = || DrawOp {
+            rect: [0, 0, width, height],
+            corners: [
+                [-aspect, -1.0],
+                [-aspect, 1.0],
+                [aspect, 1.0],
+                [aspect, -1.0],
+            ],
+            source_uv_rect: [0.0, 0.0, 1.0, 1.0],
+            alpha: 1.0,
+            tint: [1.0; 4],
+            interpolation: false,
+            atlas: 0,
+            background: false,
+            mask: false,
+            skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+        };
+        let packed = render(
+            renderer,
+            &[(&atlas, width, height, id)],
+            width,
+            height,
+            aspect,
+            FrameBase::Clear([0, 0, 0]),
+            vec![make_draw()],
+            None,
+        )
+        .unwrap();
+        let (fallback, rgba) = capture_rgba(|| {
+            render(
+                renderer,
+                &[(&atlas, width, height, id)],
+                width,
+                height,
+                aspect,
+                FrameBase::Clear([0, 0, 0]),
+                vec![make_draw()],
+                None,
+            )
+            .unwrap()
+        });
+        let unpacked = unpack_rgba_to_rgb(&rgba, width, height, width * 4);
+        assert_eq!(packed, fallback);
+        assert_eq!(packed, unpacked);
+        assert_eq!(packed, expected);
     }
 }

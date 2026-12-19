@@ -45,26 +45,64 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
-- Current uncommitted batched working tree (2026-12-19): WASM was rebuilt
-  (`buildSourceDigest`
+- New uncommitted optimization wave (2026-12-19, on top of `5d14c16`):
+  WASM was rebuilt (`buildSourceDigest`
+  `daafcd2278d7a3f309374b1632ccccec38a872bb1886071d371489a64e86d228`,
+  `sono_renderer_renderer_bg.wasm` `2,986,731` bytes, SHA-256
+  `0ab360102bdf0512589146ff6eb785d98ad63b956af64b0c4933530cde996b61`, 28/28
+  frontend methods matched), `render_ui.rs` + `upstream/render_ui.rs` +
+  `renderer.rs` add cached validation & O(N) isolation groups (UI `-34%` to
+  `-37%`, `0.110 -> 0.073 ms`), `webgpu.ts` adds reusable `rgbBuffer` saving
+  `6.22 MiB/frame` at 1080p, `Navbar.svelte` reports `0 errors, 0 warnings`,
+  `src/runtime.rs` `QuadInverse` CPU rasterizer improves 1080p Standard
+  `Baumkuchen x Retry Now` `364.35 -> 146.91 ms` (2.48x faster, `2.74 -> 6.81
+  FPS`, BG `100.41 -> 53.83 ms`, Sprites `260.64 -> 94.60 ms`, `12/12`
+  bit-for-bit identical SHA-1, `max_err=0`), and `CompiledWatchGraph`
+  `Const`/`GetConst`/`SetConst` improves `f1201..=f1320` `2.638 -> 1.466 ms`
+  (1.80x, 4.46x cumulative from `6.537 ms`, p50/p95 `1.490 / 1.842 ms`,
+  preprocess `66.86 ms` 3.99x cumulative, cold total `106.56 ms` 2.82x
+  cumulative, cold seeks `82.3–98.0 ms`, `8/8 + 5/5 + 10/10 + 5/5` Horizon
+  exact hash matches). Local checks pass: native `runtime::`+`watch_runtime::`
+  `210/210`, `renderer-core` `209/209`, `bench_cpu_raster` + `bench_watch_opt`
+  `2/2`, `render_ui::`+`gpu_render::` `64/64` + 1 ignored,
+  `cargo fmt --all -- --check` exit `0`, Edge 159 (`amd / gcn-5`) MV parity
+  PASS (`max_err=1`, prior batch), `npm test` `42/42`, `npm run check`
+  `0 errors, 0 warnings`, `tsc --noEmit` `0` errors, and `npm run build` PASS
+  (30.75s). Hosted CI has not yet re-run on this new batch.
+- Commit `5d14c16651f8b25594083c64f176dc10c02a696c` on `dev` (2026-12-19):
+  GitHub Actions CI run
+  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)
+  succeeded across all 6 jobs (`nse-engine-bundle` `155744783904` 29s,
+  `windows-x86_64` `155744935909` **10m56s** down from 32m48s,
+  `browser-renderer-wasm` `155744935913` 1m37s, `linux-x86_64` `155744936010`
+  4m15s, `browser-renderer-production (ubuntu-24.04)` `155745419186` 1m24s,
+  `browser-renderer-production (windows-2022)` `155745419275` 2m24s) and
+  uploaded all 5 artifacts. Prerelease `v1.0.3-preview.1` run
+  [`50476550178`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50476550178)
+  **failed** (`release not found`): `release-metadata` (18s),
+  `pinned-resources` (23s), `linux-x86_64` (9m41s), `renderer-wasm` (3m9s), and
+  `web-node` (2m13s) succeeded, while `windows-x86_64` (`155749369076`, 9m34s)
+  failed in `cargo clippy --locked --all-targets`
+  (`examples/watermark_validation.rs:165:5` `error[E0061]`: missing argument
+  #23 `Option<&Path>`), skipping `publish` (`155752068494`).
+  WASM for `5d14c16` had `buildSourceDigest`
   `92a309eecdb84316036a5fa6cd8ad3ed18a7b378ea6cc8623fbed7bfe684ccdb`,
   `sono_renderer_renderer_bg.wasm` SHA-256
-  `58233410c075f2ed7f6db8ef875f024fc1c290a87230d7b1c7123c9ee4fd7dca`, 28/28
-  frontend methods matched) with mirrored `particles.rs` (byte-identical to
+  `58233410c075f2ed7f6db8ef875f024fc1c290a87230d7b1c7123c9ee4fd7dca` (28/28
+  frontend methods matched), mirrored `particles.rs` (byte-identical to
   `src/particles.rs`, SHA-256
   `255E0A91187CCD6E805637F2D1181A3B2A5A5901025A0B0D99C4B3B50C540A4D`), mirrored
   `watch_runtime.rs` (flat `CompiledWatchGraph` / zero-clone `VmContext` /
-  linear `pending` partition), and WebGPU instanced same-atlas draw batching
+  linear `pending` partition), WebGPU instanced same-atlas draw batching
   (`web/src/lib/renderer/sprites.wgsl`, `web/src/lib/renderer/webgpu.ts`,
-  `stepMode: 'instance'`, `arrayStride: 144`). `web/src/lib/renderer/bundled-assets.ts`
-  adds opt-in NSE/Skin update check, SHA-1 verified `fflate` `.scp` Cache API
-  override, `Reset to bundled`, and pre-bundled helper banner. Local checks
-  pass: `renderer-core` `293/0`, `web/` `npm test` `42/42`, `npm run check`
-  `0` errors, `tsc --noEmit` `0` errors, and `npm run build` PASS. Real
-  hardware Edge 159 (`amd / gcn-5`) MV parity passes
+  `stepMode: 'instance'`, `arrayStride: 144`), and
+  `web/src/lib/renderer/bundled-assets.ts` opt-in NSE/Skin update check, SHA-1
+  verified `fflate` `.scp` Cache API override, `Reset to bundled`, and
+  pre-bundled helper banner. Local checks passed: `renderer-core` `293/0`,
+  `web/` `npm test` `42/42`, `npm run check` `0` errors, `tsc --noEmit` `0`
+  errors, `npm run build` PASS, and Edge 159 (`amd / gcn-5`) MV parity PASS
   (`maximumChannelError: 1`, `pixelsOverTwo: 0`,
-  `meanAbsoluteError: 0.0021064814814814813`). Hosted CI has not yet re-run on
-  these uncommitted edits.
+  `meanAbsoluteError: 0.0021064814814814813`).
 - Commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` (2026-12-19): WASM manifest
   `web/static/renderer-wasm/sono_renderer_renderer.manifest.json` records
   `formatVersion` `2`, `bindgenVersion` `0.2.129`, `buildSourceDigest`
@@ -230,17 +268,20 @@ The earlier browser-specific Node suite passed 26/26 tests. On `b7a0246`
 `294 passed; 0 failed; 0 ignored` (including `TestingSuite/Broken/HoloDreams+.zip`
 and `Hololive.scp`), `npm run build` passes, and `npm run test:standalone-build`
 passes with only `web/` and precompiled bindings, without Rust tools or parent
-sources. In the current uncommitted batched working tree, `web/` `npm test`
-passes `42/42`, `renderer-core` passes `293/0`, `npm run check` reports `0`
-errors, `tsc --noEmit` reports `0` errors, and `npm run build` passes (hosted
-CI has not yet re-run on these uncommitted edits). Current Edge 159 checks
-cover CPU/GPU, MV parity (max channel error 1, zero pixels over 2),
-default/custom skin previews, audio-bearing exports, cancellation recovery, and
-SPA unmount.
+sources. On `5d14c16`, `web/` `npm test` passed `42/42` and `renderer-core`
+passed `293/0`. In the new uncommitted optimization wave on top of `5d14c16`,
+`web/` `npm test` passes `42/42`, `npm run check` reports `0 errors, 0
+warnings`, `tsc --noEmit` reports `0` errors, `npm run build` passes (30.75s),
+native `runtime::`+`watch_runtime::` pass `210/210`, `renderer-core` passes
+`209/209`, and `bench_cpu_raster` + `bench_watch_opt` pass `2/2` (hosted CI has
+not yet re-run on this new batch). Current Edge 159 checks cover CPU/GPU, MV parity (max channel error 1,
+zero pixels over 2), default/custom skin previews, audio-bearing exports,
+cancellation recovery, and SPA unmount.
 
 `npx tsc --noEmit` reports zero errors (the earlier implicit-any binding in
-`src/routes/(site)/_site/levels/+page.ts` is resolved). `npm run check` reports
-zero errors and the single pre-existing `Navbar.svelte` image-alt warning.
+`src/routes/(site)/_site/levels/+page.ts` is resolved). `Navbar.svelte` now
+reports zero errors and zero warnings (the pre-existing image-alt warning is
+resolved).
 
 ## Acceptance scope
 

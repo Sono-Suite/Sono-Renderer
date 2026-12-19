@@ -1033,13 +1033,17 @@ impl DisplayList {
             let mut sampled_rgb_min = [u8::MAX; 3];
             let mut sampled_rgb_max = [u8::MIN; 3];
             let mut covered_quad_pixels = 0u64;
+            let quad_inv = QuadInverse::new(&transformed_corners);
+            let inv_w = 1.0 / f64::from(width);
+            let inv_h = 1.0 / f64::from(height);
             for py in clipped_pixel_bounds[1]..clipped_pixel_bounds[3] {
+                let target_y = 1.0 - ((py as f64 + 0.5) * inv_h) * 2.0;
+                let Some(row) = quad_inv.row(target_y, -1e-7, 1.0000001) else {
+                    continue;
+                };
                 for px in clipped_pixel_bounds[0]..clipped_pixel_bounds[2] {
-                    let target = [
-                        (((px as f64 + 0.5) / f64::from(width)) * 2.0 - 1.0) * aspect_ratio,
-                        1.0 - ((py as f64 + 0.5) / f64::from(height)) * 2.0,
-                    ];
-                    let Some((u, v)) = inverse_bilinear(&transformed_corners, target) else {
+                    let target_x = (((px as f64 + 0.5) * inv_w) * 2.0 - 1.0) * aspect_ratio;
+                    let Some((u, v)) = row.eval(target_x) else {
                         continue;
                     };
                     if !(-1e-7..=1.0000001).contains(&u) || !(-1e-7..=1.0000001).contains(&v) {
@@ -1340,54 +1344,131 @@ impl DisplayList {
             let y0 = (((1.0 - top) * 0.5 * height as f64).floor() as i64).clamp(0, height as i64);
             let y1 = (((1.0 - bottom) * 0.5 * height as f64).ceil() as i64).clamp(0, height as i64);
             let alpha = draw.alpha.clamp(0.0, 1.0);
-            if alpha == 0.0 {
+            if alpha == 0.0 || x0 >= x1 || y0 >= y1 {
                 continue;
             }
-            for py in y0..y1 {
-                for px in x0..x1 {
-                    let target = [
-                        (((px as f64 + 0.5) / width as f64) * 2.0 - 1.0) * aspect_ratio,
-                        1.0 - ((py as f64 + 0.5) / height as f64) * 2.0,
-                    ];
-                    let uv = match mode {
-                        crate::skin_render_mode::SkinRenderMode::Standard => {
-                            inverse_bilinear(&corners, target)
+            let width_usize = width as usize;
+            let inv_w = 1.0 / width as f64;
+            let inv_h = 1.0 / height as f64;
+            let x_step = 2.0 * aspect_ratio * inv_w;
+            let sprite_x = sprite.x as f64;
+            let sprite_y = sprite.y as f64;
+            let sprite_w = sprite.width as f64;
+            let sprite_h = sprite.height as f64;
+            let alpha_over_255 = alpha / 255.0;
+            let [src_u0, src_v0, src_u1, src_v1] = draw.source_uv;
+            let src_du = src_u1 - src_u0;
+            let src_dv = src_v1 - src_v0;
+            let full_uv = source_uv_is_full(&draw.source_uv);
+            match mode {
+                crate::skin_render_mode::SkinRenderMode::Standard => {
+                    let quad_inv = QuadInverse::new(&corners);
+                    for py in y0..y1 {
+                        let target_y = 1.0 - ((py as f64 + 0.5) * inv_h) * 2.0;
+                        let Some(row) = quad_inv.row(target_y, -1e-7, 1.0000001) else {
+                            continue;
+                        };
+                        let x_origin = (0.5 * inv_w * 2.0 - 1.0) * aspect_ratio;
+                        let (px_start, px_end) =
+                            row.clip_px_range(x0, x1, x_origin, x_step, -1e-7, 1.0000001);
+                        if px_start >= px_end {
+                            continue;
                         }
-                        crate::skin_render_mode::SkinRenderMode::Lightweight => {
-                            crate::skin_render_mode::projective_uv(
+                        let row_offset = py as usize * width_usize;
+                        for px in px_start..px_end {
+                            let target_x = (((px as f64 + 0.5) * inv_w) * 2.0 - 1.0) * aspect_ratio;
+                            let Some((u, v)) = row.eval(target_x) else {
+                                continue;
+                            };
+                            if !(-1e-7..=1.0000001).contains(&u)
+                                || !(-1e-7..=1.0000001).contains(&v)
+                            {
+                                continue;
+                            }
+                            let cu = u.clamp(0.0, 1.0);
+                            let cv = v.clamp(0.0, 1.0);
+                            let (mu, mv) = if full_uv {
+                                (cu, cv)
+                            } else {
+                                (src_u0 + cu * src_du, src_v0 + cv * src_dv)
+                            };
+                            let tex_x = sprite_x + mu * sprite_w - 0.5;
+                            let tex_y = sprite_y + (1.0 - mv) * sprite_h - 0.5;
+                            let sample = sample_skin(skin, sprite, tex_x, tex_y);
+                            if sample[3] == 0 {
+                                continue;
+                            }
+                            let offset = (row_offset + px as usize) * 3;
+                            if alpha == 1.0 && sample[3] == 255 {
+                                rgb[offset] = sample[0];
+                                rgb[offset + 1] = sample[1];
+                                rgb[offset + 2] = sample[2];
+                            } else {
+                                let source_alpha = f64::from(sample[3]) * alpha_over_255;
+                                let inv_alpha = 1.0 - source_alpha;
+                                rgb[offset] = round_u8_nonneg(
+                                    f64::from(rgb[offset]) * inv_alpha
+                                        + f64::from(sample[0]) * source_alpha,
+                                );
+                                rgb[offset + 1] = round_u8_nonneg(
+                                    f64::from(rgb[offset + 1]) * inv_alpha
+                                        + f64::from(sample[1]) * source_alpha,
+                                );
+                                rgb[offset + 2] = round_u8_nonneg(
+                                    f64::from(rgb[offset + 2]) * inv_alpha
+                                        + f64::from(sample[2]) * source_alpha,
+                                );
+                            }
+                        }
+                    }
+                }
+                crate::skin_render_mode::SkinRenderMode::Lightweight => {
+                    for py in y0..y1 {
+                        let ty = f64::from(1.0 - ((py as f32 + 0.5) / height as f32) * 2.0);
+                        let row_offset = py as usize * width_usize;
+                        for px in x0..x1 {
+                            let tx = f64::from(
+                                (((px as f32 + 0.5) / width as f32) * 2.0 - 1.0)
+                                    * aspect_ratio as f32,
+                            );
+                            // Lightweight coverage was already decided in triangle space.
+                            // Re-testing projective UV amplifies tiny edge errors by q.
+                            let Some((u, v)) = crate::skin_render_mode::projective_uv(
                                 &corners,
                                 &projective_weights,
-                                [
-                                    f64::from(
-                                        (((px as f32 + 0.5) / width as f32) * 2.0 - 1.0)
-                                            * aspect_ratio as f32,
-                                    ),
-                                    f64::from(1.0 - ((py as f32 + 0.5) / height as f32) * 2.0),
-                                ],
-                            )
+                                [tx, ty],
+                            ) else {
+                                continue;
+                            };
+                            let (u, v) = map_source_uv(draw, u, v);
+                            let tex_x = sprite_x + u * sprite_w - 0.5;
+                            let tex_y = sprite_y + (1.0 - v) * sprite_h - 0.5;
+                            let sample = sample_skin(skin, sprite, tex_x, tex_y);
+                            if sample[3] == 0 {
+                                continue;
+                            }
+                            let offset = (row_offset + px as usize) * 3;
+                            if alpha == 1.0 && sample[3] == 255 {
+                                rgb[offset] = sample[0];
+                                rgb[offset + 1] = sample[1];
+                                rgb[offset + 2] = sample[2];
+                            } else {
+                                let source_alpha = f64::from(sample[3]) * alpha_over_255;
+                                let inv_alpha = 1.0 - source_alpha;
+                                rgb[offset] = round_u8_nonneg(
+                                    f64::from(rgb[offset]) * inv_alpha
+                                        + f64::from(sample[0]) * source_alpha,
+                                );
+                                rgb[offset + 1] = round_u8_nonneg(
+                                    f64::from(rgb[offset + 1]) * inv_alpha
+                                        + f64::from(sample[1]) * source_alpha,
+                                );
+                                rgb[offset + 2] = round_u8_nonneg(
+                                    f64::from(rgb[offset + 2]) * inv_alpha
+                                        + f64::from(sample[2]) * source_alpha,
+                                );
+                            }
                         }
-                    };
-                    let Some((u, v)) = uv else {
-                        continue;
-                    };
-                    // Lightweight coverage was already decided in triangle space.
-                    // Re-testing projective UV amplifies tiny edge errors by q.
-                    if mode == crate::skin_render_mode::SkinRenderMode::Standard
-                        && (!(-1e-7..=1.0000001).contains(&u) || !(-1e-7..=1.0000001).contains(&v))
-                    {
-                        continue;
-                    }
-                    let (u, v) = map_source_uv(draw, u, v);
-                    let tex_x = sprite.x as f64 + u * sprite.width as f64 - 0.5;
-                    let tex_y = sprite.y as f64 + (1.0 - v) * sprite.height as f64 - 0.5;
-                    let sample = sample_skin(skin, sprite, tex_x, tex_y);
-                    let source_alpha = alpha * f64::from(sample[3]) / 255.0;
-                    let offset = (py as usize * width as usize + px as usize) * 3;
-                    for channel in 0..3 {
-                        rgb[offset + channel] = (f64::from(rgb[offset + channel])
-                            * (1.0 - source_alpha)
-                            + f64::from(sample[channel]) * source_alpha)
-                            .round() as u8;
                     }
                 }
             }
@@ -1471,33 +1552,58 @@ impl DisplayList {
                 .clamp(0, i64::from(height));
             let y1 = (((1.0 - bottom) * 0.5 * f64::from(height)).ceil() as i64)
                 .clamp(0, i64::from(height));
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let quad_inv = QuadInverse::new(&corners);
+            let inv_w = 1.0 / f64::from(width);
+            let inv_h = 1.0 / f64::from(height);
+            let x_step = 2.0 * aspect_ratio * inv_w;
+            let x_origin = (0.5 * inv_w * 2.0 - 1.0) * aspect_ratio;
+            let alpha_over_255 = draw.alpha.clamp(0.0, 1.0) / 255.0;
+            let tint = [
+                f64::from(draw.color[0]) / 255.0,
+                f64::from(draw.color[1]) / 255.0,
+                f64::from(draw.color[2]) / 255.0,
+            ];
+            let sprite_x = f64::from(sprite.x);
+            let sprite_y = f64::from(sprite.y);
+            let sprite_w = f64::from(sprite.width);
+            let sprite_h = f64::from(sprite.height);
+            let width_usize = width as usize;
             for py in y0..y1 {
-                for px in x0..x1 {
-                    let target = [
-                        (((px as f64 + 0.5) / f64::from(width)) * 2.0 - 1.0) * aspect_ratio,
-                        1.0 - ((py as f64 + 0.5) / f64::from(height)) * 2.0,
-                    ];
-                    let Some((u, v)) = inverse_bilinear(&corners, target) else {
+                let target_y = 1.0 - ((py as f64 + 0.5) * inv_h) * 2.0;
+                let Some(row) = quad_inv.row(target_y, -1e-7, 1.0000001) else {
+                    continue;
+                };
+                let (px_start, px_end) =
+                    row.clip_px_range(x0, x1, x_origin, x_step, -1e-7, 1.0000001);
+                if px_start >= px_end {
+                    continue;
+                }
+                let row_offset = py as usize * width_usize;
+                for px in px_start..px_end {
+                    let target_x = (((px as f64 + 0.5) * inv_w) * 2.0 - 1.0) * aspect_ratio;
+                    let Some((u, v)) = row.eval(target_x) else {
                         continue;
                     };
                     if !(-1e-7..=1.0000001).contains(&u) || !(-1e-7..=1.0000001).contains(&v) {
                         continue;
                     }
-                    let tex_x =
-                        f64::from(sprite.x) + u.clamp(0.0, 1.0) * f64::from(sprite.width) - 0.5;
-                    let tex_y = f64::from(sprite.y)
-                        + (1.0 - v.clamp(0.0, 1.0)) * f64::from(sprite.height)
-                        - 0.5;
+                    let tex_x = sprite_x + u.clamp(0.0, 1.0) * sprite_w - 0.5;
+                    let tex_y = sprite_y + (1.0 - v.clamp(0.0, 1.0)) * sprite_h - 0.5;
                     let sample = sample_particle_sprite(assets, sprite, tex_x, tex_y);
-                    let source_alpha = draw.alpha.clamp(0.0, 1.0) * f64::from(sample[3]) / 255.0;
-                    let offset = (py as usize * width as usize + px as usize) * 3;
+                    if sample[3] == 0 {
+                        continue;
+                    }
+                    let source_alpha = f64::from(sample[3]) * alpha_over_255;
+                    let inv_alpha = 1.0 - source_alpha;
+                    let offset = (row_offset + px as usize) * 3;
                     for channel in 0..3 {
-                        let tinted =
-                            f64::from(sample[channel]) * f64::from(draw.color[channel]) / 255.0;
-                        rgb[offset + channel] = (f64::from(rgb[offset + channel])
-                            * (1.0 - source_alpha)
-                            + tinted * source_alpha)
-                            .round() as u8;
+                        let tinted = f64::from(sample[channel]) * tint[channel];
+                        rgb[offset + channel] = round_u8_nonneg(
+                            f64::from(rgb[offset + channel]) * inv_alpha + tinted * source_alpha,
+                        );
                     }
                 }
             }
@@ -1639,43 +1745,102 @@ mod skin_sprite_availability_tests {
     }
 }
 
+#[inline(always)]
+fn round_u8_nonneg(v: f64) -> u8 {
+    // Exact IEEE-754 round-half-away-from-zero for finite v in [0.0, 255.0],
+    // avoiding libm `round()` calls on baseline x86-64 (SSE2 without SSE4.1).
+    let i = v as u32;
+    (i + u32::from(v - f64::from(i) >= 0.5)) as u8
+}
+
+#[inline(always)]
+fn floor_to_i64(v: f64) -> i64 {
+    if v >= 0.0 {
+        v as i64
+    } else {
+        v.floor() as i64
+    }
+}
+
+#[inline(always)]
 fn sample_particle_sprite(
     assets: &crate::formats::ParticleAssets,
     sprite: &crate::formats::ParticleSpriteAsset,
     x: f64,
     y: f64,
 ) -> [u8; 4] {
-    let get = |x: i64, y: i64| {
-        let x = x.clamp(sprite.x as i64, (sprite.x + sprite.width - 1) as i64) as usize;
-        let y = y.clamp(sprite.y as i64, (sprite.y + sprite.height - 1) as i64) as usize;
-        let offset = (y * assets.width as usize + x) * 4;
-        assets.rgba[offset..offset + 4].try_into().unwrap_or([0; 4])
-    };
+    let min_x = sprite.x as i64;
+    let max_x = (sprite.x + sprite.width - 1) as i64;
+    let min_y = sprite.y as i64;
+    let max_y = (sprite.y + sprite.height - 1) as i64;
+    let w = assets.width as usize;
     if !assets.interpolation {
-        return get((x + 0.5).floor() as i64, (y + 0.5).floor() as i64);
+        let px = floor_to_i64(x + 0.5).clamp(min_x, max_x) as usize;
+        let py = floor_to_i64(y + 0.5).clamp(min_y, max_y) as usize;
+        let offset = (py * w + px) * 4;
+        return assets.rgba[offset..offset + 4].try_into().unwrap_or([0; 4]);
     }
-    let x0 = x.floor();
-    let y0 = y.floor();
-    let fx = x - x0;
-    let fy = y - y0;
-    let samples = [
-        get(x0 as i64, y0 as i64),
-        get(x0 as i64 + 1, y0 as i64),
-        get(x0 as i64, y0 as i64 + 1),
-        get(x0 as i64 + 1, y0 as i64 + 1),
-    ];
-    let weights = [
-        (1.0 - fx) * (1.0 - fy),
-        fx * (1.0 - fy),
-        (1.0 - fx) * fy,
-        fx * fy,
-    ];
-    std::array::from_fn(|channel| {
-        (0..4)
-            .map(|index| f64::from(samples[index][channel]) * weights[index])
-            .sum::<f64>()
-            .round() as u8
-    })
+    let x0_i = floor_to_i64(x);
+    let y0_i = floor_to_i64(y);
+    let fx = x - x0_i as f64;
+    let fy = y - y0_i as f64;
+    let (x0, x1, y0, y1) = if x0_i >= min_x && x0_i < max_x && y0_i >= min_y && y0_i < max_y {
+        (
+            x0_i as usize,
+            (x0_i + 1) as usize,
+            y0_i as usize,
+            (y0_i + 1) as usize,
+        )
+    } else {
+        (
+            x0_i.clamp(min_x, max_x) as usize,
+            (x0_i + 1).clamp(min_x, max_x) as usize,
+            y0_i.clamp(min_y, max_y) as usize,
+            (y0_i + 1).clamp(min_y, max_y) as usize,
+        )
+    };
+    let row0 = y0 * w;
+    let row1 = y1 * w;
+    let i00 = (row0 + x0) * 4;
+    let i10 = (row0 + x1) * 4;
+    let i01 = (row1 + x0) * 4;
+    let i11 = (row1 + x1) * 4;
+    let rgba = &assets.rgba;
+    if (rgba[i00 + 3] | rgba[i10 + 3] | rgba[i01 + 3] | rgba[i11 + 3]) == 0 {
+        return [0, 0, 0, 0];
+    }
+    let one_minus_fx = 1.0 - fx;
+    let one_minus_fy = 1.0 - fy;
+    let w00 = one_minus_fx * one_minus_fy;
+    let w10 = fx * one_minus_fy;
+    let w01 = one_minus_fx * fy;
+    let w11 = fx * fy;
+    [
+        round_u8_nonneg(
+            f64::from(rgba[i00]) * w00
+                + f64::from(rgba[i10]) * w10
+                + f64::from(rgba[i01]) * w01
+                + f64::from(rgba[i11]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 1]) * w00
+                + f64::from(rgba[i10 + 1]) * w10
+                + f64::from(rgba[i01 + 1]) * w01
+                + f64::from(rgba[i11 + 1]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 2]) * w00
+                + f64::from(rgba[i10 + 2]) * w10
+                + f64::from(rgba[i01 + 2]) * w01
+                + f64::from(rgba[i11 + 2]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 3]) * w00
+                + f64::from(rgba[i10 + 3]) * w10
+                + f64::from(rgba[i01 + 3]) * w01
+                + f64::from(rgba[i11 + 3]) * w11,
+        ),
+    ]
 }
 
 fn render_background(
@@ -1708,34 +1873,103 @@ fn render_background(
     }
     let base = crate::formats::parse_background_color(&background.data.color, false)?;
     let mask = crate::formats::parse_background_color(&background.configuration.mask, true)?;
-    for pixel in rgb.chunks_exact_mut(3) {
-        pixel.copy_from_slice(&base[..3]);
+    let mask_alpha = f64::from(mask[3]) / 255.0;
+    let apply_mask = mask[3] != 0;
+    let mut outside_rgb = [base[0], base[1], base[2]];
+    if apply_mask {
+        blend_rgb(&mut outside_rgb, mask, mask_alpha);
     }
+    let left = quad.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let right = quad.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+    let bottom = quad.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let top = quad.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    let x0 = (((left / aspect_ratio + 1.0) * 0.5 * f64::from(width)).floor() as i64)
+        .clamp(0, i64::from(width)) as u32;
+    let x1 = (((right / aspect_ratio + 1.0) * 0.5 * f64::from(width)).ceil() as i64)
+        .clamp(0, i64::from(width)) as u32;
+    let y0 =
+        (((1.0 - top) * 0.5 * f64::from(height)).floor() as i64).clamp(0, i64::from(height)) as u32;
+    let y1 = (((1.0 - bottom) * 0.5 * f64::from(height)).ceil() as i64).clamp(0, i64::from(height))
+        as u32;
+
+    // Fast single-pass fill for pixels outside the background quad bounds.
+    let width_usize = width as usize;
+    let bg_max_x = f64::from(background.width - 1);
+    let bg_max_y = f64::from(background.height - 1);
+    let inv_w = 1.0 / f64::from(width);
+    let inv_h = 1.0 / f64::from(height);
+    let x_step = 2.0 * aspect_ratio * inv_w;
+    let x_origin = (0.5 * inv_w * 2.0 - 1.0) * aspect_ratio;
+    let quad_inv = QuadInverse::new(&quad);
+
     for py in 0..height {
-        for px in 0..width {
-            let target = [
-                (((f64::from(px) + 0.5) / f64::from(width)) * 2.0 - 1.0) * aspect_ratio,
-                1.0 - ((f64::from(py) + 0.5) / f64::from(height)) * 2.0,
-            ];
-            let Some((u, v)) = inverse_bilinear(&quad, target) else {
+        let row_slice = &mut rgb[py as usize * width_usize * 3..][..width_usize * 3];
+        if py < y0 || py >= y1 || x0 >= x1 {
+            for pixel in row_slice.chunks_exact_mut(3) {
+                pixel.copy_from_slice(&outside_rgb);
+            }
+            continue;
+        }
+        let target_y = 1.0 - ((f64::from(py) + 0.5) * inv_h) * 2.0;
+        let Some(row) = quad_inv.row(target_y, 0.0, 1.0) else {
+            for pixel in row_slice.chunks_exact_mut(3) {
+                pixel.copy_from_slice(&outside_rgb);
+            }
+            continue;
+        };
+        let (px_start_i, px_end_i) =
+            row.clip_px_range(i64::from(x0), i64::from(x1), x_origin, x_step, 0.0, 1.0);
+        let px_start = px_start_i as usize;
+        let px_end = px_end_i as usize;
+        if px_start >= px_end {
+            for pixel in row_slice.chunks_exact_mut(3) {
+                pixel.copy_from_slice(&outside_rgb);
+            }
+            continue;
+        }
+        for pixel in row_slice[..px_start * 3].chunks_exact_mut(3) {
+            pixel.copy_from_slice(&outside_rgb);
+        }
+        for px in px_start..px_end {
+            let target_x = (((px as f64 + 0.5) * inv_w) * 2.0 - 1.0) * aspect_ratio;
+            let pixel = &mut row_slice[px * 3..px * 3 + 3];
+            let Some((u, v)) = row.eval(target_x) else {
+                pixel.copy_from_slice(&outside_rgb);
                 continue;
             };
             if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                pixel.copy_from_slice(&outside_rgb);
                 continue;
             }
             let sample = sample_rgba_bilinear(
                 &background.rgba,
                 background.width,
                 background.height,
-                u * f64::from(background.width - 1),
-                (1.0 - v) * f64::from(background.height - 1),
+                u * bg_max_x,
+                (1.0 - v) * bg_max_y,
             );
-            let pixel = &mut rgb[(py as usize * width as usize + px as usize) * 3..][..3];
-            blend_rgb(pixel, sample, f64::from(sample[3]) / 255.0);
+            if sample[3] == 255 {
+                pixel[0] = sample[0];
+                pixel[1] = sample[1];
+                pixel[2] = sample[2];
+                if apply_mask {
+                    blend_rgb(pixel, mask, mask_alpha);
+                }
+            } else if sample[3] == 0 {
+                pixel.copy_from_slice(&outside_rgb);
+            } else {
+                pixel[0] = base[0];
+                pixel[1] = base[1];
+                pixel[2] = base[2];
+                blend_rgb(pixel, sample, f64::from(sample[3]) / 255.0);
+                if apply_mask {
+                    blend_rgb(pixel, mask, mask_alpha);
+                }
+            }
         }
-    }
-    for pixel in rgb.chunks_exact_mut(3) {
-        blend_rgb(pixel, mask, f64::from(mask[3]) / 255.0);
+        for pixel in row_slice[px_end * 3..].chunks_exact_mut(3) {
+            pixel.copy_from_slice(&outside_rgb);
+        }
     }
     Ok(())
 }
@@ -1772,20 +2006,41 @@ fn rgb_to_ppm(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
     ppm
 }
 
+#[inline(always)]
 fn sample_rgba_bilinear(rgba: &[u8], width: u32, height: u32, x: f64, y: f64) -> [u8; 4] {
-    let x0 = x.floor().clamp(0.0, f64::from(width - 1)) as u32;
-    let y0 = y.floor().clamp(0.0, f64::from(height - 1)) as u32;
-    let x1 = (x0 + 1).min(width - 1);
-    let y1 = (y0 + 1).min(height - 1);
-    let tx = x - f64::from(x0);
-    let ty = y - f64::from(y0);
-    std::array::from_fn(|channel| {
-        let at =
-            |px: u32, py: u32| rgba[(py as usize * width as usize + px as usize) * 4 + channel];
-        let top = f64::from(at(x0, y0)) * (1.0 - tx) + f64::from(at(x1, y0)) * tx;
-        let bottom = f64::from(at(x0, y1)) * (1.0 - tx) + f64::from(at(x1, y1)) * tx;
-        (top * (1.0 - ty) + bottom * ty).round() as u8
-    })
+    let max_x = width - 1;
+    let max_y = height - 1;
+    let x0_i = floor_to_i64(x).clamp(0, i64::from(max_x));
+    let y0_i = floor_to_i64(y).clamp(0, i64::from(max_y));
+    let x0 = x0_i as u32;
+    let y0 = y0_i as u32;
+    let x1 = (x0 + 1).min(max_x);
+    let y1 = (y0 + 1).min(max_y);
+    let tx = x - x0_i as f64;
+    let ty = y - y0_i as f64;
+    let one_minus_tx = 1.0 - tx;
+    let one_minus_ty = 1.0 - ty;
+    let w = width as usize;
+    let row0 = y0 as usize * w;
+    let row1 = y1 as usize * w;
+    let i00 = (row0 + x0 as usize) * 4;
+    let i10 = (row0 + x1 as usize) * 4;
+    let i01 = (row1 + x0 as usize) * 4;
+    let i11 = (row1 + x1 as usize) * 4;
+    let top0 = f64::from(rgba[i00]) * one_minus_tx + f64::from(rgba[i10]) * tx;
+    let bot0 = f64::from(rgba[i01]) * one_minus_tx + f64::from(rgba[i11]) * tx;
+    let top1 = f64::from(rgba[i00 + 1]) * one_minus_tx + f64::from(rgba[i10 + 1]) * tx;
+    let bot1 = f64::from(rgba[i01 + 1]) * one_minus_tx + f64::from(rgba[i11 + 1]) * tx;
+    let top2 = f64::from(rgba[i00 + 2]) * one_minus_tx + f64::from(rgba[i10 + 2]) * tx;
+    let bot2 = f64::from(rgba[i01 + 2]) * one_minus_tx + f64::from(rgba[i11 + 2]) * tx;
+    let top3 = f64::from(rgba[i00 + 3]) * one_minus_tx + f64::from(rgba[i10 + 3]) * tx;
+    let bot3 = f64::from(rgba[i01 + 3]) * one_minus_tx + f64::from(rgba[i11 + 3]) * tx;
+    [
+        round_u8_nonneg(top0 * one_minus_ty + bot0 * ty),
+        round_u8_nonneg(top1 * one_minus_ty + bot1 * ty),
+        round_u8_nonneg(top2 * one_minus_ty + bot2 * ty),
+        round_u8_nonneg(top3 * one_minus_ty + bot3 * ty),
+    ]
 }
 
 // Reuse the actual CPU sampler for focused compositing diagnostics.
@@ -1867,12 +2122,12 @@ pub(crate) fn skin_sample_at_pixel_in_mode(
     ))
 }
 
+#[inline(always)]
 fn blend_rgb(target: &mut [u8], source: [u8; 4], alpha: f64) {
-    for channel in 0..3 {
-        target[channel] = (f64::from(target[channel]) * (1.0 - alpha)
-            + f64::from(source[channel]) * alpha)
-            .round() as u8;
-    }
+    let inv_alpha = 1.0 - alpha;
+    target[0] = round_u8_nonneg(f64::from(target[0]) * inv_alpha + f64::from(source[0]) * alpha);
+    target[1] = round_u8_nonneg(f64::from(target[1]) * inv_alpha + f64::from(source[1]) * alpha);
+    target[2] = round_u8_nonneg(f64::from(target[2]) * inv_alpha + f64::from(source[2]) * alpha);
 }
 
 /// Compare Draw z tuples in component order. `total_cmp` gives the Rust
@@ -2052,6 +2307,220 @@ fn dot8(coefficients: &[f64; 8], values: &[f64; 8]) -> f64 {
     coefficients.iter().zip(values).map(|(a, b)| a * b).sum()
 }
 
+/// Precomputed closed-form inverse mapping for common quad shapes, falling
+/// back to Newton `inverse_bilinear` for general perspective quads.
+#[derive(Clone, Copy)]
+enum QuadInverse {
+    /// Exact axis-aligned rectangle: `p10.y == p00.y && p01.x == p00.x && cross == [0, 0]`.
+    AxisAligned {
+        x0: f64,
+        y0: f64,
+        w: f64,
+        h: f64,
+        inv_w: f64,
+        inv_h: f64,
+    },
+    /// Exact parallelogram: `cross == [0, 0]`.
+    Parallelogram {
+        p00: [f64; 2],
+        e1: [f64; 2],
+        e2: [f64; 2],
+        inv_det: f64,
+    },
+    /// Exact horizontal trapezoid: `p10.y == p00.y && p11.y == p01.y` (`cross.y == 0`).
+    HorizontalTrapezoid {
+        p00: [f64; 2],
+        e1x: f64,
+        e2x: f64,
+        e2y: f64,
+        inv_e2y: f64,
+        cross_x: f64,
+    },
+    /// Degenerate exact-affine or exact-trapezoid quad (determinant < 1e-12).
+    Degenerate,
+    /// General bilinear quad requiring Newton iteration.
+    General { corners: [[f64; 2]; 4] },
+}
+
+#[derive(Clone, Copy)]
+enum QuadInverseRow {
+    AxisAligned {
+        x0: f64,
+        inv_w: f64,
+        v: f64,
+    },
+    Parallelogram {
+        p00x: f64,
+        u_base: f64,
+        du_dx: f64,
+        v_base: f64,
+        dv_dx: f64,
+    },
+    General {
+        corners: [[f64; 2]; 4],
+        target_y: f64,
+    },
+}
+
+impl QuadInverse {
+    fn new(corners: &[[f64; 2]; 4]) -> Self {
+        let p00 = corners[0];
+        let p01 = corners[1];
+        let p11 = corners[2];
+        let p10 = corners[3];
+        let cross = [
+            p11[0] - p10[0] - p01[0] + p00[0],
+            p11[1] - p10[1] - p01[1] + p00[1],
+        ];
+        if cross[0] == 0.0 && cross[1] == 0.0 {
+            let e1 = [p10[0] - p00[0], p10[1] - p00[1]];
+            let e2 = [p01[0] - p00[0], p01[1] - p00[1]];
+            let det = e1[0] * e2[1] - e2[0] * e1[1];
+            if !det.is_finite() || det.abs() < 1e-12 {
+                return Self::Degenerate;
+            }
+            if e1[1] == 0.0 && e2[0] == 0.0 {
+                return Self::AxisAligned {
+                    x0: p00[0],
+                    y0: p00[1],
+                    w: e1[0],
+                    h: e2[1],
+                    inv_w: 1.0 / e1[0],
+                    inv_h: 1.0 / e2[1],
+                };
+            }
+            return Self::Parallelogram {
+                p00,
+                e1,
+                e2,
+                inv_det: 1.0 / det,
+            };
+        }
+        if p10[1] == p00[1] && p11[1] == p01[1] {
+            let e2y = p01[1] - p00[1];
+            if !e2y.is_finite() || e2y == 0.0 {
+                return Self::Degenerate;
+            }
+            return Self::HorizontalTrapezoid {
+                p00,
+                e1x: p10[0] - p00[0],
+                e2x: p01[0] - p00[0],
+                e2y,
+                inv_e2y: 1.0 / e2y,
+                cross_x: cross[0],
+            };
+        }
+        Self::General { corners: *corners }
+    }
+
+    #[inline(always)]
+    fn row(&self, target_y: f64, v_min: f64, v_max: f64) -> Option<QuadInverseRow> {
+        match *self {
+            Self::Degenerate => None,
+            Self::AxisAligned {
+                x0,
+                y0,
+                w,
+                h,
+                inv_w,
+                inv_h,
+            } => {
+                let v = (target_y - y0) * inv_h;
+                if !(v_min..=v_max).contains(&v) || !(w * h).is_finite() {
+                    return None;
+                }
+                Some(QuadInverseRow::AxisAligned { x0, inv_w, v })
+            }
+            Self::Parallelogram {
+                p00,
+                e1,
+                e2,
+                inv_det,
+            } => {
+                let dpy = target_y - p00[1];
+                Some(QuadInverseRow::Parallelogram {
+                    p00x: p00[0],
+                    u_base: -e2[0] * dpy * inv_det,
+                    du_dx: e2[1] * inv_det,
+                    v_base: e1[0] * dpy * inv_det,
+                    dv_dx: -e1[1] * inv_det,
+                })
+            }
+            Self::HorizontalTrapezoid {
+                p00,
+                e1x,
+                e2x,
+                e2y,
+                inv_e2y,
+                cross_x,
+            } => {
+                let v = (target_y - p00[1]) * inv_e2y;
+                if !(v_min..=v_max).contains(&v) {
+                    return None;
+                }
+                let row_w = e1x + v * cross_x;
+                if !row_w.is_finite() || (row_w * e2y).abs() < 1e-12 {
+                    return None;
+                }
+                Some(QuadInverseRow::AxisAligned {
+                    x0: p00[0] + v * e2x,
+                    inv_w: 1.0 / row_w,
+                    v,
+                })
+            }
+            Self::General { corners } => Some(QuadInverseRow::General { corners, target_y }),
+        }
+    }
+}
+
+impl QuadInverseRow {
+    #[inline(always)]
+    fn eval(&self, target_x: f64) -> Option<(f64, f64)> {
+        match *self {
+            Self::AxisAligned { x0, inv_w, v } => Some(((target_x - x0) * inv_w, v)),
+            Self::Parallelogram {
+                p00x,
+                u_base,
+                du_dx,
+                v_base,
+                dv_dx,
+            } => {
+                let dpx = target_x - p00x;
+                Some((u_base + dpx * du_dx, v_base + dpx * dv_dx))
+            }
+            Self::General { corners, target_y } => inverse_bilinear(&corners, [target_x, target_y]),
+        }
+    }
+
+    #[inline(always)]
+    fn clip_px_range(
+        &self,
+        x0: i64,
+        x1: i64,
+        x_origin: f64,
+        x_step: f64,
+        u_min: f64,
+        u_max: f64,
+    ) -> (i64, i64) {
+        match *self {
+            Self::AxisAligned {
+                x0: quad_x0, inv_w, ..
+            } => {
+                // Convert u in [u_min, u_max] to x span with a small 1-pixel guard so
+                // endpoint rounding matches per-pixel evaluation exactly.
+                let w = 1.0 / inv_w;
+                let xa = quad_x0 + u_min * w;
+                let xb = quad_x0 + u_max * w;
+                let (x_lo, x_hi) = if xa <= xb { (xa, xb) } else { (xb, xa) };
+                let lo = ((x_lo - x_origin) / x_step).floor() as i64 - 1;
+                let hi = ((x_hi - x_origin) / x_step).ceil() as i64 + 1;
+                (lo.max(x0), hi.min(x1))
+            }
+            Self::Parallelogram { .. } | Self::General { .. } => (x0, x1),
+        }
+    }
+}
+
 fn inverse_bilinear(corners: &[[f64; 2]; 4], target: [f64; 2]) -> Option<(f64, f64)> {
     // Sonolus corner order is bottom-left, top-left, top-right, bottom-right.
     let p00 = corners[0];
@@ -2099,49 +2568,88 @@ fn inverse_bilinear(corners: &[[f64; 2]; 4], target: [f64; 2]) -> Option<(f64, f
         .then_some((u, v))
 }
 
+#[inline(always)]
 fn sample_skin(
     skin: &crate::formats::SkinAssets,
     sprite: &crate::formats::SkinSpriteAsset,
     x: f64,
     y: f64,
 ) -> [u8; 4] {
-    let get = |x: i64, y: i64| -> [u8; 4] {
-        let x = x.clamp(sprite.x as i64, (sprite.x + sprite.width - 1) as i64) as usize;
-        let y = y.clamp(sprite.y as i64, (sprite.y + sprite.height - 1) as i64) as usize;
-        let offset = (y * skin.width as usize + x) * 4;
-        skin.rgba[offset..offset + 4]
-            .try_into()
-            .unwrap_or([0, 0, 0, 0])
-    };
+    let min_x = sprite.x as i64;
+    let max_x = (sprite.x + sprite.width - 1) as i64;
+    let min_y = sprite.y as i64;
+    let max_y = (sprite.y + sprite.height - 1) as i64;
+    let w = skin.width as usize;
     if !skin.interpolation {
-        return get((x + 0.5).floor() as i64, (y + 0.5).floor() as i64);
+        let px = floor_to_i64(x + 0.5).clamp(min_x, max_x) as usize;
+        let py = floor_to_i64(y + 0.5).clamp(min_y, max_y) as usize;
+        let offset = (py * w + px) * 4;
+        return skin.rgba[offset..offset + 4]
+            .try_into()
+            .unwrap_or([0, 0, 0, 0]);
     }
-    let x0 = x.floor();
-    let y0 = y.floor();
-    let fx = x - x0;
-    let fy = y - y0;
-    let samples = [
-        get(x0 as i64, y0 as i64),
-        get(x0 as i64 + 1, y0 as i64),
-        get(x0 as i64, y0 as i64 + 1),
-        get(x0 as i64 + 1, y0 as i64 + 1),
-    ];
-    let weights = [
-        (1.0 - fx) * (1.0 - fy),
-        fx * (1.0 - fy),
-        (1.0 - fx) * fy,
-        fx * fy,
-    ];
-    let mut result = [0u8; 4];
-    for channel in 0..4 {
-        result[channel] = samples
-            .iter()
-            .zip(weights)
-            .map(|(pixel, weight)| f64::from(pixel[channel]) * weight)
-            .sum::<f64>()
-            .round() as u8;
+    let x0_i = floor_to_i64(x);
+    let y0_i = floor_to_i64(y);
+    let fx = x - x0_i as f64;
+    let fy = y - y0_i as f64;
+    let (x0, x1, y0, y1) = if x0_i >= min_x && x0_i < max_x && y0_i >= min_y && y0_i < max_y {
+        (
+            x0_i as usize,
+            (x0_i + 1) as usize,
+            y0_i as usize,
+            (y0_i + 1) as usize,
+        )
+    } else {
+        (
+            x0_i.clamp(min_x, max_x) as usize,
+            (x0_i + 1).clamp(min_x, max_x) as usize,
+            y0_i.clamp(min_y, max_y) as usize,
+            (y0_i + 1).clamp(min_y, max_y) as usize,
+        )
+    };
+    let row0 = y0 * w;
+    let row1 = y1 * w;
+    let i00 = (row0 + x0) * 4;
+    let i10 = (row0 + x1) * 4;
+    let i01 = (row1 + x0) * 4;
+    let i11 = (row1 + x1) * 4;
+    let rgba = &skin.rgba;
+    // Fast skip for fully transparent 2x2 neighborhoods (common in sprite borders).
+    if (rgba[i00 + 3] | rgba[i10 + 3] | rgba[i01 + 3] | rgba[i11 + 3]) == 0 {
+        return [0, 0, 0, 0];
     }
-    result
+    let one_minus_fx = 1.0 - fx;
+    let one_minus_fy = 1.0 - fy;
+    let w00 = one_minus_fx * one_minus_fy;
+    let w10 = fx * one_minus_fy;
+    let w01 = one_minus_fx * fy;
+    let w11 = fx * fy;
+    [
+        round_u8_nonneg(
+            f64::from(rgba[i00]) * w00
+                + f64::from(rgba[i10]) * w10
+                + f64::from(rgba[i01]) * w01
+                + f64::from(rgba[i11]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 1]) * w00
+                + f64::from(rgba[i10 + 1]) * w10
+                + f64::from(rgba[i01 + 1]) * w01
+                + f64::from(rgba[i11 + 1]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 2]) * w00
+                + f64::from(rgba[i10 + 2]) * w10
+                + f64::from(rgba[i01 + 2]) * w01
+                + f64::from(rgba[i11 + 2]) * w11,
+        ),
+        round_u8_nonneg(
+            f64::from(rgba[i00 + 3]) * w00
+                + f64::from(rgba[i10 + 3]) * w10
+                + f64::from(rgba[i01 + 3]) * w01
+                + f64::from(rgba[i11 + 3]) * w11,
+        ),
+    ]
 }
 
 fn sprite_color(id: u32) -> [u8; 3] {
@@ -2626,8 +3134,10 @@ enum WatchOp {
     Block,
     Break,
     Get,
+    GetConst,
     GetShifted,
     Set,
+    SetConst,
     SetAdd,
     SetSubtract,
     SetMultiply,
@@ -2870,6 +3380,62 @@ impl CompiledWatchGraph {
                 args_len: node.args.len() as u32,
                 payload: start as u64,
             });
+        }
+        // Second pass: fuse Get/Set with constant (block, slot) arguments into
+        // single-node ops without changing CompiledNode's 16-byte layout.
+        // Preserves exact evaluation accounting, recursion checks, and block policy.
+        for i in 0..nodes.len() {
+            let node = nodes[i];
+            match node.op {
+                WatchOp::Get if node.args_len == 2 => {
+                    let start = node.payload as usize;
+                    let b_idx = args[start] as usize;
+                    let s_idx = args[start + 1] as usize;
+                    if let (Some(&bn), Some(&sn)) = (nodes.get(b_idx), nodes.get(s_idx)) {
+                        if bn.op == WatchOp::Const && sn.op == WatchOp::Const {
+                            let bf = f64::from_bits(bn.payload);
+                            let sf = f64::from_bits(sn.payload);
+                            if let (Ok(block), Ok(slot)) = (integer(bf, "block id"), index_of(sf)) {
+                                if let (Ok(b32), Ok(s32)) =
+                                    (i32::try_from(block), u32::try_from(slot))
+                                {
+                                    nodes[i] = CompiledNode {
+                                        op: WatchOp::GetConst,
+                                        args_len: 0,
+                                        payload: (u64::from(b32 as u32) << 32) | u64::from(s32),
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+                WatchOp::Set if node.args_len == 3 => {
+                    let start = node.payload as usize;
+                    let b_idx = args[start] as usize;
+                    let s_idx = args[start + 1] as usize;
+                    let v_idx = args[start + 2];
+                    if let (Some(&bn), Some(&sn)) = (nodes.get(b_idx), nodes.get(s_idx)) {
+                        if bn.op == WatchOp::Const && sn.op == WatchOp::Const {
+                            let bf = f64::from_bits(bn.payload);
+                            let sf = f64::from_bits(sn.payload);
+                            if let Ok(block) = integer(bf, "block id") {
+                                if let Ok(Some(slot)) = watch_memory_index(block, sf) {
+                                    if let (Ok(b32), Ok(s32)) =
+                                        (i32::try_from(block), u32::try_from(slot))
+                                    {
+                                        nodes[i] = CompiledNode {
+                                            op: WatchOp::SetConst,
+                                            args_len: v_idx,
+                                            payload: (u64::from(b32 as u32) << 32) | u64::from(s32),
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         Self { nodes, args }
     }
@@ -5861,6 +6427,59 @@ impl<'a> WatchVm<'a> {
             }
             return Ok(f64::from_bits(node.payload));
         }
+        if node.op == WatchOp::GetConst {
+            // Accounts for Get + Const(block) + Const(slot) identically to eval_compiled.
+            self.evaluations += 1;
+            if self.evaluations > self.max_evaluations {
+                bail!("Watch execution exceeded the evaluation limit");
+            }
+            if self.depth >= MAX_CALL_DEPTH {
+                bail!("Watch execution exceeded the recursion limit at node {index}");
+            }
+            if self.profiling {
+                self.profile_function_dispatches += 1;
+            }
+            if self.depth + 1 >= MAX_CALL_DEPTH {
+                bail!("Watch execution exceeded the recursion limit");
+            }
+            self.evaluations += 2;
+            if self.evaluations > self.max_evaluations {
+                bail!("Watch execution exceeded the evaluation limit");
+            }
+            let block = i64::from((node.payload >> 32) as u32 as i32);
+            let slot = (node.payload & 0xffff_ffff) as usize;
+            return Ok(watch_single(self.memory_get_fast(block, slot, refs)));
+        }
+        if node.op == WatchOp::SetConst {
+            // Accounts for Set + Const(block) + Const(slot) identically, then evaluates value.
+            self.evaluations += 1;
+            if self.evaluations > self.max_evaluations {
+                bail!("Watch execution exceeded the evaluation limit");
+            }
+            if self.depth >= MAX_CALL_DEPTH {
+                bail!("Watch execution exceeded the recursion limit at node {index}");
+            }
+            if self.profiling {
+                self.profile_function_dispatches += 1;
+            }
+            let child_depth = self.depth + 1;
+            if child_depth >= MAX_CALL_DEPTH {
+                bail!("Watch execution exceeded the recursion limit");
+            }
+            self.evaluations += 2;
+            if self.evaluations > self.max_evaluations {
+                bail!("Watch execution exceeded the evaluation limit");
+            }
+            let block = i64::from((node.payload >> 32) as u32 as i32);
+            let slot = (node.payload & 0xffff_ffff) as usize;
+            let value_node = node.args_len;
+            self.depth = child_depth;
+            let value_res = self.eval_compiled_arg(graph, value_node, refs);
+            self.depth -= 1;
+            let value = value_res?;
+            self.memory_set_fast(block, slot, value, index)?;
+            return Ok(watch_single(value));
+        }
         if node.op == WatchOp::Generic {
             return self.eval(index);
         }
@@ -5890,7 +6509,20 @@ impl<'a> WatchVm<'a> {
         child: u32,
         refs: FastReadRefs<'_>,
     ) -> Result<f64> {
-        self.eval_compiled(graph, child as usize, refs)
+        let index = child as usize;
+        if let Some(&node) = graph.nodes.get(index) {
+            if node.op == WatchOp::Const {
+                self.evaluations += 1;
+                if self.evaluations > self.max_evaluations {
+                    bail!("Watch execution exceeded the evaluation limit");
+                }
+                if self.depth >= MAX_CALL_DEPTH {
+                    bail!("Watch execution exceeded the recursion limit at node {index}");
+                }
+                return Ok(f64::from_bits(node.payload));
+            }
+        }
+        self.eval_compiled(graph, index, refs)
     }
 
     fn eval_compiled_op(
@@ -6536,7 +7168,9 @@ impl<'a> WatchVm<'a> {
                 });
                 Ok(0.0)
             }
-            WatchOp::Const | WatchOp::Generic => self.eval(index),
+            WatchOp::Const | WatchOp::GetConst | WatchOp::SetConst | WatchOp::Generic => {
+                self.eval(index)
+            }
         }
     }
 }
