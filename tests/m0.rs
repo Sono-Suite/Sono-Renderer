@@ -2166,9 +2166,13 @@ fn runtime_background_block_reads_initialized_quad_and_allows_documented_writes(
     vm.execute(4).unwrap();
     assert_eq!(vm.execute(5).unwrap(), 0.25);
 
+    vm.context.runtime_background.write().unwrap()[0] = -0.5;
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateParallel as u8);
-    assert!(vm.execute(4).is_err());
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8):
+    // denied writes are silently skipped and still return the assigned value.
+    assert_eq!(vm.execute(4).unwrap(), 0.25);
+    assert_eq!(vm.execute(5).unwrap(), -0.5);
 }
 
 #[test]
@@ -3244,8 +3248,10 @@ fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_p
     assert_eq!(vm.execute(7).unwrap(), -1.0);
     assert_eq!(vm.execute(10).unwrap(), 2.0);
     assert_eq!(vm.execute(11).unwrap(), -1.0);
-    // This catches loss of the dividend when adding a much larger modulus.
-    assert_eq!(vm.execute(14).unwrap(), 1.0);
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Mod.Execute (0x25ad1a4):
+    // Mod computes binary32 fmodf(fmodf(lhs, rhs) + rhs, rhs).
+    // 1e308 overflows to +inf in binary32, so fmodf(fmodf(1.0, inf) + inf, inf) is NaN.
+    assert!(vm.execute(14).unwrap().is_nan());
     // The official pages specify folding each value from first to last.
     assert_eq!(vm.execute(16).unwrap(), 0.0);
     assert_eq!(vm.execute(17).unwrap(), -1.0);
@@ -4175,14 +4181,14 @@ fn watch_vm_rejects_writes_to_read_only_watch_memory() {
     vm.memory.set(1001, 0, 7.0);
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateSequential as u8);
-    let runtime_update_error = vm.execute(3).unwrap_err();
-    assert!(format!("{runtime_update_error:#}").contains("Runtime Update"));
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8):
+    // denied writes are silently skipped and still return the assigned value.
+    assert_eq!(vm.execute(3).unwrap(), 88.0);
     assert_eq!(vm.memory.get(1001, 0), 7.0);
 
     vm.memory.set(4000, 0, 11.0);
     vm.context.lifecycle_stage = Some(renderer::watch_runtime::LifecycleStage::UpdateSpawn as u8);
-    let entity_memory_error = vm.execute(7).unwrap_err();
-    assert!(format!("{entity_memory_error:#}").contains("Entity Memory"));
+    assert_eq!(vm.execute(7).unwrap(), 99.0);
     assert_eq!(vm.memory.get(4000, 0), 11.0);
 }
 

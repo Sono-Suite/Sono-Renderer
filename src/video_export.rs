@@ -1242,14 +1242,17 @@ fn stream_frames(
         bail!("determinism validation returned an unexpected number of frames");
     }
     let mut actual_frames = Vec::with_capacity(range.frame_count as usize);
+    let mut rgb_buf = Vec::new();
     let mut profile = profile;
-    for segment_index in 0..range.frame_count as usize {
-        if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
-            bail!("stream rendering cancelled after concurrent SFX prepass failure");
-        }
-        let frame_wall = profile.as_ref().map(|_| Instant::now());
-        let global_index = range.index(segment_index as u64)?;
-        let frame = session.render_global_frame(global_index)?;
+    let overlap_gpu = session.render_resources().backend() == crate::render::RenderBackend::Wgpu;
+    let finish_and_emit = |segment_index: usize,
+                           global_index: u64,
+                           frame_wall_start: Option<Instant>,
+                           frame: RenderedFrame,
+                           stdin: &mut dyn Write,
+                           profile: &mut Option<&mut crate::profiling::ProfileCollector>,
+                           actual_frames: &mut Vec<FrameDiagnostic>|
+     -> Result<Vec<u8>> {
         let frame_profile = frame.profile.clone();
         let diagnostic_start = profile.as_ref().map(|_| Instant::now());
         let diagnostic = frame_diagnostic(
@@ -1272,10 +1275,13 @@ fn stream_frames(
             .with_context(|| format!("writing raw RGB frame {global_index} to export output"))?;
         let handoff_time = handoff_start.map_or(Duration::ZERO, |start| start.elapsed());
         actual_frames.push(diagnostic);
-        if let (Some(start), Some(p), Some(frame_profile)) =
-            (frame_wall, profile.as_deref_mut(), frame_profile.as_ref())
-        {
+        if let (Some(start), Some(p), Some(frame_profile)) = (
+            frame_wall_start,
+            profile.as_deref_mut(),
+            frame_profile.as_ref(),
+        ) {
             let bookkeeping_start = Instant::now();
+            let wall = start.elapsed();
             p.record_frame(
                 "stream",
                 global_index,
@@ -1283,17 +1289,77 @@ fn stream_frames(
                 frame_profile,
                 diagnostic_time,
                 handoff_time,
-                start.elapsed(),
+                wall,
                 handoff_label,
             );
             let bookkeeping = bookkeeping_start.elapsed();
             p.finish_stream_frame_profile(
-                start.elapsed(),
+                wall,
                 bookkeeping,
                 frame_profile.total,
                 diagnostic_time,
                 handoff_time,
             );
+        }
+        Ok(frame.rgb)
+    };
+    if overlap_gpu {
+        let mut pending: Option<(usize, u64, crate::offline::PendingGpuPreparedFrame<'static>)> =
+            None;
+        let mut interval_start = profile.as_ref().map(|_| Instant::now());
+        for segment_index in 0..range.frame_count as usize {
+            if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
+                bail!("stream rendering cancelled after concurrent SFX prepass failure");
+            }
+            let global_index = range.index(segment_index as u64)?;
+            let next = session.submit_global_gpu_frame(global_index)?;
+            if let Some((prev_seg, prev_global, prev_pending)) =
+                pending.replace((segment_index, global_index, next))
+            {
+                let frame = prev_pending.finish_into(std::mem::take(&mut rgb_buf))?;
+                rgb_buf = finish_and_emit(
+                    prev_seg,
+                    prev_global,
+                    interval_start,
+                    frame,
+                    &mut stdin,
+                    &mut profile,
+                    &mut actual_frames,
+                )?;
+                interval_start = profile.as_ref().map(|_| Instant::now());
+            }
+        }
+        if let Some((prev_seg, prev_global, prev_pending)) = pending.take() {
+            let frame = prev_pending.finish_into(std::mem::take(&mut rgb_buf))?;
+            rgb_buf = finish_and_emit(
+                prev_seg,
+                prev_global,
+                interval_start,
+                frame,
+                &mut stdin,
+                &mut profile,
+                &mut actual_frames,
+            )?;
+        }
+        let _ = rgb_buf;
+    } else {
+        for segment_index in 0..range.frame_count as usize {
+            if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
+                bail!("stream rendering cancelled after concurrent SFX prepass failure");
+            }
+            let frame_wall = profile.as_ref().map(|_| Instant::now());
+            let global_index = range.index(segment_index as u64)?;
+            let frame =
+                session.render_global_frame_into(global_index, std::mem::take(&mut rgb_buf))?;
+            rgb_buf = finish_and_emit(
+                segment_index,
+                global_index,
+                frame_wall,
+                frame,
+                &mut stdin,
+                &mut profile,
+                &mut actual_frames,
+            )?;
         }
     }
     let flush_start = profile.as_ref().map(|_| Instant::now());
@@ -1448,7 +1514,7 @@ fn stream_frames_pipelined(
                                     render_started: Instant,
                                     render_time: Duration,
                                     result: Result<RenderedFrame>|
-                     -> Result<()> {
+                     -> Result<Vec<u8>> {
                         let mut rendered = result?;
                         render_total += render_time;
                         queue_residence += render_started.duration_since(job.ready_at);
@@ -1496,41 +1562,92 @@ fn stream_frames_pipelined(
                             wall: job.ready_at.elapsed(),
                         });
                         diagnostics.push(diagnostic);
-                        Ok(())
+                        Ok(rendered.rgb)
                     };
                     if render_workers == 1 {
-                        loop {
-                            let wait_start = Instant::now();
-                            let job = match receiver.recv() {
-                                Ok(job) => job,
-                                Err(_) => {
-                                    consumer_waiting += wait_start.elapsed();
+                        let mut rgb_buf = Vec::new();
+                        if resources.backend() == crate::render::RenderBackend::Wgpu {
+                            let mut pending: Option<(
+                                PendingRenderJob,
+                                Instant,
+                                crate::offline::PendingGpuPreparedFrame<'static>,
+                            )> = None;
+                            loop {
+                                let wait_start = Instant::now();
+                                let job = match receiver.recv() {
+                                    Ok(job) => job,
+                                    Err(_) => {
+                                        consumer_waiting += wait_start.elapsed();
+                                        break;
+                                    }
+                                };
+                                consumer_waiting += wait_start.elapsed();
+                                worker_outstanding.fetch_sub(1, Ordering::AcqRel);
+                                if worker_cancelled.load(Ordering::Acquire) {
                                     break;
                                 }
-                            };
-                            consumer_waiting += wait_start.elapsed();
-                            worker_outstanding.fetch_sub(1, Ordering::AcqRel);
-                            if worker_cancelled.load(Ordering::Acquire) {
-                                break;
-                            }
-                            let render_started = Instant::now();
-                            let result = crate::offline::render_prepared_frame(
-                                resources.clone(),
-                                profile_enabled,
-                                job.frame,
-                            );
-                            let render_time = render_started.elapsed();
-                            emit(
-                                PendingRenderJob {
+                                let render_started = Instant::now();
+                                let next = crate::offline::submit_prepared_gpu_frame(
+                                    resources.clone(),
+                                    profile_enabled,
+                                    job.frame,
+                                )?;
+                                let meta = PendingRenderJob {
                                     local_index: job.local_index,
                                     global_index: job.global_index,
                                     timeline: job.timeline,
                                     ready_at: job.ready_at,
-                                },
-                                render_started,
-                                render_time,
-                                result,
-                            )?;
+                                };
+                                if let Some((prev_meta, prev_started, prev_pending)) =
+                                    pending.replace((meta, render_started, next))
+                                {
+                                    let result =
+                                        prev_pending.finish_into(std::mem::take(&mut rgb_buf));
+                                    let render_time = prev_started.elapsed();
+                                    rgb_buf = emit(prev_meta, prev_started, render_time, result)?;
+                                }
+                            }
+                            if let Some((prev_meta, prev_started, prev_pending)) = pending.take() {
+                                let result = prev_pending.finish_into(std::mem::take(&mut rgb_buf));
+                                let render_time = prev_started.elapsed();
+                                rgb_buf = emit(prev_meta, prev_started, render_time, result)?;
+                            }
+                            let _ = rgb_buf;
+                        } else {
+                            loop {
+                                let wait_start = Instant::now();
+                                let job = match receiver.recv() {
+                                    Ok(job) => job,
+                                    Err(_) => {
+                                        consumer_waiting += wait_start.elapsed();
+                                        break;
+                                    }
+                                };
+                                consumer_waiting += wait_start.elapsed();
+                                worker_outstanding.fetch_sub(1, Ordering::AcqRel);
+                                if worker_cancelled.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                let render_started = Instant::now();
+                                let result = crate::offline::render_prepared_frame_into(
+                                    resources.clone(),
+                                    profile_enabled,
+                                    job.frame,
+                                    std::mem::take(&mut rgb_buf),
+                                );
+                                let render_time = render_started.elapsed();
+                                rgb_buf = emit(
+                                    PendingRenderJob {
+                                        local_index: job.local_index,
+                                        global_index: job.global_index,
+                                        timeline: job.timeline,
+                                        ready_at: job.ready_at,
+                                    },
+                                    render_started,
+                                    render_time,
+                                    result,
+                                )?;
+                            }
                         }
                     } else {
                         let (result_sender, result_receiver) =
