@@ -2256,6 +2256,95 @@ fn supplied_horizon_background_resource_resolves_and_decodes() {
 }
 
 #[test]
+fn supplied_arrow_skin_loads_and_renders_with_next_sekai_engine() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let arrow_scp = repo.join("TestingSuite/Broken/Arrow.scp");
+    let engine_path = repo.join("assets/nse/next-sekai-engine.zip");
+    let level_path = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
+        eprintln!(
+            "skipping supplied_arrow_skin_loads_and_renders_with_next_sekai_engine: local Arrow.scp/NSE fixtures are unavailable"
+        );
+        return;
+    }
+
+    let engine = renderer::formats::load_engine(&engine_path).unwrap();
+    let skin_name = engine
+        .metadata
+        .skin_name
+        .as_deref()
+        .unwrap_or(renderer::formats::NEXT_SEKAI_SKIN_NAME);
+    let skin = renderer::formats::load_skin_assets(&arrow_scp, skin_name).unwrap();
+    assert_eq!(skin.width, 4096);
+    assert_eq!(skin.height, 4096);
+    assert_eq!(skin.sprites.len(), 1362);
+    // Arrow.scp intentionally removes the normal stage sprite while keeping all other sprites.
+    assert!(!skin.sprites.contains_key("Sekai Stage"));
+    assert!(skin.sprites.contains_key("#JUDGMENT_LINE"));
+
+    let level = renderer::formats::load_level(&level_path).unwrap();
+    let mut ui = renderer::render_ui::RendererUiConfig::default();
+    ui.mode = renderer::render_ui::GameplayUiMode::Off;
+    ui.enabled = false;
+    let mut session = renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Cpu,
+        false,
+        false,
+    )
+    .unwrap();
+
+    let mut non_empty_frames = 0usize;
+    let mut saw_draws = false;
+    let mut saw_missing_stage_check = false;
+    for frame_index in [30_u64, 150, 450, 900] {
+        let rendered = session.render_global_frame(frame_index).unwrap();
+        if rendered
+            .report
+            .skin_checks
+            .iter()
+            .any(|&(id, exists)| id == 0 && !exists)
+        {
+            saw_missing_stage_check = true;
+        }
+        if !rendered.report.display_list.sprites.is_empty() {
+            saw_draws = true;
+            assert_eq!(rendered.rgb.len(), 320 * 180 * 3);
+            if rendered.rgb.iter().any(|&channel| channel != 0) {
+                non_empty_frames += 1;
+            }
+        }
+    }
+    assert!(
+        saw_draws,
+        "Arrow.scp + NSE produced zero draw calls across sampled frames"
+    );
+    assert!(
+        non_empty_frames > 0,
+        "Arrow.scp + NSE produced only blank frames across sampled frames"
+    );
+    let _ = saw_missing_stage_check;
+}
+
+#[test]
 fn watch_vm_unlerp_uses_range_then_value_and_clamps_only_when_requested() {
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": 10}, {"value": 20}, {"value": 15}, {"value": 5}, {"value": 25},

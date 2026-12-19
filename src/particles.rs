@@ -94,6 +94,8 @@ pub fn render_instances_traced(
         bail!("particle render time must be finite");
     }
     let mut draws = Vec::new();
+    let mut effect_meta_cache: std::collections::HashMap<&str, (f64, Vec<Vec<[u8; 3]>>)> =
+        std::collections::HashMap::new();
     for instance in instances {
         let Some(effect_name) = effect_bindings.get(&instance.effect_id) else {
             trace_instance(
@@ -126,12 +128,25 @@ pub fn render_instances_traced(
             continue;
         }
         let age = (time - instance.spawned_at).max(0.0);
-        let last_end = effect
-            .groups
-            .iter()
-            .flat_map(|g| &g.particles)
-            .map(|p| (p.start + p.duration) * instance.duration)
-            .fold(0.0_f64, f64::max);
+        let (last_end_unit, parsed_colors) = match effect_meta_cache.entry(effect_name.as_str()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut last_end = 0.0_f64;
+                let mut colors = Vec::with_capacity(effect.groups.len());
+                for group in &effect.groups {
+                    let mut group_colors = Vec::with_capacity(group.particles.len());
+                    for particle in &group.particles {
+                        last_end = last_end.max(particle.start + particle.duration);
+                        let [red, green, blue, _] =
+                            formats::parse_background_color(&particle.color, false)?;
+                        group_colors.push([red, green, blue]);
+                    }
+                    colors.push(group_colors);
+                }
+                entry.insert((last_end, colors))
+            }
+        };
+        let last_end = *last_end_unit * instance.duration;
         if !instance.is_looped && age >= last_end {
             trace_instance(
                 trace,
@@ -152,12 +167,14 @@ pub fn render_instances_traced(
                     "effect_seed":instance.instance_id as u64 ^ 0x9e3779b97f4a7c15,"effect_random":effect_random,"resource_corners":effect_corners}));
         }
         for (group_index, group) in effect.groups.iter().enumerate() {
+            let group_colors = &parsed_colors[group_index];
             for copy in 0..group.count {
                 let seed = (instance.instance_id as u64).wrapping_mul(0xd6e8feb86659fd93)
                     ^ ((group_index as u64) << 32)
                     ^ u64::from(copy);
                 let mut rng = Rng::new(seed);
-                let randoms = std::array::from_fn(|_| rng.next());
+                let mut randoms: Option<[f64; 8]> = None;
+                let mut random_vars: Option<RandomVars> = None;
                 for (particle_index, particle) in group.particles.iter().enumerate() {
                     let Some(timing) =
                         particle_timing(instance, time, particle.start, particle.duration)
@@ -171,14 +188,16 @@ pub fn render_instances_traced(
                         )?;
                         continue;
                     };
+                    let raw_randoms = randoms.get_or_insert_with(|| std::array::from_fn(|_| rng.next()));
+                    let vars = random_vars.get_or_insert_with(|| RandomVars::new(raw_randoms));
                     let progress = timing.progress;
                     let [x, y, width, height, rotation, alpha] = [
-                        property(&particle.x, progress, &randoms),
-                        property(&particle.y, progress, &randoms),
-                        property(&particle.w, progress, &randoms),
-                        property(&particle.h, progress, &randoms),
-                        property(&particle.r, progress, &randoms),
-                        property(&particle.a, progress, &randoms),
+                        property_with_vars(&particle.x, progress, vars),
+                        property_with_vars(&particle.y, progress, vars),
+                        property_with_vars(&particle.w, progress, vars),
+                        property_with_vars(&particle.h, progress, vars),
+                        property_with_vars(&particle.r, progress, vars),
+                        property_with_vars(&particle.a, progress, vars),
                     ];
                     if ![x, y, width, height, rotation, alpha]
                         .iter()
@@ -186,8 +205,7 @@ pub fn render_instances_traced(
                     {
                         continue;
                     }
-                    let [red, green, blue, _] =
-                        formats::parse_background_color(&particle.color, false)?;
+                    let [red, green, blue] = group_colors[particle_index];
                     let corners = particle_corners(effect_corners, x, y, width, height, rotation);
                     if let Some(trace) = trace {
                         let local = particle_corners(
@@ -232,7 +250,7 @@ pub fn render_instances_traced(
                         });
                         trace.lock().map_err(|_|anyhow::anyhow!("particle trace lock poisoned"))?.record_particle(instance,time,"ParticleEvaluation",
                             serde_json::json!({"particle":[group_index,copy,particle_index],"group_count":group.count,"entry":particle,
-                                "seed":seed,"randoms":randoms,"spawn_time":timing.spawn_time,
+                                "seed":seed,"randoms":*raw_randoms,"spawn_time":timing.spawn_time,
                                 "lifetime":timing.lifetime,"age":timing.age,
                                 "progress":progress,"properties":{"x":x,"y":y,"width":width,"height":height,"rotation":rotation,"alpha":alpha},
                                 "local_corners":local,"effect_corners":corners,"runtime_matrix":viewport.map(|(_,_,m)|m),"final_corners":final_corners,"pixels":pixels,
@@ -308,35 +326,118 @@ fn trace_instance(
     Ok(())
 }
 
+struct RandomVars {
+    r: [f64; 8],
+    sinr: [f64; 8],
+    cosr: [f64; 8],
+}
+
+impl RandomVars {
+    #[inline]
+    fn new(randoms: &[f64; 8]) -> Self {
+        Self {
+            r: *randoms,
+            sinr: std::array::from_fn(|i| libm::sin(std::f64::consts::TAU * randoms[i])),
+            cosr: std::array::from_fn(|i| libm::cos(std::f64::consts::TAU * randoms[i])),
+        }
+    }
+
+    #[inline]
+    fn get_index(suffix: &str) -> Option<usize> {
+        match suffix {
+            "1" => Some(0),
+            "2" => Some(1),
+            "3" => Some(2),
+            "4" => Some(3),
+            "5" => Some(4),
+            "6" => Some(5),
+            "7" => Some(6),
+            "8" => Some(7),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn get(&self, name: &str) -> f64 {
+        if name == "c" {
+            return 1.0;
+        }
+        if let Some(rest) = name.strip_prefix("sinr") {
+            return Self::get_index(rest).map_or(0.0, |idx| self.sinr[idx]);
+        }
+        if let Some(rest) = name.strip_prefix("cosr") {
+            return Self::get_index(rest).map_or(0.0, |idx| self.cosr[idx]);
+        }
+        if let Some(rest) = name.strip_prefix('r') {
+            return Self::get_index(rest).map_or(0.0, |idx| self.r[idx]);
+        }
+        0.0
+    }
+
+    #[inline]
+    fn get_with_corners(&self, name: &str, corners: &[[f64; 2]; 4]) -> f64 {
+        match name {
+            "x1" => corners[0][0],
+            "y1" => corners[0][1],
+            "x2" => corners[1][0],
+            "y2" => corners[1][1],
+            "x3" => corners[2][0],
+            "y3" => corners[2][1],
+            "x4" => corners[3][0],
+            "y4" => corners[3][1],
+            other => self.get(other),
+        }
+    }
+}
+
+#[inline]
+fn evaluate_expression_with(
+    expression: Option<&BTreeMap<String, f64>>,
+    lookup: impl Fn(&str) -> f64,
+) -> f64 {
+    expression
+        .into_iter()
+        .flat_map(|values| values.iter())
+        .map(|(name, coefficient)| coefficient * lookup(name))
+        .sum()
+}
+
 fn transform_corners(
     effect: &formats::ParticleEffectData,
     input: [[f64; 2]; 4],
     randoms: &[f64; 8],
 ) -> [[f64; 2]; 4] {
-    let mut variables = BTreeMap::<String, f64>::new();
-    variables.insert("c".to_owned(), 1.0);
-    for corner in 0..4 {
-        variables.insert(format!("x{}", corner + 1), input[corner][0]);
-        variables.insert(format!("y{}", corner + 1), input[corner][1]);
-    }
-    add_random_variables(&mut variables, randoms);
+    const X_KEYS: [&str; 4] = ["x1", "x2", "x3", "x4"];
+    const Y_KEYS: [&str; 4] = ["y1", "y2", "y3", "y4"];
+    let vars = RandomVars::new(randoms);
     std::array::from_fn(|corner| {
-        let x_name = format!("x{}", corner + 1);
-        let y_name = format!("y{}", corner + 1);
         [
-            evaluate_expression(effect.transform.get(&x_name), &variables),
-            evaluate_expression(effect.transform.get(&y_name), &variables),
+            evaluate_expression_with(effect.transform.get(X_KEYS[corner]), |name| {
+                vars.get_with_corners(name, &input)
+            }),
+            evaluate_expression_with(effect.transform.get(Y_KEYS[corner]), |name| {
+                vars.get_with_corners(name, &input)
+            }),
         ]
     })
 }
 
+fn property_with_vars(property: &formats::ParticleProperty, time: f64, vars: &RandomVars) -> f64 {
+    let from = evaluate_expression_with(Some(&property.from), |name| vars.get(name));
+    let to = evaluate_expression_with(Some(&property.to), |name| vars.get(name));
+    let eased = ease_particle_property(property.ease.as_deref().unwrap_or("linear"), time);
+    from + (to - from) * eased
+}
+
+#[cfg(test)]
 fn property(property: &formats::ParticleProperty, time: f64, randoms: &[f64; 8]) -> f64 {
-    let mut variables = BTreeMap::new();
-    variables.insert("c".to_owned(), 1.0);
-    add_random_variables(&mut variables, randoms);
-    let from = evaluate_expression(Some(&property.from), &variables);
-    let to = evaluate_expression(Some(&property.to), &variables);
-    let eased = match property.ease.as_deref().unwrap_or("linear") {
+    let vars = RandomVars::new(randoms);
+    property_with_vars(property, time, &vars)
+}
+
+#[inline]
+fn ease_particle_property(ease: &str, time: f64) -> f64 {
+    match ease {
         "linear" => time,
         "none" => {
             if time == 1.0 {
@@ -360,21 +461,20 @@ fn property(property: &formats::ParticleProperty, time: f64, randoms: &[f64; 8])
             .unwrap_or(("In", "Linear"));
             crate::runtime::ease_curve(family, direction, time)
         }
-    };
-    from + (to - from) * eased
+    }
 }
 
+#[cfg(test)]
 fn evaluate_expression(
     expression: Option<&BTreeMap<String, f64>>,
     variables: &BTreeMap<String, f64>,
 ) -> f64 {
-    expression
-        .into_iter()
-        .flat_map(|values| values.iter())
-        .map(|(name, coefficient)| coefficient * variables.get(name).copied().unwrap_or(0.0))
-        .sum()
+    evaluate_expression_with(expression, |name| {
+        variables.get(name).copied().unwrap_or(0.0)
+    })
 }
 
+#[cfg(test)]
 fn add_random_variables(variables: &mut BTreeMap<String, f64>, randoms: &[f64; 8]) {
     for (index, random) in randoms.iter().copied().enumerate() {
         let suffix = index + 1;

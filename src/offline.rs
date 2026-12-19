@@ -98,6 +98,7 @@ pub struct FrameSession<'a> {
     atlas_identity_preparation: std::time::Duration,
     ui_event_index: usize,
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
+    particle_scratch: Vec<crate::runtime::ParticleEffectInstance>,
 }
 
 /// Immutable renderer inputs shared with the render worker. Watch state is
@@ -967,6 +968,7 @@ impl<'a> FrameSession<'a> {
             atlas_identity_preparation,
             ui_event_index: 0,
             ui_gameplay_state,
+            particle_scratch: Vec::new(),
         })
     }
 
@@ -1065,28 +1067,33 @@ impl<'a> FrameSession<'a> {
         let execution_trace = self.stepper.runtime_mut().context.execution_trace.clone();
         let particle_draws = if self.render.particles_enabled {
             if let Some(assets) = &self.render.particles {
-                Some(crate::particles::render_instances_traced(
-                    assets,
-                    &self.render.particle_bindings,
-                    &self
-                        .stepper
-                        .runtime_mut()
-                        .context
-                        .particle_instances
-                        .read()
-                        .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?
-                        .instances()
-                        .values()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    report.timeline.unwrap_or(0.0),
-                    execution_trace.as_ref(),
-                    Some((
-                        self.render.width,
-                        self.render.height,
-                        &report.runtime_particle_transform,
-                    )),
-                )?)
+                let guard = self
+                    .stepper
+                    .runtime_mut()
+                    .context
+                    .particle_instances
+                    .read()
+                    .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?;
+                if guard.instances().is_empty() {
+                    Some(Vec::new())
+                } else {
+                    self.particle_scratch.clear();
+                    self.particle_scratch
+                        .extend(guard.instances().values().cloned());
+                    drop(guard);
+                    Some(crate::particles::render_instances_traced(
+                        assets,
+                        &self.render.particle_bindings,
+                        &self.particle_scratch,
+                        report.timeline.unwrap_or(0.0),
+                        execution_trace.as_ref(),
+                        Some((
+                            self.render.width,
+                            self.render.height,
+                            &report.runtime_particle_transform,
+                        )),
+                    )?)
+                }
             } else {
                 None
             }
@@ -1132,6 +1139,11 @@ impl<'a> FrameSession<'a> {
                 f64::from(self.stepper.fps),
             );
         }
+        let ui_needs_memory = match self.render.ui.mode {
+            crate::render_ui::GameplayUiMode::Off => false,
+            crate::render_ui::GameplayUiMode::Custom => self.render.ui.enabled,
+            crate::render_ui::GameplayUiMode::Legacy => true,
+        };
         let ui_state = crate::render_ui::UiFrameState {
             time: timeline,
             frame_rate: f64::from(self.stepper.fps),
@@ -1149,7 +1161,7 @@ impl<'a> FrameSession<'a> {
             scheduled_events: report.audio_events.len()
                 + report.scheduled_effects.len()
                 + report.particle_events.len(),
-            memory: Some(self.stepper.runtime_mut().global_memory.clone()),
+            memory: ui_needs_memory.then(|| self.stepper.runtime_mut().global_memory.clone()),
             gameplay: self.ui_gameplay_state.clone(),
             scoring_status: self.render.ui.scoring_status().map(str::to_owned),
             scoring_details: self.render.ui.scoring_details(),
@@ -1198,13 +1210,17 @@ pub(crate) fn render_prepared_frame(
     let render_start = profile_enabled.then(std::time::Instant::now);
     let mut gpu_profile = profile_enabled.then(crate::gpu_render::GpuFrameProfile::default);
     let backend_start = profile_enabled.then(std::time::Instant::now);
-    let quad = report
-        .runtime_background_quad
-        .chunks_exact(2)
-        .map(|xy| [xy[0], xy[1]])
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("Runtime Background quad has invalid length"))?;
+    let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
+        let q = &report.runtime_background_quad;
+        [
+            [q[0], q[1]],
+            [q[2], q[3]],
+            [q[4], q[5]],
+            [q[6], q[7]],
+        ]
+    } else {
+        anyhow::bail!("Runtime Background quad has invalid length");
+    };
     let background = if let Some(frame) = mv_frame.as_ref() {
         let mv_quad = if apply_engine_background_rotation {
             let reference = resources.background_reference_quad.context(

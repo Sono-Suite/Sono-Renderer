@@ -1130,3 +1130,56 @@ Preserve generic execution as a fallback, custom resource support, MV support, a
 Apply these improvements to both desktop and browser implementations.
 
 Record before-and-after measurements using identical charts, resources, resolutions, and hardware. Do not claim performance parity with other renderers without comparable measurements.
+
+## 18. GPU-first rendering and testing priority
+
+Prioritize hardware-accelerated GPU rendering (`wgpu` on desktop and WebGPU in browser) across development, testing, benchmarking, and default interactive workflows:
+
+- Use GPU (`wgpu` / WebGPU) as the primary execution path for rendering, preview, and video export tests whenever a GPU adapter is available.
+- Keep CPU rendering as a reference oracle for differential parity checks and as a documented fallback when no suitable GPU adapter exists (such as software-only CI runners or unsupported browsers).
+- Expand automated tests for real charts, skins (including `TestingSuite/Broken/Arrow.scp`), particles, MV compositing, and HUD/UI rendering to execute directly on GPU backends and verify CPU/GPU parity within justified tolerances.
+- Record the exact GPU adapter/backend name, driver/environment, resolution, frame hashes, and timing metrics for every GPU test and benchmark run.
+- Do not silently fall back from GPU to CPU during a GPU test or benchmark; report adapter availability explicitly and distinguish hardware GPU evidence from software-adapter or CPU-only evidence.
+- Optimize GPU resource reuse, bind groups, texture uploads/atlases, instancing/draw batching, and MV compositing to maximize interactive preview FPS and export throughput while preserving Sonolus conformance.
+
+## 19. Comprehensive optimization targets and benchmark discipline
+
+Extend existing performance and NSE-responsiveness requirements with systematic, measurable optimization work across desktop (`wgpu`/CPU), Watch VM, resource pipelines, export, and browser/WASM:
+
+### Watch VM and scheduler execution
+- Profile and reduce instruction dispatch, AST/node traversal, and per-callback overhead (e.g., flat indexed execution plans, constant folding, dead-branch elimination, pre-resolved memory block offsets, and avoiding string/hash lookups in hot loops).
+- Keep optimization plans automatically generated and engine-fingerprinted (no fragile hardcoded single-version hacks) while preserving binary32 semantics, callback ordering, and generic fallback correctness.
+- Reduce entity scheduling, active-set scanning, and per-frame sorting overhead across large charts (especially dense Next SEKAI charts).
+
+### Memory efficiency and allocation discipline
+- Eliminate avoidable per-frame heap allocations, temporary `Vec`/snapshot cloning, and redundant image/buffer copies in steady-state preview and export loops.
+- Enforce bounded caches for decoded textures, MV frames, audio PCM, and prepared chart state so memory usage stays predictable across long charts and repeated chart switches.
+- Address near-1-GiB streaming/input memory pressure in FFmpeg and browser export paths where full-buffer allocations currently bottleneck large inputs.
+
+### Persistent caching and async preparation
+- Avoid repeatedly decompressing ZIP/SCP archives, decoding PNG atlases, parsing Watch/engine JSON, or regenerating derived metadata across chart switches, seeks, and restarts when content hashes match.
+- Support asynchronous/background preparation for chart parsing, asset decoding, audio decoding, and MV decoding so interactive UI and playback threads stay responsive.
+
+### GPU rendering and compositing throughput
+- Minimize per-frame GPU state switches, pipeline rebuilds, bind-group allocations, and redundant texture uploads.
+- Batch/instance compatible sprite, HUD, and particle draws while preserving exact Sonolus draw-order (`Z1`–`Z4`, `index`) and blending semantics.
+- Keep MV composition, brightness/dimming, HUD/UI, and watermark compositing on the GPU wherever feasible to avoid unnecessary CPU readbacks and round-trips.
+
+### Video export and audio throughput
+- Pipeline frame rendering, GPU readback (when required), audio mixing, and encoder submission with bounded backpressure so CPU, GPU, and encoder stay utilized concurrently.
+- Explore hardware-accelerated encoding paths where supported and verified without sacrificing output determinism or quality.
+
+### Browser and WASM performance
+- Minimize JS↔WASM boundary crossings and copies during rendering and preview scrubbing (batch draw/frame payloads and reuse typed arrays/buffers).
+- Optimize WASM binary size, compilation/instantiation time, and cold-start bundle loading (parallel fetch, in-memory reuse, Cache API/IndexedDB persistence, and Worker offloading).
+- Maintain parity between desktop GPU and browser WebGPU performance optimizations where platform APIs allow.
+
+### Reproducible benchmarking and regression budgets
+- Maintain reproducible benchmarks covering:
+  - Cold and warm chart-selection-to-first-frame latency (ms).
+  - Playback startup latency and timeline seek/scrub latency (ms, p50/p95).
+  - Sustained interactive preview frame times and FPS (p50/p95/p99) at standard resolutions (e.g., 720p, 1080p) on hardware GPU and CPU reference.
+  - Offline export throughput (FPS / real-time ratio) and peak memory/VRAM usage.
+  - Watch VM preprocess and per-frame evaluation cost (ms).
+- Record exact hardware, GPU adapter/backend, driver, resolution, chart/skin/engine hashes, and command lines for every measurement.
+- Never claim speedups without comparable before/after measurements, and never loosen conformance or visual parity tolerances to hit a performance target.
