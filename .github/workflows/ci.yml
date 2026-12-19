@@ -25,10 +25,10 @@ jobs:
       - name: Install pinned frontend and NSE packages
         run: npm ci
         working-directory: web
-      - name: Fetch and verify the explicitly pinned official NxSk item
+      - name: Verify the pinned official NxSk item offline
         run: |
           npm run test:reproducible-zip
-          npm run nse:skin:refresh
+          npm run nse:skin:verify
         working-directory: web
       - name: Bundle and verify pinned NSE and NxSk for browser and desktop
         run: |
@@ -68,6 +68,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Validate localization resources
+        shell: pwsh
+        run: ./scripts/validate-locales.ps1
       - name: Build Windows desktop executable
         run: cargo build --locked --release --bin renderer
       - name: Run Rust regression suite
@@ -206,10 +209,14 @@ jobs:
         run: npm run renderer:browser-presentation-test
         working-directory: web
       - name: Package and smoke-test the Node-only web deployment
+        shell: bash
         working-directory: web
         run: |
-          node scripts/package-web-release.mjs "v1.0.3-preview.${{ github.run_number }}"
-          node scripts/smoke-web-release.mjs "../target/distribution/web/Sono-Renderer-1.0.3-web-node.zip" "../target/distribution/web/Sono-Renderer-1.0.3-web-release-manifest.json"
+          set -euo pipefail
+          version="$(node -e "const fs = require('node:fs'); const match = fs.readFileSync('../Cargo.toml', 'utf8').match(/^version\\s*=\\s*\"([^\"]+)\"/m); if (!match) process.exit(1); process.stdout.write(match[1]);")"
+          tag="v${version}-preview.${{ github.run_number }}"
+          node scripts/package-web-release.mjs "$tag"
+          node scripts/smoke-web-release.mjs "../target/distribution/web/Sono-Renderer-${version}-web-node.zip" "../target/distribution/web/Sono-Renderer-${version}-web-release-manifest.json"
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-web-${{ matrix.os }}

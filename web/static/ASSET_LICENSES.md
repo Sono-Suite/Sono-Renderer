@@ -7,7 +7,7 @@ terms.
 
 | Component | Applicable terms | Distribution scope |
 | --- | --- | --- |
-| Original Sono-Renderer software | MIT; see [LICENSE](LICENSE) | The MIT notice excludes separately licensed assets and third-party code. |
+| Original Sono-Renderer software | AGPL-3.0-or-later; see [LICENSE](LICENSE) | The project license excludes separately licensed assets and third-party code. |
 | Vendored Sono-Overlay source fixture | AGPL-3.0; see [`third_party/sono-overlay/LICENSE`](third_party/sono-overlay/LICENSE) | Test fixture in source only; excluded from application release packages. |
 | Next SEKAI / ProSeka Faithful presentation assets | Separate applicable asset terms and the maintainer-reported written permission described in [`PROSEKA_FAITHFUL_ASSET_TERMS.md`](PROSEKA_FAITHFUL_ASSET_TERMS.md) | Included with Sono-Renderer web and desktop distributions. This does not open-source the assets or grant downstream rights. |
 | Other third-party software dependencies | Their own licenses and notices | See generated `THIRD_PARTY_NOTICES.md` in release packages. |

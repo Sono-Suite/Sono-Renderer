@@ -18,7 +18,7 @@ cargo run --locked --release -- gui
 
 The Windows release workflow also requires Inno Setup and the Windows SDK
 resource compiler to create and validate installer metadata. See
-[`release-windows.yml`](../.github/workflows/release-windows.yml) and
+[`release.yml`](../.github/workflows/release.yml) and
 [Release Process](RELEASE_PROCESS.md).
 
 ## Linux x86-64

@@ -253,6 +253,7 @@ async function run() {
       const mvBrightFrame = await render(257, 'cpu');
       const mvBright = colorCounts(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data);
       if (mvBright.meanBrightness < mvCpu.meanBrightness + 100) throw new Error(`MV brightness 200% did not brighten the video background: ${JSON.stringify({ mvCpu, mvBright })}`);
+      await setMvBrightness(100);
       const mvGpuFrame = await render(255, 'webgpu');
       const mvGpu = mvGpuFrame.backend === 'webgpu'
         ? metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, mvCpuPixels)

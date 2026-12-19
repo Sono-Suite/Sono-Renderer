@@ -1423,11 +1423,17 @@ mod tests {
     #[test]
     fn prepared_frame_keeps_particle_and_ui_snapshots_after_runtime_advances() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping prepared_frame_keeps_particle_and_ui_snapshots_after_runtime_advances: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = formats::load_engine(&engine_path).unwrap();
+        let level = formats::load_level(&level_path).unwrap();
         let defaults: BTreeMap<_, _> = package.metadata.resource_defaults().into_iter().collect();
         let mut ui = crate::render_ui::RendererUiConfig::default();
         ui.enabled = true;

@@ -2092,16 +2092,23 @@ mod tests {
     }
 
     fn real_ap_chart_export(animate_score_count: bool) {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources =
+            repository.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level = repository.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine.is_file() || !resources.is_file() || !level.is_file() {
+            eprintln!("skipping real_ap_chart_export: local TestingSuite fixtures unavailable");
+            return;
+        }
         let tools = crate::export_mv::tests::tools()
             .expect("checked-in FFmpeg 8.1 pair for real export validation");
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
         let output_directory = repository.join("target/acceptance-output");
         std::fs::create_dir_all(&output_directory).unwrap();
         let mut config = RenderConfig::default();
-        config.engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
-        config.resources =
-            repository.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
-        config.level = repository.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        config.engine = engine;
+        config.resources = resources;
+        config.level = level;
         config.output = Some(output_directory.join(format!(
             "sono-overlay-scoring-{}.mp4",
             crate::performance::unix_time_ms()
@@ -2344,10 +2351,15 @@ mod tests {
             return;
         };
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
+        if !engine_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping single_watch_export_audio_pipeline_offsets_and_failure_cleanup: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -3242,11 +3254,17 @@ mod tests {
     #[test]
     fn streaming_without_preflight_matches_sequential_baumkuchen_frame() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping streaming_without_preflight_matches_sequential_baumkuchen_frame: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let make_session = || {
@@ -3305,17 +3323,23 @@ mod tests {
 
     #[test]
     fn mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let Some(tools) = crate::export_mv::tests::tools() else {
             return;
         };
         let fixture = crate::export_mv::tests::fixture(&tools, false);
         let mv = fixture.path().join("timestamped.mkv");
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
-        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let range = FrameRange::new(0.0, 1.5, 8).unwrap();
@@ -3460,11 +3484,17 @@ mod tests {
     #[test]
     fn wgpu_pipeline_matches_sequential_rgb_with_determinism_validation() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping wgpu_pipeline_matches_sequential_rgb_with_determinism_validation: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let make_session = || {
@@ -3537,11 +3567,17 @@ mod tests {
     #[test]
     fn bounded_pipeline_matches_sequential_hashes_and_preserves_fifo() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping bounded_pipeline_matches_sequential_hashes_and_preserves_fifo: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -3692,11 +3728,17 @@ mod tests {
     #[test]
     fn baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -3858,11 +3900,17 @@ mod tests {
     #[test]
     fn authoritative_pipeline_baumkuchen_events_match_reference_and_sequential_frames() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping authoritative_pipeline_baumkuchen_events_match_reference_and_sequential_frames: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();

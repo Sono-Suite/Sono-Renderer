@@ -2849,11 +2849,53 @@ fn callback_index(value: &Value) -> Result<usize> {
         .context("callback has no valid node index")
 }
 
-fn callback_order(callback: Option<&Value>) -> i64 {
-    callback
-        .and_then(|v| v.get("order"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0)
+#[derive(Clone, Copy, Debug)]
+struct CallbackOrder(f32);
+
+impl PartialEq for CallbackOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+
+impl Eq for CallbackOrder {}
+
+impl PartialOrd for CallbackOrder {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for CallbackOrder {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Match .NET System.Single.CompareTo used by Sonolus v1.1.5 Watch
+        // callback comparers (Archetype.Callback.Order is Single).
+        if self.0 < other.0 {
+            std::cmp::Ordering::Less
+        } else if self.0 > other.0 {
+            std::cmp::Ordering::Greater
+        } else if self.0 == other.0 {
+            std::cmp::Ordering::Equal
+        } else if self.0.is_nan() {
+            if other.0.is_nan() {
+                std::cmp::Ordering::Equal
+            } else {
+                std::cmp::Ordering::Less
+            }
+        } else {
+            std::cmp::Ordering::Greater
+        }
+    }
+}
+
+fn callback_order(callback: Option<&Value>) -> CallbackOrder {
+    CallbackOrder(
+        callback
+            .and_then(|v| v.get("order"))
+            .and_then(Value::as_f64)
+            .map(|value| value as f32)
+            .unwrap_or(0.0),
+    )
 }
 
 fn in_spawn_range(entity: &WatchEntity, timeline: f64) -> bool {
@@ -2865,6 +2907,49 @@ fn in_spawn_range(entity: &WatchEntity, timeline: f64) -> bool {
 #[cfg(test)]
 mod ui_configuration_tests {
     use super::*;
+
+    #[test]
+    fn callback_order_uses_single_precision_float_ordering_and_entity_id_ties() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [
+                { "name": "Half", "updateSequential": { "index": 0, "order": 0.5 } },
+                { "name": "NegQuarter", "updateSequential": { "index": 0, "order": -0.25 } },
+                { "name": "NegZero", "updateSequential": { "index": 0, "order": -0.0 } },
+                { "name": "PosZero", "updateSequential": { "index": 0, "order": 0.0 } },
+                { "name": "Quarter", "updateSequential": { "index": 0, "order": 0.25 } },
+                { "name": "IntOne", "updateSequential": { "index": 0, "order": 1 } }
+            ],
+            "nodes": [{ "value": 0 }]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "bgmOffset": 0,
+            "entities": [
+                { "archetype": "IntOne", "data": [] },
+                { "archetype": "Half", "data": [] },
+                { "archetype": "PosZero", "data": [] },
+                { "archetype": "NegQuarter", "data": [] },
+                { "archetype": "Quarter", "data": [] },
+                { "archetype": "NegZero", "data": [] }
+            ]
+        }))
+        .unwrap();
+
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        let report = runtime.frame(0.0).unwrap();
+        let update_order: Vec<usize> = report
+            .callbacks
+            .iter()
+            .filter(|entry| entry.stage == LifecycleStage::UpdateSequential)
+            .filter_map(|entry| entry.entity_id)
+            .collect();
+        // NegQuarter (-0.25), PosZero (id 2, 0.0), NegZero (id 5, -0.0),
+        // Quarter (0.25), Half (0.5), IntOne (1.0).
+        assert_eq!(update_order, vec![3, 2, 5, 4, 1, 0]);
+        assert!(CallbackOrder(f32::NAN) < CallbackOrder(f32::NEG_INFINITY));
+        assert_eq!(CallbackOrder(f32::NAN), CallbackOrder(f32::NAN));
+        assert_eq!(CallbackOrder(-0.0), CallbackOrder(0.0));
+    }
 
     #[test]
     fn active_update_orders_track_entity_spawn_and_despawn_boundaries() {

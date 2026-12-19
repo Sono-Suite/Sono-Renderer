@@ -134,6 +134,7 @@ pub fn watch_operation_implementation(name: &str) -> WatchOperationImplementatio
         | "Equal"
         | "Execute"
         | "Execute0"
+        | "ExportValue"
         | "Floor"
         | "Frac"
         | "Get"
@@ -4129,6 +4130,16 @@ impl<'a> WatchVm<'a> {
                 }
                 Ok(0.0)
             }
+            "ExportValue" => {
+                // Sonolus v1.1.5 LevelWatchContext.ExportValue is a no-op; the
+                // compiled instruction evaluates both operands and pushes 0.
+                if count != 2 {
+                    bail!("ExportValue requires exactly two arguments, got {count}");
+                }
+                let _index = self.arg(index, 0)?;
+                let _value = self.arg(index, 1)?;
+                Ok(0.0)
+            }
             "StackInit" => {
                 self.note_approximate_operation(name)?;
                 if count != 0 {
@@ -6805,6 +6816,44 @@ mod approximate_watch_operation_tests {
         let mut permissive = WatchVm::new(&nodes);
         assert!(permissive.execute(random).is_ok());
         assert_eq!(permissive.execute(pointer).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn export_value_evaluates_both_operands_returns_zero_and_validates_arity() {
+        let mut nodes = Vec::new();
+        let index = effectful_value(&mut nodes, 3.0);
+        let value = effectful_value(&mut nodes, 9.5);
+        let operation = nodes.len();
+        nodes.push(
+            serde_json::from_value(json!({"func":"ExportValue", "args":[index, value]})).unwrap(),
+        );
+
+        let mut vm = WatchVm::new(&nodes);
+        assert_eq!(vm.execute(operation).unwrap(), 0.0);
+        let logged_values = vm
+            .debug_events
+            .iter()
+            .filter_map(|event| match event {
+                DebugEvent::Log { value, .. } => Some(*value),
+                DebugEvent::Pause { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(logged_values, vec![3.0, 9.5]);
+
+        for argument_count in [1, 3] {
+            let mut malformed_nodes = Vec::new();
+            let arguments = (0..argument_count)
+                .map(|arg| effectful_value(&mut malformed_nodes, arg as f64))
+                .collect::<Vec<_>>();
+            let malformed = malformed_nodes.len();
+            malformed_nodes.push(
+                serde_json::from_value(json!({"func":"ExportValue", "args":arguments})).unwrap(),
+            );
+            let mut malformed_vm = WatchVm::new(&malformed_nodes);
+            assert!(error_chain(malformed_vm.execute(malformed).unwrap_err())
+                .contains("requires exactly two arguments"));
+            assert!(malformed_vm.debug_events.is_empty());
+        }
     }
 
     #[test]

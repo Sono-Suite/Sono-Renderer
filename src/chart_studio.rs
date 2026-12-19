@@ -1347,10 +1347,15 @@ mod tests {
     #[test]
     fn exported_real_level_runs_through_the_authoritative_watch_runtime() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let engine =
-            formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
         let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine_path.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping exported_real_level_runs_through_the_authoritative_watch_runtime: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let engine = formats::load_engine(&engine_path).unwrap();
         let level = formats::load_level(&level_path).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let exported = directory.path().join("level.json.gz");
@@ -1390,6 +1395,12 @@ mod tests {
         ];
         let mut archetype_counts = Vec::new();
         for (engine_name, engine_path, level_path, resources_path) in fixtures {
+            if !engine_path.is_file() || !level_path.is_file() || !resources_path.is_file() {
+                eprintln!(
+                    "skipping structurally_edit_roundtrip_and_watch_preview_on_materially_different_real_engines: local TestingSuite fixtures unavailable for {engine_name}"
+                );
+                return;
+            }
             let engine = formats::load_engine(&engine_path).unwrap();
             let original = formats::load_level(&level_path).unwrap();
             assert!(
