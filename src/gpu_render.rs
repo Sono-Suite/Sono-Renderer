@@ -239,8 +239,571 @@ struct Gpu {
     layout: wgpu::BindGroupLayout,
     pack_pipeline: wgpu::ComputePipeline,
     pack_layout: wgpu::BindGroupLayout,
+    ui: UiPipelines,
     max_storage_binding: u64,
     adapter_info: wgpu::AdapterInfo,
+}
+
+const UI_QUAD_SHADER: &str = r#"
+@group(0) @binding(0) var ui_tex: texture_2d<f32>;
+@group(0) @binding(1) var ui_mask: texture_2d<f32>;
+
+struct VsIn {
+  @builtin(vertex_index) index: u32,
+  @location(0) bounds: vec4<f32>,
+  @location(1) mat_abcd: vec4<f32>,
+  @location(2) mat_txty_target: vec4<f32>,
+  @location(3) rect: vec4<f32>,
+  @location(4) source: vec4<f32>,
+  @location(5) color: vec4<f32>,
+  @location(6) flags: vec4<f32>, // opacity, radius, border, mode (0=solid,1=tex,2=masked,3=layer)
+};
+
+struct Out {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) @interpolate(flat) bounds: vec4<f32>,
+  @location(1) @interpolate(flat) mat_abcd: vec4<f32>,
+  @location(2) @interpolate(flat) mat_txty_target: vec4<f32>,
+  @location(3) @interpolate(flat) rect: vec4<f32>,
+  @location(4) @interpolate(flat) source: vec4<f32>,
+  @location(5) @interpolate(flat) color: vec4<f32>,
+  @location(6) @interpolate(flat) flags: vec4<f32>,
+};
+
+@vertex fn vs(in: VsIn) -> Out {
+  let x0 = in.bounds.x;
+  let y0 = in.bounds.y;
+  let x1 = in.bounds.z;
+  let y1 = in.bounds.w;
+  var points = array<vec2<f32>, 6>(
+    vec2(x0, y0), vec2(x1, y0), vec2(x0, y1),
+    vec2(x0, y1), vec2(x1, y0), vec2(x1, y1));
+  let q = points[in.index];
+  let tw = in.mat_txty_target.z;
+  let th = in.mat_txty_target.w;
+  var out: Out;
+  out.pos = vec4<f32>(q.x / tw * 2.0 - 1.0, 1.0 - q.y / th * 2.0, 0.0, 1.0);
+  out.bounds = in.bounds;
+  out.mat_abcd = in.mat_abcd;
+  out.mat_txty_target = in.mat_txty_target;
+  out.rect = in.rect;
+  out.source = in.source;
+  out.color = in.color;
+  out.flags = in.flags;
+  return out;
+}
+
+fn sample_ui_premul_bilinear(t: texture_2d<f32>, x: f32, y: f32, source: vec4<f32>) -> vec4<f32> {
+  let left = i32(source.x);
+  let top = i32(source.y);
+  let right = i32(source.x + source.z) - 1;
+  let bottom = i32(source.y + source.w) - 1;
+  let sx = clamp(x - 0.5, f32(left), f32(right));
+  let sy = clamp(y - 0.5, f32(top), f32(bottom));
+  let x0 = i32(floor(sx));
+  let y0 = i32(floor(sy));
+  let x1 = min(x0 + 1, right);
+  let y1 = min(y0 + 1, bottom);
+  let c00 = textureLoad(t, vec2<i32>(x0, y0), 0);
+  let c10 = textureLoad(t, vec2<i32>(x1, y0), 0);
+  let c01 = textureLoad(t, vec2<i32>(x0, y1), 0);
+  let c11 = textureLoad(t, vec2<i32>(x1, y1), 0);
+  let tx = sx - f32(x0);
+  let ty = sy - f32(y0);
+  let itx = 1.0 - tx;
+  let ity = 1.0 - ty;
+  let w00 = itx * ity;
+  let w10 = tx * ity;
+  let w01 = itx * ty;
+  let w11 = tx * ty;
+  let a = c00.a * w00 + c10.a * w10 + c01.a * w01 + c11.a * w11;
+  if a <= 1e-7 {
+    return vec4<f32>(0.0);
+  }
+  let rgb = (c00.rgb * c00.a * w00 + c10.rgb * c10.a * w10 + c01.rgb * c01.a * w01 + c11.rgb * c11.a * w11) / a;
+  let q_rgb = floor(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + 0.5) / 255.0;
+  let q_a = floor(clamp(a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+  return vec4<f32>(q_rgb, q_a);
+}
+
+@fragment fn fs(in: Out) -> @location(0) vec4<f32> {
+  let mode = in.flags.w;
+  if mode > 2.5 {
+    let lx = i32(floor(in.pos.x - in.bounds.x));
+    let ly = i32(floor(in.pos.y - in.bounds.y));
+    let c = textureLoad(ui_tex, vec2<i32>(lx, ly), 0);
+    let op = in.flags.x;
+    return vec4<f32>(clamp(c.rgb * op, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(c.a * op, 0.0, 1.0));
+  }
+  let a = in.mat_abcd.x;
+  let b = in.mat_abcd.y;
+  let c = in.mat_abcd.z;
+  let d = in.mat_abcd.w;
+  let det = a * d - b * c;
+  if abs(det) < 1e-12 { discard; }
+  let px = in.pos.x - in.mat_txty_target.x;
+  let py = in.pos.y - in.mat_txty_target.y;
+  let sx = (d * px - c * py) / det - in.rect.x;
+  let sy = (-b * px + a * py) / det - in.rect.y;
+  if sx < 0.0 || sy < 0.0 || sx >= in.rect.z || sy >= in.rect.w { discard; }
+  if mode < 0.5 {
+    let border = in.flags.z;
+    if border > 0.0 {
+      if sx >= border && sy >= border && sx < in.rect.z - border && sy < in.rect.w - border {
+        discard;
+      }
+    }
+    let radius = in.flags.y;
+    if radius > 0.0 {
+      var cx = sx;
+      if sx < radius { cx = radius; } else if sx > in.rect.z - radius { cx = in.rect.z - radius; }
+      var cy = sy;
+      if sy < radius { cy = radius; } else if sy > in.rect.w - radius { cy = in.rect.w - radius; }
+      let dx = sx - cx;
+      let dy = sy - cy;
+      if dx * dx + dy * dy > radius * radius { discard; }
+    }
+    return vec4<f32>(in.color.rgb, in.color.a * in.flags.x);
+  }
+  let src_x = in.source.x + (sx / in.rect.z) * in.source.z;
+  let src_y = in.source.y + (sy / in.rect.w) * in.source.w;
+  var texel = sample_ui_premul_bilinear(ui_tex, src_x, src_y, in.source);
+  if texel.a <= 0.0 { discard; }
+  if mode > 1.5 {
+    let m = sample_ui_premul_bilinear(ui_mask, src_x, src_y, in.source);
+    texel.a = texel.a * m.a;
+    if texel.a <= 0.0 { discard; }
+  }
+  let tinted = texel * in.color;
+  return vec4<f32>(tinted.rgb, tinted.a * in.flags.x);
+}
+"#;
+
+const UI_EFFECT_SHADER: &str = r#"
+struct EffectParams {
+  dims: vec4<u32>,       // width, height, radius, mode (0=horiz, 1=vert_glow, 2=vert_backlight, 3=light_gain)
+  scalars: vec4<f32>,    // amount_or_factor, 0, 0, 0
+  weights: array<vec4<f32>, 65>,
+};
+
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var aux_tex: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> params: EffectParams;
+
+@vertex fn vs(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+  var p = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+  return vec4<f32>(p[idx], 0.0, 1.0);
+}
+
+fn kernel_weight(k: u32) -> f32 {
+  let vec_idx = k >> 2u;
+  let lane = k & 3u;
+  return params.weights[vec_idx][lane];
+}
+
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let x = i32(floor(pos.x));
+  let y = i32(floor(pos.y));
+  let w = i32(params.dims.x);
+  let h = i32(params.dims.y);
+  let radius = i32(params.dims.z);
+  let mode = params.dims.w;
+  if x >= w || y >= h {
+    return vec4<f32>(0.0);
+  }
+  if mode == 3u {
+    let orig = textureLoad(src_tex, vec2<i32>(x, y), 0);
+    return vec4<f32>(orig.rgb * params.scalars.x, orig.a);
+  }
+  if mode == 0u {
+    var sum = textureLoad(src_tex, vec2<i32>(x, y), 0).a * kernel_weight(0u);
+    for (var k = 1; k <= radius; k = k + 1) {
+      let wt = kernel_weight(u32(k));
+      let xl = x - k;
+      let xr = x + k;
+      if xl >= 0 {
+        sum = sum + textureLoad(src_tex, vec2<i32>(xl, y), 0).a * wt;
+      }
+      if xr < w {
+        sum = sum + textureLoad(src_tex, vec2<i32>(xr, y), 0).a * wt;
+      }
+    }
+    return vec4<f32>(sum, 0.0, 0.0, 1.0);
+  }
+  var blurred = textureLoad(aux_tex, vec2<i32>(x, y), 0).r * kernel_weight(0u);
+  for (var k = 1; k <= radius; k = k + 1) {
+    let wt = kernel_weight(u32(k));
+    let yu = y - k;
+    let yd = y + k;
+    if yu >= 0 {
+      blurred = blurred + textureLoad(aux_tex, vec2<i32>(x, yu), 0).r * wt;
+    }
+    if yd < h {
+      blurred = blurred + textureLoad(aux_tex, vec2<i32>(x, yd), 0).r * wt;
+    }
+  }
+  let orig = textureLoad(src_tex, vec2<i32>(x, y), 0);
+  if mode == 1u {
+    let emission = blurred * params.scalars.x;
+    return vec4<f32>(orig.rgb + vec3<f32>(emission), min(orig.a + emission, 1.0));
+  }
+  let diff = max(blurred - orig.a, 0.0);
+  let emission = diff * params.scalars.x;
+  return vec4<f32>(orig.rgb + vec3<f32>(emission), min(orig.a + emission, 1.0));
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct UiQuadInstance {
+    bounds: [f32; 4],
+    mat_abcd: [f32; 4],
+    mat_txty_target: [f32; 4],
+    rect: [f32; 4],
+    source: [f32; 4],
+    color: [f32; 4],
+    flags: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct UiEffectUniform {
+    dims: [u32; 4],
+    scalars: [f32; 4],
+    weights: [[f32; 4]; 65],
+}
+
+struct UiPipelines {
+    quad_layout: wgpu::BindGroupLayout,
+    // [Normal, Add, PremulNormal, PremulAdd] for Rgba8Unorm main target
+    quad_rgba8: [wgpu::RenderPipeline; 4],
+    // [Normal, Add, PremulNormal, PremulAdd] for Rgba16Float scratch layers
+    quad_f16: [wgpu::RenderPipeline; 4],
+    effect_layout: wgpu::BindGroupLayout,
+    effect_pipeline: wgpu::RenderPipeline,
+    dummy_view: wgpu::TextureView,
+    dummy_bind_group: wgpu::BindGroup,
+}
+
+struct CachedUiTexture {
+    source_alive: std::sync::Weak<Vec<u8>>,
+    width: u32,
+    height: u32,
+    _texture: Arc<wgpu::Texture>,
+    view: Arc<wgpu::TextureView>,
+    bind_group: Arc<wgpu::BindGroup>,
+    byte_len: u64,
+    last_used: u64,
+}
+
+struct UiLayerTex {
+    width: u32,
+    height: u32,
+    #[allow(dead_code)]
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+fn ui_blend_state(idx: usize) -> wgpu::BlendState {
+    use wgpu::BlendFactor as F;
+    use wgpu::BlendOperation::Add;
+    match idx {
+        // Normal
+        0 => wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: F::SrcAlpha,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+        },
+        // Add
+        1 => wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: F::SrcAlpha,
+                dst_factor: F::One,
+                operation: Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+        },
+        // PremulNormal
+        2 => wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+        },
+        // PremulAdd
+        _ => wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::One,
+                operation: Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: F::One,
+                dst_factor: F::OneMinusSrcAlpha,
+                operation: Add,
+            },
+        },
+    }
+}
+
+fn ui_blend_index(blend: crate::render_ui::UiGpuBlend) -> usize {
+    match blend {
+        crate::render_ui::UiGpuBlend::Normal => 0,
+        crate::render_ui::UiGpuBlend::Add => 1,
+        crate::render_ui::UiGpuBlend::PremulNormal => 2,
+        crate::render_ui::UiGpuBlend::PremulAdd => 3,
+    }
+}
+
+fn create_ui_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> UiPipelines {
+    let quad_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Runtime UI quad shader"),
+        source: wgpu::ShaderSource::Wgsl(UI_QUAD_SHADER.into()),
+    });
+    let quad_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Runtime UI quad bind group layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    });
+    let quad_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Runtime UI quad pipeline layout"),
+        bind_group_layouts: &[Some(&quad_layout)],
+        immediate_size: 0,
+    });
+    const UI_ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+        0 => Float32x4,
+        1 => Float32x4,
+        2 => Float32x4,
+        3 => Float32x4,
+        4 => Float32x4,
+        5 => Float32x4,
+        6 => Float32x4,
+    ];
+    let make_quad_pipe = |format: wgpu::TextureFormat, blend_idx: usize| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Runtime UI quad pipeline"),
+            layout: Some(&quad_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &quad_shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<UiQuadInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &UI_ATTRS,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &quad_shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(ui_blend_state(blend_idx)),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let quad_rgba8 = std::array::from_fn(|i| make_quad_pipe(wgpu::TextureFormat::Rgba8Unorm, i));
+    let quad_f16 = std::array::from_fn(|i| make_quad_pipe(wgpu::TextureFormat::Rgba16Float, i));
+
+    let effect_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Runtime UI effect shader"),
+        source: wgpu::ShaderSource::Wgsl(UI_EFFECT_SHADER.into()),
+    });
+    let effect_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Runtime UI effect bind group layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let effect_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Runtime UI effect pipeline layout"),
+        bind_group_layouts: &[Some(&effect_layout)],
+        immediate_size: 0,
+    });
+    let effect_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Runtime UI effect pipeline"),
+        layout: Some(&effect_pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &effect_shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &effect_shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let dummy_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Runtime UI dummy 1x1 texture"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &dummy_tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &[0u8, 0, 0, 0],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let dummy_view = dummy_tex.create_view(&Default::default());
+    let dummy_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Runtime UI dummy bind group"),
+        layout: &quad_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&dummy_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&dummy_view),
+            },
+        ],
+    });
+    UiPipelines {
+        quad_layout,
+        quad_rgba8,
+        quad_f16,
+        effect_layout,
+        effect_pipeline,
+        dummy_view,
+        dummy_bind_group,
+    }
+}
+
+fn fill_gaussian_weights(sigma: f32, radius: u32) -> [[f32; 4]; 65] {
+    let mut weights = [[0.0_f32; 4]; 65];
+    let r = radius.min(256) as i32;
+    let s = f64::from(sigma).max(0.25);
+    let two_s2 = 2.0 * s * s;
+    let mut total = 1.0_f64; // offset 0
+    for k in 1..=r {
+        total += 2.0 * (-(f64::from(k) * f64::from(k)) / two_s2).exp();
+    }
+    weights[0][0] = (1.0 / total) as f32;
+    for k in 1..=r {
+        let w = ((-(f64::from(k) * f64::from(k)) / two_s2).exp() / total) as f32;
+        let idx = k as usize;
+        weights[idx >> 2][idx & 3] = w;
+    }
+    weights
 }
 
 const PACK_RGB_SHADER: &str = r#"
@@ -288,6 +851,9 @@ struct ReadbackSlot {
     framebuffer: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     packed_compute: Option<PackedCompute>,
     instance_buffer: Option<(u64, wgpu::Buffer)>,
+    ui_instance_buffer: Option<(u64, wgpu::Buffer)>,
+    ui_layers: Vec<UiLayerTex>,
+    ui_effect_uniforms: Vec<wgpu::Buffer>,
     readback: Option<(u32, u32, u32, wgpu::Buffer)>,
     packed_buf: Option<(u64, wgpu::Buffer)>,
     in_flight: bool,
@@ -299,11 +865,16 @@ struct FrameScratch {
     next_slot: usize,
     instance_bytes: Vec<u8>,
     batches: Vec<(usize, std::ops::Range<u32>)>,
+    ui_instance_bytes: Vec<u8>,
 }
+
+const GPU_UI_TEXTURE_CACHE_MAX_ENTRIES: usize = 256;
+const GPU_UI_TEXTURE_CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024;
 
 pub(crate) struct GpuRenderer {
     gpu: Gpu,
     atlases: Mutex<HashMap<[u8; 20], CachedAtlas>>,
+    ui_textures: Mutex<HashMap<u64, CachedUiTexture>>,
     scratch: Mutex<FrameScratch>,
     slot_free: std::sync::Condvar,
     atlas_clock: std::sync::atomic::AtomicU64,
@@ -482,10 +1053,129 @@ impl GpuRenderer {
             ),
             gpu,
             atlases: Mutex::new(HashMap::new()),
+            ui_textures: Mutex::new(HashMap::new()),
             scratch: Mutex::new(FrameScratch::default()),
             slot_free: std::sync::Condvar::new(),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
         })
+    }
+
+    fn ui_texture(
+        &self,
+        tex: &crate::render_ui::UiGpuTexture,
+    ) -> Result<(Arc<wgpu::TextureView>, Arc<wgpu::BindGroup>, bool)> {
+        let mut cache = self
+            .ui_textures
+            .lock()
+            .map_err(|_| anyhow::anyhow!("wgpu UI texture cache lock was poisoned"))?;
+        if let Some(cached) = cache.get_mut(&tex.cache_key) {
+            if cached.source_alive.strong_count() > 0
+                && cached.width == tex.width
+                && cached.height == tex.height
+                && cached
+                    .source_alive
+                    .upgrade()
+                    .is_some_and(|alive| Arc::ptr_eq(&alive, &tex.rgba))
+            {
+                cached.last_used = self
+                    .atlas_clock
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Ok((cached.view.clone(), cached.bind_group.clone(), false));
+            }
+            cache.remove(&tex.cache_key);
+        }
+        let byte_len = u64::from(tex.width)
+            .saturating_mul(u64::from(tex.height))
+            .saturating_mul(4);
+        if byte_len <= GPU_UI_TEXTURE_CACHE_MAX_BYTES {
+            while cache.len() >= GPU_UI_TEXTURE_CACHE_MAX_ENTRIES
+                || cache
+                    .values()
+                    .fold(0_u64, |sum, item| sum.saturating_add(item.byte_len))
+                    .saturating_add(byte_len)
+                    > GPU_UI_TEXTURE_CACHE_MAX_BYTES
+            {
+                let Some(oldest) = cache
+                    .iter()
+                    .min_by_key(|(_, item)| item.last_used)
+                    .map(|(k, _)| *k)
+                else {
+                    break;
+                };
+                cache.remove(&oldest);
+            }
+        }
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Runtime UI cached bitmap"),
+            size: wgpu::Extent3d {
+                width: tex.width,
+                height: tex.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &tex.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(tex.width * 4),
+                rows_per_image: Some(tex.height),
+            },
+            wgpu::Extent3d {
+                width: tex.width,
+                height: tex.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = Arc::new(texture.create_view(&Default::default()));
+        let bind_group = Arc::new(
+            self.gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Runtime UI bitmap bind group"),
+                    layout: &self.gpu.ui.quad_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&self.gpu.ui.dummy_view),
+                        },
+                    ],
+                }),
+        );
+        let texture = Arc::new(texture);
+        if byte_len <= GPU_UI_TEXTURE_CACHE_MAX_BYTES {
+            cache.insert(
+                tex.cache_key,
+                CachedUiTexture {
+                    source_alive: Arc::downgrade(&tex.rgba),
+                    width: tex.width,
+                    height: tex.height,
+                    _texture: texture,
+                    view: view.clone(),
+                    bind_group: bind_group.clone(),
+                    byte_len,
+                    last_used: self
+                        .atlas_clock
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                },
+            );
+        }
+        Ok((view, bind_group, true))
     }
 
     fn release_slot(&self, slot: usize) {
@@ -764,6 +1454,7 @@ fn gpu() -> Result<Gpu> {
         compilation_options: Default::default(),
         cache: None,
     });
+    let ui = create_ui_pipelines(&device, &queue);
     let max_storage_binding = device.limits().max_storage_buffer_binding_size as u64;
     if let Some(error) = pollster::block_on(validation_scope.pop()) {
         bail!("validating wgpu shader and pipeline: {error}");
@@ -775,6 +1466,7 @@ fn gpu() -> Result<Gpu> {
         layout,
         pack_pipeline,
         pack_layout,
+        ui,
         max_storage_binding,
         adapter_info,
     })
@@ -848,6 +1540,7 @@ fn render(
         aspect,
         base,
         draws,
+        None,
         profile,
         &mut out_rgb,
     )?;
@@ -863,6 +1556,7 @@ fn render_into(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     mut profile: Option<&mut GpuFrameProfile>,
     out_rgb: &mut Vec<u8>,
 ) -> Result<()> {
@@ -882,6 +1576,7 @@ fn render_into(
         aspect,
         base,
         draws,
+        ui_plan,
         profile.is_some(),
         draw_preparation,
     )?;
@@ -893,6 +1588,503 @@ fn render_into(
     finish_result
 }
 
+enum UiBindRef {
+    Dummy,
+    Tex(usize),
+    Masked(wgpu::BindGroup),
+    Layer(usize),
+}
+
+struct UiDrawItem {
+    instance_index: u32,
+    blend_idx: usize,
+    bind: UiBindRef,
+}
+
+struct PreparedUiLayerPass {
+    target_layer_idx: usize,
+    width: u32,
+    height: u32,
+    clear: bool,
+    items: Vec<UiDrawItem>,
+}
+
+struct PreparedEffectPass {
+    src_layer_idx: usize,
+    aux_layer_idx: usize,
+    dst_layer_idx: usize,
+    width: u32,
+    height: u32,
+    uniform_idx: usize,
+}
+
+enum PreparedUiStep {
+    LayerPass(PreparedUiLayerPass),
+    EffectPass(PreparedEffectPass),
+}
+
+fn ensure_ui_layer_tex(
+    device: &wgpu::Device,
+    ui: &UiPipelines,
+    pool: &mut Vec<UiLayerTex>,
+    idx: usize,
+    min_w: u32,
+    min_h: u32,
+) {
+    let need_w = min_w.max(1);
+    let need_h = min_h.max(1);
+    let ok = pool
+        .get(idx)
+        .is_some_and(|l| l.width >= need_w && l.height >= need_h);
+    if ok {
+        return;
+    }
+    let alloc_w = need_w.max(64).next_power_of_two();
+    let alloc_h = need_h.max(64).next_power_of_two();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Runtime UI scratch layer"),
+        size: wgpu::Extent3d {
+            width: alloc_w,
+            height: alloc_h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Runtime UI layer composite bind group"),
+        layout: &ui.quad_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&ui.dummy_view),
+            },
+        ],
+    });
+    let entry = UiLayerTex {
+        width: alloc_w,
+        height: alloc_h,
+        texture,
+        view,
+        bind_group,
+    };
+    if idx < pool.len() {
+        pool[idx] = entry;
+    } else {
+        while pool.len() < idx {
+            let dummy_tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Runtime UI scratch layer placeholder"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let dv = dummy_tex.create_view(&Default::default());
+            let dbg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Runtime UI placeholder bind group"),
+                layout: &ui.quad_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&dv),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&ui.dummy_view),
+                    },
+                ],
+            });
+            pool.push(UiLayerTex {
+                width: 1,
+                height: 1,
+                texture: dummy_tex,
+                view: dv,
+                bind_group: dbg,
+            });
+        }
+        pool.push(entry);
+    }
+}
+
+fn ensure_ui_effect_uniform(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pool: &mut Vec<wgpu::Buffer>,
+    idx: usize,
+    uniform: &UiEffectUniform,
+) {
+    let size = std::mem::size_of::<UiEffectUniform>() as u64;
+    if idx >= pool.len() {
+        pool.push(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Runtime UI effect uniform"),
+            size,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+    }
+    queue.write_buffer(&pool[idx], 0, bytemuck::bytes_of(uniform));
+}
+
+fn ui_quad_instance(
+    q: &crate::render_ui::UiGpuQuad,
+    target_w: u32,
+    target_h: u32,
+) -> (UiQuadInstance, usize) {
+    let mode = if q.texture_index == u32::MAX {
+        0.0
+    } else if q.mask_index != u32::MAX {
+        2.0
+    } else {
+        1.0
+    };
+    let inst = UiQuadInstance {
+        bounds: q.bounds.map(|v| v as f32),
+        mat_abcd: [q.matrix[0], q.matrix[1], q.matrix[2], q.matrix[3]],
+        mat_txty_target: [q.matrix[4], q.matrix[5], target_w as f32, target_h as f32],
+        rect: q.rect,
+        source: q.source.map(|v| v as f32),
+        color: q.color,
+        flags: [q.opacity, q.radius, q.border, mode],
+    };
+    (inst, ui_blend_index(q.blend))
+}
+
+fn ui_layer_composite_instance(
+    bounds: [i32; 4],
+    target_w: u32,
+    target_h: u32,
+    opacity: f32,
+    blend: crate::render_ui::UiBlendMode,
+) -> (UiQuadInstance, usize) {
+    let inst = UiQuadInstance {
+        bounds: bounds.map(|v| v as f32),
+        mat_abcd: [1.0, 0.0, 0.0, 1.0],
+        mat_txty_target: [0.0, 0.0, target_w as f32, target_h as f32],
+        rect: [0.0; 4],
+        source: [0.0; 4],
+        color: [1.0; 4],
+        flags: [opacity, 0.0, 0.0, 3.0],
+    };
+    let blend_enum = match blend {
+        crate::render_ui::UiBlendMode::Normal => crate::render_ui::UiGpuBlend::PremulNormal,
+        crate::render_ui::UiBlendMode::Add => crate::render_ui::UiGpuBlend::PremulAdd,
+    };
+    (inst, ui_blend_index(blend_enum))
+}
+
+fn patch_instance_target(instance_bytes: &mut [u8], instance_index: u32, w: u32, h: u32) {
+    let stride = std::mem::size_of::<UiQuadInstance>();
+    // mat_txty_target is at offset 32 (after bounds: 16, mat_abcd: 16), z/w at +8/+12.
+    let base = instance_index as usize * stride + 32;
+    instance_bytes[base + 8..base + 12].copy_from_slice(&(w as f32).to_le_bytes());
+    instance_bytes[base + 12..base + 16].copy_from_slice(&(h as f32).to_le_bytes());
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_ui_execution_steps(
+    gpu: &Gpu,
+    commands: &[crate::render_ui::UiGpuCommand],
+    cursor: &mut usize,
+    target_layer_idx: Option<usize>,
+    target_w: u32,
+    target_h: u32,
+    ui_tex_views: &[Arc<wgpu::TextureView>],
+    instance_bytes: &mut Vec<u8>,
+    instance_count: &mut u32,
+    layer_pool: &mut Vec<UiLayerTex>,
+    next_layer_idx: &mut usize,
+    blur_h_idx: usize,
+    temp_idx: usize,
+    uniform_pool: &mut Vec<wgpu::Buffer>,
+    next_uniform_idx: &mut usize,
+    steps: &mut Vec<PreparedUiStep>,
+) -> Vec<UiDrawItem> {
+    let mut current_items: Vec<UiDrawItem> = Vec::new();
+    let mut first_pass = true;
+    while *cursor < commands.len() {
+        let cmd = &commands[*cursor];
+        *cursor += 1;
+        match cmd {
+            crate::render_ui::UiGpuCommand::Quad(q) => {
+                let (inst, blend_idx) = ui_quad_instance(q, target_w, target_h);
+                let idx = *instance_count;
+                *instance_count += 1;
+                instance_bytes.extend_from_slice(bytemuck::bytes_of(&inst));
+                let bind = if q.texture_index == u32::MAX {
+                    UiBindRef::Dummy
+                } else if q.mask_index != u32::MAX {
+                    let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("Runtime UI masked quad bind group"),
+                        layout: &gpu.ui.quad_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(
+                                    &ui_tex_views[q.texture_index as usize],
+                                ),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(
+                                    &ui_tex_views[q.mask_index as usize],
+                                ),
+                            },
+                        ],
+                    });
+                    UiBindRef::Masked(bg)
+                } else {
+                    UiBindRef::Tex(q.texture_index as usize)
+                };
+                current_items.push(UiDrawItem {
+                    instance_index: idx,
+                    blend_idx,
+                    bind,
+                });
+            }
+            crate::render_ui::UiGpuCommand::BeginLayer { width, height, .. } => {
+                let child_idx = *next_layer_idx;
+                *next_layer_idx += 1;
+                ensure_ui_layer_tex(&gpu.device, &gpu.ui, layer_pool, child_idx, *width, *height);
+                // Flush pending draws for an outer scratch layer before switching to child.
+                // Main target (target_layer_idx == None) keeps everything for one LoadOp::Clear pass.
+                if let Some(outer_idx) = target_layer_idx {
+                    if !current_items.is_empty() || first_pass {
+                        steps.push(PreparedUiStep::LayerPass(PreparedUiLayerPass {
+                            target_layer_idx: outer_idx,
+                            width: target_w,
+                            height: target_h,
+                            clear: first_pass,
+                            items: std::mem::take(&mut current_items),
+                        }));
+                        first_pass = false;
+                    }
+                }
+                let child_returned = build_ui_execution_steps(
+                    gpu,
+                    commands,
+                    cursor,
+                    Some(child_idx),
+                    *width,
+                    *height,
+                    ui_tex_views,
+                    instance_bytes,
+                    instance_count,
+                    layer_pool,
+                    next_layer_idx,
+                    blur_h_idx,
+                    temp_idx,
+                    uniform_pool,
+                    next_uniform_idx,
+                    steps,
+                );
+                for item in &child_returned {
+                    patch_instance_target(instance_bytes, item.instance_index, target_w, target_h);
+                }
+                current_items.extend(child_returned);
+            }
+            crate::render_ui::UiGpuCommand::EndLayer {
+                bounds,
+                width,
+                height,
+                effects,
+                opacity,
+                blend,
+            } => {
+                let my_idx = target_layer_idx.expect("EndLayer must match BeginLayer");
+                steps.push(PreparedUiStep::LayerPass(PreparedUiLayerPass {
+                    target_layer_idx: my_idx,
+                    width: *width,
+                    height: *height,
+                    clear: first_pass,
+                    items: std::mem::take(&mut current_items),
+                }));
+                let mut current_tex_idx = my_idx;
+                for effect in effects {
+                    match effect {
+                        crate::render_ui::UiGpuEffect::Glow {
+                            sigma,
+                            radius,
+                            amount,
+                        }
+                        | crate::render_ui::UiGpuEffect::Backlight {
+                            sigma,
+                            radius,
+                            amount,
+                        } => {
+                            let is_glow =
+                                matches!(effect, crate::render_ui::UiGpuEffect::Glow { .. });
+                            let r = (*radius).clamp(1, 256);
+                            let weights = fill_gaussian_weights(*sigma, r);
+                            ensure_ui_layer_tex(
+                                &gpu.device,
+                                &gpu.ui,
+                                layer_pool,
+                                blur_h_idx,
+                                *width,
+                                *height,
+                            );
+                            ensure_ui_layer_tex(
+                                &gpu.device,
+                                &gpu.ui,
+                                layer_pool,
+                                temp_idx,
+                                *width,
+                                *height,
+                            );
+                            let dst_idx = if current_tex_idx == temp_idx {
+                                my_idx
+                            } else {
+                                temp_idx
+                            };
+                            let u_h = UiEffectUniform {
+                                dims: [*width, *height, r, 0],
+                                scalars: [0.0; 4],
+                                weights,
+                            };
+                            let u_h_idx = *next_uniform_idx;
+                            *next_uniform_idx += 1;
+                            ensure_ui_effect_uniform(
+                                &gpu.device,
+                                &gpu.queue,
+                                uniform_pool,
+                                u_h_idx,
+                                &u_h,
+                            );
+                            steps.push(PreparedUiStep::EffectPass(PreparedEffectPass {
+                                src_layer_idx: current_tex_idx,
+                                aux_layer_idx: current_tex_idx,
+                                dst_layer_idx: blur_h_idx,
+                                width: *width,
+                                height: *height,
+                                uniform_idx: u_h_idx,
+                            }));
+                            let u_v = UiEffectUniform {
+                                dims: [*width, *height, r, if is_glow { 1 } else { 2 }],
+                                scalars: [*amount, 0.0, 0.0, 0.0],
+                                weights,
+                            };
+                            let u_v_idx = *next_uniform_idx;
+                            *next_uniform_idx += 1;
+                            ensure_ui_effect_uniform(
+                                &gpu.device,
+                                &gpu.queue,
+                                uniform_pool,
+                                u_v_idx,
+                                &u_v,
+                            );
+                            steps.push(PreparedUiStep::EffectPass(PreparedEffectPass {
+                                src_layer_idx: current_tex_idx,
+                                aux_layer_idx: blur_h_idx,
+                                dst_layer_idx: dst_idx,
+                                width: *width,
+                                height: *height,
+                                uniform_idx: u_v_idx,
+                            }));
+                            current_tex_idx = dst_idx;
+                        }
+                        crate::render_ui::UiGpuEffect::LightGain { factor } => {
+                            ensure_ui_layer_tex(
+                                &gpu.device,
+                                &gpu.ui,
+                                layer_pool,
+                                temp_idx,
+                                *width,
+                                *height,
+                            );
+                            let dst_idx = if current_tex_idx == temp_idx {
+                                my_idx
+                            } else {
+                                temp_idx
+                            };
+                            let u = UiEffectUniform {
+                                dims: [*width, *height, 0, 3],
+                                scalars: [*factor, 0.0, 0.0, 0.0],
+                                weights: [[0.0; 4]; 65],
+                            };
+                            let u_idx = *next_uniform_idx;
+                            *next_uniform_idx += 1;
+                            ensure_ui_effect_uniform(
+                                &gpu.device,
+                                &gpu.queue,
+                                uniform_pool,
+                                u_idx,
+                                &u,
+                            );
+                            steps.push(PreparedUiStep::EffectPass(PreparedEffectPass {
+                                src_layer_idx: current_tex_idx,
+                                aux_layer_idx: current_tex_idx,
+                                dst_layer_idx: dst_idx,
+                                width: *width,
+                                height: *height,
+                                uniform_idx: u_idx,
+                            }));
+                            current_tex_idx = dst_idx;
+                        }
+                    }
+                }
+                let mut result_idx = current_tex_idx;
+                if result_idx == temp_idx {
+                    let final_slot = *next_layer_idx;
+                    *next_layer_idx += 1;
+                    ensure_ui_layer_tex(
+                        &gpu.device,
+                        &gpu.ui,
+                        layer_pool,
+                        final_slot,
+                        *width,
+                        *height,
+                    );
+                    let u = UiEffectUniform {
+                        dims: [*width, *height, 0, 3],
+                        scalars: [1.0, 0.0, 0.0, 0.0],
+                        weights: [[0.0; 4]; 65],
+                    };
+                    let u_idx = *next_uniform_idx;
+                    *next_uniform_idx += 1;
+                    ensure_ui_effect_uniform(&gpu.device, &gpu.queue, uniform_pool, u_idx, &u);
+                    steps.push(PreparedUiStep::EffectPass(PreparedEffectPass {
+                        src_layer_idx: temp_idx,
+                        aux_layer_idx: temp_idx,
+                        dst_layer_idx: final_slot,
+                        width: *width,
+                        height: *height,
+                        uniform_idx: u_idx,
+                    }));
+                    result_idx = final_slot;
+                }
+                let (inst, blend_idx) =
+                    ui_layer_composite_instance(*bounds, 1, 1, *opacity, *blend);
+                let idx = *instance_count;
+                *instance_count += 1;
+                instance_bytes.extend_from_slice(bytemuck::bytes_of(&inst));
+                return vec![UiDrawItem {
+                    instance_index: idx,
+                    blend_idx,
+                    bind: UiBindRef::Layer(result_idx),
+                }];
+            }
+        }
+    }
+    current_items
+}
+
 #[allow(clippy::too_many_arguments)]
 fn submit_frame<'a>(
     renderer: &'a GpuRenderer,
@@ -902,6 +2094,7 @@ fn submit_frame<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
 ) -> Result<PendingGpuFrame<'a>> {
@@ -1096,11 +2289,72 @@ fn submit_frame<'a>(
         next_slot,
         instance_bytes,
         batches,
+        ui_instance_bytes,
     } = &mut *scratch;
     let current_slot = &mut slots[slot];
     instance_bytes.clear();
     instance_bytes.reserve(instance_buffer_len);
     batches.clear();
+    // Upload/cache UI bitmaps and build UI layer/effect steps outside the main pass.
+    let mut ui_tex_views: Vec<Arc<wgpu::TextureView>> = Vec::new();
+    let mut ui_tex_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::new();
+    let mut ui_steps: Vec<PreparedUiStep> = Vec::new();
+    let mut ui_main_items: Vec<UiDrawItem> = Vec::new();
+    let mut ui_instance_count: u32 = 0;
+    ui_instance_bytes.clear();
+    if let Some(plan) = ui_plan.filter(|p| !p.is_empty()) {
+        ui_tex_views.reserve(plan.textures.len());
+        ui_tex_bgs.reserve(plan.textures.len());
+        for tex in &plan.textures {
+            let (v, bg, uploaded) = renderer.ui_texture(tex)?;
+            if uploaded && collect_profile {
+                frame_profile.atlas_uploads += 1;
+            }
+            ui_tex_views.push(v);
+            ui_tex_bgs.push(bg);
+        }
+        let mut cursor = 0_usize;
+        let mut next_layer_idx = 2_usize; // 0 = blur_h, 1 = temp
+        let mut next_uniform_idx = 0_usize;
+        ui_main_items = build_ui_execution_steps(
+            gpu,
+            &plan.commands,
+            &mut cursor,
+            None,
+            width,
+            height,
+            &ui_tex_views,
+            ui_instance_bytes,
+            &mut ui_instance_count,
+            &mut current_slot.ui_layers,
+            &mut next_layer_idx,
+            0,
+            1,
+            &mut current_slot.ui_effect_uniforms,
+            &mut next_uniform_idx,
+            &mut ui_steps,
+        );
+        if ui_instance_count > 0 {
+            let ui_buf_size = ui_instance_bytes.len() as u64;
+            let need_new_ui_buf = current_slot
+                .ui_instance_buffer
+                .as_ref()
+                .is_none_or(|(cap, _)| *cap < ui_buf_size);
+            if need_new_ui_buf {
+                let ui_stride = std::mem::size_of::<UiQuadInstance>() as u64;
+                let new_cap = ui_buf_size.next_power_of_two().max(ui_stride * 64);
+                let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Runtime UI instance buffer"),
+                    size: new_cap,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                current_slot.ui_instance_buffer = Some((new_cap, buf));
+            }
+            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+            gpu.queue.write_buffer(ui_buf, 0, ui_instance_bytes);
+        }
+    }
     for (draw_index, draw) in draws.iter().enumerate() {
         let [x, y, w, h] = draw.rect;
         let params = Params {
@@ -1183,6 +2437,100 @@ fn submit_frame<'a>(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("offscreen ordered frame"),
         });
+    // Pre-execute all UI isolation layers & separable Gaussian blur passes into
+    // dedicated Rgba16Float scratch textures BEFORE opening the single main
+    // LoadOp::Clear render pass (keeps main framebuffer strictly RA | COPY_SRC!).
+    if !ui_steps.is_empty() {
+        let ui_buf_size = ui_instance_bytes.len() as u64;
+        let ui_buf_opt = current_slot.ui_instance_buffer.as_ref().map(|(_, b)| b);
+        for step in &ui_steps {
+            match step {
+                PreparedUiStep::LayerPass(lp) => {
+                    let target = &current_slot.ui_layers[lp.target_layer_idx];
+                    let load_op = if lp.clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    };
+                    let mut lpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("Runtime UI scratch layer pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &target.view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: load_op,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    if !lp.items.is_empty() {
+                        let ui_buf = ui_buf_opt.expect("UI instance buffer allocated");
+                        lpass.set_viewport(0.0, 0.0, lp.width as f32, lp.height as f32, 0.0, 1.0);
+                        lpass.set_scissor_rect(0, 0, lp.width, lp.height);
+                        lpass.set_vertex_buffer(0, ui_buf.slice(0..ui_buf_size));
+                        draw_ui_items(
+                            &mut lpass,
+                            &gpu.ui.quad_f16,
+                            &gpu.ui.dummy_bind_group,
+                            &ui_tex_bgs,
+                            &current_slot.ui_layers,
+                            &lp.items,
+                        );
+                    }
+                }
+                PreparedUiStep::EffectPass(ep) => {
+                    let src = &current_slot.ui_layers[ep.src_layer_idx];
+                    let aux = &current_slot.ui_layers[ep.aux_layer_idx];
+                    let dst = &current_slot.ui_layers[ep.dst_layer_idx];
+                    let uniform = &current_slot.ui_effect_uniforms[ep.uniform_idx];
+                    let ebg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("Runtime UI effect bind group"),
+                        layout: &gpu.ui.effect_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&src.view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&aux.view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: uniform.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    let mut epass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("Runtime UI effect blur pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &dst.view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    epass.set_viewport(0.0, 0.0, ep.width as f32, ep.height as f32, 0.0, 1.0);
+                    epass.set_scissor_rect(0, 0, ep.width, ep.height);
+                    epass.set_pipeline(&gpu.ui.effect_pipeline);
+                    epass.set_bind_group(0, &ebg, &[]);
+                    epass.draw(0..3, 0..1);
+                }
+            }
+        }
+    }
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ordered Sonolus draw list"),
@@ -1212,6 +2560,19 @@ fn submit_frame<'a>(
                 }
                 pass.draw(0..6, range.clone());
             }
+        }
+        if !ui_main_items.is_empty() {
+            let ui_buf_size = ui_instance_bytes.len() as u64;
+            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+            pass.set_vertex_buffer(0, ui_buf.slice(0..ui_buf_size));
+            draw_ui_items(
+                &mut pass,
+                &gpu.ui.quad_rgba8,
+                &gpu.ui.dummy_bind_group,
+                &ui_tex_bgs,
+                &current_slot.ui_layers,
+                &ui_main_items,
+            );
         }
     }
     let readback_buf = if use_packed_readback {
@@ -1376,6 +2737,86 @@ pub(crate) fn render_display_list_rgb_with_skin_mode(
     Ok(out_rgb)
 }
 
+fn draw_ui_items<'a>(
+    pass: &mut wgpu::RenderPass<'a>,
+    pipelines: &'a [wgpu::RenderPipeline; 4],
+    dummy_bg: &'a wgpu::BindGroup,
+    tex_bgs: &'a [Arc<wgpu::BindGroup>],
+    layers: &'a [UiLayerTex],
+    items: &'a [UiDrawItem],
+) {
+    let mut cur_blend: Option<usize> = None;
+    let mut cur_bind: Option<(&wgpu::BindGroup, usize)> = None;
+    let mut idx = 0_usize;
+    while idx < items.len() {
+        let item = &items[idx];
+        if cur_blend != Some(item.blend_idx) {
+            pass.set_pipeline(&pipelines[item.blend_idx]);
+            cur_blend = Some(item.blend_idx);
+        }
+        let (bg, key): (&wgpu::BindGroup, usize) = match &item.bind {
+            UiBindRef::Dummy => (dummy_bg, 0),
+            UiBindRef::Tex(t) => (&*tex_bgs[*t], (1 << 30) | *t),
+            UiBindRef::Masked(m) => (m, usize::MAX),
+            UiBindRef::Layer(l) => (&layers[*l].bind_group, (2 << 30) | *l),
+        };
+        if key == usize::MAX || cur_bind.is_none_or(|(_, k)| k != key) {
+            pass.set_bind_group(0, bg, &[]);
+            cur_bind = if key == usize::MAX {
+                None
+            } else {
+                Some((bg, key))
+            };
+        }
+        let start = item.instance_index;
+        let mut end = start + 1;
+        // Batch consecutive instances with identical blend mode and bind group.
+        if key != usize::MAX {
+            while idx + 1 < items.len() {
+                let next = &items[idx + 1];
+                if next.blend_idx != item.blend_idx || next.instance_index != end {
+                    break;
+                }
+                let same_bind = match (&item.bind, &next.bind) {
+                    (UiBindRef::Dummy, UiBindRef::Dummy) => true,
+                    (UiBindRef::Tex(a), UiBindRef::Tex(b)) => a == b,
+                    (UiBindRef::Layer(a), UiBindRef::Layer(b)) => a == b,
+                    _ => false,
+                };
+                if !same_bind {
+                    break;
+                }
+                end += 1;
+                idx += 1;
+            }
+        }
+        pass.draw(0..6, start..end);
+        idx += 1;
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn render_ui_plan_onto_clear_rgb(
+    renderer: &GpuRenderer,
+    base: [u8; 3],
+    plan: &crate::render_ui::UiGpuPlan,
+) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    render_into(
+        renderer,
+        &[],
+        plan.width,
+        plan.height,
+        f64::from(plan.width) / f64::from(plan.height),
+        FrameBase::Clear(base),
+        Vec::new(),
+        Some(plan),
+        None,
+        &mut out,
+    )?;
+    Ok(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_display_list_rgb_with_skin_mode_into(
     renderer: &GpuRenderer,
@@ -1398,6 +2839,52 @@ pub(crate) fn render_display_list_rgb_with_skin_mode_into(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    profile: Option<&mut GpuFrameProfile>,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+    out_rgb: &mut Vec<u8>,
+) -> Result<()> {
+    render_display_list_with_ui_into(
+        renderer,
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        None,
+        profile,
+        skin_mode,
+        out_rgb,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_display_list_with_ui_into(
+    renderer: &GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     mut profile: Option<&mut GpuFrameProfile>,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
     out_rgb: &mut Vec<u8>,
@@ -1427,11 +2914,13 @@ pub(crate) fn render_display_list_rgb_with_skin_mode_into(
         aspect,
         base,
         draws,
+        ui_plan,
         profile.as_deref_mut(),
         out_rgb,
     )
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
     renderer: &'a GpuRenderer,
@@ -1454,6 +2943,50 @@ pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    collect_profile: bool,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+) -> Result<PendingGpuFrame<'a>> {
+    submit_display_list_with_ui(
+        renderer,
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        None,
+        collect_profile,
+        skin_mode,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn submit_display_list_with_ui<'a>(
+    renderer: &'a GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
 ) -> Result<PendingGpuFrame<'a>> {
@@ -1480,6 +3013,7 @@ pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
         aspect,
         base,
         draws,
+        ui_plan,
         collect_profile,
         draw_preparation,
     )
@@ -2152,5 +3686,255 @@ mod tests {
         assert_eq!(packed, fallback);
         assert_eq!(packed, unpacked);
         assert_eq!(packed, expected);
+    }
+
+    #[test]
+    fn runtime_ui_gpu_matches_cpu_oracle_across_hud_features() {
+        use crate::render_ui::*;
+        let gpu = GpuRenderer::shared().unwrap();
+        let (width, height) = (320_u32, 180_u32);
+        let base = [24_u8, 30, 48];
+
+        // Build synthetic RGBA sprite + soft alpha mask bitmaps.
+        let mut sprite_rgba = vec![0_u8; 32 * 32 * 4];
+        let mut mask_rgba = vec![0_u8; 32 * 32 * 4];
+        for y in 0..32_u32 {
+            for x in 0..32_u32 {
+                let off = ((y * 32 + x) * 4) as usize;
+                let dx = x as f32 - 15.5;
+                let dy = y as f32 - 15.5;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let a = ((14.0 - dist) * 40.0).clamp(0.0, 255.0) as u8;
+                sprite_rgba[off] = (x * 8).min(255) as u8;
+                sprite_rgba[off + 1] = (y * 8).min(255) as u8;
+                sprite_rgba[off + 2] = 220;
+                sprite_rgba[off + 3] = a;
+                let m = if x >= 4 && x < 28 && y >= 6 && y < 26 {
+                    255
+                } else {
+                    0
+                };
+                mask_rgba[off..off + 4].copy_from_slice(&[255, 255, 255, m]);
+            }
+        }
+        let sprite = UiBitmap {
+            width: 32,
+            height: 32,
+            rgba: Arc::new(sprite_rgba),
+        };
+        let mask = UiBitmap {
+            width: 32,
+            height: 32,
+            rgba: Arc::new(mask_rgba),
+        };
+        let mut config = RendererUiConfig::default();
+        config.mode = GameplayUiMode::Custom;
+        config.enabled = true;
+        config.design_size = [320, 180];
+        config.fit = UiFitMode::Stretch;
+        config.assets.insert("orb".into(), "orb.png".into());
+        config.assets.insert("mask".into(), "mask.png".into());
+        config.loaded_assets.insert("orb".into(), Arc::new(sprite));
+        config.loaded_assets.insert("mask".into(), Arc::new(mask));
+        config.elements = vec![
+            // Rounded rectangle with border
+            UiElement {
+                id: "panel".into(),
+                z_index: 1,
+                opacity: 0.85,
+                layout: UiLayout {
+                    x: 0.05,
+                    y: 0.08,
+                    width: 0.35,
+                    height: 0.28,
+                    ..Default::default()
+                },
+                kind: UiElementKind::Rectangle {
+                    color: [40, 80, 140, 200],
+                    border: Some([220, 240, 255, 230]),
+                    radius: 8.0,
+                },
+                ..Default::default()
+            },
+            // Built-in 5x7 text
+            UiElement {
+                id: "label".into(),
+                z_index: 2,
+                layout: UiLayout {
+                    x: 0.08,
+                    y: 0.14,
+                    width: 0.28,
+                    height: 0.12,
+                    ..Default::default()
+                },
+                kind: UiElementKind::Text {
+                    text: "COMBO 42".into(),
+                    value: None,
+                    color: [255, 240, 180, 255],
+                    font_size: 14.0,
+                    font: None,
+                    align: UiTextAlign::Center,
+                },
+                ..Default::default()
+            },
+            // Masked gauge (fill_asset + mask_asset)
+            UiElement {
+                id: "life-gauge".into(),
+                z_index: 3,
+                layout: UiLayout {
+                    x: 0.05,
+                    y: 0.72,
+                    width: 0.45,
+                    height: 0.16,
+                    ..Default::default()
+                },
+                kind: UiElementKind::Gauge {
+                    value: UiExpression::Constant { value: 750.0 },
+                    maximum: UiExpression::Constant { value: 1000.0 },
+                    orientation: UiGaugeOrientation::LeftToRight,
+                    fill: [0, 255, 0, 255],
+                    track: [20, 20, 20, 160],
+                    fill_asset: Some("orb".into()),
+                    fill_source: None,
+                    mask_asset: Some("mask".into()),
+                },
+                ..Default::default()
+            },
+            // Rotated textured sprite with tint & opacity
+            UiElement {
+                id: "orb-rot".into(),
+                z_index: 4,
+                opacity: 0.9,
+                layout: UiLayout {
+                    x: 0.25,
+                    y: 0.50,
+                    width: 0.16,
+                    height: 0.28,
+                    anchor: UiAnchor::Center,
+                    rotation: 22.0,
+                    ..Default::default()
+                },
+                kind: UiElementKind::Image {
+                    asset: "orb".into(),
+                    tint: Some([255, 200, 150, 255]),
+                },
+                ..Default::default()
+            },
+            // Isolation group with Normal + Add + Glow + Light(backlight)
+            UiElement {
+                id: "iso-base".into(),
+                z_index: 10,
+                isolation_group: Some("combo-number".into()),
+                blend_mode: UiBlendMode::Normal,
+                layout: UiLayout {
+                    x: 0.68,
+                    y: 0.45,
+                    width: 0.18,
+                    height: 0.32,
+                    anchor: UiAnchor::Center,
+                    ..Default::default()
+                },
+                kind: UiElementKind::Image {
+                    asset: "orb".into(),
+                    tint: None,
+                },
+                ..Default::default()
+            },
+            UiElement {
+                id: "iso-pop-glow".into(),
+                z_index: 11,
+                opacity: 0.72,
+                isolation_group: Some("combo-number".into()),
+                blend_mode: UiBlendMode::Add,
+                layout: UiLayout {
+                    x: 0.68,
+                    y: 0.45,
+                    width: 0.18,
+                    height: 0.32,
+                    anchor: UiAnchor::Center,
+                    ..Default::default()
+                },
+                raster_effects: vec![
+                    UiRasterEffect::Glow {
+                        strength: UiExpression::Constant { value: 65.0 },
+                        blur: 5.0,
+                    },
+                    UiRasterEffect::Light {
+                        strength: UiExpression::Constant { value: 55.0 },
+                        backlight: true,
+                    },
+                ],
+                kind: UiElementKind::Image {
+                    asset: "orb".into(),
+                    tint: Some([255, 255, 255, 255]),
+                },
+                ..Default::default()
+            },
+        ];
+        config.validate().unwrap();
+        let state = UiFrameState::default();
+
+        let mut cpu_rgb = base.repeat((width * height) as usize);
+        render_gameplay_ui(&mut cpu_rgb, width, height, &config, &state).unwrap();
+
+        let plan = build_gameplay_ui_gpu_plan(width, height, &config, &state)
+            .unwrap()
+            .expect("custom UI should produce a GPU plan");
+        let gpu_rgb = render_ui_plan_onto_clear_rgb(gpu, base, &plan).unwrap();
+
+        let mut max_err = 0_u32;
+        let mut sum_err = 0_u64;
+        let mut gt1 = 0_u64;
+        let mut gt2 = 0_u64;
+        let total_channels = (width * height * 3) as u64;
+        let mut iso_sum = 0_u64;
+        let mut iso_max = 0_u32;
+        let mut rest_sum = 0_u64;
+        let mut rest_max = 0_u32;
+        let mut rest_nonzero = 0_u64;
+        for (i, (a, b)) in gpu_rgb.iter().zip(cpu_rgb.iter()).enumerate() {
+            let d = (*a as i32 - *b as i32).unsigned_abs();
+            let px = i / 3;
+            let x = px % width as usize;
+            let y = px / width as usize;
+            if (185..252).contains(&x) && (48..115).contains(&y) {
+                iso_sum += u64::from(d);
+                iso_max = iso_max.max(d);
+            } else {
+                rest_sum += u64::from(d);
+                rest_max = rest_max.max(d);
+                if d > 0 {
+                    rest_nonzero += 1;
+                }
+            }
+            max_err = max_err.max(d);
+            sum_err += u64::from(d);
+            if d > 1 {
+                gt1 += 1;
+            }
+            if d > 2 {
+                gt2 += 1;
+            }
+        }
+        eprintln!(
+            "  breakdown: iso(max={iso_max} sum={iso_sum}) rest(max={rest_max} sum={rest_sum} nonzero_ch={rest_nonzero})"
+        );
+        let mae = sum_err as f64 / total_channels as f64;
+        eprintln!(
+            "GPU UI vs CPU oracle ({width}x{height}): adapter={} max_err={max_err} mae={mae:.6} gt1={gt1} gt2={gt2} commands={} textures={}",
+            gpu.adapter,
+            plan.commands.len(),
+            plan.textures.len()
+        );
+        assert!(
+            max_err <= 2 && gt2 == 0,
+            "GPU UI diverged from CPU oracle: max_err={max_err}, mae={mae:.6}, gt1={gt1}, gt2={gt2}"
+        );
+        // Hardware Rgba8Unorm blending rounds whereas CPU integer blend_pixel_precomputed
+        // truncates (`/ 255`), creating up to 1 LSB bias across translucent fills (panel/track).
+        assert!(
+            mae < 0.10,
+            "GPU UI MAE too high: max_err={max_err}, mae={mae:.6}, gt1={gt1}, gt2={gt2}"
+        );
     }
 }
