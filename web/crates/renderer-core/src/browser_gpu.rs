@@ -16,6 +16,14 @@ pub struct PreparedGpuFrame {
     pub height: u32,
     pub base: [u8; 3],
     pub draws: Vec<PreparedGpuDraw>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<PreparedGpuUi>,
+}
+#[derive(Serialize)]
+pub struct PreparedGpuUi {
+    /// Maps each `plan.textures[i]` index to its stable global texture ID in `BrowserRenderer::texture_info()`.
+    pub texture_ids: Vec<u32>,
+    pub plan: crate::render_ui::UiGpuPlan,
 }
 #[derive(Serialize)]
 pub struct PreparedGpuDraw {
@@ -100,6 +108,7 @@ pub(crate) fn prepare(
         height,
         base: [0; 3],
         draws: Vec::new(),
+        ui: None,
     };
     if let Some((bg, quad)) = background {
         ensure!(

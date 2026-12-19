@@ -1214,6 +1214,8 @@ pub(crate) struct PendingGpuPreparedFrame<'a> {
     mv_media_pts: Option<f64>,
     particle_draw_count: usize,
     ui_state: crate::render_ui::UiFrameState,
+    ui_rendered_on_gpu: bool,
+    ui_plan_build: std::time::Duration,
     vm: std::time::Duration,
     preparation: std::time::Duration,
     backend_start: Option<std::time::Instant>,
@@ -1233,28 +1235,30 @@ impl PendingGpuPreparedFrame<'_> {
         let cpu_render = self.backend_start.map(|t| t.elapsed()).unwrap_or_default();
         let backend_wall = cpu_render;
         let ui_start = self.profile_enabled.then(std::time::Instant::now);
-        crate::watermark::render_before_gameplay_ui(
-            &mut rgb,
-            self.resources.width,
-            self.resources.height,
-            &self.resources.watermark,
-            self.ui_state.time,
-        )?;
-        crate::render_ui::render_gameplay_ui_validated(
-            &mut rgb,
-            self.resources.width,
-            self.resources.height,
-            &self.resources.ui,
-            &self.ui_state,
-        )?;
-        crate::watermark::render_after_gameplay_ui(
-            &mut rgb,
-            self.resources.width,
-            self.resources.height,
-            &self.resources.watermark,
-            self.ui_state.time,
-        )?;
-        let runtime_ui = ui_start.map(|t| t.elapsed()).unwrap_or_default();
+        if !self.ui_rendered_on_gpu {
+            crate::watermark::render_before_gameplay_ui(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.watermark,
+                self.ui_state.time,
+            )?;
+            crate::render_ui::render_gameplay_ui_validated(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.ui,
+                &self.ui_state,
+            )?;
+            crate::watermark::render_after_gameplay_ui(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.watermark,
+                self.ui_state.time,
+            )?;
+        }
+        let runtime_ui = self.ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
         let profile = self.total_start.map(|_| FrameStageProfile {
             vm: self.vm,
             preparation: self.preparation,
@@ -1345,7 +1349,24 @@ pub(crate) fn submit_prepared_gpu_frame(
     } else {
         resources.background.as_ref().map(|assets| (assets, quad))
     };
-    let pending_gpu = crate::gpu_render::submit_display_list_rgb_with_skin_mode(
+    let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+    let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+    crate::watermark::append_before_gameplay_ui_gpu_plan(
+        &mut ui_plan,
+        &resources.watermark,
+        ui_state.time,
+    )?;
+    let ui_rendered_on_gpu =
+        crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
+    if ui_rendered_on_gpu {
+        crate::watermark::append_after_gameplay_ui_gpu_plan(
+            &mut ui_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+    }
+    let ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
+    let pending_gpu = crate::gpu_render::submit_display_list_with_ui(
         resources
             .gpu
             .as_ref()
@@ -1385,6 +1406,7 @@ pub(crate) fn submit_prepared_gpu_frame(
                         .expect("particle identity follows loaded particles"),
                 )
             }),
+        ui_rendered_on_gpu.then_some(&ui_plan),
         profile_enabled,
         resources.skin_mode,
     )?;
@@ -1395,6 +1417,8 @@ pub(crate) fn submit_prepared_gpu_frame(
         mv_media_pts: mv_frame.as_ref().map(|f| f.media_pts),
         particle_draw_count: particle_draws.as_ref().map_or(0, Vec::len),
         ui_state,
+        ui_rendered_on_gpu,
+        ui_plan_build,
         vm,
         preparation,
         backend_start,
@@ -1454,6 +1478,8 @@ pub(crate) fn render_prepared_frame_into(
     } else {
         resources.background.as_ref().map(|assets| (assets, quad))
     };
+    let mut ui_rendered_on_gpu = false;
+    let mut ui_plan_build = std::time::Duration::ZERO;
     match resources.backend {
         crate::render::RenderBackend::Cpu => {
             rgb = report.display_list.render_skin_rgb_with_mode(
@@ -1468,7 +1494,27 @@ pub(crate) fn render_prepared_frame_into(
             )?;
         }
         crate::render::RenderBackend::Wgpu => {
-            crate::gpu_render::render_display_list_rgb_with_skin_mode_into(
+            let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+            let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+            crate::watermark::append_before_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
+            ui_rendered_on_gpu = crate::render_ui::append_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.ui,
+                &ui_state,
+            )?;
+            if ui_rendered_on_gpu {
+                crate::watermark::append_after_gameplay_ui_gpu_plan(
+                    &mut ui_plan,
+                    &resources.watermark,
+                    ui_state.time,
+                )?;
+            }
+            ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
+            crate::gpu_render::render_display_list_with_ui_into(
                 resources
                     .gpu
                     .as_ref()
@@ -1508,6 +1554,7 @@ pub(crate) fn render_prepared_frame_into(
                                 .expect("particle identity follows loaded particles"),
                         )
                     }),
+                ui_rendered_on_gpu.then_some(&ui_plan),
                 gpu_profile.as_mut(),
                 resources.skin_mode,
                 &mut rgb,
@@ -1530,28 +1577,30 @@ pub(crate) fn render_prepared_frame_into(
     let cpu_render = render_start.map(|t| t.elapsed()).unwrap_or_default();
     let backend_wall = backend_start.map(|t| t.elapsed()).unwrap_or_default();
     let ui_start = profile_enabled.then(std::time::Instant::now);
-    crate::watermark::render_before_gameplay_ui(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.watermark,
-        ui_state.time,
-    )?;
-    crate::render_ui::render_gameplay_ui_validated(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.ui,
-        &ui_state,
-    )?;
-    crate::watermark::render_after_gameplay_ui(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.watermark,
-        ui_state.time,
-    )?;
-    let runtime_ui = ui_start.map(|t| t.elapsed()).unwrap_or_default();
+    if !ui_rendered_on_gpu {
+        crate::watermark::render_before_gameplay_ui(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+        crate::render_ui::render_gameplay_ui_validated(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.ui,
+            &ui_state,
+        )?;
+        crate::watermark::render_after_gameplay_ui(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+    }
+    let runtime_ui = ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
     let profile = total_start.map(|_| FrameStageProfile {
         vm,
         preparation,

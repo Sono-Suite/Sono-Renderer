@@ -583,6 +583,150 @@ pub(crate) fn render_after_gameplay_ui(
     Ok(())
 }
 
+/// Append a moving watermark beneath gameplay UI to a GPU UI draw plan.
+pub(crate) fn append_before_gameplay_ui_gpu_plan(
+    plan: &mut crate::render_ui::UiGpuPlan,
+    config: &WatermarkConfig,
+    time: f64,
+) -> Result<()> {
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::BeforeGameplayUi
+    {
+        append_moving_gpu_plan(plan, config, time)?;
+    }
+    Ok(())
+}
+
+/// Append attribution and above-UI moving watermarks to a GPU UI draw plan.
+pub(crate) fn append_after_gameplay_ui_gpu_plan(
+    plan: &mut crate::render_ui::UiGpuPlan,
+    config: &WatermarkConfig,
+    time: f64,
+) -> Result<()> {
+    if !config.enabled {
+        return Ok(());
+    }
+    append_attribution_gpu_plan(plan, config)?;
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterGameplayUi {
+        append_moving_gpu_plan(plan, config, time)?;
+    }
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::Topmost {
+        append_moving_gpu_plan(plan, config, time)?;
+    }
+    Ok(())
+}
+
+fn append_attribution_gpu_plan(
+    plan: &mut crate::render_ui::UiGpuPlan,
+    config: &WatermarkConfig,
+) -> Result<()> {
+    if !config.enabled {
+        return Ok(());
+    }
+    let [width_f, height_f] = [f64::from(plan.width), f64::from(plan.height)];
+    let margin = config
+        .attribution
+        .margin
+        .min(width_f * 0.25)
+        .min(height_f * 0.25);
+    let available_width = (width_f - margin * 2.0).max(0.1);
+    let available_height = (height_f - margin * 2.0).max(0.1);
+    let measured = crate::render_ui::measure_watermark_text(
+        ATTRIBUTION_TEXT,
+        config.attribution.font_size,
+        config.attribution.font.as_deref(),
+        &config.fonts,
+        &config.loaded_assets,
+    );
+    let scale = 1.0_f64
+        .min(available_width / measured[0].max(0.1))
+        .min(available_height / measured[1].max(0.1));
+    let center = [
+        margin + measured[0] * scale * 0.5,
+        height_f - margin - measured[1] * scale * 0.5,
+    ];
+    plan.append_watermark_text(
+        ATTRIBUTION_TEXT,
+        [255; 4],
+        config.attribution.font_size,
+        config.attribution.font.as_deref(),
+        &config.fonts,
+        &config.loaded_assets,
+        measured,
+        center,
+        scale,
+        0.0,
+        config.attribution.opacity,
+    );
+    Ok(())
+}
+
+fn append_moving_gpu_plan(
+    plan: &mut crate::render_ui::UiGpuPlan,
+    config: &WatermarkConfig,
+    time: f64,
+) -> Result<()> {
+    let moving = &config.moving;
+    let (size, image) = match &moving.content {
+        WatermarkContent::Text { text } => (
+            crate::render_ui::measure_watermark_text(
+                text,
+                moving.font_size,
+                moving.font.as_deref(),
+                &config.fonts,
+                &config.loaded_assets,
+            ),
+            None,
+        ),
+        WatermarkContent::Image { asset, source } => {
+            let bitmap = config
+                .loaded_assets
+                .get(asset)
+                .with_context(|| format!("watermark image asset {asset:?} was not loaded"))?;
+            let source_px = normalized_source(*source, bitmap.width, bitmap.height);
+            let aspect = f64::from(source_px[2]) / f64::from(source_px[3].max(1));
+            (
+                [moving.image_height * aspect, moving.image_height],
+                Some((bitmap, source_px)),
+            )
+        }
+    };
+    let Some(pose) = pose_at(config, time, plan.width, plan.height, size) else {
+        return Ok(());
+    };
+    let center = [
+        pose.anchor_x * f64::from(plan.width),
+        pose.anchor_y * f64::from(plan.height),
+    ];
+    match &moving.content {
+        WatermarkContent::Text { text } => plan.append_watermark_text(
+            text,
+            moving.color,
+            moving.font_size,
+            moving.font.as_deref(),
+            &config.fonts,
+            &config.loaded_assets,
+            size,
+            center,
+            pose.scale,
+            pose.rotation_degrees,
+            pose.opacity,
+        ),
+        WatermarkContent::Image { .. } => {
+            let (bitmap, source) = image.expect("image dimensions came from image content");
+            plan.append_watermark_image(
+                bitmap,
+                source,
+                moving.color,
+                center,
+                [size[0] * pose.scale, size[1] * pose.scale],
+                pose.rotation_degrees,
+                pose.opacity,
+            );
+        }
+    }
+    Ok(())
+}
+
 fn render_attribution(
     rgb: &mut [u8],
     width: u32,

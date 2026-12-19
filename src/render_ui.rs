@@ -7706,6 +7706,1182 @@ fn glyph(ch: char) -> [u8; 7] {
     }
 }
 
+/// Portable GPU draw-plan description for Runtime UI compositing.
+/// Built from the exact same layout, animation, condition, scoring, and text
+/// evaluation logic as the CPU `render_gameplay_ui` oracle so desktop `wgpu`
+/// and browser `WebGPU` share identical semantics.
+#[derive(Debug, Clone, Serialize)]
+pub struct UiGpuPlan {
+    pub width: u32,
+    pub height: u32,
+    /// Immutable RGBA8 textures referenced by `UiGpuQuad::texture_index` and
+    /// `UiGpuQuad::mask_index`. Skipped during JSON serialization; hosts fetch
+    /// bytes once per unique `cache_key` and cache them on the GPU.
+    #[serde(skip)]
+    pub textures: Vec<UiGpuTexture>,
+    pub commands: Vec<UiGpuCommand>,
+    pub max_layer_depth: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct UiGpuTexture {
+    pub cache_key: u64,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiGpuBlend {
+    /// Straight-alpha source over: `rgb = src.rgb * src.a + dst.rgb * (1 - src.a)`.
+    Normal,
+    /// Straight-alpha additive: `rgb = src.rgb * src.a + dst.rgb`.
+    Add,
+    /// Premultiplied source over: `rgb = src.rgb + dst.rgb * (1 - src.a)`.
+    PremulNormal,
+    /// Premultiplied additive: `rgb = src.rgb + dst.rgb`.
+    PremulAdd,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UiGpuQuad {
+    /// Clamped output bounding box `[min_x, min_y, max_x, max_y]` in target pixel coords.
+    pub bounds: [i32; 4],
+    /// Affine transform `[a, b, c, d, tx, ty]` from local coords to target pixel coords.
+    pub matrix: [f32; 6],
+    /// Local rectangle `[x, y, width, height]`.
+    pub rect: [f32; 4],
+    /// Source rectangle `[x, y, width, height]` in bitmap pixels.
+    pub source: [u32; 4],
+    /// Straight RGBA color (for solid shapes) or tint multiplier (for textured quads) in `0..=1`.
+    pub color: [f32; 4],
+    /// Element opacity in `0..=1`.
+    pub opacity: f32,
+    /// Rounded-rectangle corner radius in local coords (`0` for sharp rects).
+    pub radius: f32,
+    /// Border thickness in local coords (`0` for filled shapes).
+    pub border: f32,
+    /// Index into `UiGpuPlan::textures`, or `u32::MAX` for solid shapes.
+    pub texture_index: u32,
+    /// Optional mask texture index (same dimensions as source), or `u32::MAX`.
+    pub mask_index: u32,
+    pub blend: UiGpuBlend,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum UiGpuEffect {
+    Glow {
+        sigma: f32,
+        radius: u32,
+        amount: f32,
+    },
+    Backlight {
+        sigma: f32,
+        radius: u32,
+        amount: f32,
+    },
+    LightGain {
+        factor: f32,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum UiGpuCommand {
+    Quad(UiGpuQuad),
+    BeginLayer {
+        bounds: [i32; 4],
+        width: u32,
+        height: u32,
+    },
+    EndLayer {
+        bounds: [i32; 4],
+        width: u32,
+        height: u32,
+        effects: Vec<UiGpuEffect>,
+        opacity: f32,
+        blend: UiBlendMode,
+    },
+}
+
+impl UiGpuPlan {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            textures: Vec::new(),
+            commands: Vec::new(),
+            max_layer_depth: 0,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.commands.is_empty()
+    }
+
+    fn intern_texture(&mut self, bitmap: &UiBitmap) -> u32 {
+        let key = ui_bitmap_cache_key(bitmap);
+        if let Some(pos) = self.textures.iter().position(|t| {
+            t.cache_key == key
+                && t.width == bitmap.width
+                && t.height == bitmap.height
+                && Arc::ptr_eq(&t.rgba, &bitmap.rgba)
+        }) {
+            return pos as u32;
+        }
+        let idx = self.textures.len() as u32;
+        self.textures.push(UiGpuTexture {
+            cache_key: key,
+            width: bitmap.width,
+            height: bitmap.height,
+            rgba: bitmap.rgba.clone(),
+        });
+        idx
+    }
+
+    fn push_solid_quad(
+        &mut self,
+        target_w: u32,
+        target_h: u32,
+        matrix: UiMatrix,
+        rect: UiRect,
+        color: [u8; 4],
+        radius: f64,
+        border: f64,
+    ) {
+        if rect.width <= 0.0 || rect.height <= 0.0 || matrix.opacity <= 0.0 || color[3] == 0 {
+            return;
+        }
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+        if determinant.abs() < f64::EPSILON {
+            return;
+        }
+        let Some((min_x, min_y, max_x, max_y)) =
+            transformed_bounds(matrix, rect, target_w, target_h)
+        else {
+            return;
+        };
+        let opacity = matrix.opacity.clamp(0.0, 1.0);
+        if (f64::from(color[3]) * opacity).round() as u16 == 0 {
+            return;
+        }
+        let clamped_radius = radius.max(0.0).min(rect.width.min(rect.height) * 0.5);
+        self.commands.push(UiGpuCommand::Quad(UiGpuQuad {
+            bounds: [min_x, min_y, max_x, max_y],
+            matrix: [
+                matrix.a as f32,
+                matrix.b as f32,
+                matrix.c as f32,
+                matrix.d as f32,
+                matrix.tx as f32,
+                matrix.ty as f32,
+            ],
+            rect: [
+                rect.x as f32,
+                rect.y as f32,
+                rect.width as f32,
+                rect.height as f32,
+            ],
+            source: [0, 0, 0, 0],
+            color: color.map(|c| f32::from(c) / 255.0),
+            opacity: opacity as f32,
+            radius: clamped_radius as f32,
+            border: border.max(0.0) as f32,
+            texture_index: u32::MAX,
+            mask_index: u32::MAX,
+            blend: match matrix.blend_mode {
+                UiBlendMode::Normal => UiGpuBlend::Normal,
+                UiBlendMode::Add => UiGpuBlend::Add,
+            },
+        }));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_image_quad(
+        &mut self,
+        target_w: u32,
+        target_h: u32,
+        matrix: UiMatrix,
+        rect: UiRect,
+        bitmap: &UiBitmap,
+        source: [u32; 4],
+        tint: Option<[u8; 4]>,
+        mask: Option<&UiBitmap>,
+    ) {
+        if rect.width <= 0.0
+            || rect.height <= 0.0
+            || source[2] == 0
+            || source[3] == 0
+            || matrix.opacity <= 0.0
+            || tint.is_some_and(|t| t[3] == 0)
+        {
+            return;
+        }
+        if source[0]
+            .checked_add(source[2])
+            .is_none_or(|right| right > bitmap.width)
+            || source[1]
+                .checked_add(source[3])
+                .is_none_or(|bottom| bottom > bitmap.height)
+        {
+            return;
+        }
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+        if determinant.abs() < f64::EPSILON {
+            return;
+        }
+        let Some((min_x, min_y, max_x, max_y)) =
+            transformed_bounds(matrix, rect, target_w, target_h)
+        else {
+            return;
+        };
+        let texture_index = self.intern_texture(bitmap);
+        let mask_index = mask
+            .filter(|m| m.width == bitmap.width && m.height == bitmap.height)
+            .map_or(u32::MAX, |m| self.intern_texture(m));
+        let color = tint
+            .map(|t| t.map(|c| f32::from(c) / 255.0))
+            .unwrap_or([1.0; 4]);
+        self.commands.push(UiGpuCommand::Quad(UiGpuQuad {
+            bounds: [min_x, min_y, max_x, max_y],
+            matrix: [
+                matrix.a as f32,
+                matrix.b as f32,
+                matrix.c as f32,
+                matrix.d as f32,
+                matrix.tx as f32,
+                matrix.ty as f32,
+            ],
+            rect: [
+                rect.x as f32,
+                rect.y as f32,
+                rect.width as f32,
+                rect.height as f32,
+            ],
+            source,
+            color,
+            opacity: matrix.opacity.clamp(0.0, 1.0) as f32,
+            radius: 0.0,
+            border: 0.0,
+            texture_index,
+            mask_index,
+            blend: match matrix.blend_mode {
+                UiBlendMode::Normal => UiGpuBlend::Normal,
+                UiBlendMode::Add => UiGpuBlend::Add,
+            },
+        }));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_builtin_glyph_quads(
+        &mut self,
+        target_w: u32,
+        target_h: u32,
+        matrix: UiMatrix,
+        x: f64,
+        y: f64,
+        scale: f64,
+        ch: char,
+        color: [u8; 4],
+    ) {
+        // Merge horizontally contiguous lit pixels per row to cut quad count
+        // dramatically while keeping exact pixel coverage.
+        for (row, bits) in builtin_glyph(ch).into_iter().enumerate() {
+            let mut col = 0;
+            while col < 5 {
+                if bits & (1 << (4 - col)) == 0 {
+                    col += 1;
+                    continue;
+                }
+                let start = col;
+                while col < 5 && (bits & (1 << (4 - col)) != 0) {
+                    col += 1;
+                }
+                self.push_solid_quad(
+                    target_w,
+                    target_h,
+                    matrix,
+                    UiRect {
+                        x: x + start as f64 * scale,
+                        y: y + row as f64 * scale,
+                        width: (col - start) as f64 * scale,
+                        height: scale,
+                    },
+                    color,
+                    0.0,
+                    0.0,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_text_quads(
+        &mut self,
+        target_w: u32,
+        target_h: u32,
+        matrix: UiMatrix,
+        rect: UiRect,
+        text: &str,
+        color: [u8; 4],
+        font_size: f64,
+        align: UiTextAlign,
+        font_name: Option<&str>,
+        fonts: &BTreeMap<String, UiBitmapFont>,
+        loaded_assets: &BTreeMap<String, Arc<UiBitmap>>,
+        preserve_builtin_case: bool,
+    ) {
+        let custom_font = font_name.and_then(|name| fonts.get(name));
+        let scale = font_size / 7.0;
+        let mut chars_drawn = 0;
+        let lines: Vec<_> = text.split('\n').take(16).collect();
+        let line_count = lines.len();
+        for (line_index, line) in lines.into_iter().enumerate() {
+            let chars: Vec<char> = line.chars().take(256 - chars_drawn).collect();
+            chars_drawn += chars.len();
+            if chars.is_empty() && chars_drawn >= 256 {
+                break;
+            }
+            let metrics: Vec<_> = chars
+                .iter()
+                .map(|ch| text_glyph_metrics(*ch, font_size, custom_font, loaded_assets))
+                .collect();
+            let line_height = metrics
+                .iter()
+                .map(|(_, glyph_height, _)| *glyph_height)
+                .fold(font_size, f64::max);
+            let block_height = line_height * line_count as f64;
+            let glyph_positions = text_glyph_positions(
+                rect.width,
+                &metrics,
+                align,
+                custom_font.is_some(),
+                custom_font.and_then(|font| font.center_spacing),
+                custom_font.map(|font| {
+                    font_size * f64::from(font.glyph_width) / f64::from(font.glyph_height.max(1))
+                }),
+            );
+            let line_y = (rect.height - block_height) * 0.5 + line_index as f64 * line_height;
+            for (index, (ch, (glyph_width, glyph_height, _))) in
+                chars.into_iter().zip(metrics).enumerate()
+            {
+                let x = glyph_positions[index];
+                if let Some(font) = custom_font {
+                    if let Some((bitmap, source)) = bitmap_glyph(font, ch, loaded_assets) {
+                        self.push_image_quad(
+                            target_w,
+                            target_h,
+                            matrix,
+                            UiRect {
+                                x,
+                                y: line_y + (line_height - glyph_height) * 0.5,
+                                width: glyph_width,
+                                height: glyph_height,
+                            },
+                            bitmap,
+                            source,
+                            Some(color),
+                            None,
+                        );
+                        continue;
+                    }
+                }
+                self.push_builtin_glyph_quads(
+                    target_w,
+                    target_h,
+                    matrix,
+                    x,
+                    line_y,
+                    scale,
+                    builtin_case(ch, preserve_builtin_case),
+                    color,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn append_watermark_text(
+        &mut self,
+        text: &str,
+        color: [u8; 4],
+        font_size: f64,
+        font_name: Option<&str>,
+        fonts: &BTreeMap<String, UiBitmapFont>,
+        assets: &BTreeMap<String, Arc<UiBitmap>>,
+        measured_size: [f64; 2],
+        center: [f64; 2],
+        scale: f64,
+        rotation_degrees: f64,
+        opacity: f64,
+    ) {
+        let [text_width, text_height] = measured_size;
+        if text_width <= 0.0 || text_height <= 0.0 {
+            return;
+        }
+        let angle = rotation_degrees.to_radians();
+        let cosine = angle.cos() * scale;
+        let sine = angle.sin() * scale;
+        let local_center = [text_width * 0.5, text_height * 0.5];
+        let matrix = UiMatrix {
+            a: cosine,
+            b: sine,
+            c: -sine,
+            d: cosine,
+            tx: center[0] - cosine * local_center[0] + sine * local_center[1],
+            ty: center[1] - sine * local_center[0] - cosine * local_center[1],
+            opacity: opacity.clamp(0.0, 1.0),
+            blend_mode: UiBlendMode::Normal,
+        };
+        let target_w = self.width;
+        let target_h = self.height;
+        self.push_text_quads(
+            target_w,
+            target_h,
+            matrix,
+            UiRect {
+                x: 0.0,
+                y: 0.0,
+                width: text_width,
+                height: text_height,
+            },
+            text,
+            color,
+            font_size,
+            UiTextAlign::Left,
+            font_name,
+            fonts,
+            assets,
+            true,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn append_watermark_image(
+        &mut self,
+        bitmap: &UiBitmap,
+        source: [u32; 4],
+        tint: [u8; 4],
+        center: [f64; 2],
+        size: [f64; 2],
+        rotation_degrees: f64,
+        opacity: f64,
+    ) {
+        let angle = rotation_degrees.to_radians();
+        let cosine = angle.cos();
+        let sine = angle.sin();
+        let local_center = [size[0] * 0.5, size[1] * 0.5];
+        let matrix = UiMatrix {
+            a: cosine,
+            b: sine,
+            c: -sine,
+            d: cosine,
+            tx: center[0] - cosine * local_center[0] + sine * local_center[1],
+            ty: center[1] - sine * local_center[0] - cosine * local_center[1],
+            opacity: opacity.clamp(0.0, 1.0),
+            blend_mode: UiBlendMode::Normal,
+        };
+        let target_w = self.width;
+        let target_h = self.height;
+        self.push_image_quad(
+            target_w,
+            target_h,
+            matrix,
+            UiRect {
+                x: 0.0,
+                y: 0.0,
+                width: size[0],
+                height: size[1],
+            },
+            bitmap,
+            source,
+            Some(tint),
+            None,
+        );
+    }
+}
+
+fn ui_bitmap_cache_key(bitmap: &UiBitmap) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (Arc::as_ptr(&bitmap.rgba) as usize).hash(&mut hasher);
+    bitmap.width.hash(&mut hasher);
+    bitmap.height.hash(&mut hasher);
+    bitmap.rgba.len().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Build a GPU draw plan for `render_gameplay_ui_validated`.
+/// Returns `Ok(None)` when the mode requires CPU fallback (e.g. `Legacy`).
+pub(crate) fn build_gameplay_ui_gpu_plan(
+    width: u32,
+    height: u32,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> Result<Option<UiGpuPlan>> {
+    let mut plan = UiGpuPlan::new(width, height);
+    if append_gameplay_ui_gpu_plan(&mut plan, config, state)? {
+        Ok(Some(plan))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Append gameplay UI commands into an existing `UiGpuPlan`.
+/// Returns `Ok(false)` when the active UI mode requires CPU fallback.
+pub(crate) fn append_gameplay_ui_gpu_plan(
+    plan: &mut UiGpuPlan,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> Result<bool> {
+    match config.mode {
+        GameplayUiMode::Off => Ok(true),
+        GameplayUiMode::Legacy => Ok(false),
+        GameplayUiMode::Custom => {
+            if !config.enabled {
+                return Ok(true);
+            }
+            if config.elements.is_empty() && !config.intentionally_empty {
+                let mut fallback = config.clone();
+                fallback.design_size = [plan.width.max(1), plan.height.max(1)];
+                fallback.fit = UiFitMode::Stretch;
+                fallback.elements =
+                    default_gameplay_ui_elements(plan.width, plan.height, None, None, None);
+                fallback.intentionally_empty = false;
+                let resolved = fallback.resolve_presentation_state(state)?;
+                append_custom_ui_gpu_plan(plan, &fallback, &resolved)?;
+                return Ok(true);
+            }
+            let resolved = config.resolve_presentation_state(state)?;
+            append_custom_ui_gpu_plan(plan, config, &resolved)?;
+            Ok(true)
+        }
+    }
+}
+
+fn append_custom_ui_gpu_plan(
+    plan: &mut UiGpuPlan,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> Result<()> {
+    if !config.enabled || config.elements.is_empty() {
+        return Ok(());
+    }
+    let width = plan.width;
+    let height = plan.height;
+    let design_w = f64::from(config.design_size[0]);
+    let design_h = f64::from(config.design_size[1]);
+    let output_w = f64::from(width);
+    let output_h = f64::from(height);
+    let root = ui_root_matrix(output_w, output_h, config.design_size, config.fit);
+    let screen = UiRect {
+        x: 0.0,
+        y: 0.0,
+        width: design_w,
+        height: design_h,
+    };
+    let mut ordered: Vec<&UiElement> = config.elements.iter().collect();
+    ordered.sort_by_key(|element| element.z_index);
+    let mut isolation_groups: std::collections::HashMap<&str, (i32, usize, Vec<&UiElement>)> =
+        std::collections::HashMap::new();
+    for (ordered_idx, element) in ordered.iter().enumerate() {
+        if let Some(group_name) = element.isolation_group.as_deref() {
+            let entry = isolation_groups
+                .entry(group_name)
+                .or_insert_with(|| (element.z_index, ordered_idx, Vec::new()));
+            if element.z_index > entry.0 {
+                entry.0 = element.z_index;
+                entry.1 = ordered_idx;
+            }
+            entry.2.push(*element);
+        }
+    }
+    for (ordered_idx, element) in ordered.into_iter().enumerate() {
+        if let Some(group_name) = element.isolation_group.as_deref() {
+            if let Some((_, trigger_idx, group)) = isolation_groups.get(group_name) {
+                if ordered_idx == *trigger_idx {
+                    append_isolated_ui_group_gpu(plan, config, state, group, screen, root)?;
+                }
+            }
+            continue;
+        }
+        let element_root = element.responsive_group.as_deref().map_or(root, |group| {
+            responsive_group_matrix(config, group, output_w, output_h, root)
+        });
+        append_element_gpu(
+            plan,
+            width,
+            height,
+            config,
+            state,
+            element,
+            screen,
+            element_root,
+            None,
+            false,
+            0,
+            0,
+        );
+    }
+    Ok(())
+}
+
+fn append_isolated_ui_group_gpu(
+    plan: &mut UiGpuPlan,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    elements: &[&UiElement],
+    screen: UiRect,
+    root: UiMatrix,
+) -> Result<()> {
+    let width = plan.width;
+    let height = plan.height;
+    let mut bounds = None;
+    for element in elements {
+        let element_root = element.responsive_group.as_deref().map_or(root, |group| {
+            responsive_group_matrix(config, group, f64::from(width), f64::from(height), root)
+        });
+        collect_element_output_bounds(
+            element,
+            screen,
+            element_root,
+            config,
+            state,
+            width,
+            height,
+            &mut bounds,
+            0,
+        );
+    }
+    let Some((left, top, right, bottom)) = bounds else {
+        return Ok(());
+    };
+    let isolated_width = (right - left) as u32;
+    let isolated_height = (bottom - top) as u32;
+    if isolated_width == 0 || isolated_height == 0 {
+        return Ok(());
+    }
+    plan.max_layer_depth = plan.max_layer_depth.max(1);
+    plan.commands.push(UiGpuCommand::BeginLayer {
+        bounds: [left, top, right, bottom],
+        width: isolated_width,
+        height: isolated_height,
+    });
+    for element in elements {
+        let mut element_root = element.responsive_group.as_deref().map_or(root, |group| {
+            responsive_group_matrix(config, group, f64::from(width), f64::from(height), root)
+        });
+        element_root.tx -= f64::from(left);
+        element_root.ty -= f64::from(top);
+        append_element_gpu(
+            plan,
+            isolated_width,
+            isolated_height,
+            config,
+            state,
+            element,
+            screen,
+            element_root,
+            None,
+            false,
+            0,
+            1,
+        );
+    }
+    plan.commands.push(UiGpuCommand::EndLayer {
+        bounds: [left, top, right, bottom],
+        width: isolated_width,
+        height: isolated_height,
+        effects: Vec::new(),
+        opacity: 1.0,
+        blend: UiBlendMode::Normal,
+    });
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_element_gpu(
+    plan: &mut UiGpuPlan,
+    target_w: u32,
+    target_h: u32,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+    element: &UiElement,
+    parent: UiRect,
+    parent_matrix: UiMatrix,
+    flow_pos: Option<(f64, f64)>,
+    override_opacity_one: bool,
+    depth: usize,
+    layer_depth: usize,
+) {
+    if depth > 32
+        || !element.enabled
+        || element
+            .visible_when
+            .as_ref()
+            .is_some_and(|condition| !evaluate_condition(condition, config, state))
+    {
+        return;
+    }
+    if !override_opacity_one && !element.raster_effects.is_empty() {
+        let mut bounds = None;
+        collect_element_output_bounds_inner(
+            element,
+            parent,
+            parent_matrix,
+            config,
+            state,
+            target_w,
+            target_h,
+            &mut bounds,
+            flow_pos,
+            depth,
+        );
+        let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
+            return;
+        };
+        let mut style_opacity = 1.0;
+        for style in &element.style_rules {
+            if evaluate_condition(&style.when, config, state) {
+                if let Some(value) = style.opacity {
+                    style_opacity = value;
+                }
+            }
+        }
+        let (_, effect_world) = element_geometry_with_flow(
+            element,
+            parent,
+            parent_matrix,
+            config,
+            state,
+            style_opacity,
+            flow_pos,
+        );
+        let layer_blend_mode = effect_world.blend_mode;
+        let draw_opacity = effect_world.opacity.clamp(0.0, 1.0);
+        if draw_opacity <= 0.0 {
+            return;
+        }
+        let glyph_scale = match &element.kind {
+            UiElementKind::Counter {
+                font_size,
+                font: Some(font),
+                ..
+            }
+            | UiElementKind::Text {
+                font_size,
+                font: Some(font),
+                ..
+            } => config
+                .fonts
+                .get(font)
+                .map_or(1.0, |font| font_size / f64::from(font.glyph_height)),
+            _ => 1.0,
+        };
+        let source_pixel_scale = glyph_scale
+            * (effect_world.a * effect_world.d - effect_world.b * effect_world.c)
+                .abs()
+                .sqrt();
+        let mut effects = Vec::new();
+        let mut max_pad = 0_i32;
+        for effect in &element.raster_effects {
+            match effect {
+                UiRasterEffect::Glow { strength, blur } => {
+                    let s = evaluate_expression(strength, config, state)
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 100.0);
+                    if s > 0.0 {
+                        let sigma =
+                            (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
+                        let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
+                        max_pad = max_pad.max(radius as i32);
+                        effects.push(UiGpuEffect::Glow {
+                            sigma: sigma as f32,
+                            radius,
+                            amount: (s * UI_GLOW_GAIN) as f32,
+                        });
+                    }
+                }
+                UiRasterEffect::Light {
+                    strength,
+                    backlight,
+                } => {
+                    let s = evaluate_expression(strength, config, state)
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 100.0);
+                    if s > 0.0 {
+                        if *backlight {
+                            let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
+                            let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
+                            max_pad = max_pad.max(radius as i32);
+                            effects.push(UiGpuEffect::Backlight {
+                                sigma: sigma as f32,
+                                radius,
+                                amount: (s * UI_BACKLIGHT_GAIN) as f32,
+                            });
+                        } else {
+                            effects.push(UiGpuEffect::LightGain {
+                                factor: (1.0 + s / 100.0) as f32,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        left = (left - max_pad).max(0);
+        top = (top - max_pad).max(0);
+        right = (right + max_pad).min(target_w as i32);
+        bottom = (bottom + max_pad).min(target_h as i32);
+        if right <= left || bottom <= top {
+            return;
+        }
+        let isolated_width = (right - left) as u32;
+        let isolated_height = (bottom - top) as u32;
+        let mut isolated_matrix = parent_matrix;
+        isolated_matrix.tx -= f64::from(left);
+        isolated_matrix.ty -= f64::from(top);
+        isolated_matrix.opacity = 1.0;
+        let next_layer_depth = layer_depth + 1;
+        plan.max_layer_depth = plan.max_layer_depth.max(next_layer_depth);
+        plan.commands.push(UiGpuCommand::BeginLayer {
+            bounds: [left, top, right, bottom],
+            width: isolated_width,
+            height: isolated_height,
+        });
+        append_element_gpu(
+            plan,
+            isolated_width,
+            isolated_height,
+            config,
+            state,
+            element,
+            parent,
+            isolated_matrix,
+            flow_pos,
+            true,
+            depth,
+            next_layer_depth,
+        );
+        plan.commands.push(UiGpuCommand::EndLayer {
+            bounds: [left, top, right, bottom],
+            width: isolated_width,
+            height: isolated_height,
+            effects,
+            opacity: draw_opacity as f32,
+            blend: layer_blend_mode,
+        });
+        return;
+    }
+
+    let (mut style_color, mut style_border, mut style_tint, mut style_asset, mut style_opacity) =
+        (None, None, None, None, 1.0_f64);
+    for style in &element.style_rules {
+        if evaluate_condition(&style.when, config, state) {
+            style_color = style.color.or(style_color);
+            style_border = style.border.or(style_border);
+            style_tint = style.tint.or(style_tint);
+            style_asset = style.asset.as_deref().or(style_asset);
+            if !override_opacity_one {
+                if let Some(value) = style.opacity {
+                    style_opacity = value;
+                }
+            }
+        }
+    }
+    let (rect, mut world) = element_geometry_with_flow(
+        element,
+        parent,
+        parent_matrix,
+        config,
+        state,
+        style_opacity,
+        flow_pos,
+    );
+    if override_opacity_one {
+        world.opacity = 1.0;
+    }
+    match &element.kind {
+        UiElementKind::Group | UiElementKind::Container => {}
+        UiElementKind::Overlay { color } => {
+            plan.push_solid_quad(
+                target_w,
+                target_h,
+                world,
+                rect,
+                style_color.unwrap_or(*color),
+                0.0,
+                0.0,
+            );
+        }
+        UiElementKind::Rectangle {
+            color,
+            border,
+            radius,
+        } => {
+            plan.push_solid_quad(
+                target_w,
+                target_h,
+                world,
+                rect,
+                style_color.unwrap_or(*color),
+                *radius,
+                0.0,
+            );
+            if let Some(border) = style_border.or(*border) {
+                let border_w = 2.0_f64.min(rect.width.min(rect.height) * 0.5);
+                plan.push_solid_quad(
+                    target_w,
+                    target_h,
+                    world,
+                    rect,
+                    border,
+                    (*radius).max(0.0),
+                    border_w,
+                );
+            }
+        }
+        UiElementKind::Text {
+            text,
+            value,
+            color,
+            font_size,
+            font,
+            align,
+        } => {
+            let text = format_template(text, value.as_ref(), config, state);
+            plan.push_text_quads(
+                target_w,
+                target_h,
+                world,
+                rect,
+                &text,
+                style_color.unwrap_or(*color),
+                *font_size,
+                *align,
+                font.as_deref(),
+                &config.fonts,
+                &config.loaded_assets,
+                false,
+            );
+        }
+        UiElementKind::Counter {
+            value,
+            prefix,
+            suffix,
+            digits,
+            max_digits,
+            color,
+            font_size,
+            font,
+            align,
+        } => {
+            let text = evaluate_counter_expression(value, config, state)
+                .map(|value| {
+                    format!(
+                        "{prefix}{}{suffix}",
+                        format_counter(value, *digits, *max_digits)
+                    )
+                })
+                .unwrap_or_default();
+            plan.push_text_quads(
+                target_w,
+                target_h,
+                world,
+                rect,
+                &text,
+                style_color.unwrap_or(*color),
+                *font_size,
+                *align,
+                font.as_deref(),
+                &config.fonts,
+                &config.loaded_assets,
+                false,
+            );
+        }
+        UiElementKind::Gauge {
+            value,
+            maximum,
+            orientation,
+            fill,
+            track,
+            fill_asset,
+            fill_source,
+            mask_asset,
+        }
+        | UiElementKind::ProgressBar {
+            value,
+            maximum,
+            orientation,
+            fill,
+            track,
+            fill_asset,
+            fill_source,
+            mask_asset,
+        } => {
+            plan.push_solid_quad(target_w, target_h, world, rect, *track, 0.0, 0.0);
+            if let (Some(v), Some(m)) = (
+                evaluate_expression(value, config, state),
+                evaluate_expression(maximum, config, state),
+            ) {
+                if m > 0.0 {
+                    let fraction = (v / m).clamp(0.0, 1.0);
+                    let mut filled = rect;
+                    let fill_asset = style_asset.or(fill_asset.as_deref());
+                    let source = fill_asset
+                        .and_then(|asset| config.loaded_assets.get(asset))
+                        .map(|bitmap| {
+                            let base = fill_source
+                                .and_then(|s| normalized_source_rect(s, bitmap))
+                                .unwrap_or([0, 0, bitmap.width, bitmap.height]);
+                            let mut region = base;
+                            match orientation {
+                                UiGaugeOrientation::LeftToRight => {
+                                    filled.width *= fraction;
+                                    region[2] =
+                                        (f64::from(base[2]) * fraction).round().max(1.0) as u32;
+                                }
+                                UiGaugeOrientation::RightToLeft => {
+                                    filled.x += rect.width * (1.0 - fraction);
+                                    filled.width *= fraction;
+                                    region[0] +=
+                                        (f64::from(base[2]) * (1.0 - fraction)).round() as u32;
+                                    region[2] =
+                                        (f64::from(base[2]) * fraction).round().max(1.0) as u32;
+                                }
+                                UiGaugeOrientation::BottomToTop => {
+                                    filled.y += rect.height * (1.0 - fraction);
+                                    filled.height *= fraction;
+                                    region[1] +=
+                                        (f64::from(base[3]) * (1.0 - fraction)).round() as u32;
+                                    region[3] =
+                                        (f64::from(base[3]) * fraction).round().max(1.0) as u32;
+                                }
+                                UiGaugeOrientation::TopToBottom => {
+                                    filled.height *= fraction;
+                                    region[3] =
+                                        (f64::from(base[3]) * fraction).round().max(1.0) as u32;
+                                }
+                            }
+                            (bitmap, region)
+                        });
+                    if let Some((bitmap, region)) = source {
+                        let mask = mask_asset
+                            .as_ref()
+                            .and_then(|asset| config.loaded_assets.get(asset))
+                            .map(|b| b.as_ref());
+                        plan.push_image_quad(
+                            target_w, target_h, world, filled, bitmap, region, None, mask,
+                        );
+                    } else {
+                        match orientation {
+                            UiGaugeOrientation::LeftToRight => filled.width *= fraction,
+                            UiGaugeOrientation::RightToLeft => {
+                                filled.x += rect.width * (1.0 - fraction);
+                                filled.width *= fraction;
+                            }
+                            UiGaugeOrientation::BottomToTop => {
+                                filled.y += rect.height * (1.0 - fraction);
+                                filled.height *= fraction;
+                            }
+                            UiGaugeOrientation::TopToBottom => filled.height *= fraction,
+                        }
+                        plan.push_solid_quad(
+                            target_w,
+                            target_h,
+                            world,
+                            filled,
+                            style_color.unwrap_or(*fill),
+                            0.0,
+                            0.0,
+                        );
+                    }
+                }
+            }
+        }
+        UiElementKind::Image { asset, tint } | UiElementKind::Icon { asset, tint } => {
+            let asset = style_asset.unwrap_or(asset.as_str());
+            if let Some(bitmap) = config.loaded_assets.get(asset) {
+                plan.push_image_quad(
+                    target_w,
+                    target_h,
+                    world,
+                    rect,
+                    bitmap,
+                    [0, 0, bitmap.width, bitmap.height],
+                    style_tint.or(*tint),
+                    None,
+                );
+            }
+        }
+        UiElementKind::Sprite {
+            asset,
+            source,
+            tint,
+        } => {
+            let asset = style_asset.unwrap_or(asset.as_str());
+            if let Some(bitmap) = config.loaded_assets.get(asset) {
+                plan.push_image_quad(
+                    target_w,
+                    target_h,
+                    world,
+                    rect,
+                    bitmap,
+                    *source,
+                    style_tint.or(*tint),
+                    None,
+                );
+            }
+        }
+    }
+    if element.children.is_empty() {
+        return;
+    }
+    let pad = element.layout.padding;
+    let child_parent = UiRect {
+        x: pad[0] * rect.width,
+        y: pad[1] * rect.height,
+        width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
+        height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
+    };
+    let mut children: Vec<_> = element.children.iter().collect();
+    children.sort_by_key(|child| child.z_index);
+    let mut flow_cursor = 0.0;
+    for child in children {
+        let child_flow = element
+            .layout
+            .flow
+            .as_ref()
+            .map(|flow| match flow.direction {
+                UiFlowDirection::Row => {
+                    let x = flow_cursor;
+                    flow_cursor += child.layout.width + flow.gap;
+                    (x, child.layout.y)
+                }
+                UiFlowDirection::Column => {
+                    let y = flow_cursor;
+                    flow_cursor += child.layout.height + flow.gap;
+                    (child.layout.x, y)
+                }
+            });
+        append_element_gpu(
+            plan,
+            target_w,
+            target_h,
+            config,
+            state,
+            child,
+            child_parent,
+            world,
+            child_flow,
+            false,
+            depth + 1,
+            layer_depth,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

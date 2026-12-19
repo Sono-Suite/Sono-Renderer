@@ -85,6 +85,7 @@ pub struct BrowserRenderer {
     last_summary: Option<FrameSummary>,
     last_audio_events: Vec<FrameAudioEvents>,
     presentation: Option<crate::browser_presentation::BrowserPresentation>,
+    presentation_revision: u64,
     mv_background: Option<BackgroundAssets>,
     mv_background_revision: u64,
     mv_follow_runtime_background: bool,
@@ -172,6 +173,7 @@ impl BrowserRenderer {
             last_summary: None,
             last_audio_events: Vec::new(),
             presentation: None,
+            presentation_revision: 0,
             mv_background: None,
             mv_background_revision: 0,
             mv_follow_runtime_background: false,
@@ -322,6 +324,7 @@ impl BrowserRenderer {
             crate::browser_presentation::BrowserPresentation::load(bytes, level)?;
         presentation.prepare(1920, 1080)?;
         self.presentation = Some(presentation);
+        self.presentation_revision = self.presentation_revision.wrapping_add(1);
         Ok(())
     }
 
@@ -723,7 +726,7 @@ impl BrowserRenderer {
         let assets = self.assets.as_ref().context("load resources first")?;
         let bindings = skin_bindings(&engine.watch.skin)?;
         let background = self.background_for_packet(packet, width, height)?;
-        crate::browser_gpu::prepare(
+        let mut frame = crate::browser_gpu::prepare(
             packet,
             assets,
             &bindings,
@@ -734,7 +737,41 @@ impl BrowserRenderer {
             width,
             height,
             background,
-        )
+        )?;
+        if let (Some(presentation), Some(state)) = (&self.presentation, &packet.ui_state) {
+            if let Some(plan) = crate::render_ui::build_gameplay_ui_gpu_plan(
+                width,
+                height,
+                &presentation.config,
+                state,
+            )? {
+                let mut texture_ids = Vec::with_capacity(plan.textures.len());
+                let mut all_mapped = true;
+                for tex in &plan.textures {
+                    let found = presentation
+                        .config
+                        .loaded_assets
+                        .values()
+                        .enumerate()
+                        .find(|(_, bitmap)| {
+                            bitmap.width == tex.width
+                                && bitmap.height == tex.height
+                                && std::sync::Arc::ptr_eq(&bitmap.rgba, &tex.rgba)
+                        })
+                        .map(|(i, _)| 100 + i as u32);
+                    if let Some(id) = found {
+                        texture_ids.push(id);
+                    } else {
+                        all_mapped = false;
+                        break;
+                    }
+                }
+                if all_mapped {
+                    frame.ui = Some(crate::browser_gpu::PreparedGpuUi { texture_ids, plan });
+                }
+            }
+        }
+        Ok(frame)
     }
 
     pub fn texture_info(&self) -> Result<Vec<crate::TextureInfo>> {
@@ -765,6 +802,18 @@ impl BrowserRenderer {
                 revision: 0,
             });
         }
+        if let Some(presentation) = &self.presentation {
+            if presentation.config.enabled {
+                for (i, bitmap) in presentation.config.loaded_assets.values().enumerate() {
+                    info.push(crate::TextureInfo {
+                        id: 100 + i as u32,
+                        width: bitmap.width,
+                        height: bitmap.height,
+                        revision: self.presentation_revision,
+                    });
+                }
+            }
+        }
         Ok(info)
     }
 
@@ -783,6 +832,20 @@ impl BrowserRenderer {
                 .as_ref()
                 .map(|a| a.rgba.as_slice())
                 .context("no particle texture"),
+            n if n >= 100 => {
+                let presentation = self
+                    .presentation
+                    .as_ref()
+                    .context("no presentation assets loaded")?;
+                let idx = (n - 100) as usize;
+                presentation
+                    .config
+                    .loaded_assets
+                    .values()
+                    .nth(idx)
+                    .map(|b| b.rgba.as_slice())
+                    .context("unknown presentation texture ID")
+            }
             _ => anyhow::bail!("unknown texture ID"),
         }
     }

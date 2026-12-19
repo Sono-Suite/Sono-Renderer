@@ -232,8 +232,9 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
           try {
             if (gpuFailure) throw new Error(gpuFailure);
             gpu ??= await WebGpuRenderer.create();
-            pixels = await gpu.render(JSON.parse(renderer.gpu_frame_json()) as GpuFrame, renderer);
-            if (presentationEnabled) pixels = renderer.composite_presentation(pixels);
+            const gpuFrame = JSON.parse(renderer.gpu_frame_json()) as GpuFrame;
+            pixels = await gpu.render(gpuFrame, renderer);
+            if (presentationEnabled && !gpuFrame.ui) pixels = renderer.composite_presentation(pixels);
             backend = 'webgpu';
           } catch (error) {
             gpuFailure = error instanceof Error ? error.message : String(error);
