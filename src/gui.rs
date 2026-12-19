@@ -251,6 +251,11 @@ struct QuickValidationReport {
     summary: String,
     details: String,
     ffmpeg_status: String,
+    resolved_config: RenderConfig,
+}
+struct NseUpdateJob {
+    result: mpsc::Receiver<std::result::Result<String, String>>,
+    worker: JoinHandle<()>,
 }
 
 enum PresentationJobOutcome {
@@ -1907,6 +1912,8 @@ struct Desktop {
     quick_validation_job: Option<QuickValidationJob>,
     quick_validation_result: Option<std::result::Result<QuickValidationReport, String>>,
     quick_validation_config: Option<RenderConfig>,
+    nse_update_job: Option<NseUpdateJob>,
+    nse_update_status: Option<std::result::Result<String, String>>,
     help_open: bool,
     help_search: String,
     presentation_tour_open: bool,
@@ -2234,6 +2241,8 @@ impl Default for Desktop {
             quick_validation_job: None,
             quick_validation_result: None,
             quick_validation_config: None,
+            nse_update_job: None,
+            nse_update_status: None,
             help_open: false,
             help_search: String::new(),
             presentation_tour_open: false,
@@ -2396,7 +2405,9 @@ impl Desktop {
         if self.job.is_some() {
             return;
         }
-        if let Err(error) = obvious_validation(&self.config) {
+        let mut config = Self::gui_export_config(&self.config);
+        let _ = config.apply_zero_setup_defaults();
+        if let Err(error) = obvious_validation(&config) {
             self.summary = error.to_string();
             self.error = true;
             self.live.lock().unwrap().log(format!("{error:#}"));
@@ -2411,7 +2422,6 @@ impl Desktop {
         });
         let token = control.clone();
         let live = self.live.clone();
-        let config = Self::gui_export_config(&self.config);
         let config_snapshot = config.clone();
         let wake = ctx.clone();
         let (tx, rx) = mpsc::sync_channel(1);
@@ -12451,40 +12461,16 @@ impl Desktop {
 
     fn inputs(&mut self, ui: &mut egui::Ui) {
         ui.heading("Render inputs");
-        ui.label("Engine, level, and the engine resource package are required. Music is required only while BGM is enabled. Separate resource packages and MV are optional.");
+        ui.label("Drop or pick a Level and Music / BGM (+ optional MV). Output defaults next to the level file, and the built-in Next SEKAI Engine, Skin, and HUD are used automatically.");
         ui.add_space(12.0);
         egui::Grid::new("inputs")
             .spacing([12.0, 14.0])
             .show(ui, |ui| {
                 path_row(
                     ui,
-                    "Engine ZIP",
-                    &mut self.config.engine,
-                    &["zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                path_row(
-                    ui,
                     "Level",
                     &mut self.config.level,
                     &["gz", "data", "json", "zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                path_row(
-                    ui,
-                    "Skin / SCP",
-                    &mut self.config.resources,
-                    &["scp", "zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                optional_path_row(
-                    ui,
-                    "Particle SCP (optional)",
-                    &mut self.config.resource_overrides.particles,
-                    &["scp", "zip"],
                     false,
                     self.parent.as_deref(),
                 );
@@ -12506,13 +12492,26 @@ impl Desktop {
                 );
                 optional_path_row(
                     ui,
-                    "Output MP4",
+                    "Output MP4 (auto)",
                     &mut self.config.output,
                     &["mp4"],
                     true,
                     self.parent.as_deref(),
                 );
             });
+        if self
+            .config
+            .output
+            .as_ref()
+            .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            if let Some(auto_output) = RenderConfig::auto_output_path_for_level(&self.config.level)
+            {
+                ui.weak(format!("Auto output: {}", auto_output.display()));
+            } else {
+                ui.weak("Leave Output MP4 blank to save <level_stem>.mp4 beside the level file.");
+            }
+        }
         self.media_acquisition_ui(ui);
         if self.project.is_some() {
             ui.add_space(8.0);
@@ -12536,14 +12535,90 @@ impl Desktop {
             }
         }
         ui.add_space(12.0);
-        ui.collapsing("Resource names / separate audio and background packages", |ui| {
-            ui.label("Defaults come from the engine. Resource names are SCP entry names, not filenames.");
-            egui::Grid::new("resources").show(ui, |ui| {
-                optional_path_row(ui,"SFX SCP (optional)",&mut self.config.resource_overrides.effects,&["scp","zip"],false, self.parent.as_deref());
-                optional_path_row(ui,"Background SCP (optional)",&mut self.config.resource_overrides.background,&["scp","zip"],false, self.parent.as_deref());
+        let has_custom_overrides = !self.config.engine.as_os_str().is_empty()
+            || !self.config.resources.as_os_str().is_empty()
+            || self.config.resource_overrides.particles.is_some()
+            || self.config.resource_overrides.effects.is_some()
+            || self.config.resource_overrides.background.is_some()
+            || self.config.skin.is_some()
+            || self.config.resource_overrides.particle_name.is_some();
+        egui::CollapsingHeader::new("Custom engine / skin overrides (optional)")
+            .default_open(has_custom_overrides)
+            .show(ui, |ui| {
+                ui.label("Leave blank to use the active built-in/updated Next SEKAI Engine & Skin. Any custom file you choose here always overrides the default.");
+                egui::Grid::new("custom-overrides")
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        path_row(
+                            ui,
+                            "Engine ZIP",
+                            &mut self.config.engine,
+                            &["zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        path_row(
+                            ui,
+                            "Skin / SCP",
+                            &mut self.config.resources,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "Particle SCP (optional)",
+                            &mut self.config.resource_overrides.particles,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "SFX SCP (optional)",
+                            &mut self.config.resource_overrides.effects,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "Background SCP (optional)",
+                            &mut self.config.resource_overrides.background,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                    });
+                for (label, value) in [
+                    ("Skin resource name", &mut self.config.skin),
+                    (
+                        "Particle resource name",
+                        &mut self.config.resource_overrides.particle_name,
+                    ),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(label);
+                        let mut text = value.clone().unwrap_or_default();
+                        if ui.text_edit_singleline(&mut text).changed() {
+                            *value = (!text.is_empty()).then_some(text);
+                        }
+                    });
+                }
+                if has_custom_overrides
+                    && ui.button("Clear overrides (use built-in NSE & Skin)").clicked()
+                {
+                    self.config.engine.clear();
+                    self.config.resources.clear();
+                    self.config.resource_overrides.particles = None;
+                    self.config.resource_overrides.effects = None;
+                    self.config.resource_overrides.background = None;
+                    self.config.skin = None;
+                    self.config.resource_overrides.particle_name = None;
+                    self.quick_validation_config = None;
+                    self.quick_validation_result = None;
+                }
             });
-            for (label,value) in [("Skin resource name",&mut self.config.skin),("Particle resource name",&mut self.config.resource_overrides.particle_name)] { ui.horizontal(|ui| {ui.label(label); let mut text=value.clone().unwrap_or_default(); if ui.text_edit_singleline(&mut text).changed() {*value=(!text.is_empty()).then_some(text);} }); }
-        });
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Render range");
@@ -15447,6 +15522,7 @@ impl eframe::App for Desktop {
         self.poll_chart_jobs();
         self.poll_presentation_job(ctx);
         self.poll_quick_validation();
+        self.poll_nse_update();
         self.record_quick_render_success();
         let capture_failed = self
             .presentation_studio
@@ -15792,51 +15868,94 @@ impl Desktop {
         self.save_onboarding_preferences();
     }
 
-    fn apply_default_nse_bundle(&mut self) -> bool {
-        let engine = crate::nse_updater::resolve_active_nse_engine_path();
-        let skin = crate::nse_updater::resolve_active_nse_skin_path();
-        let mut applied = false;
-        if let Some(path) = engine {
-            self.config.engine = path;
-            applied = true;
+    fn start_nse_update(&mut self, ctx: &egui::Context) {
+        if self.nse_update_job.is_some() {
+            return;
         }
-        if let Some(path) = skin {
-            self.config.resources = path;
+        let wake = ctx.clone();
+        let (sender, result) = mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("sono-nse-updater".into())
+            .spawn(move || {
+                let outcome = (|| -> Result<String> {
+                    let check = crate::nse_updater::check_nse_updates()
+                        .context("checking for Next SEKAI Engine and Skin updates")?;
+                    let mut messages = Vec::new();
+                    if check.engine.update_available {
+                        let updated = crate::nse_updater::update_nse_engine()
+                            .context("updating Next SEKAI Engine")?;
+                        messages.push(format!("Engine updated to v{}", updated.version));
+                    } else {
+                        messages.push(format!(
+                            "Engine up to date (v{})",
+                            check.engine.remote_version
+                        ));
+                    }
+                    if check.skin.update_available {
+                        let updated = crate::nse_updater::update_nse_skin()
+                            .context("updating Next SEKAI Skin")?;
+                        messages.push(format!("Skin updated to v{}", updated.version));
+                    } else {
+                        messages.push(format!("Skin up to date (v{})", check.skin.remote_version));
+                    }
+                    Ok(messages.join(" · "))
+                })()
+                .map_err(|error| format!("{error:#}"));
+                let _ = sender.send(outcome);
+                wake.request_repaint();
+            });
+        match worker {
+            Ok(worker) => {
+                self.nse_update_status = None;
+                self.nse_update_job = Some(NseUpdateJob { result, worker });
+            }
+            Err(error) => {
+                self.nse_update_status = Some(Err(format!("Could not start NSE updater: {error}")));
+            }
         }
-        if applied {
+    }
+
+    fn poll_nse_update(&mut self) {
+        let completion = self
+            .nse_update_job
+            .as_ref()
+            .and_then(|job| match job.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                    "NSE update check stopped before returning a result".into(),
+                )),
+            });
+        let Some(completion) = completion else {
+            return;
+        };
+        let Some(job) = self.nse_update_job.take() else {
+            return;
+        };
+        let _ = job.worker.join();
+        if completion.is_ok() {
+            // Invalidate prior quick-check snapshot so next render picks up updated cache.
             self.quick_validation_config = None;
-            self.quick_validation_result = None;
-            self.summary = "Selected the active Next SEKAI Engine and Skin.".into();
-            self.error = false;
-        } else {
-            self.summary = "No bundled or cached Next SEKAI Engine was found.".into();
-            self.error = true;
         }
-        applied
+        self.nse_update_status = Some(completion);
     }
 
     fn start_quick_validation(&mut self, ctx: &egui::Context) {
         if self.quick_validation_job.is_some() {
             return;
         }
-        if self.config.engine.as_os_str().is_empty() {
-            if let Some(engine) = crate::nse_updater::resolve_active_nse_engine_path() {
-                self.config.engine = engine;
-                if self.config.resources.as_os_str().is_empty() {
-                    if let Some(skin) = crate::nse_updater::resolve_active_nse_skin_path() {
-                        self.config.resources = skin;
-                    }
-                }
-            }
-        }
         let config = self.config.clone();
-        let worker_config = config.clone();
+        let mut worker_config = config.clone();
         let wake = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
             .name("sono-quick-render-preflight".into())
             .spawn(move || {
                 let outcome = (|| -> Result<QuickValidationReport> {
+                    worker_config
+                        .apply_zero_setup_defaults()
+                        .context("Resolving default Next SEKAI Engine and Skin")?;
+                    obvious_validation(&worker_config)?;
                     worker_config
                         .validate_export_inputs()
                         .context("Some required inputs or output settings need attention")?;
@@ -15884,6 +16003,7 @@ impl Desktop {
                         summary: "Required files are readable. Compatibility analysis is complete; review any findings below before rendering.".into(),
                         details: crate::compatibility::render_human_readable(&report),
                         ffmpeg_status,
+                        resolved_config: worker_config,
                     })
                 })()
                 .map_err(|error| format!("{error:#}"));
@@ -15945,6 +16065,11 @@ impl Desktop {
             ));
             return;
         }
+        let mut resolved_config = match self.quick_validation_result.as_ref() {
+            Some(Ok(report)) => report.resolved_config.clone(),
+            _ => self.config.clone(),
+        };
+        let _ = resolved_config.apply_zero_setup_defaults();
         let result = (|| -> Result<String> {
             let manager = self
                 .job_manager
@@ -15955,7 +16080,7 @@ impl Desktop {
                 .as_deref()
                 .and_then(|id| self.profile_manager.as_ref()?.get(id).ok());
             manager.enqueue_with_metadata(
-                self.config.clone(),
+                resolved_config,
                 None,
                 profile.map(|profile| (profile.id, profile.name)),
                 crate::job_manager::RenderJobMetadata {
@@ -16081,15 +16206,34 @@ impl Desktop {
             }
         });
         ui.label(self.app_text("quick.description"));
-        ui.label("Leave Engine empty to use the active Next SEKAI Engine & Skin (only Level + MP3 + optional MV needed), or select any custom engine/skin/resources below.");
+        ui.label("Ready out of the box with the built-in Next SEKAI Engine, Skin, and Sekai UI HUD. Just pick a Level and Music / BGM (+ optional MV).");
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Use bundled Next Sekai Engine").clicked() {
-                self.apply_default_nse_bundle();
+            let updating = self.nse_update_job.is_some();
+            if ui
+                .add_enabled(!updating, egui::Button::new("Check / Update NSE & Skin"))
+                .clicked()
+            {
+                self.start_nse_update(ui.ctx());
+            }
+            if updating {
+                ui.spinner();
+                ui.label("Checking Next SEKAI Engine & Skin updates...");
+            } else if let Some(status) = &self.nse_update_status {
+                match status {
+                    Ok(message) => {
+                        ui.colored_label(egui::Color32::LIGHT_GREEN, message);
+                    }
+                    Err(error) => {
+                        ui.colored_label(
+                            egui::Color32::LIGHT_RED,
+                            format!("Update check failed: {error}"),
+                        );
+                    }
+                }
             }
             if ui.button("Open an existing project...").clicked() {
                 self.pick_open_project();
             }
-            ui.weak("Run `Sono-Renderer nse-status` or `nse-update` to check/update the cached NSE & Skin.");
         });
         ui.collapsing("Project and reusable profiles", |ui| {
             self.project_controls(ui);
@@ -16116,27 +16260,55 @@ impl Desktop {
             ));
         });
         ui.collapsing("Render summary", |ui| {
+            let engine_label = if self.config.engine.as_os_str().is_empty() {
+                "Next SEKAI Engine (built-in / updated)".into()
+            } else {
+                self.config.engine.display().to_string()
+            };
+            let resources_label = if self.config.resources.as_os_str().is_empty()
+                && self.config.engine.as_os_str().is_empty()
+            {
+                "Next SEKAI Skin (built-in / updated)".into()
+            } else if self.config.resources.as_os_str().is_empty() {
+                "Not selected".into()
+            } else {
+                self.config.resources.display().to_string()
+            };
+            let output_label = match self.config.output.as_ref() {
+                Some(path) if !path.as_os_str().is_empty() => path.display().to_string(),
+                _ => RenderConfig::auto_output_path_for_level(&self.config.level)
+                    .map(|p| format!("Auto: {}", p.display()))
+                    .unwrap_or_else(|| "Auto beside level file".into()),
+            };
             egui::Grid::new("quick-render-summary")
                 .num_columns(2)
                 .show(ui, |ui| {
-                    for (label, path) in [
-                        ("Engine", Some(&self.config.engine)),
-                        ("Level", Some(&self.config.level)),
-                        ("Resources", Some(&self.config.resources)),
+                    for (label, value) in [
+                        ("Engine", engine_label),
+                        (
+                            "Level",
+                            if self.config.level.as_os_str().is_empty() {
+                                "Not selected".into()
+                            } else {
+                                self.config.level.display().to_string()
+                            },
+                        ),
+                        ("Resources", resources_label),
                         (
                             "Music",
                             self.config
                                 .music
                                 .as_ref()
-                                .filter(|_| self.config.layers.bgm),
+                                .filter(|_| self.config.layers.bgm)
+                                .map_or_else(
+                                    || "Not selected".into(),
+                                    |path| path.display().to_string(),
+                                ),
                         ),
-                        ("Output", self.config.output.as_ref()),
+                        ("Output", output_label),
                     ] {
                         ui.label(label);
-                        ui.label(path.map_or_else(
-                            || "Not selected".into(),
-                            |path| path.display().to_string(),
-                        ));
+                        ui.label(value);
                         ui.end_row();
                     }
                     ui.label("Resolution / FPS");
@@ -16441,7 +16613,7 @@ impl Desktop {
             return;
         }
         const STEPS: [(crate::workspace::WorkflowId, usize, &str, &str); 5] = [
-            (crate::workspace::WorkflowId::QuickRender, 0, "Quick Render", "Choose the engine ZIP, level, resources, music, and output. Input discovery offers choices when dropped files are ambiguous."),
+            (crate::workspace::WorkflowId::QuickRender, 0, "Quick Render", "Drop or pick a Level and Music / BGM (+ optional MV). Built-in Next SEKAI Engine, Skin, and HUD are ready automatically, and custom overrides remain optional."),
             (crate::workspace::WorkflowId::Settings, 3, "Gameplay UI settings", "Load a gameplay UI profile and choose custom, legacy, or off mode. This affects rendered gameplay, not the desktop interface."),
             (crate::workspace::WorkflowId::Tools, 13, "Program Preview", "Render selected Watch times through the actual renderer. This is a still-frame monitor, not continuous playback."),
             (crate::workspace::WorkflowId::Settings, 2, "Render settings", "Set range, resolution, FPS, backend, and optional Sono-GCC execution. The default remains the Sono VM interpreter."),

@@ -2,8 +2,11 @@
 //! and the official Next SEKAI Skin (NxSk).
 //!
 //! Downloaded updates are verified and written atomically to
-//! `store_paths::user_data_root().join("nse")`. The immutable bundled fallback
-//! under `assets/nse/` is never modified.
+//! `store_paths::user_data_root().join("nse")`. On-disk `assets/nse/` files
+//! beside the executable are never modified. When neither a verified update
+//! cache nor an on-disk `assets/nse/` directory exists, pinned embedded bytes
+//! compiled into the binary are extracted atomically to
+//! `store_paths::user_data_root().join("nse/embedded")`.
 
 use crate::content_hash::{sha256_file, sha256_hex};
 use crate::store_paths::{application_resource_root, user_data_root};
@@ -37,6 +40,12 @@ pub const BUNDLED_ENGINE_MANIFEST_FILENAME: &str = "manifest.json";
 pub const NSE_SKIN_SCP_FILENAME: &str = "next-sekai-skin.scp";
 pub const NSE_SKIN_MANIFEST_FILENAME: &str = "next-sekai-skin-manifest.json";
 
+const EMBEDDED_NSE_ENGINE_ZIP: &[u8] = include_bytes!("../assets/nse/next-sekai-engine.zip");
+const EMBEDDED_NSE_ENGINE_MANIFEST: &[u8] = include_bytes!("../assets/nse/manifest.json");
+const EMBEDDED_NSE_SKIN_SCP: &[u8] = include_bytes!("../assets/nse/next-sekai-skin.scp");
+const EMBEDDED_NSE_SKIN_MANIFEST: &[u8] =
+    include_bytes!("../assets/nse/next-sekai-skin-manifest.json");
+
 const MAX_JSON_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TAR_BYTES: u64 = 128 * 1024 * 1024;
@@ -47,6 +56,7 @@ const MAX_TAR_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 pub enum NseAssetSource {
     UpdatedCache,
     Bundled,
+    Embedded,
     Missing,
 }
 
@@ -55,6 +65,7 @@ impl NseAssetSource {
         match self {
             Self::UpdatedCache => "updated-cache",
             Self::Bundled => "bundled",
+            Self::Embedded => "embedded",
             Self::Missing => "missing",
         }
     }
@@ -194,6 +205,11 @@ pub fn nse_cache_dir() -> PathBuf {
     user_data_root().join("nse")
 }
 
+/// Directory where embedded NSE & Next Sekai Skin bytes are extracted on demand.
+pub fn embedded_nse_dir() -> PathBuf {
+    nse_cache_dir().join("embedded")
+}
+
 /// Locate the immutable bundled `assets/nse` directory if present.
 pub fn bundled_nse_dir() -> Option<PathBuf> {
     let app_candidate = application_resource_root().join("assets").join("nse");
@@ -208,34 +224,207 @@ pub fn bundled_nse_dir() -> Option<PathBuf> {
         .find(|path| path.is_dir())
 }
 
-/// Resolve the active Next SEKAI Engine ZIP, preferring a verified cached update
-/// when its version is at least as new as the bundled fallback.
+/// Return true when `path` refers to the renderer's bundled, cached, or
+/// embedded official Next SEKAI skin-only archive (which does not include
+/// separate effects, particles, or background packages).
+pub fn is_active_nse_skin_path(path: &Path) -> bool {
+    if path.file_name().and_then(|name| name.to_str()) != Some(NSE_SKIN_SCP_FILENAME) {
+        return false;
+    }
+    let candidate = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut roots = vec![nse_cache_dir(), embedded_nse_dir()];
+    if let Some(bundled) = bundled_nse_dir() {
+        roots.push(bundled);
+    }
+    roots.into_iter().any(|root| {
+        let root_file = root.join(NSE_SKIN_SCP_FILENAME);
+        let root_resolved = fs::canonicalize(&root_file).unwrap_or(root_file);
+        candidate == root_resolved
+    })
+}
+
+/// Resolve the active Next SEKAI Engine ZIP:
+/// 1. Verified updated cache in `user_data_root()/nse/` (when >= fallback version)
+/// 2. On-disk `assets/nse/` next to the executable
+/// 3. Embedded bytes extracted atomically to `user_data_root()/nse/embedded/`
 pub fn resolve_active_nse_engine_path() -> Option<PathBuf> {
     let cache_dir = nse_cache_dir();
     let bundled_dir = bundled_nse_dir();
-    resolve_active_engine_in(&cache_dir, bundled_dir.as_deref()).path
+    let embedded_dir = embedded_nse_dir();
+    resolve_active_engine_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir).path
 }
 
-/// Resolve the active Next SEKAI Skin SCP, preferring a verified cached update
-/// when its version is at least as new as the bundled fallback.
+/// Resolve the active Next SEKAI Skin SCP:
+/// 1. Verified updated cache in `user_data_root()/nse/` (when >= fallback version)
+/// 2. On-disk `assets/nse/` next to the executable
+/// 3. Embedded bytes extracted atomically to `user_data_root()/nse/embedded/`
 pub fn resolve_active_nse_skin_path() -> Option<PathBuf> {
     let cache_dir = nse_cache_dir();
     let bundled_dir = bundled_nse_dir();
-    resolve_active_skin_in(&cache_dir, bundled_dir.as_deref()).path
+    let embedded_dir = embedded_nse_dir();
+    resolve_active_skin_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir).path
 }
 
 /// Inspect active local NSE engine and skin status without making any network calls.
 pub fn read_local_nse_status() -> LocalNseStatus {
     let cache_dir = nse_cache_dir();
     let bundled_dir = bundled_nse_dir();
-    read_local_nse_status_in(&cache_dir, bundled_dir.as_deref())
+    let embedded_dir = embedded_nse_dir();
+    LocalNseStatus {
+        engine: resolve_active_engine_with_embedded(
+            &cache_dir,
+            bundled_dir.as_deref(),
+            &embedded_dir,
+        ),
+        skin: resolve_active_skin_with_embedded(&cache_dir, bundled_dir.as_deref(), &embedded_dir),
+        cache_dir,
+    }
 }
 
+#[cfg(test)]
 fn read_local_nse_status_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> LocalNseStatus {
     LocalNseStatus {
         cache_dir: cache_dir.to_path_buf(),
         engine: resolve_active_engine_in(cache_dir, bundled_dir),
         skin: resolve_active_skin_in(cache_dir, bundled_dir),
+    }
+}
+
+fn embedded_engine_manifest() -> Option<EngineManifest> {
+    let manifest: EngineManifest = serde_json::from_slice(EMBEDDED_NSE_ENGINE_MANIFEST).ok()?;
+    if manifest.engine_npm_package != NSE_NPM_PACKAGE
+        || manifest.sonolus_engine_format_version != NSE_ENGINE_FORMAT_VERSION
+        || EMBEDDED_NSE_ENGINE_ZIP.len() as u64 != manifest.archive_bytes
+    {
+        return None;
+    }
+    Some(manifest)
+}
+
+fn embedded_skin_manifest() -> Option<SkinManifest> {
+    let manifest: SkinManifest = serde_json::from_slice(EMBEDDED_NSE_SKIN_MANIFEST).ok()?;
+    if manifest.official_item.name != NSE_SKIN_NAME
+        || EMBEDDED_NSE_SKIN_SCP.len() as u64 != manifest.archive_bytes
+    {
+        return None;
+    }
+    Some(manifest)
+}
+
+fn ensure_embedded_file(
+    dir: &Path,
+    archive_name: &str,
+    manifest_name: &str,
+    archive_bytes: &[u8],
+    manifest_bytes: &[u8],
+    expected_sha256: &str,
+    expected_bytes: u64,
+) -> Option<PathBuf> {
+    let archive_path = dir.join(archive_name);
+    let manifest_path = dir.join(manifest_name);
+    let already_valid = archive_path.is_file()
+        && manifest_path.is_file()
+        && sha256_file(&archive_path).ok().is_some_and(|(sha, len)| {
+            len == expected_bytes && sha.eq_ignore_ascii_case(expected_sha256)
+        })
+        && fs::read(&manifest_path)
+            .ok()
+            .is_some_and(|existing| existing == manifest_bytes);
+    if already_valid {
+        return Some(archive_path);
+    }
+    fs::create_dir_all(dir).ok()?;
+    atomic_write(&archive_path, archive_bytes).ok()?;
+    atomic_write(&manifest_path, manifest_bytes).ok()?;
+    Some(archive_path)
+}
+
+fn resolve_active_engine_with_embedded(
+    cache_dir: &Path,
+    bundled_dir: Option<&Path>,
+    embedded_dir: &Path,
+) -> NseEngineStatus {
+    let existing = resolve_active_engine_in(cache_dir, bundled_dir);
+    let Some(embedded_manifest) = embedded_engine_manifest() else {
+        return existing;
+    };
+    match existing.source {
+        NseAssetSource::UpdatedCache => {
+            let prefer_cache = existing
+                .version
+                .as_deref()
+                .and_then(|v| compare_semver(v, &embedded_manifest.engine_npm_version))
+                .map(|ord| ord != Ordering::Less)
+                .unwrap_or(false);
+            if prefer_cache {
+                return existing;
+            }
+        }
+        NseAssetSource::Bundled | NseAssetSource::Embedded => return existing,
+        NseAssetSource::Missing => {}
+    }
+    if let Some(path) = ensure_embedded_file(
+        embedded_dir,
+        NSE_ENGINE_ZIP_FILENAME,
+        BUNDLED_ENGINE_MANIFEST_FILENAME,
+        EMBEDDED_NSE_ENGINE_ZIP,
+        EMBEDDED_NSE_ENGINE_MANIFEST,
+        &embedded_manifest.archive_sha256,
+        embedded_manifest.archive_bytes,
+    ) {
+        NseEngineStatus {
+            source: NseAssetSource::Embedded,
+            path: Some(path),
+            version: Some(embedded_manifest.engine_npm_version),
+            archive_sha256: Some(embedded_manifest.archive_sha256),
+            archive_bytes: Some(embedded_manifest.archive_bytes),
+        }
+    } else {
+        existing
+    }
+}
+
+fn resolve_active_skin_with_embedded(
+    cache_dir: &Path,
+    bundled_dir: Option<&Path>,
+    embedded_dir: &Path,
+) -> NseSkinStatus {
+    let existing = resolve_active_skin_in(cache_dir, bundled_dir);
+    let Some(embedded_manifest) = embedded_skin_manifest() else {
+        return existing;
+    };
+    match existing.source {
+        NseAssetSource::UpdatedCache => {
+            if existing
+                .version
+                .is_some_and(|v| v >= embedded_manifest.official_item.version)
+            {
+                return existing;
+            }
+        }
+        NseAssetSource::Bundled | NseAssetSource::Embedded => return existing,
+        NseAssetSource::Missing => {}
+    }
+    if let Some(path) = ensure_embedded_file(
+        embedded_dir,
+        NSE_SKIN_SCP_FILENAME,
+        NSE_SKIN_MANIFEST_FILENAME,
+        EMBEDDED_NSE_SKIN_SCP,
+        EMBEDDED_NSE_SKIN_MANIFEST,
+        &embedded_manifest.archive_sha256,
+        embedded_manifest.archive_bytes,
+    ) {
+        NseSkinStatus {
+            source: NseAssetSource::Embedded,
+            path: Some(path),
+            name: Some(embedded_manifest.official_item.name),
+            version: Some(embedded_manifest.official_item.version),
+            archive_sha256: Some(embedded_manifest.archive_sha256),
+            archive_bytes: Some(embedded_manifest.archive_bytes),
+            hashes: Some(embedded_manifest.upstream_content_sha1),
+        }
+    } else {
+        existing
     }
 }
 
@@ -1449,5 +1638,46 @@ mod tests {
         let check = evaluate_skin_update_check(&local, &changed_hash_api).unwrap();
         assert!(check.update_available);
         assert!(!check.hashes_match);
+    }
+
+    #[test]
+    fn embedded_nse_bundle_extracts_atomically_when_cache_and_bundled_are_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("cache");
+        let embedded = cache.join("embedded");
+
+        let engine = resolve_active_engine_with_embedded(&cache, None, &embedded);
+        assert_eq!(engine.source, NseAssetSource::Embedded);
+        let engine_path = engine.path.expect("embedded engine path");
+        assert!(engine_path.is_file());
+        assert_eq!(
+            engine_path.file_name().and_then(|n| n.to_str()),
+            Some(NSE_ENGINE_ZIP_FILENAME)
+        );
+        let (actual_sha, actual_len) = sha256_file(&engine_path).unwrap();
+        assert_eq!(Some(actual_sha), engine.archive_sha256);
+        assert_eq!(Some(actual_len), engine.archive_bytes);
+
+        let skin = resolve_active_skin_with_embedded(&cache, None, &embedded);
+        assert_eq!(skin.source, NseAssetSource::Embedded);
+        let skin_path = skin.path.expect("embedded skin path");
+        assert!(skin_path.is_file());
+        let (skin_sha, skin_len) = sha256_file(&skin_path).unwrap();
+        assert_eq!(Some(skin_sha), skin.archive_sha256);
+        assert_eq!(Some(skin_len), skin.archive_bytes);
+
+        // Updated cache with newer version supersedes embedded without deleting embedded.
+        write_fake_engine_bundle(&cache, "9.99.0", NSE_ENGINE_MANIFEST_FILENAME);
+        let updated = resolve_active_engine_with_embedded(&cache, None, &embedded);
+        assert_eq!(updated.source, NseAssetSource::UpdatedCache);
+        assert_eq!(updated.version.as_deref(), Some("9.99.0"));
+
+        // On-disk bundled dir supersedes embedded when no newer cache exists.
+        let bundled = tmp.path().join("bundled");
+        write_fake_engine_bundle(&bundled, "2.25.0", BUNDLED_ENGINE_MANIFEST_FILENAME);
+        let empty_cache = tmp.path().join("empty-cache");
+        let on_disk = resolve_active_engine_with_embedded(&empty_cache, Some(&bundled), &embedded);
+        assert_eq!(on_disk.source, NseAssetSource::Bundled);
+        assert_eq!(on_disk.version.as_deref(), Some("2.25.0"));
     }
 }

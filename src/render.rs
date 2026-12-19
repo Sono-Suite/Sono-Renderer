@@ -393,6 +393,54 @@ impl RenderConfig {
         Ok(())
     }
 
+    /// Compute the default MP4 output path beside a level file (`<level_dir>/<level_stem>.mp4`).
+    /// Strips compound `.json.gz` suffixes so `song.json.gz` becomes `song.mp4`.
+    pub fn auto_output_path_for_level(level: &std::path::Path) -> Option<PathBuf> {
+        if level.as_os_str().is_empty() {
+            return None;
+        }
+        let file_name = level.file_name()?.to_str()?;
+        let stem = file_name
+            .strip_suffix(".json.gz")
+            .or_else(|| file_name.strip_suffix(".data.gz"))
+            .or_else(|| level.file_stem().and_then(|s| s.to_str()))?;
+        if stem.is_empty() {
+            return None;
+        }
+        let parent = level
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        Some(parent.join(format!("{stem}.mp4")))
+    }
+
+    /// Fill empty `engine`, `resources` (when `engine` was left empty), and `output`
+    /// (when `level` is set) using the active Next SEKAI Engine & Skin fallback
+    /// and `<level_dir>/<level_stem>.mp4`. Explicit user overrides always win.
+    pub fn apply_zero_setup_defaults(&mut self) -> Result<()> {
+        let engine_was_empty = self.engine.as_os_str().is_empty();
+        if engine_was_empty {
+            if let Some(engine) = crate::nse_updater::resolve_active_nse_engine_path() {
+                self.engine = engine;
+            }
+        }
+        if self.resources.as_os_str().is_empty() && engine_was_empty {
+            if let Some(skin) = crate::nse_updater::resolve_active_nse_skin_path() {
+                self.resources = skin;
+            }
+        }
+        if self
+            .output
+            .as_ref()
+            .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            if let Some(output) = Self::auto_output_path_for_level(&self.level) {
+                self.output = Some(output);
+            }
+        }
+        Ok(())
+    }
+
     /// Validate the filesystem and media requirements for an MP4 export.
     /// This is intended for config-file preflight before loading an engine or
     /// starting other expensive render work.

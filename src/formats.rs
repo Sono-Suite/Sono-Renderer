@@ -800,6 +800,15 @@ pub fn load_particle_effect_names(path: &Path, name: &str) -> Result<BTreeSet<St
     load_named_resource_names(path, "particles", name, "effects")
 }
 
+/// Load names for an optional particle resource. A missing named resource
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_particle_effect_names_optional(
+    path: &Path,
+    name: &str,
+) -> Result<Option<BTreeSet<String>>> {
+    load_named_resource_names_optional(path, "particles", name, "effects")
+}
+
 /// Load the selected effect's named audio clips from its content-addressed ZIP.
 pub fn load_effect_assets(path: &Path, name: &str) -> Result<EffectAssets> {
     load_effect_assets_inner(path, name)?.context("selected effect resource is missing")
@@ -875,6 +884,12 @@ pub fn load_particle_assets(path: &Path, name: &str) -> Result<ParticleAssets> {
     load_particle_assets_with_mode(path, name, ParticleValidationMode::Permissive)
 }
 
+/// Load particle assets when present. A missing named particle resource
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_particle_assets_optional(path: &Path, name: &str) -> Result<Option<ParticleAssets>> {
+    load_particle_assets_with_mode_optional(path, name, ParticleValidationMode::Permissive)
+}
+
 /// Load a particle resource using an explicit validation policy. Strict mode
 /// is intended for resource diagnostics; rendering should use permissive mode
 /// so an isolated malformed effect does not discard valid effects or the atlas.
@@ -883,13 +898,26 @@ pub fn load_particle_assets_with_mode(
     name: &str,
     mode: ParticleValidationMode,
 ) -> Result<ParticleAssets> {
+    load_particle_assets_with_mode_optional(path, name, mode)?
+        .with_context(|| format!("particle resource {name:?} is missing"))
+}
+
+fn load_particle_assets_with_mode_optional(
+    path: &Path,
+    name: &str,
+    mode: ParticleValidationMode,
+) -> Result<Option<ParticleAssets>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/particles/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("particle resource {name:?} is missing"))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding particle manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -975,7 +1003,7 @@ pub fn load_particle_assets_with_mode(
     if texture_width != width || texture_height != height {
         bail!("particle texture dimensions do not match ParticleData");
     }
-    Ok(ParticleAssets {
+    Ok(Some(ParticleAssets {
         width,
         height,
         interpolation,
@@ -983,7 +1011,7 @@ pub fn load_particle_assets_with_mode(
         sprites,
         effects,
         warnings,
-    })
+    }))
 }
 
 fn validate_particle_effect(effect: &ParticleEffectData, sprite_count: usize) -> Result<()> {
@@ -1446,13 +1474,27 @@ pub fn load_bundled_next_sekai_skin(path: &Path, name: &str) -> Result<Arc<SkinA
 /// Load a named Sonolus background image and its data/configuration from an SCP.
 /// Every content-addressed payload is SHA-1 verified before decoding.
 pub fn load_background_assets(path: &Path, name: &str) -> Result<BackgroundAssets> {
+    load_background_assets_optional(path, name)?
+        .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+}
+
+/// Load a named Sonolus background when present. A missing named background
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_background_assets_optional(
+    path: &Path,
+    name: &str,
+) -> Result<Option<BackgroundAssets>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/backgrounds/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("background {name:?} is not present in {}", path.display()))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding background manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -1472,13 +1514,13 @@ pub fn load_background_assets(path: &Path, name: &str) -> Result<BackgroundAsset
     let _ = data.runtime_quad(1.0, natural_aspect)?;
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
-    Ok(BackgroundAssets {
+    Ok(Some(BackgroundAssets {
         width,
         height,
         rgba,
         data,
         configuration,
-    })
+    }))
 }
 
 /// Resolve only the Runtime Background quad inputs. This verifies and decodes
@@ -1490,13 +1532,28 @@ pub fn load_background_runtime_quad(
     name: &str,
     screen_aspect_ratio: f64,
 ) -> Result<[[f64; 2]; 4]> {
+    load_background_runtime_quad_optional(path, name, screen_aspect_ratio)?
+        .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+}
+
+/// Resolve Runtime Background quad inputs when the named background exists.
+/// Missing named backgrounds yield `None`; malformed present resources remain errors.
+pub fn load_background_runtime_quad_optional(
+    path: &Path,
+    name: &str,
+    screen_aspect_ratio: f64,
+) -> Result<Option<[[f64; 2]; 4]>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/backgrounds/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("background {name:?} is not present in {}", path.display()))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding background manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -1515,6 +1572,7 @@ pub fn load_background_runtime_quad(
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
     data.runtime_quad(screen_aspect_ratio, f64::from(width) / f64::from(height))
+        .map(Some)
 }
 
 fn png_dimensions(data: &[u8]) -> Result<(u32, u32)> {
