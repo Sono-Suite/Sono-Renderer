@@ -4,3 +4,4 @@
 # Keep pinned upstream reference bytes stable across platforms for hash checks.
 /third_party/sono-overlay/LICENSE -text
 /third_party/sono-overlay/sekai.obj2 -text
+/web/static/renderer-wasm/** -text

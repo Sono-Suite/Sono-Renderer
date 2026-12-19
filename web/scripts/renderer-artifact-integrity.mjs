@@ -15,6 +15,14 @@ export function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+function sha256Artifact(file, name) {
+  const bytes = readFileSync(file);
+  const content = name.endsWith('.wasm')
+    ? bytes
+    : Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+  return createHash('sha256').update(content).digest('hex');
+}
+
 export function rendererSessionInterfaceDigest(webRoot) {
   const worker = readFileSync(path.join(webRoot, 'src/lib/renderer/renderer.worker.ts'), 'utf8');
   const contract = worker.match(/type RendererSession\s*=\s*\{([\s\S]*?)\n\};/)?.[1];
@@ -42,7 +50,7 @@ export function createRendererArtifactManifest(artifactDir, webRoot, bindgenVers
   }
   const artifacts = Object.fromEntries(RENDERER_ARTIFACT_FILES.map((name) => [
     name,
-    sha256File(path.join(artifactDir, name))
+    sha256Artifact(path.join(artifactDir, name), name)
   ]));
   return {
     formatVersion: 2,
@@ -86,7 +94,7 @@ export function validateRendererArtifactManifest(artifactDir, webRoot) {
     const file = path.join(artifactDir, name);
     if (!existsSync(file)) throw new Error(`Renderer artifact is incomplete: ${file}`);
     const expectedHash = manifest.artifacts?.[name];
-    const actualHash = sha256File(file);
+    const actualHash = sha256Artifact(file, name);
     if (!expectedHash || actualHash !== expectedHash) {
       throw new Error(`Renderer artifact ${name} does not match its integrity manifest. Install the complete matching artifact set.`);
     }

@@ -113,7 +113,7 @@ licenseLines.push(
   '',
   '## Bundled presentation assets',
   '',
-  'The presentation pack is separately licensed and is not covered by Sono-Renderer’s MIT license. Its archive includes `assets/PROSEKA_FAITHFUL_ASSET_TERMS.md`; the pinned archive hash and attribution are in `build/presentation/manifest.json`.',
+  'The presentation pack is separately licensed and is not covered by Sono-Renderer’s AGPL-3.0-or-later license. Its archive includes `assets/PROSEKA_FAITHFUL_ASSET_TERMS.md`; the pinned archive hash and attribution are in `build/presentation/manifest.json`.',
   'Do not infer exclusive ownership, or additional downstream redistribution, modification, or sublicensing rights. See `ASSET_LICENSES.md` for the component boundaries. The AGPL-3.0 Sono-Overlay test fixture is excluded from this release.',
 );
 entries['THIRD_PARTY_NOTICES.md'] = new TextEncoder().encode(`${licenseLines.join('\n')}\n`);

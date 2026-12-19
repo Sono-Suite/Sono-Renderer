@@ -367,11 +367,19 @@ mod tests {
     #[test]
     fn whole_chart_baumkuchen_discovery_is_fps_independent_and_runs_no_playback_frames() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let bgm = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/ANIMATION_VIDIO_Baumkuchen_and_Credits_X_Retry_Now_Sub_English_and_jangan_NAKISO_amaamala_1789700599.mp3");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() || !bgm.is_file()
+        {
+            eprintln!(
+                "skipping whole_chart_baumkuchen_discovery_is_fps_independent_and_runs_no_playback_frames: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: BTreeMap<_, _> = package.metadata.resource_defaults().into_iter().collect();
         let effects = defaults.get("effects").unwrap();
         let assets = crate::formats::load_effect_assets_optional(&resources, effects)
@@ -381,7 +389,6 @@ mod tests {
         let Some(tools) = crate::export_mv::tests::tools() else {
             return;
         };
-        let bgm = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/ANIMATION_VIDIO_Baumkuchen_and_Credits_X_Retry_Now_Sub_English_and_jangan_NAKISO_amaamala_1789700599.mp3");
         let bgm_end = crate::export_timeline::media_to_watch_time(
             crate::export_media::source_duration(&tools, &bgm).unwrap(),
             level.bgm_offset.unwrap_or(0.0),
