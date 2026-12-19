@@ -71,7 +71,9 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
   try {
     await client.ready;
     if (files.nextSekaiSkin) await client.loadNextSekaiSkin(files.nextSekaiSkin);
-    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(files.resources, files.skinName ?? '');
+    const activeResources = files.resources ?? files.nextSekaiDefaults;
+    if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
+    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '');
     await client.setEngineOptionOverrides(settings.options);
     if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration); }
     if (settings.mvEnabled) {

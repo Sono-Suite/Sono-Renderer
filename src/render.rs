@@ -182,6 +182,8 @@ pub struct ResourceOverrides {
     pub effects: Option<PathBuf>,
     pub background: Option<PathBuf>,
     pub particle_name: Option<String>,
+    pub effect_name: Option<String>,
+    pub background_name: Option<String>,
 }
 
 pub(crate) fn validate_mv_background(value: f64) -> Result<()> {
@@ -604,8 +606,12 @@ impl RenderConfig {
             &level,
             &config.resources,
             skin,
-            background,
-            effects,
+            config
+                .resource_overrides
+                .background_name
+                .as_deref()
+                .or(background),
+            config.resource_overrides.effect_name.as_deref().or(effects),
             config
                 .resource_overrides
                 .particle_name
@@ -2040,8 +2046,12 @@ mod tests {
             level,
             &config.resources,
             skin,
-            background,
-            effects,
+            config
+                .resource_overrides
+                .background_name
+                .as_deref()
+                .or(background),
+            config.resource_overrides.effect_name.as_deref().or(effects),
             config
                 .resource_overrides
                 .particle_name

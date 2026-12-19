@@ -327,8 +327,23 @@ impl Default for PersistedQueue {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct QueueDiskStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+fn queue_disk_stamp(path: &Path) -> Option<QueueDiskStamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(QueueDiskStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
 struct Shared {
     state: Mutex<PersistedQueue>,
+    disk_stamp: Mutex<Option<QueueDiskStamp>>,
     changed: Condvar,
     controls: Mutex<HashMap<String, ExportControl>>,
     max_concurrent: AtomicUsize,
@@ -368,6 +383,7 @@ impl RenderJobManager {
         config.validate()?;
         let store_path = path.into();
         let history_path = history_path.into();
+        let initial_stamp = queue_disk_stamp(&store_path);
         let mut state = load_queue(&store_path)?;
         if state.version != STORE_VERSION {
             bail!(
@@ -421,6 +437,7 @@ impl RenderJobManager {
         let manager = Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(state),
+                disk_stamp: Mutex::new(initial_stamp),
                 changed: Condvar::new(),
                 controls: Mutex::new(HashMap::new()),
                 max_concurrent: AtomicUsize::new(config.max_concurrent_jobs),
@@ -654,7 +671,7 @@ impl RenderJobManager {
 
     pub fn jobs(&self) -> Result<Vec<RenderJob>> {
         let mut state = self.lock_state()?;
-        refresh_queue_locked(&self.shared.store_path, &mut state)?;
+        refresh_queue_locked_cached(&self.shared.store_path, &mut state, &self.shared.disk_stamp)?;
         let mut jobs = state.jobs.clone();
         jobs.sort_by(|a, b| match (a.state.is_active(), b.state.is_active()) {
             (true, false) => std::cmp::Ordering::Less,
@@ -666,7 +683,7 @@ impl RenderJobManager {
 
     pub fn inspect(&self, id: &str) -> Result<RenderJob> {
         let mut state = self.lock_state()?;
-        refresh_queue_locked(&self.shared.store_path, &mut state)?;
+        refresh_queue_locked_cached(&self.shared.store_path, &mut state, &self.shared.disk_stamp)?;
         state
             .jobs
             .iter()
@@ -1931,6 +1948,25 @@ fn companion_path(store: &Path, suffix: &str) -> PathBuf {
 fn refresh_queue_locked(store: &Path, current: &mut PersistedQueue) -> Result<()> {
     let disk = load_queue(store)?;
     *current = merge_queues(current, &disk);
+    Ok(())
+}
+
+fn refresh_queue_locked_cached(
+    store: &Path,
+    current: &mut PersistedQueue,
+    cache: &Mutex<Option<QueueDiskStamp>>,
+) -> Result<()> {
+    let stamp = queue_disk_stamp(store);
+    if let Ok(cached) = cache.lock() {
+        if *cached == stamp {
+            return Ok(());
+        }
+    }
+    let disk = load_queue(store)?;
+    *current = merge_queues(current, &disk);
+    if let Ok(mut cached) = cache.lock() {
+        *cached = stamp;
+    }
     Ok(())
 }
 

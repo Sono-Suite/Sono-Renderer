@@ -13,13 +13,23 @@ const SHA1_HEX_RE = /^[0-9a-f]{40}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
+export type NseDefaultsVersions = {
+  effects: number;
+  particles: number;
+  backgrounds: number;
+};
+
 export type BundledNseAssets = {
   engineFile: File;
   skinFile: File;
+  defaultsFile: File | null;
   engineVersion: string;
   skinVersion: number;
   engineSha256: string;
   skinSha256: string;
+  defaultsSha256: string | null;
+  defaultsBytes: number | null;
+  defaultsVersions: NseDefaultsVersions | null;
   skinSource: 'bundled' | 'updated-cache';
 };
 
@@ -94,6 +104,17 @@ type SkinManifest = {
     texture?: unknown;
     thumbnail?: unknown;
   };
+  archive_sha256?: unknown;
+  archive_bytes?: unknown;
+};
+
+type DefaultsManifest = {
+  schema_version?: unknown;
+  official_items?: Array<{
+    kind?: unknown;
+    name?: unknown;
+    version?: unknown;
+  }>;
   archive_sha256?: unknown;
   archive_bytes?: unknown;
 };
@@ -214,6 +235,40 @@ function extractSkinHashes(manifest: SkinManifest | null | undefined): NseSkinHa
     return { data: h.data, texture: h.texture, thumbnail: h.thumbnail };
   }
   return null;
+}
+
+function parseDefaultsManifest(
+  manifest: DefaultsManifest | null | undefined
+): { sha256: string; bytes: number; versions: NseDefaultsVersions } | null {
+  if (!manifest || manifest.schema_version !== 1) return null;
+  const sha256 = manifest.archive_sha256;
+  const bytes = manifest.archive_bytes;
+  if (
+    typeof sha256 !== 'string' || !SHA256_HEX_RE.test(sha256) ||
+    typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0 ||
+    !Array.isArray(manifest.official_items)
+  ) {
+    return null;
+  }
+  const byKind = new Map<string, number>();
+  for (const item of manifest.official_items) {
+    if (
+      typeof item?.kind === 'string' &&
+      item.name === NSE_SKIN_NAME &&
+      typeof item.version === 'number' &&
+      Number.isSafeInteger(item.version) &&
+      item.version >= 1
+    ) {
+      byKind.set(item.kind, item.version);
+    }
+  }
+  const effects = byKind.get('effects');
+  const particles = byKind.get('particles');
+  const backgrounds = byKind.get('backgrounds');
+  if (effects === undefined || particles === undefined || backgrounds === undefined) {
+    return null;
+  }
+  return { sha256, bytes, versions: { effects, particles, backgrounds } };
 }
 
 function isNetworkOrCorsError(reason: unknown): boolean {
@@ -382,9 +437,10 @@ export async function loadBundledNseAssets(base: string, options: LoaderOptions 
 
   const task = (async () => {
     const cache = await openCache(cachesImpl);
-    const [manifest, skinManifest] = await Promise.all([
+    const [manifest, skinManifest, defaultsManifest] = await Promise.all([
       fetchJsonWithOfflineFallback<NseManifest>(`${normalizedBase}/nse/manifest.json`, cache, fetchImpl, 'manifest'),
-      fetchJsonWithOfflineFallback<SkinManifest>(`${normalizedBase}/nse/next-sekai-skin-manifest.json`, cache, fetchImpl, 'NxSk manifest')
+      fetchJsonWithOfflineFallback<SkinManifest>(`${normalizedBase}/nse/next-sekai-skin-manifest.json`, cache, fetchImpl, 'NxSk manifest'),
+      fetchJsonWithOfflineFallback<DefaultsManifest>(`${normalizedBase}/nse/next-sekai-defaults-manifest.json`, cache, fetchImpl, 'NxSk defaults manifest').catch(() => null)
     ]);
 
     if (
@@ -405,6 +461,11 @@ export async function loadBundledNseAssets(base: string, options: LoaderOptions 
 
     const engineUrl = `${normalizedBase}/nse/next-sekai-engine.zip?sha256=${manifest.archive_sha256}`;
     const skinUrl = `${normalizedBase}/nse/next-sekai-skin.scp?sha256=${skinManifest.archive_sha256}`;
+    const parsedDefaults = parseDefaultsManifest(defaultsManifest);
+    const defaultsUrl = parsedDefaults
+      ? `${normalizedBase}/nse/next-sekai-defaults.scp?sha256=${parsedDefaults.sha256}`
+      : null;
+
     const overrideSkin = await readVerifiedSkinOverride(normalizedBase, cache, subtle);
     const engineBytes = await fetchVerifiedArchive(
       engineUrl,
@@ -442,13 +503,38 @@ export async function loadBundledNseAssets(base: string, options: LoaderOptions 
       skinSource = 'bundled';
     }
 
+    let defaultsFile: File | null = null;
+    let defaultsSha256: string | null = null;
+    let defaultsBytesLen: number | null = null;
+    let defaultsVersions: NseDefaultsVersions | null = null;
+    if (parsedDefaults && defaultsUrl) {
+      const defaultsBytes = await fetchVerifiedArchive(
+        defaultsUrl,
+        parsedDefaults.sha256,
+        parsedDefaults.bytes,
+        'NxSk defaults archive',
+        cache,
+        fetchImpl,
+        subtle,
+        `${normalizedBase}/nse/next-sekai-defaults.scp`
+      );
+      defaultsFile = new File([defaultsBytes], 'Next SEKAI Defaults.scp', { type: 'application/zip' });
+      defaultsSha256 = parsedDefaults.sha256;
+      defaultsBytesLen = parsedDefaults.bytes;
+      defaultsVersions = parsedDefaults.versions;
+    }
+
     const assets: BundledNseAssets = {
       engineFile: new File([engineBytes], `Next SEKAI Engine ${manifest.engine_npm_version}.zip`, { type: 'application/zip' }),
       skinFile: new File([skinBytes], `Next SEKAI Skin v${activeSkinVersion}.scp`, { type: 'application/zip' }),
+      defaultsFile,
       engineVersion: manifest.engine_npm_version,
       skinVersion: activeSkinVersion,
       engineSha256: manifest.archive_sha256,
       skinSha256: activeSkinSha256,
+      defaultsSha256,
+      defaultsBytes: defaultsBytesLen,
+      defaultsVersions,
       skinSource
     };
     nseMemoryCache.set(normalizedBase, assets);
