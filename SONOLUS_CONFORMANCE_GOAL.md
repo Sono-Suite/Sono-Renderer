@@ -1198,3 +1198,25 @@ Extend existing performance and NSE-responsiveness requirements with systematic,
 ### Optimization amendment authorization
 - The project owner explicitly authorizes extending this conformance goal with additional, reasonable, benchmark-backed optimization targets (without weakening, removing, or loosening any existing Sonolus correctness, parity, licensing, or compatibility criteria).
 - Every added optimization target must preserve generic Sonolus compatibility, record reproducible before/after measurements on identical workloads/hardware, and never trade correctness or visual parity for speed.
+
+## 20. True single-exe zero-setup, GUI responsiveness, E2E export benchmarking, and repo maintainability
+
+### True zero-setup single-`.exe` and web experience
+- A single `renderer.exe` copied into a brand-new empty directory — with only a **Level + MP3 (+ optional MV)** — must work out of the box with the built-in **Next Sekai Engine**, **Next Sekai Skin**, matching **effects (SFX)**, **particles**, and **background**, plus the **Sekai UI Presentation Pack** (with custom engine/skin/resource overrides always taking precedence).
+- The web version must provide the same zero-setup default experience and be runnable from `web-node.zip` with **zero precompilation** (and `npm run build` in `web/` requiring zero Rust/Cargo/WASM compilation).
+- Both `.exe` GUI and web must provide in-app **Check / Update NSE & Skin** controls with hash verification and offline fallback to the built-in copies (no CLI required for end users).
+- **Never silently disable missing SFX, particles, or background.** Bundle the actual matching default resources so nothing is dropped; keep strict missing-resource errors when a resource is genuinely absent or mismatched.
+
+### In-app GUI responsiveness and real end-to-end export benchmarking
+- Address the reported slowness of the in-app desktop GUI (audit UI-thread blocking, synchronous disk/archive I/O, egui repaints, preview/validation latency, and render-queue overhead).
+- Benchmark end-to-end performance using a **real full video export** with a **real `.scp` resource package** (skin + SFX + particles + background) writing to a **temporary output file that is deleted immediately after measurement**.
+- Record exact breakdown timings (init/load, compatibility preflight, Watch preprocess, GPU render, readback, SFX/BGM audio mix, FFmpeg encode, total wall clock, peak memory, FPS, and GPU adapter/backend) and compare before/after honestly.
+
+### Incremental technical-debt reduction for AI navigability
+- Progressively split oversized monolithic files (such as `src/runtime.rs`, `src/composition.rs`, `src/render.rs`, `src/video_export.rs`) into focused submodules with zero behavioral change, backed by existing SHA-1/SHA-256 parity tests.
+- Minimize `src/` ↔ `web/crates/renderer-core/src/upstream/` duplication and clear compiler warnings (such as `renderer-core` dead-code warnings).
+- Maintain a concise codebase orientation map (`docs/CODEBASE_MAP.md` or `AGENTS.md`) documenting ownership, shared vs. mirrored files, benchmarks, and fixtures.
+
+### Automated `dev` prereleases
+- Whenever a batched milestone on `dev` passes GitHub Actions CI (`ci.yml`), automatically publish a `v<version>-preview.<N>` GitHub **prerelease** via `.github/workflows/release.yml` with the full Windows installer `.exe` + portable `.zip` (`renderer.exe`), Linux `.tar.gz`, standalone `web-node.zip`, checksums, and manifest.
+- Keep `dev` → `main` merges and stable `vX.Y.Z` releases strictly manual (user-triggered).

@@ -10,6 +10,7 @@ terms.
 | Original Sono-Renderer software | AGPL-3.0-or-later; see [LICENSE](LICENSE) | The project license excludes separately licensed assets and third-party code. |
 | Vendored Sono-Overlay source fixture | AGPL-3.0; see [`third_party/sono-overlay/LICENSE`](third_party/sono-overlay/LICENSE) | Test fixture in source only; excluded from application release packages. |
 | Next SEKAI / ProSeka Faithful presentation assets | Separate applicable asset terms and the maintainer-reported written permission described in [`PROSEKA_FAITHFUL_ASSET_TERMS.md`](PROSEKA_FAITHFUL_ASSET_TERMS.md) | Included with Sono-Renderer web and desktop distributions. This does not open-source the assets or grant downstream rights. |
+| Official Next SEKAI default resource items (`coconut-next-sekai-1` effect, particle, background) | Third-party assets with no explicit OSS license in upstream metadata; **not** under AGPL-3.0-or-later | Bundled in `next-sekai-defaults.scp` for out-of-the-box SFX, particles, and background; see attribution table below. |
 | Other third-party software dependencies | Their own licenses and notices | See generated `THIRD_PARTY_NOTICES.md` in release packages. |
 
 ## ProSeka Faithful presentation assets
@@ -46,3 +47,25 @@ Sono-Overlay license does not relicense the assets, and the asset permission
 does not replace the source fixture's AGPL obligations. Release packaging
 includes the asset notice with the resource archive and carries this document
 alongside the application license and third-party notices.
+
+## Official Next SEKAI default resource items (`coconut-next-sekai-1`)
+
+The bundled `next-sekai-defaults.scp` archive (`assets/nse/` and
+`web/static/nse/`) contains three official default resource items retrieved from
+`https://coconut.sonolus.com/next-sekai` (pinned in
+`web/scripts/nse-defaults-lock.json`). These items are third-party assets, are
+**not** licensed under Sono-Renderer's AGPL-3.0-or-later license, and carry no
+explicit open-source license in their upstream Sonolus API metadata.
+
+| Item | Version | Upstream Author | Collaborator | Source |
+| --- | --- | --- | --- | --- |
+| `effects/coconut-next-sekai-1` (`Next SEKAI 01`) | v5 | `##:Burrito#1000` | `##:Gaven#508247` | `https://coconut.sonolus.com/next-sekai/sonolus/effects/coconut-next-sekai-1` |
+| `particles/coconut-next-sekai-1` (`Next SEKAI`) | v3 | `##:Burrito#1000` | `##:Hyeon2#7895` | `https://coconut.sonolus.com/next-sekai/sonolus/particles/coconut-next-sekai-1` |
+| `backgrounds/coconut-next-sekai-1` (`Next SEKAI`) | v2 | `##:Burrito#1000` | — | `https://coconut.sonolus.com/next-sekai/sonolus/backgrounds/coconut-next-sekai-1` |
+
+The archive SHA-256 and per-blob SHA-1 digests are recorded in
+`web/scripts/nse-defaults-lock.json`,
+`assets/nse/next-sekai-defaults-manifest.json`, and
+`web/static/nse/next-sekai-defaults-manifest.json`. Inclusion in
+Sono-Renderer does not relicense these assets or grant recipients additional
+rights beyond what the upstream rights holders permit.

@@ -414,9 +414,12 @@ impl RenderConfig {
         Some(parent.join(format!("{stem}.mp4")))
     }
 
-    /// Fill empty `engine`, `resources` (when `engine` was left empty), and `output`
-    /// (when `level` is set) using the active Next SEKAI Engine & Skin fallback
-    /// and `<level_dir>/<level_stem>.mp4`. Explicit user overrides always win.
+    /// Fill empty `engine`, `resources` (when `engine` was left empty),
+    /// `resource_overrides.{effects,particles,background}` (when using the
+    /// active Next SEKAI skin archive and overrides were not supplied), and
+    /// `output` (when `level` is set) using the active Next SEKAI Engine, Skin,
+    /// and Defaults fallback and `<level_dir>/<level_stem>.mp4`. Explicit user
+    /// overrides always win.
     pub fn apply_zero_setup_defaults(&mut self) -> Result<()> {
         let engine_was_empty = self.engine.as_os_str().is_empty();
         if engine_was_empty {
@@ -427,6 +430,26 @@ impl RenderConfig {
         if self.resources.as_os_str().is_empty() && engine_was_empty {
             if let Some(skin) = crate::nse_updater::resolve_active_nse_skin_path() {
                 self.resources = skin;
+            }
+        }
+        let using_active_nse_skin = !self.resources.as_os_str().is_empty()
+            && crate::nse_updater::is_active_nse_skin_path(&self.resources);
+        if using_active_nse_skin {
+            let needs_defaults = self.resource_overrides.effects.is_none()
+                || self.resource_overrides.particles.is_none()
+                || self.resource_overrides.background.is_none();
+            if needs_defaults {
+                if let Some(defaults) = crate::nse_updater::resolve_active_nse_defaults_path() {
+                    if self.resource_overrides.effects.is_none() {
+                        self.resource_overrides.effects = Some(defaults.clone());
+                    }
+                    if self.resource_overrides.particles.is_none() {
+                        self.resource_overrides.particles = Some(defaults.clone());
+                    }
+                    if self.resource_overrides.background.is_none() {
+                        self.resource_overrides.background = Some(defaults);
+                    }
+                }
             }
         }
         if self
@@ -2067,5 +2090,54 @@ mod tests {
             "{outliers}/{} RGB samples exceed {max_delta}: {fraction:.6}",
             cpu.len()
         );
+    }
+
+    #[test]
+    fn zero_setup_defaults_fills_nse_bundle_and_preserves_explicit_overrides() {
+        let mut config = RenderConfig::default();
+        config.engine = PathBuf::new();
+        config.resources = PathBuf::new();
+        config.resource_overrides = ResourceOverrides::default();
+        config.apply_zero_setup_defaults().unwrap();
+
+        assert!(config
+            .engine
+            .file_name()
+            .is_some_and(|n| n == crate::nse_updater::NSE_ENGINE_ZIP_FILENAME));
+        assert!(crate::nse_updater::is_active_nse_skin_path(
+            &config.resources
+        ));
+        assert!(config.resource_overrides.effects.as_ref().is_some_and(|p| p
+            .file_name()
+            .is_some_and(|n| n == crate::nse_updater::NSE_DEFAULTS_SCP_FILENAME)));
+        assert_eq!(
+            config.resource_overrides.effects,
+            config.resource_overrides.particles
+        );
+        assert_eq!(
+            config.resource_overrides.effects,
+            config.resource_overrides.background
+        );
+
+        let custom_particles = PathBuf::from("custom-particles.scp");
+        let mut partial = RenderConfig::default();
+        partial.engine = PathBuf::new();
+        partial.resources = PathBuf::new();
+        partial.resource_overrides.particles = Some(custom_particles.clone());
+        partial.apply_zero_setup_defaults().unwrap();
+        assert_eq!(partial.resource_overrides.particles, Some(custom_particles));
+        assert!(partial.resource_overrides.effects.is_some());
+        assert!(partial.resource_overrides.background.is_some());
+
+        let custom_engine = PathBuf::from("custom-engine.zip");
+        let custom_skin = PathBuf::from("custom-resources.scp");
+        let mut explicit = RenderConfig::default();
+        explicit.engine = custom_engine.clone();
+        explicit.resources = custom_skin.clone();
+        explicit.resource_overrides = ResourceOverrides::default();
+        explicit.apply_zero_setup_defaults().unwrap();
+        assert_eq!(explicit.engine, custom_engine);
+        assert_eq!(explicit.resources, custom_skin);
+        assert_eq!(explicit.resource_overrides, ResourceOverrides::default());
     }
 }

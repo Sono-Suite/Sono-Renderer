@@ -22,6 +22,7 @@
     "nse:verify:desktop": "node ./scripts/bundle-nse.mjs --output ../assets/nse/next-sekai-engine.zip --check",
     "nse:skin:verify": "node ./scripts/refresh-nse-skin.mjs --verify --all",
     "nse:skin:refresh": "node ./scripts/refresh-nse-skin.mjs",
+    "nse:defaults:verify": "node ./scripts/refresh-nse-defaults.mjs --verify --all",
     "test:reproducible-zip": "node ./scripts/test-reproducible-zip.mjs",
     "presentation:verify": "node ./scripts/verify-presentation-pack.mjs",
     "presentation:package": "node ./scripts/package-presentation-assets.mjs ../third_party/next-sekai-ui-pack/source.zip 19c0fa067fe6f1e8ac87da7106d1b894667b4314cd25e8da9376ce933d892997",

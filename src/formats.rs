@@ -2225,8 +2225,8 @@ mod engine_archive_case_tests {
 #[cfg(test)]
 mod next_sekai_identity_tests {
     use super::{
-        load_cached_skin_assets, load_engine, load_skin_assets, EngineMetadata,
-        NEXT_SEKAI_SKIN_NAME,
+        load_background_assets, load_cached_skin_assets, load_effect_assets, load_engine,
+        load_particle_assets, load_skin_assets, EngineMetadata, NEXT_SEKAI_SKIN_NAME,
     };
     use std::path::PathBuf;
 
@@ -2276,6 +2276,15 @@ mod next_sekai_identity_tests {
         assert!(!skin.sprites.is_empty());
         assert!(skin.width > 0 && skin.height > 0);
         assert_eq!(skin.rgba.len(), (skin.width * skin.height * 4) as usize);
+
+        let defaults_path = repository.join("assets/nse/next-sekai-defaults.scp");
+        let effects = load_effect_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(!effects.clips.is_empty());
+        assert!(effects.clips.values().any(Option::is_some));
+        let particles = load_particle_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(!particles.effects.is_empty());
+        let background = load_background_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(background.width > 0 && background.height > 0);
     }
 
     #[test]
