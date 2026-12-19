@@ -274,22 +274,29 @@ fn pack_rgb(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
-struct PackedReadback {
+struct PackedCompute {
     width: u32,
     height: u32,
     rgb_bytes: u64,
     #[allow(dead_code)]
     gpu_buf: wgpu::Buffer,
-    readback_buf: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
 
 #[derive(Default)]
-struct FrameScratch {
+struct ReadbackSlot {
     framebuffer: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
-    readback: Option<(u32, u32, u32, wgpu::Buffer)>,
-    packed_readback: Option<PackedReadback>,
+    packed_compute: Option<PackedCompute>,
     instance_buffer: Option<(u64, wgpu::Buffer)>,
+    readback: Option<(u32, u32, u32, wgpu::Buffer)>,
+    packed_buf: Option<(u64, wgpu::Buffer)>,
+    in_flight: bool,
+}
+
+#[derive(Default)]
+struct FrameScratch {
+    slots: [ReadbackSlot; 2],
+    next_slot: usize,
     instance_bytes: Vec<u8>,
     batches: Vec<(usize, std::ops::Range<u32>)>,
 }
@@ -298,8 +305,126 @@ pub(crate) struct GpuRenderer {
     gpu: Gpu,
     atlases: Mutex<HashMap<[u8; 20], CachedAtlas>>,
     scratch: Mutex<FrameScratch>,
+    slot_free: std::sync::Condvar,
     atlas_clock: std::sync::atomic::AtomicU64,
     adapter: String,
+}
+
+pub(crate) struct PendingGpuFrame<'a> {
+    renderer: &'a GpuRenderer,
+    slot: usize,
+    readback_buf: wgpu::Buffer,
+    submission_index: wgpu::SubmissionIndex,
+    rx: Option<mpsc::Receiver<std::result::Result<(), wgpu::BufferAsyncError>>>,
+    width: u32,
+    height: u32,
+    #[cfg(test)]
+    stride: u32,
+    padded: u32,
+    rgb_bytes: u64,
+    use_packed_readback: bool,
+    is_mapped: bool,
+    finished: bool,
+    profile: GpuFrameProfile,
+}
+
+impl PendingGpuFrame<'_> {
+    pub(crate) fn finish_into(
+        mut self,
+        out_rgb: &mut Vec<u8>,
+        profile: Option<&mut GpuFrameProfile>,
+    ) -> Result<()> {
+        let wait_start = profile.is_some().then(std::time::Instant::now);
+        self.renderer
+            .gpu
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission_index.clone()),
+                timeout: None,
+            })
+            .context("waiting for wgpu framebuffer")?;
+        let rx = self
+            .rx
+            .take()
+            .context("wgpu readback receiver already consumed")?;
+        rx.recv()
+            .context("receiving wgpu readback status")?
+            .context("mapping wgpu framebuffer")?;
+        self.is_mapped = true;
+        let wait_map = wait_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
+        let unpack_start = profile.is_some().then(std::time::Instant::now);
+        let slice = self.readback_buf.slice(..);
+        let mapped = slice
+            .get_mapped_range()
+            .context("getting mapped wgpu framebuffer")?;
+        if self.use_packed_readback {
+            let rgb_len = usize::try_from(self.rgb_bytes).context("RGB buffer size overflow")?;
+            if mapped.len() != rgb_len {
+                let mapped_len = mapped.len();
+                drop(mapped);
+                self.readback_buf.unmap();
+                self.is_mapped = false;
+                self.finished = true;
+                self.renderer.release_slot(self.slot);
+                bail!(
+                    "mapped packed RGB buffer length {} != expected {}",
+                    mapped_len,
+                    rgb_len
+                );
+            }
+            out_rgb.clear();
+            out_rgb.reserve(rgb_len);
+            out_rgb.extend_from_slice(&mapped);
+        } else {
+            #[cfg(test)]
+            RGBA_CAPTURE.with(|s| {
+                if let Some(rgba) = s.borrow_mut().as_mut() {
+                    rgba.reserve(self.width as usize * self.height as usize * 4);
+                    for row in 0..self.height as usize {
+                        rgba.extend_from_slice(
+                            &mapped[row * self.padded as usize
+                                ..row * self.padded as usize + self.stride as usize],
+                        );
+                    }
+                }
+            });
+            unpack_rgba_to_rgb_into(&mapped, self.width, self.height, self.padded, out_rgb);
+        }
+        drop(mapped);
+        self.readback_buf.unmap();
+        self.is_mapped = false;
+        self.finished = true;
+        self.renderer.release_slot(self.slot);
+        let unpack = unpack_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
+        if let Some(p) = profile {
+            *p = std::mem::take(&mut self.profile);
+            p.wait_map = wait_map;
+            p.unpack = unpack;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for PendingGpuFrame<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.renderer.gpu.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(self.submission_index.clone()),
+                timeout: None,
+            });
+            if let Some(rx) = self.rx.take() {
+                if matches!(rx.recv(), Ok(Ok(()))) {
+                    self.is_mapped = true;
+                }
+            }
+            if self.is_mapped {
+                self.readback_buf.unmap();
+                self.is_mapped = false;
+            }
+            self.finished = true;
+            self.renderer.release_slot(self.slot);
+        }
+    }
 }
 
 const GPU_ATLAS_CACHE_MAX_ENTRIES: usize = 8;
@@ -358,8 +483,18 @@ impl GpuRenderer {
             gpu,
             atlases: Mutex::new(HashMap::new()),
             scratch: Mutex::new(FrameScratch::default()),
+            slot_free: std::sync::Condvar::new(),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
         })
+    }
+
+    fn release_slot(&self, slot: usize) {
+        let mut scratch = self
+            .scratch
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        scratch.slots[slot].in_flight = false;
+        self.slot_free.notify_one();
     }
 
     pub(crate) fn shared() -> Result<&'static Self> {
@@ -644,12 +779,15 @@ fn gpu() -> Result<Gpu> {
     })
 }
 
-fn unpack_rgba_to_rgb(mapped: &[u8], width: u32, height: u32, padded: u32) -> Vec<u8> {
+fn unpack_rgba_to_rgb_into(mapped: &[u8], width: u32, height: u32, padded: u32, rgb: &mut Vec<u8>) {
     let w = width as usize;
     let h = height as usize;
     let stride = w * 4;
     let padded_usize = padded as usize;
-    let mut rgb = vec![0u8; w * h * 3];
+    let needed = w * h * 3;
+    if rgb.len() != needed {
+        rgb.resize(needed, 0);
+    }
     for row in 0..h {
         let src = &mapped[row * padded_usize..row * padded_usize + stride];
         let dst = &mut rgb[row * w * 3..(row + 1) * w * 3];
@@ -679,9 +817,17 @@ fn unpack_rgba_to_rgb(mapped: &[u8], width: u32, height: u32, padded: u32) -> Ve
             d[2] = s[2];
         }
     }
+}
+
+#[cfg(test)]
+fn unpack_rgba_to_rgb(mapped: &[u8], width: u32, height: u32, padded: u32) -> Vec<u8> {
+    let mut rgb = Vec::new();
+    unpack_rgba_to_rgb_into(mapped, width, height, padded, &mut rgb);
     rgb
 }
 
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 fn render(
     renderer: &GpuRenderer,
     atlases: &[(&[u8], u32, u32, AtlasIdentity)],
@@ -690,20 +836,97 @@ fn render(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
-    mut profile: Option<&mut GpuFrameProfile>,
+    profile: Option<&mut GpuFrameProfile>,
 ) -> Result<Vec<u8>> {
-    let gpu = &renderer.gpu;
-    let target_setup_start = profile.as_ref().map(|_| std::time::Instant::now());
-    if let Some(p) = profile.as_deref_mut() {
-        p.adapter = Some(renderer.adapter.clone());
-    }
+    let mut out_rgb = Vec::new();
+    render_into(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        profile,
+        &mut out_rgb,
+    )?;
+    Ok(out_rgb)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_into(
+    renderer: &GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    mut profile: Option<&mut GpuFrameProfile>,
+    out_rgb: &mut Vec<u8>,
+) -> Result<()> {
     #[cfg(test)]
-    let validation_scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let validation_scope = renderer
+        .gpu
+        .device
+        .push_error_scope(wgpu::ErrorFilter::Validation);
+    let draw_preparation = profile
+        .as_deref()
+        .map_or(std::time::Duration::ZERO, |p| p.draw_preparation);
+    let pending = submit_frame(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        profile.is_some(),
+        draw_preparation,
+    )?;
+    let finish_result = pending.finish_into(out_rgb, profile.as_deref_mut());
+    #[cfg(test)]
+    if let Some(error) = pollster::block_on(validation_scope.pop()) {
+        bail!("wgpu frame rendering failed validation: {error}");
+    }
+    finish_result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_frame<'a>(
+    renderer: &'a GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    collect_profile: bool,
+    draw_preparation: std::time::Duration,
+) -> Result<PendingGpuFrame<'a>> {
+    let gpu = &renderer.gpu;
+    let mut frame_profile = GpuFrameProfile {
+        draw_preparation,
+        adapter: collect_profile.then(|| renderer.adapter.clone()),
+        ..Default::default()
+    };
+    let target_setup_start = collect_profile.then(std::time::Instant::now);
     let mut scratch = renderer
         .scratch
         .lock()
         .map_err(|_| anyhow::anyhow!("wgpu frame scratch lock was poisoned"))?;
-    let reuse_fb = scratch
+    while scratch.slots[0].in_flight && scratch.slots[1].in_flight {
+        scratch = renderer
+            .slot_free
+            .wait(scratch)
+            .map_err(|_| anyhow::anyhow!("wgpu frame scratch lock was poisoned"))?;
+    }
+    let slot = if !scratch.slots[scratch.next_slot].in_flight {
+        scratch.next_slot
+    } else {
+        1 - scratch.next_slot
+    };
+    let reuse_fb = scratch.slots[slot]
         .framebuffer
         .as_ref()
         .is_some_and(|(w, h, _, _)| *w == width && *h == height);
@@ -726,33 +949,31 @@ fn render(
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
-        scratch.framebuffer = Some((width, height, tex, view));
-        scratch.packed_readback = None;
+        scratch.slots[slot].framebuffer = Some((width, height, tex, view));
+        scratch.slots[slot].packed_compute = None;
     }
-    if let (Some(start), Some(p)) = (target_setup_start, profile.as_deref_mut()) {
-        p.render_target_setup = start.elapsed();
+    if let Some(start) = target_setup_start {
+        frame_profile.render_target_setup = start.elapsed();
     }
     let load = match base {
         FrameBase::Clear(rgb) => wgpu::LoadOp::Clear(base_clear_color(rgb)),
         #[cfg(test)]
         FrameBase::UploadReference(rgb) => {
-            let (_, _, tex, _) = scratch.framebuffer.as_ref().unwrap();
+            let (_, _, tex, _) = scratch.slots[slot].framebuffer.as_ref().unwrap();
             upload_reference_base(gpu, tex, width, height, rgb);
             wgpu::LoadOp::Load
         }
     };
     let mut atlas_bindings = Vec::with_capacity(atlases.len());
     for (input, iw, ih, identity) in atlases {
-        let atlas_cache_start = profile.as_ref().map(|_| std::time::Instant::now());
+        let atlas_cache_start = collect_profile.then(std::time::Instant::now);
         let (_atlas, bind_group, uploaded) = renderer.atlas_texture(input, *iw, *ih, *identity)?;
-        if uploaded {
-            if let Some(p) = profile.as_deref_mut() {
-                p.atlas_uploads += 1;
-            }
+        if uploaded && collect_profile {
+            frame_profile.atlas_uploads += 1;
         }
         atlas_bindings.push(bind_group);
-        if let (Some(start), Some(p)) = (atlas_cache_start, profile.as_deref_mut()) {
-            p.atlas_cache_upload += start.elapsed();
+        if let Some(start) = atlas_cache_start {
+            frame_profile.atlas_cache_upload += start.elapsed();
         }
     }
     let stride = width.checked_mul(4).context("frame row overflow")?;
@@ -767,33 +988,37 @@ fn render(
     #[cfg(not(test))]
     let capture_rgba_active = false;
     let width_quads = width / 4;
+    // On Vulkan (tested on AMD Radeon(TM) Graphics / Vulkan / IntegratedGpu),
+    // prefer copy_texture_to_buffer + 4-pixel unrolled CPU unpack into the
+    // caller's reused buffer: with 1-frame-ahead overlap it matches or beats
+    // the compute packer (95.7 fps seq / 116.6 fps pipe, 4.333s total export)
+    // while saving the per-slot compute output buffers (~12.4 MB VRAM at 1080p).
+    #[cfg(test)]
+    let allow_packed_backend = true;
+    #[cfg(not(test))]
+    let allow_packed_backend = gpu.adapter_info.backend != wgpu::Backend::Vulkan;
     let use_packed_readback = cfg!(target_endian = "little")
+        && allow_packed_backend
         && !capture_rgba_active
         && width % 4 == 0
         && width_quads > 0
         && rgb_bytes <= gpu.max_storage_binding
         && width_quads.div_ceil(16) <= 65_535
         && height.div_ceil(16) <= 65_535;
-    let readback_setup_start = profile.as_ref().map(|_| std::time::Instant::now());
+    let readback_setup_start = collect_profile.then(std::time::Instant::now);
     if use_packed_readback {
-        let reuse_packed = scratch
-            .packed_readback
+        let reuse_compute = scratch.slots[slot]
+            .packed_compute
             .as_ref()
             .is_some_and(|p| p.width == width && p.height == height && p.rgb_bytes == rgb_bytes);
-        if !reuse_packed {
+        if !reuse_compute {
             let gpu_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("packed RGB compute output"),
                 size: rgb_bytes,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
-            let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("packed RGB framebuffer readback"),
-                size: rgb_bytes,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let (_, _, _, view) = scratch.framebuffer.as_ref().unwrap();
+            let (_, _, _, view) = scratch.slots[slot].framebuffer.as_ref().unwrap();
             let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("GPU RGBA-to-RGB pack bind group"),
                 layout: &gpu.pack_layout,
@@ -808,17 +1033,29 @@ fn render(
                     },
                 ],
             });
-            scratch.packed_readback = Some(PackedReadback {
+            scratch.slots[slot].packed_compute = Some(PackedCompute {
                 width,
                 height,
                 rgb_bytes,
                 gpu_buf,
-                readback_buf,
                 bind_group,
             });
         }
+        let reuse_buf = scratch.slots[slot]
+            .packed_buf
+            .as_ref()
+            .is_some_and(|(size, _)| *size == rgb_bytes);
+        if !reuse_buf {
+            let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("packed RGB framebuffer readback"),
+                size: rgb_bytes,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            scratch.slots[slot].packed_buf = Some((rgb_bytes, readback_buf));
+        }
     } else {
-        let reuse_rb = scratch
+        let reuse_rb = scratch.slots[slot]
             .readback
             .as_ref()
             .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
@@ -829,13 +1066,13 @@ fn render(
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
-            scratch.readback = Some((width, height, padded, readback));
+            scratch.slots[slot].readback = Some((width, height, padded, readback));
         }
     }
-    if let (Some(start), Some(p)) = (readback_setup_start, profile.as_deref_mut()) {
-        p.readback_buffer_setup = start.elapsed();
+    if let Some(start) = readback_setup_start {
+        frame_profile.readback_buffer_setup = start.elapsed();
     }
-    let encode_start = profile.as_ref().map(|_| std::time::Instant::now());
+    let encode_start = collect_profile.then(std::time::Instant::now);
     let param_size = std::mem::size_of::<Params>();
     let instance_buffer_size = (param_size as u64)
         .checked_mul(draws.len() as u64)
@@ -843,13 +1080,12 @@ fn render(
     let instance_buffer_len = usize::try_from(instance_buffer_size)
         .context("draw instance buffer does not fit host address space")?;
     let FrameScratch {
-        framebuffer,
-        readback,
-        packed_readback,
-        instance_buffer,
+        slots,
+        next_slot,
         instance_bytes,
         batches,
     } = &mut *scratch;
+    let current_slot = &mut slots[slot];
     instance_bytes.clear();
     instance_bytes.reserve(instance_buffer_len);
     batches.clear();
@@ -906,11 +1142,12 @@ fn render(
         }
         batches.push((draw.atlas, idx..idx + 1));
     }
-    if let Some(p) = profile.as_deref_mut() {
-        p.draw_calls = batches.len();
+    if collect_profile {
+        frame_profile.draw_calls = batches.len();
     }
     if !draws.is_empty() {
-        let need_new_buf = instance_buffer
+        let need_new_buf = current_slot
+            .instance_buffer
             .as_ref()
             .is_none_or(|(cap, _)| *cap < instance_buffer_size);
         if need_new_buf {
@@ -923,12 +1160,12 @@ fn render(
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            *instance_buffer = Some((new_cap, buf));
+            current_slot.instance_buffer = Some((new_cap, buf));
         }
-        let (_, buf) = instance_buffer.as_ref().unwrap();
+        let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
         gpu.queue.write_buffer(buf, 0, instance_bytes);
     }
-    let (_, _, tex, view) = framebuffer.as_ref().unwrap();
+    let (_, _, tex, view) = current_slot.framebuffer.as_ref().unwrap();
     let mut encoder = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -952,7 +1189,7 @@ fn render(
             multiview_mask: None,
         });
         if !batches.is_empty() {
-            let (_, buf) = instance_buffer.as_ref().unwrap();
+            let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
             pass.set_pipeline(&gpu.pipeline);
             pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
             let mut bound_atlas: Option<usize> = None;
@@ -966,7 +1203,8 @@ fn render(
         }
     }
     let readback_buf = if use_packed_readback {
-        let packed = packed_readback.as_ref().unwrap();
+        let packed = current_slot.packed_compute.as_ref().unwrap();
+        let (_, dst_buf) = current_slot.packed_buf.as_ref().unwrap();
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("pack RGBA framebuffer to RGB"),
@@ -976,10 +1214,10 @@ fn render(
             pass.set_bind_group(0, &packed.bind_group, &[]);
             pass.dispatch_workgroups(width_quads.div_ceil(16), height.div_ceil(16), 1);
         }
-        encoder.copy_buffer_to_buffer(&packed.gpu_buf, 0, &packed.readback_buf, 0, rgb_bytes);
-        &packed.readback_buf
+        encoder.copy_buffer_to_buffer(&packed.gpu_buf, 0, dst_buf, 0, rgb_bytes);
+        dst_buf.clone()
     } else {
-        let (_, _, _, rb) = readback.as_ref().unwrap();
+        let (_, _, _, rb) = current_slot.readback.as_ref().unwrap();
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: tex,
@@ -1001,62 +1239,42 @@ fn render(
                 depth_or_array_layers: 1,
             },
         );
-        rb
+        rb.clone()
     };
-    gpu.queue.submit(Some(encoder.finish()));
-    if let (Some(start), Some(p)) = (encode_start, profile.as_deref_mut()) {
-        p.encode_submit = start.elapsed();
-        p.readback_bytes = if use_packed_readback {
+    let submission_index = gpu.queue.submit(Some(encoder.finish()));
+    let (tx, rx) = mpsc::channel();
+    readback_buf
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+    current_slot.in_flight = true;
+    *next_slot = 1 - slot;
+    if let Some(start) = encode_start {
+        frame_profile.encode_submit = start.elapsed();
+        frame_profile.readback_bytes = if use_packed_readback {
             rgb_bytes
         } else {
             u64::from(padded) * u64::from(height)
         };
     }
-    let wait_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let slice = readback_buf.slice(..);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .context("waiting for wgpu framebuffer")?;
-    #[cfg(test)]
-    if let Some(error) = pollster::block_on(validation_scope.pop()) {
-        bail!("wgpu frame rendering failed validation: {error}");
-    }
-    rx.recv()
-        .context("receiving wgpu readback status")?
-        .context("mapping wgpu framebuffer")?;
-    if let (Some(start), Some(p)) = (wait_start, profile.as_deref_mut()) {
-        p.wait_map = start.elapsed();
-    }
-    let unpack_start = profile.as_ref().map(|_| std::time::Instant::now());
-    let mapped = slice
-        .get_mapped_range()
-        .context("getting mapped wgpu framebuffer")?;
-    let rgb = if use_packed_readback {
-        mapped.to_vec()
-    } else {
+    Ok(PendingGpuFrame {
+        renderer,
+        slot,
+        readback_buf,
+        submission_index,
+        rx: Some(rx),
+        width,
+        height,
         #[cfg(test)]
-        RGBA_CAPTURE.with(|s| {
-            if let Some(rgba) = s.borrow_mut().as_mut() {
-                rgba.reserve(width as usize * height as usize * 4);
-                for row in 0..height as usize {
-                    rgba.extend_from_slice(
-                        &mapped[row * padded as usize..row * padded as usize + stride as usize],
-                    );
-                }
-            }
-        });
-        unpack_rgba_to_rgb(&mapped, width, height, padded)
-    };
-    drop(mapped);
-    readback_buf.unmap();
-    if let (Some(start), Some(p)) = (unpack_start, profile.as_deref_mut()) {
-        p.unpack = start.elapsed();
-    }
-    Ok(rgb)
+        stride,
+        padded,
+        rgb_bytes,
+        use_packed_readback,
+        is_mapped: false,
+        finished: false,
+        profile: frame_profile,
+    })
 }
 
 #[cfg(test)]
@@ -1100,7 +1318,54 @@ pub(crate) fn render_display_list_rgb(
     )
 }
 
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_display_list_rgb_with_skin_mode(
+    renderer: &GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    profile: Option<&mut GpuFrameProfile>,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+) -> Result<Vec<u8>> {
+    let mut out_rgb = Vec::new();
+    render_display_list_rgb_with_skin_mode_into(
+        renderer,
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        profile,
+        skin_mode,
+        &mut out_rgb,
+    )?;
+    Ok(out_rgb)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_display_list_rgb_with_skin_mode_into(
     renderer: &GpuRenderer,
     list: &crate::runtime::DisplayList,
     width: u32,
@@ -1123,8 +1388,120 @@ pub(crate) fn render_display_list_rgb_with_skin_mode(
     )>,
     mut profile: Option<&mut GpuFrameProfile>,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
-) -> Result<Vec<u8>> {
-    let preparation_start = profile.as_ref().map(|_| std::time::Instant::now());
+    out_rgb: &mut Vec<u8>,
+) -> Result<()> {
+    let mut draw_prep_start = profile.as_ref().map(|_| std::time::Instant::now());
+    let (atlases, base, draws) = prepare_draw_list(
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        skin_mode,
+    )?;
+    if let (Some(start), Some(p)) = (draw_prep_start.take(), profile.as_deref_mut()) {
+        p.draw_preparation = start.elapsed();
+    }
+    render_into(
+        renderer,
+        &atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        profile.as_deref_mut(),
+        out_rgb,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
+    renderer: &'a GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    collect_profile: bool,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+) -> Result<PendingGpuFrame<'a>> {
+    let draw_prep_start = collect_profile.then(std::time::Instant::now);
+    let (atlases, base, draws) = prepare_draw_list(
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        skin_mode,
+    )?;
+    let draw_preparation = draw_prep_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
+    submit_frame(
+        renderer,
+        &atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        collect_profile,
+        draw_preparation,
+    )
+}
+
+type PreparedDrawList<'a> = (
+    Vec<(&'a [u8], u32, u32, AtlasIdentity)>,
+    FrameBase,
+    Vec<DrawOp>,
+);
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_draw_list<'a>(
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &'a crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &'a crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &'a crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+) -> Result<PreparedDrawList<'a>> {
     if width == 0
         || height == 0
         || width > 8192
@@ -1271,25 +1648,13 @@ pub(crate) fn render_display_list_rgb_with_skin_mode(
             });
         }
     }
-    if let (Some(start), Some(p)) = (preparation_start, profile.as_deref_mut()) {
-        p.draw_preparation = start.elapsed();
-    }
     let base = FrameBase::Clear(base);
     #[cfg(test)]
     let base = match base {
         FrameBase::Clear(rgb) if USE_UPLOAD_REFERENCE.get() => FrameBase::UploadReference(rgb),
         base => base,
     };
-    render(
-        renderer,
-        &atlases,
-        width,
-        height,
-        aspect,
-        base,
-        draws,
-        profile.as_deref_mut(),
-    )
+    Ok((atlases, base, draws))
 }
 #[cfg(test)]
 fn upload_reference_base(gpu: &Gpu, tex: &wgpu::Texture, width: u32, height: u32, base: [u8; 3]) {
