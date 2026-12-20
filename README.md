@@ -1,4 +1,4 @@
-﻿# Sono-Renderer
+# Sono-Renderer
 
 Sono-Renderer is an independent, general-purpose native desktop and browser renderer for Sonolus 1.1.5 Watch behavior. Windows, Linux, and modern browsers are the supported platforms. Generic engines, custom skins, backgrounds, effects, particles, and other resources are supported.
 
@@ -54,4 +54,3 @@ Being mentioned here does not necessarily mean that they have endorsed this proj
 
 
 All developers whose code was provided to AI as a development reference were made explicitly aware and gave permission for my use case of their code. Again, this permission does not imply endorsement of Sono-Renderer.
-

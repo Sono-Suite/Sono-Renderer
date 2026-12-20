@@ -10,6 +10,6 @@ generates and validates the renderer WASM interface, and `npm run build`
 builds production frontend files from the available WASM and bundled
 resources. The CI workflow performs the integration and distribution checks.
 
-See [renderer architecture](docs/renderer-architecture.md),
-[WASM deployment](docs/renderer-wasm-deployment.md), and the shared
+See [renderer architecture](../docs/ARCHITECTURE.md),
+[WASM deployment](../docs/DEVELOPMENT.md), and the shared
 [upstream renderer reference](../docs/DEVELOPMENT.md).

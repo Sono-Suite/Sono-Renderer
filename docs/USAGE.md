@@ -1,4 +1,4 @@
-﻿# User guide
+# User guide
 
 ## Open and configure a chart
 
@@ -50,5 +50,3 @@ application open until the job reports completion.
   location before clearing caches.
 - Consult [troubleshooting](INSTALLATION.md) for diagnostic steps and
   [compatibility](CONFORMANCE.md) for platform differences.
-
-

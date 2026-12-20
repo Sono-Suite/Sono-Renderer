@@ -10,11 +10,11 @@ Extract the versioned `sono-renderer-*-linux-x86_64.tar.gz` archive and run its 
 
 ## Browser
 
-Use the hosted renderer or unpack the versioned `Sono-Renderer-*-web-node.zip` distribution. The standalone package is designed to run with Node.js and does not need the parent Rust repository. Browser rendering uses generated WebAssembly when WebGPU is unavailable or unsuitable, with CPU fallback behavior documented in the [renderer reference](../web/RENDERER.md).
+Use the hosted renderer or unpack the versioned `Sono-Renderer-*-web-node.zip` distribution. The standalone package is designed to run with Node.js and does not need the parent Rust repository. Browser rendering uses generated WebAssembly when WebGPU is unavailable or unsuitable, with CPU fallback behavior documented in the [renderer reference](ARCHITECTURE.md).
 
 ## User data
 
-Application settings, saved profiles, and caches are stored in per-user application data. Avoid deleting this data when updating the application if saved configuration should be retained. See [configuration](CONFIGURATION_PROFILES.md) and [cache management](CACHE_MANAGEMENT.md).
+Application settings, saved profiles, and caches are stored in per-user application data. Avoid deleting this data when updating the application if saved configuration should be retained. See [configuration](USAGE.md) and [cache management](USAGE.md).
 
 ## Legal and resource terms
 
