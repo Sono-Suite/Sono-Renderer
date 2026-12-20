@@ -23,6 +23,13 @@ const endRoot = path.join(artifactRoot, 'desktop-horizon-end');
 const endReferences = JSON.parse(readFileSync(path.join(endRoot, 'reference.json'), 'utf8')).modes[0].frames;
 const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('renderer.worker-'));
 if (!worker) throw new Error('Build the production frontend before browser verification.');
+const nseSampleRoot = path.resolve(root, '../TestingSuite/Next Sekai Engine/levels/ABM - DISPLAYHOLIC');
+const rendererUiFixtures = new Map([
+  ['/__test__/ui/nse-engine', path.resolve(root, '../TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip')],
+  ['/__test__/ui/nse-skin', path.resolve(root, '../TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp')],
+  ['/__test__/ui/nse-level', path.join(nseSampleRoot, 'displayholic full.json.gz')],
+  ['/__test__/ui/nse-music', path.join(nseSampleRoot, 'displayholic full.mp3')]
+]);
 const app = createFrontendServer();
 const handler = app.listeners('request')[0];
 const fixtureRoot = path.resolve(root, '../TestingSuite/Horizon');
@@ -76,6 +83,11 @@ const server = createServer((request, response) => {
   if (pathname === '/__test__/index.html') return send('text/html', '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/__test__/browser-verification.js"></script></body></html>');
   if (pathname === '/__test__/browser-verification.js') return send('text/javascript', readFileSync(path.join(output, 'browser-verification.js')));
   if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(artifactRoot, 'horizon-presentation.zip')));
+  if (rendererUiFixtures.has(pathname)) {
+    const file = rendererUiFixtures.get(pathname);
+    if (!file || !existsSync(file)) { response.writeHead(404); return response.end(); }
+    return send('application/octet-stream', readFileSync(file));
+  }
   if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences, packageProbe: packageProbeConfig, ...(mvFixturePath ? { mvVideo: '/__test__/mv' } : {}) }));
   if (pathname === '/__test__/mv' && mvFixturePath) return send('video/mp4', readFileSync(mvFixturePath));
   if (pathname.startsWith('/__test__/package/')) {
@@ -212,13 +224,12 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
   await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
+  const initialRendererShot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  writeFileSync(path.join(output, 'renderer-mobile-default.png'), Buffer.from(initialRendererShot.data, 'base64'));
   await evaluate(`(async () => {
     const fixtures = [
-      ['Engine package', '/__test__/fixture/Horizon.zip', 'Horizon.zip'],
-      ['Level data', '/__test__/fixture/dreamer.json.gz', 'dreamer.json.gz'],
-      ['Resource archive (optional override)', '/__test__/fixture/project(1).scp', 'project(1).scp'],
-      ['Background music (optional)', '/__test__/fixture/dreamer.mp3', 'dreamer.mp3'],
-      ['Presentation ZIP override', '/__test__/presentation.zip', 'horizon-presentation.zip']
+      ['Level', '/__test__/ui/nse-level', 'displayholic full.json.gz'],
+      ['Music / BGM', '/__test__/ui/nse-music', 'displayholic full.mp3']
     ];
     for (const [labelText, url, name] of fixtures) {
       const label = [...document.querySelectorAll('label')].find(item => item.querySelector('span')?.textContent.trim() === labelText);
@@ -242,7 +253,7 @@ try {
     control.dispatchEvent(new Event('input',{bubbles:true}));
     control.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
-  for(const [label,value] of [['Width',320],['Height',180],['Rendering backend','cpu'],['Presentation timeline length (seconds)',12],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
+  for(const [label,value] of [['Width',320],['Height',180],['Frame',255],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Render frame"&&!button.disabled)'), 'renderer file selection');
   const click = async (label) => evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((button)=>button.textContent.trim()===${JSON.stringify(label)});
@@ -250,10 +261,40 @@ try {
     button.click();
   })()`);
   await click('Render frame');
-  await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 0 at")'), 'UI Watch + HUD rendering');
+  await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'UI Watch + HUD rendering');
   const defaultSkinPreview = await evaluate(`(() => ({ skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
   if (defaultSkinPreview.skinDraws <= 0) throw new Error(`Default engine skin did not draw during UI preview: ${JSON.stringify(defaultSkinPreview)}`);
-  await setControl('Skin resource name (optional)', 'coconut-horizon-1');
+  await evaluate(`(() => {
+    for (const name of ['Engine and skin', 'Custom resources and engine options', 'Music video (optional)', 'Presentation pack and rendering', 'Playback audio']) {
+      const details = [...document.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent.includes(name));
+      if (!details) throw new Error('Missing advanced group: ' + name);
+      details.open = true;
+      if (!details.querySelector('input, select, audio')) throw new Error('Advanced group has no controls: ' + name);
+    }
+  })()`);
+  await evaluate(`(async () => {
+    const fixtures = [
+      ['Engine package', '/__test__/ui/nse-engine', 'Next Sekai Engine.zip'],
+      ['Resource archive (optional override)', '/__test__/ui/nse-skin', 'ProSeka Faithful 0.8.3.scp'],
+      ['Presentation ZIP override', '/__test__/presentation.zip', 'horizon-presentation.zip']
+    ];
+    for (const [labelText, url, name] of fixtures) {
+      const label = [...document.querySelectorAll('label')].find(item => item.querySelector('span')?.textContent.trim() === labelText);
+      const input = label?.querySelector('input[type=file]');
+      if (!input) throw new Error('Missing advanced file input: ' + labelText);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Fixture request failed (' + response.status + '): ' + url);
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([await response.arrayBuffer()], name));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
+  for(const [label,value] of [['Rendering backend','cpu'],['Presentation timeline length (seconds)',12]]) await setControl(label,value);
+  await click('Render frame');
+  await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'custom engine and presentation preview');
+  await setControl('Skin resource name (optional)', 'ProSekaFaithful');
   await evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Render frame');
     if (!button) throw new Error('Missing Render frame button.');
@@ -279,9 +320,9 @@ try {
   })()`);
   await click('Render frame');
   const customSkinRenderText = await evaluate('window.__renderCycle');
-  if (!customSkinRenderText.includes('Rendered frame 0 at') || customSkinRenderText.includes('Rendering stopped.')) throw new Error(`Explicit skin-name override failed: ${customSkinRenderText}`);
+  if (!customSkinRenderText.includes('Rendered frame 255 at') || customSkinRenderText.includes('Rendering stopped.')) throw new Error(`Explicit skin-name override failed: ${customSkinRenderText}`);
   const customSkinPreview = await evaluate(`(() => ({ skinName: [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent.trim() === 'Skin resource name (optional)')?.querySelector('input')?.value, skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
-  if (customSkinPreview.skinName !== 'coconut-horizon-1' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
+  if (customSkinPreview.skinName !== 'ProSekaFaithful' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
   await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);return original.apply(this,args);}; })()`);
   await setControl('Playback speed',2);
   await click('Play');

@@ -12530,8 +12530,8 @@ impl Desktop {
     }
 
     fn inputs(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Render inputs");
-        ui.label("Drop or pick a Level and Music / BGM (+ optional MV). Output defaults next to the level file, and the built-in Next SEKAI Engine, Skin, and HUD are used automatically.");
+        ui.heading("Level and media");
+        ui.label("Choose a level. Music and MV are optional.");
         ui.add_space(12.0);
         egui::Grid::new("inputs")
             .spacing([12.0, 14.0])
@@ -16331,7 +16331,6 @@ impl Desktop {
             }
         });
         ui.label(self.app_text("quick.description"));
-        ui.label("Ready out of the box with the built-in Next SEKAI Engine, Skin, and Sekai UI HUD. Just pick a Level and Music / BGM (+ optional MV).");
         let warning_color = egui::Color32::from_rgb(245, 194, 66);
         if self.config.backend == RenderBackend::Cpu {
             ui.colored_label(
@@ -16397,13 +16396,6 @@ impl Desktop {
             ui.checkbox(&mut self.config.layers.bgm, "Include music").on_hover_text(
                 "Include the selected Music / BGM file in the exported video. Turn this off only when you want gameplay without the chart music.",
             );
-            ui.label(format!(
-                "Current output: {}x{} at {} FPS; {} seconds",
-                self.config.width,
-                self.config.height,
-                self.config.fps,
-                if self.config.whole_chart { "whole chart".into() } else { format!("{:.2}", self.config.duration) },
-            ));
         });
         ui.collapsing("Render summary", |ui| {
             let engine_label = if self.config.engine.as_os_str().is_empty() {
