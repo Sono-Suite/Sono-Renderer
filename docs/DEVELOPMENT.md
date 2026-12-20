@@ -1,38 +1,99 @@
-# Development and maintenance
+# Developer guide
 
-Start with [Architecture](ARCHITECTURE.md), [Building](BUILDING.md), and
-[Testing](TESTING.md). The repository root contains the native desktop
-application; `web/` contains a separate browser workspace and website.
+## Repository map
 
-## Change ownership
+- `src/`: native desktop application, Watch runtime, rendering, audio, and
+  export implementation.
+- `web/crates/renderer-core/`: browser workspace shared renderer core and
+  mirrored upstream implementation.
+- `web/crates/renderer-wasm/`: `wasm-bindgen` interface to renderer-core.
+- `web/src/`: SvelteKit interface, renderer controller, browser workers, and
+  browser export.
+- `scripts/`: packaging, resource verification, localization, and build
+  support.
+- `ui-profiles/`, `locales/`, `assets/`: profile, translation, and resource
+  inputs. Legal terms and third-party notices are maintained separately.
+- `.github/workflows/`: CI and release automation.
 
-- Keep Watch semantics in the renderer core and keep desktop, Linux, and
-  browser I/O/rendering adaptations at platform boundaries. The current
-  browser core is vendored; update the source provenance and compare behavior
-  whenever it changes. The goal is one shared semantic core, not independent
-  implementations that happen to render the same fixture.
-- Keep user-facing build/run instructions in `BUILDING.md` and
-  `INSTALLATION.md`; keep test procedures in `TESTING.md`.
-- Keep Cargo dependency notice extraction in
-  `scripts/generate-third-party-notices.py`; the PowerShell entry point is a
-  Windows packaging wrapper that selects the Windows Cargo target. Keep
-  platform-specific FFmpeg distribution text in the shared generator.
-- Update `CONFORMANCE.md` for runtime/spec evidence and `COMPATIBILITY.md` for
-  engine/package outcomes. Use `PROGRESS.md` for active work. Do not create a
-  new report for each investigation when an authoritative document can absorb
-  the finding.
-- Preserve historical reports and unique local evidence. Archive superseded
-  plans with a note pointing to the current status document.
-- Keep generated media, test logs, and machine-readable results under
-  `artifacts/`; keep build output in ignored `target/` directories.
+## Architecture ownership
 
-## Routine checks
+The root Cargo package builds the native renderer executable and Rust library.
+The separate `web/Cargo.toml` workspace builds `renderer-core` and
+`renderer-wasm`. The renderer core imports/mirrors selected root implementation
+files under `web/crates/renderer-core/src/upstream/`; consult module imports
+when assessing whether a source change affects browser parity. Watch
+evaluation is centered in `src/runtime.rs::WatchVm`, with execution context,
+frame and resource integration in `src/watch*.rs`. The generated JavaScript
+boundary is `web/crates/renderer-wasm/src/lib.rs::RendererSession`.
 
-Before a native change, run the formatting, Clippy, and test commands in
-[Testing](TESTING.md). For browser/shared-core changes, also run its Rust
-workspace and frontend checks. Cross-platform semantic changes require the
-Windows/Linux/browser comparisons in [Conformance](CONFORMANCE.md).
+Native rendering combines CPU/GPU implementations, UI/HUD composition,
+particles, and resource-backed effects. Browser rendering uses the shared
+renderer core and WASM session, then selects WebGPU or CPU fallback. Browser
+workers isolate supported rendering/export tasks. Native and browser audio
+hosts consume Watch audio events separately from chart playback. MV/video
+export combines rendered frames and optional audio inputs through platform
+specific pipelines.
 
-Use the platform-specific Windows package workflow only for release artifact
-validation. Do not claim Linux support until its native Ubuntu 24.04 execution,
-CI job, release package, and feature-parity checks pass.
+## Toolchain and commands
+
+Use the Rust version pinned in workflows (1.99.0), Node.js 24, and locked
+dependencies. Linux builds need the native graphics/windowing/audio development
+packages installed in CI. Optional media tools are described in
+[LINUX_DEPENDENCIES.txt](LINUX_DEPENDENCIES.txt).
+
+Native commands from repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo build --locked --release --bin renderer
+cargo test --locked --lib --no-fail-fast
+```
+
+Browser commands from `web/`:
+
+```sh
+npm ci
+npm test
+npm run check
+npm run renderer:wasm
+npm run build
+```
+
+The renderer WASM CLI version is pinned in the web lockfile/tooling. Linux
+packaging uses `scripts/build-linux.sh`; Windows packaging and localization
+validation are driven by scripts and workflows. Use the workflow commands as
+the source of truth for release packaging and resource validation.
+
+## Validation policy
+
+CI has documentation, fast development, integration, and comprehensive
+release qualification levels. Documentation changes avoid renderer builds.
+Fast validation uses established formatting, unit tests, and browser checks.
+Integration on `dev` and explicitly comprehensive events covers affected
+native/browser paths and bundled resources. Release qualification runs the
+full platform and distribution checks on the exact release source commit.
+Path classification is conservative around workflow/shared-source changes.
+
+Do not rewrite tests or fixtures as part of application changes. A renderer
+regression test proves current internal behavior unless an independent
+specification or official-client source supports the expected result.
+
+## Mirrored files and public behavior
+
+Changes to root Watch/runtime/rendering modules may need a matching browser
+renderer-core upstream change. Inspect import paths in
+`web/crates/renderer-core/src/` rather than assuming native-only impact.
+Preserve exact Watch evaluation order, callback behavior, resource binding,
+error behavior, numerical semantics, saved profile compatibility, and
+deterministic CPU output. Establish CPU/GPU, performance, and memory baselines
+before separately authorized refactoring.
+
+## Release and licensing
+
+`main` is stable production history; `dev` is the integration branch. The
+temporary `refactor` branch is for documentation and workflow maintenance and
+does not authorize application implementation. Preview release sources must
+be on `dev`; stable sources must be on `main`. Workflow publication requires
+an explicit version tag or manual request, exact source identification, and
+comprehensive qualification. Never modify release tags or legal terms as part
+of ordinary maintenance.
