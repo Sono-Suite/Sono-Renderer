@@ -21,20 +21,21 @@ async function run() {
   const canvas = document.createElement('canvas');
   const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob); });
   document.body.append(canvas);
-  const render = async (frameIndex: number, backend: 'cpu' | 'webgpu' | 'auto' = 'cpu', width = 320, height = 180) => {
-    const frame = await rpc('render_frame', { frameIndex, fps: 60, width, height, backend }) as RenderedPixels;
+  const render = async (frameIndex: number, backend: 'cpu' | 'webgpu' | 'auto' = 'cpu', width = 320, height = 180, diagnostics = false, experimentalBlurMode?: 'baseline' | 'paired' | 'half-resolution', inspectGpuUiEffects = false, inspectPixels = true) => {
+    const frame = await rpc('render_frame', { frameIndex, fps: 60, width, height, backend, diagnostics, debugValidation: diagnostics || experimentalBlurMode !== undefined, experimentalBlurMode, inspectGpuUiEffects }) as RenderedPixels & { debugGpuEffects?: Array<{ kind: string; radius: number; sigma: number }>; readbackBatchParity?: unknown; legacyGpuParity?: unknown };
     const presentationStarted = performance.now();
     if (canvas.width !== frame.width) canvas.width = frame.width;
     if (canvas.height !== frame.height) canvas.height = frame.height;
     const context = canvas.getContext('2d')!;
-    if (frame.bitmap) { context.drawImage(frame.bitmap, 0, 0); frame.bitmap.close(); }
-    else {
+    if (frame.bitmap) { if (inspectPixels) context.drawImage(frame.bitmap, 0, 0); frame.bitmap.close(); }
+    else if (inspectPixels) {
       const rgb = new Uint8Array(frame.rgb!);
       const rgba = new Uint8ClampedArray(width * height * 4);
       for (let index = 0; index < width * height; index++) { rgba.set(rgb.subarray(index * 3, index * 3 + 3), index * 4); rgba[index * 4 + 3] = 255; }
       context.putImageData(new ImageData(rgba, width, height), 0, 0);
     }
     if(frame.timings)frame.timings.presentationMs=performance.now()-presentationStarted;
+    if (!inspectPixels) return frame;
     return frame;
   };
   const metrics = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
@@ -54,6 +55,7 @@ async function run() {
     referenceCanvas.getContext('2d')!.drawImage(image, 0, 0); image.close();
     return referenceCanvas.getContext('2d')!.getImageData(0, 0, 320, 180).data;
   };
+  const coldStartStarted = performance.now();
   try {
     await rpc('initialize');
     const packageProbe = config.packageProbe;
@@ -70,6 +72,7 @@ async function run() {
       });
       await rpc(type, { bytes, ...(packageProbe && type === 'load_resources' ? { skinName: '' } : {}) }, [bytes]);
     }
+    const coldStartMs = performance.now() - coldStartStarted;
     if (packageProbe) {
       const sha256 = async (bytes: Uint8Array) => {
         const copied = new Uint8Array(bytes.length);
@@ -87,7 +90,7 @@ async function run() {
           await rpc('load_resources', { bytes, skinName: skin.name }, [bytes]);
         }
         for (const sample of packageProbe.samples) {
-          const frame = await render(sample.frameIndex, 'cpu', packageProbe.width, packageProbe.height);
+          const frame = await render(sample.frameIndex, 'cpu', packageProbe.width, packageProbe.height, true);
           const rgba = canvas.getContext('2d')!.getImageData(0, 0, packageProbe.width, packageProbe.height).data;
           const rgb = new Uint8Array(packageProbe.width * packageProbe.height * 3);
           for (let pixel = 0; pixel < packageProbe.width * packageProbe.height; pixel++) {
@@ -275,8 +278,69 @@ async function run() {
       const expected = await referencePixels(reference.png_file, true);
       const cpu = metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, expected);
       let gpu;
-      if (!gpuBlocked) { await render(reference.frame_index, 'webgpu'); gpu = metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, expected); }
+      if (!gpuBlocked) {
+        await render(reference.frame_index, 'webgpu');
+        gpu = metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, expected);
+      }
       hudComparisons.push({ frame: reference.frame_index, cpu, gpu, state: frame.presentationState });
+    }
+    let blurParity;
+    if (!gpuBlocked) {
+      let highRadiusFrame: number | undefined;
+      let highRadiusEffects: Array<{ kind: string; radius: number; sigma: number }> = [];
+      const scanFrames: number[] = [];
+      const scannedEffectKinds = { glow: 0, backlight: 0, maxGlowRadius: 0, maxBacklightRadius: 0 };
+      for (let frameIndex = 0; frameIndex <= 720; frameIndex += 6) {
+        scanFrames.push(frameIndex);
+        const frame = await render(frameIndex, 'webgpu', 1920, 1080, false, undefined, true, false);
+        if (frame.backend !== 'webgpu') throw new Error(`GPU UI effect scan fell back at frame ${frameIndex}: ${frame.backendReason ?? 'unknown reason'}`);
+        const effects = frame.debugGpuEffects ?? [];
+        for (const effect of effects) {
+          if (effect.kind === 'glow') { scannedEffectKinds.glow++; scannedEffectKinds.maxGlowRadius = Math.max(scannedEffectKinds.maxGlowRadius, effect.radius); }
+          if (effect.kind === 'backlight') { scannedEffectKinds.backlight++; scannedEffectKinds.maxBacklightRadius = Math.max(scannedEffectKinds.maxBacklightRadius, effect.radius); }
+        }
+        const high = effects.filter((effect) => effect.radius >= 32);
+        const hasGlow = effects.some((effect) => effect.kind === 'glow');
+        const hasHighRadiusEffect = high.length > 0;
+        if (hasGlow && hasHighRadiusEffect) {
+          highRadiusFrame = frameIndex;
+          highRadiusEffects = effects;
+          break;
+        }
+      }
+      if (highRadiusFrame === undefined) {
+        (globalThis as unknown as { rendererPartialFailure?: unknown }).rendererPartialFailure = { failedCheck: 'No frame with Glow and a large-radius presentation blur found', scanFrames, scannedEffectKinds };
+        throw new Error(`No scanned presentation frame contained a Glow and any blur radius >= 32 (${scanFrames.length} samples): ${JSON.stringify(scannedEffectKinds)}.`);
+      }
+      const measureBlurModes = async (width: number, height: number) => {
+        const cpuFrame = await render(highRadiusFrame!, 'cpu', width, height);
+        if (cpuFrame.backend !== 'cpu') throw new Error(`CPU blur reference unexpectedly used ${cpuFrame.backend}.`);
+        const cpuPixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data.slice();
+        const baselineStarted = performance.now();
+        const baselineFrame = await render(highRadiusFrame!, 'webgpu', width, height, true);
+        const baselineRenderMs = performance.now() - baselineStarted;
+        if (baselineFrame.backend !== 'webgpu') throw new Error(`Baseline blur GPU frame fell back: ${baselineFrame.backendReason ?? 'unknown reason'}`);
+        const baselinePixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data.slice();
+        const pairedStarted = performance.now();
+        const pairedFrame = await render(highRadiusFrame!, 'webgpu', width, height, false, 'paired');
+        const pairedRenderMs = performance.now() - pairedStarted;
+        if (pairedFrame.backend !== 'webgpu') throw new Error(`Paired blur GPU frame fell back: ${pairedFrame.backendReason ?? 'unknown reason'}`);
+        const pairedPixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data.slice();
+        const halfStarted = performance.now();
+        const halfFrame = await render(highRadiusFrame!, 'webgpu', width, height, false, 'half-resolution');
+        const halfResolutionRenderMs = performance.now() - halfStarted;
+        if (halfFrame.backend !== 'webgpu') throw new Error(`Half-resolution blur GPU frame fell back: ${halfFrame.backendReason ?? 'unknown reason'}`);
+        const halfPixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data.slice();
+        const parity = {
+          baseline: metrics(baselinePixels, cpuPixels),
+          paired: metrics(pairedPixels, cpuPixels),
+          halfResolution: metrics(halfPixels, cpuPixels),
+          pairedVsBaseline: metrics(pairedPixels, baselinePixels),
+          halfVsBaseline: metrics(halfPixels, baselinePixels)
+        };
+        return { cpuBackend: cpuFrame.backend, effects: baselineFrame.debugGpuEffects, pairedEffects: pairedFrame.debugGpuEffects, halfEffects: halfFrame.debugGpuEffects, baselineRenderMs, pairedRenderMs, halfResolutionRenderMs, readbackBatchParity: baselineFrame.readbackBatchParity, legacyGpuParity: baselineFrame.legacyGpuParity, pairedPass: parity.paired.pixelsOverTwo === 0, halfResolutionPass: parity.halfResolution.pixelsOverTwo === 0, ...parity };
+      };
+      blurParity = { frameIndex: highRadiusFrame, scanFrames, detectedEffects: highRadiusEffects, at320x180: await measureBlurModes(320, 180), at1920x1080: await measureBlurModes(1920, 1080) };
     }
     const hudImage = canvas.toDataURL('image/png').split(',')[1];
     const client = {
@@ -304,6 +368,26 @@ async function run() {
         }
       }
     }
+    const sustainedStart = performance.now();
+    const sustainedFrameTimes: number[] = [];
+    let sustainedAdapter: string | undefined;
+    for (let index = 0; index < 600; index++) {
+      const frame = await render(index, gpuBlocked ? 'cpu' : 'webgpu');
+      if (frame.timings) sustainedFrameTimes.push(frame.timings.evaluationMs + frame.timings.rasterMs);
+      sustainedAdapter ??= frame.adapterInfo;
+    }
+    const sustainedElapsedMs = performance.now() - sustainedStart;
+    sustainedFrameTimes.sort((a, b) => a - b);
+    const percentile = (values: number[], p: number) => values[Math.min(values.length - 1, Math.ceil(values.length * p) - 1)];
+    const sustainedPreview = { frames: 600, elapsedMs: sustainedElapsedMs, fps: 600000 / sustainedElapsedMs, evaluationRasterP50Ms: percentile(sustainedFrameTimes, 0.5), evaluationRasterP95Ms: percentile(sustainedFrameTimes, 0.95), adapter: sustainedAdapter };
+    const seekTimes: number[] = [];
+    for (const frameIndex of [510, 120, 480, 240, 540, 60, 420, 180, 300, 0]) {
+      const started = performance.now();
+      await render(frameIndex, gpuBlocked ? 'cpu' : 'webgpu');
+      seekTimes.push(performance.now() - started);
+    }
+    seekTimes.sort((a, b) => a - b);
+    const seekLatency = { samples: seekTimes.length, p50Ms: percentile(seekTimes, 0.5), p95Ms: percentile(seekTimes, 0.95) };
     let deviceLossFallback;
     if (!gpuBlocked) {
       await rpc('lose_device');
@@ -364,7 +448,8 @@ async function run() {
       await exportOffline({ client, canvas, width: 320, height: 180, fps: 60, start: 0, end: 10, bitrate: 2000000, bgmOffset, bgmVolume: 1, sfxVolume: 0, signal: abort.signal, render, progress: () => abort.abort() });
     } catch { cancelled = abort.signal.aborted; }
     await render(0);
-    return { browser: navigator.userAgent, comparisons, gpu: { adapter: gpuAdapter, blocked: gpuBlocked, comparisons: gpuComparisons, deviceLossFallback, export:gpuExport }, mvBackend, hudComparisons, benchmarks, longSeekCancelled, video: { bytes: video.blob.size, frames: video.frames, duration: video.duration, codec: video.codec, audio: video.audio, warnings: video.warnings, bgmOffset, exportMs, decodedWidth: source.videoWidth, decodedHeight: source.videoHeight, decodedDuration: source.duration, nonBlackPixels }, trimmedVideo: { frames: trimmed.frames, duration: trimmed.duration, audio: trimmed.audio }, syncVideo: { frames: sync.frames, duration: sync.duration, expectedPulseStart: 0.15, expectedPulseEnd: 0.25 }, cancelledAndRecovered: cancelled, encoded, encodedTrim: await base64(trimmed.blob), encodedSync: await base64(sync.blob), encodedGpu, hudImage };
+    const heap = await rpc('memory_info') as { wasmBytes?: number };
+    return { browser: navigator.userAgent, coldStartMs, heap: { wasmBytes: heap.wasmBytes, jsHeapBytes: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize }, sustainedPreview, seekLatency, comparisons, gpu: { adapter: gpuAdapter, blocked: gpuBlocked, comparisons: gpuComparisons, deviceLossFallback, export:gpuExport }, mvBackend, hudComparisons, blurParity, benchmarks, longSeekCancelled, video: { bytes: video.blob.size, frames: video.frames, duration: video.duration, codec: video.codec, audio: video.audio, warnings: video.warnings, bgmOffset, exportMs, exportFps: video.frames * 1000 / exportMs, decodedWidth: source.videoWidth, decodedHeight: source.videoHeight, decodedDuration: source.duration, nonBlackPixels }, trimmedVideo: { frames: trimmed.frames, duration: trimmed.duration, audio: trimmed.audio }, syncVideo: { frames: sync.frames, duration: sync.duration, expectedPulseStart: 0.15, expectedPulseEnd: 0.25 }, cancelledAndRecovered: cancelled, encoded, encodedTrim: await base64(trimmed.blob), encodedSync: await base64(sync.blob), encodedGpu, hudImage };
   } finally { worker.terminate(); }
 }
 

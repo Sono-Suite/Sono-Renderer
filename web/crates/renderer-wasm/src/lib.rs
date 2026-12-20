@@ -5,6 +5,7 @@ use wasm_bindgen::prelude::*;
 pub struct RendererSession {
     renderer: BrowserRenderer,
     last_packet: Option<FramePacket>,
+    gpu_instance_data: Vec<f32>,
     width: u32,
     height: u32,
 }
@@ -25,6 +26,7 @@ impl RendererSession {
         Self {
             renderer: BrowserRenderer::new(),
             last_packet: None,
+            gpu_instance_data: Vec::new(),
             width: 0,
             height: 0,
         }
@@ -44,6 +46,10 @@ impl RendererSession {
 
     pub fn load_resources(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.renderer.load_resources(bytes).map_err(js_error)
+    }
+
+    pub fn set_diagnostics_enabled(&mut self, enabled: bool) {
+        self.renderer.set_diagnostics_enabled(enabled);
     }
 
     pub fn load_resources_with_skin_name(
@@ -123,6 +129,32 @@ impl RendererSession {
         )
         .map_err(js_error)
     }
+
+    pub fn gpu_frame_binary_json(&mut self) -> Result<String, JsValue> {
+        let packet = self.last_packet.as_ref().ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        let frame = self.renderer.prepare_gpu(packet, self.width, self.height).map_err(js_error)?;
+        self.gpu_instance_data.clear();
+        let mut batches: Vec<[u32; 3]> = Vec::new();
+        for (index, draw) in frame.draws.iter().enumerate() {
+            if draw.params.len() != 36 { return Err(JsValue::from_str("prepared GPU draw has invalid stride")); }
+            self.gpu_instance_data.extend_from_slice(&draw.params);
+            if let Some(last) = batches.last_mut().filter(|batch| batch[0] == draw.texture) {
+                last[2] += 1;
+            } else {
+                batches.push([draw.texture, index as u32, 1]);
+            }
+        }
+        serde_json::to_string(&serde_json::json!({
+            "width": frame.width,
+            "height": frame.height,
+            "base": frame.base,
+            "ui": frame.ui,
+            "batches": batches,
+        })).map_err(js_error)
+    }
+
+    pub fn gpu_instance_data_ptr(&self) -> u32 { self.gpu_instance_data.as_ptr() as usize as u32 }
+    pub fn gpu_instance_data_len(&self) -> u32 { self.gpu_instance_data.len() as u32 }
 
     pub fn texture_info_json(&self) -> Result<String, JsValue> {
         serde_json::to_string(&self.renderer.texture_info().map_err(js_error)?).map_err(js_error)

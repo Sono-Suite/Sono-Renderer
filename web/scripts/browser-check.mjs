@@ -14,7 +14,7 @@ const artifactRoot = path.join(root, 'artifacts');
 const output = path.resolve(process.env.SONO_BROWSER_TEST_OUTPUT_DIR ?? artifactRoot);
 mkdirSync(output, { recursive: true });
 mkdirSync(path.join(root, 'target'), { recursive: true });
-await build({ entryPoints: [path.join(root, 'tests/browser-renderer.ts')], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', outfile: path.join(output, 'browser-verification.js') });
+await build({ absWorkingDir: root, entryPoints: ['tests/browser-renderer.ts'], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', outfile: path.join(output, 'browser-verification.js') });
 const referenceRoot = path.join(artifactRoot, 'desktop-horizon');
 const reference = JSON.parse(readFileSync(path.join(referenceRoot, 'reference.json'), 'utf8'));
 const hudRoot = path.join(artifactRoot, 'desktop-horizon-hud');
@@ -216,9 +216,9 @@ try {
     const fixtures = [
       ['Engine package', '/__test__/fixture/Horizon.zip', 'Horizon.zip'],
       ['Level data', '/__test__/fixture/dreamer.json.gz', 'dreamer.json.gz'],
-      ['Resource archive', '/__test__/fixture/project(1).scp', 'project(1).scp'],
+      ['Resource archive (optional override)', '/__test__/fixture/project(1).scp', 'project(1).scp'],
       ['Background music (optional)', '/__test__/fixture/dreamer.mp3', 'dreamer.mp3'],
-      ['Local presentation ZIP', '/__test__/presentation.zip', 'horizon-presentation.zip']
+      ['Presentation ZIP override', '/__test__/presentation.zip', 'horizon-presentation.zip']
     ];
     for (const [labelText, url, name] of fixtures) {
       const label = [...document.querySelectorAll('label')].find(item => item.querySelector('span')?.textContent.trim() === labelText);
@@ -319,6 +319,7 @@ try {
   if (report.comparisons.some((comparison) => comparison.pixelMismatchCount !== 0)) process.exitCode = 1;
   if (report.hudComparisons.some((comparison) => comparison.cpu.pixelMismatchCount !== 0)) process.exitCode = 1;
   if (report.gpu.comparisons.some((comparison) => comparison.pixelsOverTwo !== 0) || report.hudComparisons.some((comparison) => comparison.gpu?.pixelsOverTwo > 0)) process.exitCode = 1;
+  if (!report.gpu.blocked && (!report.blurParity?.at320x180?.pairedPass || !report.blurParity?.at320x180?.halfResolutionPass || !report.blurParity?.at1920x1080?.pairedPass || !report.blurParity?.at1920x1080?.halfResolutionPass)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);
   }
@@ -329,6 +330,6 @@ try {
   server.close();
   if (!profile.startsWith(path.join(root, 'target') + path.sep)) throw new Error('Profile escaped /web/target.');
   for (let attempt = 0; attempt < 20; attempt++) {
-    try { rmSync(profile, { recursive: true, force: true }); break; } catch (error) { if (attempt === 19) throw error; await delay(250); }
+    try { rmSync(profile, { recursive: true, force: true }); break; } catch (error) { if (attempt === 19) { console.warn(`Could not remove Edge profile ${profile}: ${error instanceof Error ? error.message : String(error)}`); break; } await delay(250); }
   }
 }

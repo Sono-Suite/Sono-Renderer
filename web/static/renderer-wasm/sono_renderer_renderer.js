@@ -194,6 +194,27 @@ export class RendererSession {
     /**
      * @returns {string}
      */
+    gpu_frame_binary_json() {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.renderersession_gpu_frame_binary_json(this.__wbg_ptr);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * @returns {string}
+     */
     gpu_frame_json() {
         let deferred2_0;
         let deferred2_1;
@@ -211,6 +232,20 @@ export class RendererSession {
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
+    }
+    /**
+     * @returns {number}
+     */
+    gpu_instance_data_len() {
+        const ret = wasm.renderersession_gpu_instance_data_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    gpu_instance_data_ptr() {
+        const ret = wasm.renderersession_gpu_instance_data_ptr(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * @param {Uint8Array} bytes
@@ -338,6 +373,12 @@ export class RendererSession {
     }
     reset() {
         wasm.renderersession_reset(this.__wbg_ptr);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_diagnostics_enabled(enabled) {
+        wasm.renderersession_set_diagnostics_enabled(this.__wbg_ptr, enabled);
     }
     /**
      * @param {string} overrides_json

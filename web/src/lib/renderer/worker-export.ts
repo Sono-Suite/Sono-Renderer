@@ -202,6 +202,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     let leadBitmap: ImageBitmap | undefined;
     for (let index = 0; index < total; index++) {
       check();
+      let directBitmap: ImageBitmap | undefined;
       const chartFrame = timeline.firstFrame + Math.max(0, index - leadFrames);
       if (index <= leadFrames || !leadBitmap) {
         if (index > 0 && index < leadFrames) { /* held chart-zero lead-in */ }
@@ -213,16 +214,24 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
           telemetry.evaluationMs += rendered.timings?.evaluationMs ?? 0; telemetry.rasterMs += rendered.timings?.rasterMs ?? 0;
           telemetry.diagnostics.mvDecodeMs = (telemetry.diagnostics.mvDecodeMs ?? 0) + (rendered.timings?.mvDecodeMs ?? 0);
           telemetry.diagnostics.mvCompositeMs = (telemetry.diagnostics.mvCompositeMs ?? 0) + (rendered.timings?.mvCompositeMs ?? 0);
-          telemetry.diagnostics.mvFrameBytes = rendered.timings?.mvFrameBytes ?? telemetry.diagnostics.mvFrameBytes ?? 0;
-          if (rendered.bitmap) { context.drawImage(rendered.bitmap, 0, 0); rendered.bitmap.close(); }
+          const mvFrameBytes = rendered.timings?.mvFrameBytes ?? 0;
+          telemetry.diagnostics.mvFrameBytes = mvFrameBytes || telemetry.diagnostics.mvFrameBytes || 0;
+          if (mvFrameBytes > 0) {
+            telemetry.diagnostics.mvFramesUpdated = (telemetry.diagnostics.mvFramesUpdated ?? 0) + 1;
+            telemetry.diagnostics.mvFrameBytesTotal = (telemetry.diagnostics.mvFrameBytesTotal ?? 0) + mvFrameBytes;
+          }
+          if (rendered.bitmap) {
+            directBitmap = rendered.bitmap;
+            if (leadFrames > 0) context.drawImage(rendered.bitmap, 0, 0);
+          }
           else throw new Error('Export requires transferable worker bitmap support.');
-          if (index === 0 && leadFrames > 0) leadBitmap = await createImageBitmap(canvas);
+          if (index === 0 && leadFrames > 0) { leadBitmap = await createImageBitmap(canvas); directBitmap.close(); directBitmap = undefined; }
         }
       }
       const encodingStarted = performance.now();
       const timestamp = Math.round(index * 1e6 / settings.fps), nextTimestamp = Math.round((index + 1) * 1e6 / settings.fps);
-      const frame = new VideoFrame(canvas, { timestamp, duration: nextTimestamp - timestamp });
-      try { video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 }); } finally { frame.close(); }
+      const frame = new VideoFrame(directBitmap ?? canvas, { timestamp, duration: nextTimestamp - timestamp });
+      try { video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 }); } finally { frame.close(); directBitmap?.close(); }
       if (changed) { voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume); changed = false; }
       const until = Math.min(sampleFrames, Math.ceil((index + 1) * 48000 / settings.fps - 1e-8));
       while (withAudio && audioSamplesWritten < until) {
@@ -235,11 +244,10 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
         }
         audioSamplesWritten += count;
       }
-      if (video.encodeQueueSize >= 4) await video.flush();
+      while (video.encodeQueueSize >= 8) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
       while (audio && audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
       while (pendingWrites > 32) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
       // Do not await a single track ahead of the other: fragmented muxers interleave tracks.
-      if (index % settings.fps === settings.fps - 1) { await video.flush(); if (!audio) await videoWrite; }
       telemetry.encodingMs += performance.now() - encodingStarted;
       telemetry.frames = index + 1; telemetry.chartTime = chartFrame / settings.fps;
       if (index % settings.fps === 0) {
@@ -247,6 +255,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
         telemetry.diagnostics.jsHeapBytes = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
       }
       telemetry.diagnostics.videoQueueSize = video.encodeQueueSize; telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0; telemetry.diagnostics.pendingMuxWrites = pendingWrites;
+      telemetry.diagnostics.maxVideoQueueSize = Math.max(telemetry.diagnostics.maxVideoQueueSize ?? 0, video.encodeQueueSize);
       emit('rendering', 'Rendering Watch frames and feeding bounded WebCodecs queues.');
     }
     emit('encoder-flush', 'Flushing delayed video encoder frames.', true);

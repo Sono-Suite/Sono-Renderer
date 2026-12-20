@@ -1,6 +1,9 @@
 // Real-Firefox regression: exercise the Svelte route, native download, and MP4 decode.
 // Usage: node scripts/browser-firefox-ffmpeg-ui.mjs [dev|preview|both]
+// Optional env: SONO_BENCH_WIDTH/HEIGHT/FPS, SONO_BENCH_MV_PATH, SONO_FIXTURE_ROOT,
+// SONO_E2E_SHORT_ONLY=1 (WebM + FFmpeg MP4 1-second cases), SONO_FFMPEG_BIN_DIR.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createReadStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
@@ -12,10 +15,20 @@ import { setTimeout as delay } from 'node:timers/promises';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const artifacts = path.join(root, 'artifacts');
 const target = path.join(root, 'target');
-const fixture = path.resolve(root, '../TestingSuite/Horizon');
+const fixture = path.resolve(process.env.SONO_FIXTURE_ROOT ?? path.resolve(root, '../TestingSuite/Horizon'));
+const exportWidth = process.env.SONO_BENCH_WIDTH === undefined ? undefined : Number(process.env.SONO_BENCH_WIDTH);
+const exportHeight = process.env.SONO_BENCH_HEIGHT === undefined ? undefined : Number(process.env.SONO_BENCH_HEIGHT);
+const exportFps = process.env.SONO_BENCH_FPS === undefined ? undefined : Number(process.env.SONO_BENCH_FPS);
+const outputWidth = exportWidth ?? 960, outputHeight = exportHeight ?? 540, outputFps = exportFps ?? 60;
+const configuredMv = process.env.SONO_BENCH_MV_PATH;
+const mvFixture = configuredMv ? path.resolve(root, '..', configuredMv) : undefined;
+const testingSuite = path.resolve(root, '../TestingSuite');
+if (![exportWidth, exportHeight, exportFps].filter((value) => value !== undefined).every((value) => Number.isInteger(value) && value > 0)) throw new Error('Configured export width, height, and FPS must be positive integers.');
+if (outputWidth > 4096 || outputHeight > 4096 || outputWidth * outputHeight > 16_777_216 || outputFps > 240) throw new Error('Configured export dimensions or FPS exceed renderer limits.');
+if (mvFixture && ((!mvFixture.startsWith(`${testingSuite}${path.sep}`) && !mvFixture.startsWith(`${artifacts}${path.sep}`)) || !existsSync(mvFixture))) throw new Error('Configured MV must exist under TestingSuite or web/artifacts.');
 const viteCli = path.join(root, 'node_modules/vite/bin/vite.js');
 const firefoxBinary = process.env.SONO_FIREFOX ?? 'C:\\Program Files\\Mozilla Firefox\\firefox.exe';
-const ffmpegBin = path.resolve(root, '../dependencies/ffmpeg/8.1');
+const ffmpegBin = process.env.SONO_FFMPEG_BIN_DIR ? path.resolve(process.env.SONO_FFMPEG_BIN_DIR) : path.resolve(root, '../dependencies/ffmpeg/8.1');
 const requestedMode = process.argv[2] ?? 'both';
 assert.ok(['dev', 'preview', 'both'].includes(requestedMode), 'Expected dev, preview, or both.');
 mkdirSync(artifacts, { recursive: true }); mkdirSync(target, { recursive: true });
@@ -164,11 +177,19 @@ async function loadHorizonFiles(browser) {
     const element = inputs[index].ELEMENT ?? inputs[index]['element-6066-11e4-a52e-4f735466cecf'];
     await browser.command('WebDriver:ElementSendKeys', { id: element, text: path.join(fixture, files[index]) });
   }
+  if (mvFixture) {
+    assert.ok(inputs.length >= 5, `Expected a fifth local MV input; found ${inputs.length}.`);
+    const element = inputs[4].ELEMENT ?? inputs[4]['element-6066-11e4-a52e-4f735466cecf'];
+    await browser.command('WebDriver:ElementSendKeys', { id: element, text: mvFixture });
+  }
   await waitFor(browser.evaluate, `(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Export offline'));return !!b&&!b.disabled})()`, 'local Horizon files to parse in the actual renderer UI', 120000);
   await browser.evaluate(`(()=>{window.__firefoxUiErrors=[];addEventListener('error',e=>window.__firefoxUiErrors.push({type:'error',message:e.message,filename:e.filename,lineno:e.lineno}));addEventListener('unhandledrejection',e=>window.__firefoxUiErrors.push({type:'unhandledrejection',message:String(e.reason)}));})()`);
 }
 
 async function configure(browser, spec) {
+  if (exportWidth !== undefined) await browser.evaluate(setInput('Width', outputWidth));
+  if (exportHeight !== undefined) await browser.evaluate(setInput('Height', outputHeight));
+  if (exportFps !== undefined) await browser.evaluate(setInput('Frame rate', outputFps));
   await browser.evaluate(setSelect('Container', spec.container));
   await browser.evaluate(setSelect('Encoding path', spec.pipeline));
   await browser.evaluate(setSelect('Encoder preference', 'no-preference'));
@@ -179,6 +200,10 @@ async function configure(browser, spec) {
     await browser.evaluate(setSelect('Audio bitrate', 192000));
   }
   await browser.evaluate(setCheckbox('Include audio', true));
+  if (mvFixture) {
+    await browser.evaluate(setCheckbox('Use MV as the background layer', true));
+    await waitFor(browser.evaluate, `(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Export offline'));return !!b&&!b.disabled})()`, 'MV preview to finish loading', 120000);
+  }
   await browser.evaluate(setSelect('Rendering backend', 'cpu'));
 }
 
@@ -195,6 +220,8 @@ async function validateVideo(file, expectedFrames, expectedDuration, label) {
   const audio = probe.streams.find((stream) => stream.codec_type === 'audio');
   assert.equal(video?.codec_name, 'h264', `${label}: expected H.264 video.`);
   assert.equal(audio?.codec_name, 'aac', `${label}: expected AAC audio.`);
+  assert.equal(Number(video.width), outputWidth, `${label}: expected ${outputWidth} pixel video width.`);
+  assert.equal(Number(video.height), outputHeight, `${label}: expected ${outputHeight} pixel video height.`);
   assert.equal(Number(video.nb_read_frames), expectedFrames, `${label}: expected ${expectedFrames} decoded video frames.`);
   assert.ok(Math.abs(Number(probe.format.duration) - expectedDuration) <= 1 / 600, `${label}: container duration differs from selected range.`);
   assert.ok(Math.abs(Number(video.start_time ?? 0) - Number(audio.start_time ?? 0)) <= 1 / 48000, `${label}: video and audio presentation starts are misaligned.`);
@@ -204,7 +231,7 @@ async function validateVideo(file, expectedFrames, expectedDuration, label) {
     for (let index = 1; index < packets.length; index++) assert.ok(Number(packets[index].pts_time) > Number(packets[index - 1].pts_time), `${label}: non-monotonic ${stream.codec_type} packet timestamps.`);
   }
   runNative('ffmpeg', ['-v','error','-i',file,'-map','0:v:0','-map','0:a:0','-f','null','-']);
-  return { file, bytes, duration: Number(probe.format.duration), frames: Number(video.nb_read_frames), videoCodec: video.codec_name, audioCodec: audio.codec_name, videoStart: Number(video.start_time ?? 0), audioStart: Number(audio.start_time ?? 0), videoDuration: Number(video.duration), audioDuration: Number(audio.duration), decodedByFfmpeg: true };
+  return { file, bytes, duration: Number(probe.format.duration), frames: Number(video.nb_read_frames), width: Number(video.width), height: Number(video.height), videoCodec: video.codec_name, audioCodec: audio.codec_name, videoStart: Number(video.start_time ?? 0), audioStart: Number(audio.start_time ?? 0), videoDuration: Number(video.duration), audioDuration: Number(audio.duration), decodedByFfmpeg: true };
 }
 
 async function validateWebm(file, expectedFrames, expectedDuration, label) {
@@ -213,12 +240,14 @@ async function validateWebm(file, expectedFrames, expectedDuration, label) {
   const probe = JSON.parse(runNative('ffprobe', ['-v','error','-count_frames','-show_streams','-show_format','-of','json',file]).toString('utf8'));
   const video = probe.streams.find((stream) => stream.codec_type === 'video');
   const audio = probe.streams.find((stream) => stream.codec_type === 'audio');
+  assert.equal(Number(video.width), outputWidth, `${label}: expected ${outputWidth} pixel video width.`);
+  assert.equal(Number(video.height), outputHeight, `${label}: expected ${outputHeight} pixel video height.`);
   assert.ok(['vp8','vp9'].includes(video?.codec_name), `${label}: default path did not produce VP8/VP9.`);
   assert.equal(audio?.codec_name, 'opus', `${label}: default path did not produce Opus audio.`);
   assert.equal(Number(video.nb_read_frames), expectedFrames, `${label}: incorrect default-path frame count.`);
   assert.ok(Math.abs(Number(probe.format.duration) - expectedDuration) <= 1 / 600, `${label}: default WebM duration mismatch.`);
   runNative('ffmpeg', ['-v','error','-i',file,'-map','0:v:0','-map','0:a:0','-f','null','-']);
-  return { file, bytes, duration: Number(probe.format.duration), frames: Number(video.nb_read_frames), videoCodec: video.codec_name, audioCodec: audio.codec_name, decodedByFfmpeg: true };
+  return { file, bytes, duration: Number(probe.format.duration), frames: Number(video.nb_read_frames), width: Number(video.width), height: Number(video.height), videoCodec: video.codec_name, audioCodec: audio.codec_name, decodedByFfmpeg: true };
 }
 
 async function browserPlayback(browser, file) {
@@ -279,7 +308,7 @@ async function exportCase(browser, spec, report) {
     await sleep(250);
   }
   const file = candidates.length ? path.join(browser.downloadDir, candidates.sort((a,b)=>statSync(path.join(browser.downloadDir,b)).mtimeMs-statSync(path.join(browser.downloadDir,a)).mtimeMs)[0]) : undefined;
-  if (file) result.artifact = spec.container === 'mp4' ? await validateVideo(file, Math.round(spec.seconds * 60), spec.seconds, spec.name) : await validateWebm(file, Math.round(spec.seconds * 60), spec.seconds, spec.name);
+  if (file) result.artifact = spec.container === 'mp4' ? await validateVideo(file, Math.round(spec.seconds * outputFps), spec.seconds, spec.name) : await validateWebm(file, Math.round(spec.seconds * outputFps), spec.seconds, spec.name);
   else result.downloadMissing = true;
   if (spec.pipeline === 'ffmpeg-audio' && result.artifact) {
     const trace = result.final.initTrace ?? [];
@@ -295,17 +324,18 @@ async function runMode(mode) {
   const started = new Date().toISOString();
   const logPath = path.join(artifacts, `firefox-ui-vite-${mode}.log`);
   const { server, origin, readOutput } = await startServer(mode);
-  let browser, report = { mode, started, origin, firefox: firefoxBinary, firefoxVersion: null, environment: { userAgent: null, platform: process.platform }, cases: [], serverLog: logPath };
+  let browser, report = { mode, started, origin, firefox: firefoxBinary, firefoxVersion: null, environment: { userAgent: null, platform: process.platform, width: outputWidth, height: outputHeight, fps: outputFps, mvFixture: mvFixture ?? null, mvSha256: mvFixture ? createHash('sha256').update(readFileSync(mvFixture)).digest('hex') : null }, cases: [], serverLog: logPath };
   try {
     browser = await createFirefox(origin, mode); report.firefoxVersion = browser.browserVersion;
     await waitFor(browser.evaluate, `document.querySelectorAll('input[type=file]').length>=4`, 'Svelte renderer route and file inputs', 120000);
     report.environment.userAgent = await browser.evaluate('return navigator.userAgent');
     await loadHorizonFiles(browser);
-    const cases = [
+    const fullCases = [
       { name: `${mode}-default-webm-1s`, container: 'webm', pipeline: 'direct', seconds: 1, timeoutMs: 60000 },
       { name: `${mode}-ffmpeg-aac-1s`, container: 'mp4', pipeline: 'ffmpeg-audio', seconds: 1, timeoutMs: 90000 },
-      { name: `${mode}-ffmpeg-aac-10s-24mbps`, container: 'mp4', pipeline: 'ffmpeg-audio', seconds: 10, timeoutMs: 90000 }
+      { name: `${mode}-ffmpeg-aac-10s-24mbps`, container: 'mp4', pipeline: 'ffmpeg-audio', seconds: 10, timeoutMs: mode === 'dev' ? 180000 : ((exportWidth !== undefined || exportHeight !== undefined) ? 300000 : 90000) }
     ];
+    const cases = process.env.SONO_E2E_SHORT_ONLY === '1' ? fullCases.slice(0, 2) : fullCases;
     for (const spec of cases) {
       const result = await exportCase(browser, spec, report);
       writeFileSync(path.join(artifacts, `firefox-ui-${mode}-report.json`), JSON.stringify(report, null, 2));
