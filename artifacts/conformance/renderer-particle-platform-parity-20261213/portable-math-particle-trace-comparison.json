@@ -1,0 +1,68 @@
+﻿{
+  "windowsFile": "artifacts/conformance/renderer-particle-platform-parity-20261213/trace-windows-portable-math-rustc-1.99.jsonl",
+  "linuxFile": "artifacts/conformance/renderer-particle-platform-parity-20261213/trace-linux-portable-math-rustc-1.99.jsonl",
+  "windowsEvents": 76,
+  "linuxEvents": 76,
+  "scalarStats": {
+    "spawn_time": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "lifetime": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "age": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "progress": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "effect_corners": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "local_corners": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "final_corners": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "pixels": {
+      "different": 0,
+      "maxAbs": 0
+    }
+  },
+  "propertyStats": {
+    "x": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "y": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "width": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "height": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "rotation": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "alpha": {
+      "different": 0,
+      "maxAbs": 0
+    }
+  },
+  "finalCornerMaxF64Delta": 0,
+  "finalCornerF32DifferentComponents": 0
+}

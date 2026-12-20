@@ -1,0 +1,109 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-05",
+    "status":  "PARTIAL",
+    "official_sources":  [
+                             {
+                                 "function":  "Judge",
+                                 "repository":  "Sonolus/wiki-engine-specs",
+                                 "repository_commit":  "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+                                 "path":  "docs/functions/judge.md",
+                                 "blob":  "b7670c65648ed0cdc054f964472e9018e484713e",
+                                 "url":  "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/judge.md",
+                                 "contract":  "Arguments are source timing, target timing, then minimum and maximum distances for Perfect, Great, and Good. Return 1, 2, 3, or 0 otherwise.",
+                                 "version_scope":  "The page is versionless and does not state when Judge was introduced or which historical client versions support it. Identical page text exists in the official Sonolus/wiki tree at commit 3d321effae9990c758634552655a87bf52aa8cf8, which contains the 0.5.11 release note; this establishes documented presence by that wiki revision, not function introduction or runtime availability."
+                             },
+                             {
+                                 "function":  "JudgeSimple",
+                                 "repository":  "Sonolus/wiki-engine-specs",
+                                 "repository_commit":  "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+                                 "path":  "docs/functions/judge-simple.md",
+                                 "blob":  "285339d5555f438c982e8fe7247f894d981684bf",
+                                 "url":  "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/judge-simple.md",
+                                 "contract":  "Arguments are source timing, target timing, and maximum Perfect, Great, and Good distances. Return 1, 2, 3, or 0 otherwise. The page defines this as Judge with symmetric negative/positive ranges.",
+                                 "version_scope":  "The page is versionless and does not state when JudgeSimple was introduced or which historical client versions support it. Identical page text exists in the official Sonolus/wiki tree at commit 3d321effae9990c758634552655a87bf52aa8cf8, which contains the 0.5.11 release note; this establishes documented presence by that wiki revision, not function introduction or runtime availability."
+                             },
+                             {
+                                 "source":  "Sonolus/runtime-metadata",
+                                 "repository_commit":  "8da7fab2580701fdff82e10224f428db05add4bc",
+                                 "path":  "Runtime/Functions.json",
+                                 "blob":  "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+                                 "url":  "https://github.com/Sonolus/runtime-metadata/blob/8da7fab2580701fdff82e10224f428db05add4bc/Runtime/Functions.json",
+                                 "contract":  "Judge has source, target, and three repeated min/max grade ranges; JudgeSimple has source, target, and three repeated maximum windows. Both are pure, have no side effects, and are not control flow.",
+                                 "version_scope":  "The metadata commit identifies function shape and classification but does not document runtime introduction or historical client support."
+                             },
+                             {
+                                 "function":  "Judge",
+                                 "repository":  "Sonolus/wiki",
+                                 "repository_commit":  "3d321effae9990c758634552655a87bf52aa8cf8",
+                                 "path":  "src/en/engine-specs/functions/judge.md",
+                                 "blob":  "b7670c65648ed0cdc054f964472e9018e484713e",
+                                 "url":  "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/engine-specs/functions/judge.md",
+                                 "contract":  "The official wiki at the commit containing the 0.5.11 release notes contains the same Judge contract.",
+                                 "version_scope":  "This establishes documented presence by this wiki revision only, not function introduction or client availability."
+                             },
+                             {
+                                 "function":  "JudgeSimple",
+                                 "repository":  "Sonolus/wiki",
+                                 "repository_commit":  "3d321effae9990c758634552655a87bf52aa8cf8",
+                                 "path":  "src/en/engine-specs/functions/judge-simple.md",
+                                 "blob":  "285339d5555f438c982e8fe7247f894d981684bf",
+                                 "url":  "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/engine-specs/functions/judge-simple.md",
+                                 "contract":  "The official wiki at the commit containing the 0.5.11 release notes contains the same JudgeSimple contract and symmetric Judge equivalence.",
+                                 "version_scope":  "This establishes documented presence by this wiki revision only, not function introduction or client availability."
+                             },
+                             {
+                                 "source":  "Sonolus/wiki release notes",
+                                 "repository_commit":  "3d321effae9990c758634552655a87bf52aa8cf8",
+                                 "path":  "src/en/release-notes/versions/0.5.11.md",
+                                 "blob":  "88d2ea86b37643929ee52dd1e32a0517ace28ded",
+                                 "url":  "https://github.com/Sonolus/wiki/blob/3d321effae9990c758634552655a87bf52aa8cf8/src/en/release-notes/versions/0.5.11.md",
+                                 "contract":  "This is the release-note revision paired with the historical documentation tree; it does not say Judge or JudgeSimple was introduced in 0.5.11.",
+                                 "version_scope":  "Revision context only, not a function introduction source."
+                             }
+                         ],
+    "implementation":  {
+                           "shared_location":  "src/runtime.rs::WatchVm::eval_function",
+                           "browser_location":  "web/crates/renderer-core/src/lib.rs includes the same repository-root src/runtime.rs evaluator",
+                           "defect_reproduced_before_fix":  "Both functions were absent from WatchVm dispatch and failed with unsupported Watch function Judge/JudgeSimple.",
+                           "repair":  "Judge and JudgeSimple are implemented in shared dispatch. They enforce exact documented arity, evaluate each argument once from left to right, compare source minus target to inclusive grade ranges, check Perfect before Great before Good, and return 0 when no range matches. JudgeSimple constructs symmetric ranges as defined by the official page.",
+                           "implementation_interpretation":  "The official pages do not define whether range endpoints are inclusive, whether signed distance is source minus target, or how overlapping/malformed windows and exceptional numeric values are handled. Inclusive ranges, source-minus-target direction, and grade priority are current implementation interpretations, not official-client verified behavior."
+                       },
+    "regression_tests":  {
+                             "shared_module":  "runtime::watch_judge_tests",
+                             "test_count":  4,
+                             "tests":  [
+                                           "judge_uses_signed_distance_and_returns_the_first_matching_grade",
+                                           "judge_simple_matches_judge_with_symmetric_windows",
+                                           "judgment_functions_evaluate_each_argument_once_from_left_to_right",
+                                           "judgment_functions_reject_missing_or_extra_arguments"
+                                       ],
+                             "coverage":  [
+                                              "Perfect, Great, Good, and no-grade outcomes across positive and negative ranges.",
+                                              "Inclusive endpoint behavior as an explicit implementation interpretation.",
+                                              "JudgeSimple equivalence to Judge with symmetric windows.",
+                                              "Single evaluation of every argument from left to right.",
+                                              "Rejection of missing and extra arguments."
+                                          ],
+                             "test_first_failure":  "Before implementation, all four focused tests failed because Judge and JudgeSimple were unsupported; the arity cases also demonstrated dispatch had no exact-arity validation.",
+                             "windows_native":  "4 passed.",
+                             "windows_renderer_core":  "4 passed.",
+                             "ubuntu_24_04_5_wsl2_native":  "4 passed.",
+                             "ubuntu_24_04_5_wsl2_renderer_core":  "4 passed.",
+                             "commands":  [
+                                              "cargo test --offline --lib runtime::watch_judge_tests -- --nocapture",
+                                              "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_judge_tests -- --nocapture"
+                                          ]
+                         },
+    "outstanding":  [
+                        "Compare asymmetric signed-distance direction and exact range endpoint behavior against an official Sonolus client or another official executable reference.",
+                        "Establish behavior for overlapping, inverted, NaN, and infinite ranges and timing inputs.",
+                        "Determine version introduction/applicability for available engine fixtures and historical Sonolus clients."
+                    ],
+    "production_artifact_refresh":  {
+                                        "command":  "npm.cmd run build:full",
+                                        "source_digest":  "072d72bb572058a745cf3441aa46728941f627f6006730fa3cbe1e2624a7f377",
+                                        "wasm_sha256":  "cd742aeee8c28019248ce1d3844e24a63327c5a4c3c25b719f9639557079fefc",
+                                        "browser_production_regression":  "PASS"
+                                    }
+}

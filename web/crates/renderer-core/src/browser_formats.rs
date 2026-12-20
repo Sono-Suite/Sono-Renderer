@@ -10,15 +10,75 @@ use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::io::{Cursor, Read, Seek};
+use std::sync::{Arc, Mutex, OnceLock};
 use zip::ZipArchive;
 
 const MAX_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MEMBER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ARCHIVE_MEMBERS: usize = 100_000;
+const BROWSER_SKIN_CACHE_MAX_ENTRIES: usize = 4;
+const BROWSER_SKIN_CACHE_MAX_BYTES: usize = 256 * 1024 * 1024;
+
+struct CachedSkin {
+    assets: Arc<SkinAssets>,
+    bytes: usize,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct SkinDecodeCache {
+    entries: std::collections::HashMap<(String, [u8; 20]), CachedSkin>,
+    retained_bytes: usize,
+    clock: u64,
+}
+
+impl SkinDecodeCache {
+    fn get(&mut self, key: &(String, [u8; 20])) -> Option<Arc<SkinAssets>> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.assets))
+    }
+
+    fn insert(&mut self, key: (String, [u8; 20]), assets: Arc<SkinAssets>) {
+        let bytes = assets.rgba.len();
+        if bytes > BROWSER_SKIN_CACHE_MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= BROWSER_SKIN_CACHE_MAX_ENTRIES
+            || self.retained_bytes.saturating_add(bytes) > BROWSER_SKIN_CACHE_MAX_BYTES
+        {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.retained_bytes = self.retained_bytes.saturating_sub(removed.bytes);
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.retained_bytes = self.retained_bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            CachedSkin {
+                assets,
+                bytes,
+                last_used: self.clock,
+            },
+        );
+    }
+}
+
+static DECODED_SKINS: OnceLock<Mutex<SkinDecodeCache>> = OnceLock::new();
 
 pub(crate) struct BrowserAssets {
-    pub skin: SkinAssets,
+    pub skin: Arc<SkinAssets>,
     pub background: Option<BackgroundAssets>,
     pub effects: Option<formats::EffectAssets>,
     pub particles: Option<ParticleAssets>,
@@ -94,10 +154,20 @@ pub(crate) fn load_level(bytes: &[u8]) -> Result<formats::LevelData> {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn load_resources(
     engine: &EnginePackage,
     bytes: &[u8],
     skin_name_override: Option<&str>,
+) -> Result<BrowserAssets> {
+    load_resources_with_nse_skin(engine, bytes, skin_name_override, None)
+}
+
+pub(crate) fn load_resources_with_nse_skin(
+    engine: &EnginePackage,
+    bytes: &[u8],
+    skin_name_override: Option<&str>,
+    bundled_nse_skin: Option<&Arc<SkinAssets>>,
 ) -> Result<BrowserAssets> {
     check_input_size(bytes, "resource archive")?;
     let defaults = engine.metadata.resource_defaults();
@@ -114,7 +184,17 @@ pub(crate) fn load_resources(
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .context("resource input is not a valid SCP ZIP archive")?;
     check_archive_count(&archive, "resource archive")?;
-    let skin = load_skin(&mut archive, &skin_name)?;
+    let use_bundled_nse_skin = engine.metadata.is_next_sekai()
+        && skin_name_override.is_none()
+        && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
+    let skin = if use_bundled_nse_skin {
+        Arc::clone(
+            bundled_nse_skin
+                .context("the pinned official Next SEKAI skin was not loaded or verified")?,
+        )
+    } else {
+        Arc::new(load_skin(&mut archive, &skin_name)?)
+    };
     let background = background_name
         .as_deref()
         .map(|name| load_background(&mut archive, name))
@@ -137,6 +217,37 @@ pub(crate) fn load_resources(
         effects,
         particles,
     })
+}
+
+pub(crate) fn load_skin_archive(bytes: &[u8], name: &str) -> Result<Arc<SkinAssets>> {
+    let key = (name.to_owned(), Sha1::digest(bytes).into());
+    let cache = DECODED_SKINS.get_or_init(|| Mutex::new(SkinDecodeCache::default()));
+    if let Some(assets) = cache
+        .lock()
+        .map_err(|_| anyhow!("browser skin decode cache lock poisoned"))?
+        .get(&key)
+    {
+        return Ok(assets);
+    }
+
+    let assets = Arc::new(load_skin_archive_uncached(bytes, name)?);
+    let mut cache = cache
+        .lock()
+        .map_err(|_| anyhow!("browser skin decode cache lock poisoned"))?;
+    // Concurrent renderer sessions may decode the same archive at once. Keep
+    // the first resident Arc and let all sessions share it.
+    if let Some(cached) = cache.get(&key) {
+        return Ok(cached);
+    }
+    cache.insert(key, Arc::clone(&assets));
+    Ok(assets)
+}
+
+fn load_skin_archive_uncached(bytes: &[u8], name: &str) -> Result<SkinAssets> {
+    check_input_size(bytes, "skin archive")?;
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).context("skin archive is not a ZIP")?;
+    check_archive_count(&archive, "skin archive")?;
+    load_skin(&mut archive, name)
 }
 
 fn selected_skin_name(engine: &EnginePackage, skin_name_override: Option<&str>) -> Result<String> {
@@ -190,16 +301,6 @@ fn read_index<R: Read + Seek>(
     Ok(bytes)
 }
 
-fn member_matches(name: &str, candidates: &[&str]) -> bool {
-    let basename = name
-        .rsplit(|separator| separator == '/' || separator == '\\')
-        .next()
-        .unwrap_or(name);
-    candidates
-        .iter()
-        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
-}
-
 fn required_member<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     candidates: &[&str],
@@ -214,15 +315,12 @@ fn optional_member<R: Read + Seek>(
     candidates: &[&str],
     label: &str,
 ) -> Result<Option<Vec<u8>>> {
-    for index in 0..archive.len() {
-        let name = archive.by_index(index)?.name().to_owned();
-        if member_matches(&name, candidates) {
-            return read_index(archive, index, label)
-                .and_then(decode_payload)
-                .map(Some);
-        }
-    }
-    Ok(None)
+    let Some(index) = crate::zip_member::select_index(archive, candidates, label)? else {
+        return Ok(None);
+    };
+    read_index(archive, index, label)
+        .and_then(decode_payload)
+        .map(Some)
 }
 
 fn decode_payload(bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -561,16 +659,24 @@ mod package_compatibility_tests {
     }
 
     fn engine_archive() -> Vec<u8> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, bytes) in [
+        engine_archive_with_rom(b"rom-payload")
+    }
+
+    fn engine_archive_with_rom(rom_payload: &[u8]) -> Vec<u8> {
+        engine_archive_with_members(&[
             (
                 "ENGINE.JSON",
                 br#"{"skin_name":"engine-default"}"#.as_slice(),
             ),
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
-            ("nested/ROM", b"rom-payload".as_slice()),
-        ] {
+            ("nested/ROM", rom_payload),
+        ])
+    }
+
+    fn engine_archive_with_members(members: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in members {
             archive
                 .start_file(name, SimpleFileOptions::default())
                 .unwrap();
@@ -621,6 +727,54 @@ mod package_compatibility_tests {
     }
 
     #[test]
+    fn engine_loader_rejects_duplicate_case_insensitive_member_basenames() {
+        let archive = engine_archive_with_members(&[
+            (
+                "ENGINE.JSON",
+                br#"{"skin_name":"engine-default"}"#.as_slice(),
+            ),
+            ("engineconfiguration", br#"{}"#.as_slice()),
+            ("ENGINEWATCHDATA", br#"{"nodes":[]}"#.as_slice()),
+            ("ROM", b"first"),
+            ("nested/rom", b"second"),
+        ]);
+
+        let error = load_engine(&archive).unwrap_err().to_string();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(error.contains("ROM"), "{error}");
+        assert!(error.contains("nested/rom"), "{error}");
+    }
+
+    #[test]
+    fn engine_loader_decompresses_gzip_rom_binary_payloads() {
+        use flate2::{write::GzEncoder, Compression};
+
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        let expected = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&expected).unwrap();
+        let compressed_rom = encoder.finish().unwrap();
+
+        let engine = load_engine(&engine_archive_with_rom(&compressed_rom)).unwrap();
+        assert_eq!(engine.rom, expected);
+        let decoded = engine
+            .rom
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(decoded[0], values[0]);
+        assert!(decoded[1].is_infinite() && decoded[1].is_sign_positive());
+        assert!(decoded[2].is_infinite() && decoded[2].is_sign_negative());
+    }
+
+    #[test]
     fn resources_use_explicit_skin_override_during_loading() {
         let engine = engine();
         let archive = resource_archive_with_skin("chosen-skin");
@@ -645,5 +799,46 @@ mod package_compatibility_tests {
             selected_skin_name(&engine, Some("")).unwrap(),
             "engine-default"
         );
+    }
+
+    #[test]
+    fn pinned_nse_engine_and_skin_load_through_browser_core() {
+        use std::{fs, path::PathBuf, sync::Arc};
+
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let engine_bytes = fs::read(repository.join("assets/nse/next-sekai-engine.zip")).unwrap();
+        let official_engine = load_engine(&engine_bytes).unwrap();
+        assert_eq!(official_engine.metadata.version, Some(13));
+        assert!(official_engine.metadata.is_next_sekai());
+        assert_eq!(
+            selected_skin_name(&official_engine, None).unwrap(),
+            formats::NEXT_SEKAI_SKIN_NAME
+        );
+
+        let skin_bytes = fs::read(repository.join("web/static/nse/next-sekai-skin.scp")).unwrap();
+        let skin = load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(!skin.sprites.is_empty());
+        let cached_skin = load_skin_archive(&skin_bytes, formats::NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(Arc::ptr_eq(&skin, &cached_skin));
+
+        let mut nse_without_other_resource_defaults = engine();
+        nse_without_other_resource_defaults.metadata.version = Some(13);
+        nse_without_other_resource_defaults.metadata.title =
+            Some(serde_json::json!({"en":"Next SEKAI"}));
+        nse_without_other_resource_defaults.metadata.skin_name =
+            Some(formats::NEXT_SEKAI_SKIN_NAME.to_owned());
+        let empty_resources = ZipWriter::new(Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner();
+        let loaded = load_resources_with_nse_skin(
+            &nse_without_other_resource_defaults,
+            &empty_resources,
+            None,
+            Some(&skin),
+        )
+        .unwrap();
+        assert_eq!(loaded.skin.sprites.len(), skin.sprites.len());
+        assert_eq!(loaded.skin.rgba, skin.rgba);
     }
 }

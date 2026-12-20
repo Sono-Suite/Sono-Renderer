@@ -1,26 +1,130 @@
 import shader from './sprites.wgsl?raw';
+import uiQuadShader from './ui-quad.wgsl?raw';
+import uiEffectShader from './ui-effect.wgsl?raw';
 
 // WebGPU IDL bit flags, kept local because the installed TypeScript DOM
 // declarations expose the GPU interfaces but omit these namespace globals.
-const GPUShaderStage = { VERTEX: 1, FRAGMENT: 2 };
+const GPUShaderStage = { FRAGMENT: 2 };
 const GPUTextureUsage = { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 };
-const GPUBufferUsage = { MAP_READ: 1, COPY_DST: 8, UNIFORM: 64 };
+const GPUBufferUsage = { MAP_READ: 1, COPY_DST: 8, VERTEX: 32, UNIFORM: 64 };
 const GPUMapMode = { READ: 1 };
+const INSTANCE_FLOATS = 36;
+const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
+const INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = Array.from({ length: 9 }, (_, i) => ({
+  shaderLocation: i,
+  offset: i * 16,
+  format: 'float32x4'
+}));
+const UI_INSTANCE_FLOATS = 28; // 7 * vec4<f32>
+const UI_INSTANCE_STRIDE = UI_INSTANCE_FLOATS * 4;
+const UI_INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = Array.from({ length: 7 }, (_, i) => ({
+  shaderLocation: i,
+  offset: i * 16,
+  format: 'float32x4'
+}));
+const UI_EFFECT_UNIFORM_BYTES = (4 + 4 + 65 * 4) * 4; // 1072 bytes
+const U32_MAX = 0xffffffff;
 
-export type GpuFrame = { width: number; height: number; base: number[]; draws: { texture: number; params: number[] }[] };
+export type UiGpuBlend = 'normal' | 'add' | 'premul-normal' | 'premul-add';
+export type UiGpuQuad = {
+  bounds: [number, number, number, number];
+  matrix: [number, number, number, number, number, number];
+  rect: [number, number, number, number];
+  source: [number, number, number, number];
+  color: [number, number, number, number];
+  opacity: number;
+  radius: number;
+  border: number;
+  texture_index: number;
+  mask_index: number;
+  blend: UiGpuBlend;
+};
+export type UiGpuEffect =
+  | { kind: 'glow'; sigma: number; radius: number; amount: number }
+  | { kind: 'backlight'; sigma: number; radius: number; amount: number }
+  | { kind: 'light-gain'; factor: number };
+export type UiGpuCommand =
+  | ({ kind: 'quad' } & UiGpuQuad)
+  | { kind: 'begin-layer'; bounds: [number, number, number, number]; width: number; height: number }
+  | { kind: 'end-layer'; bounds: [number, number, number, number]; width: number; height: number; effects: UiGpuEffect[]; opacity: number; blend: 'normal' | 'add' };
+export type PreparedGpuUi = {
+  texture_ids: number[];
+  plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
+};
+export type GpuFrame = { width: number; height: number; base: number[]; draws: { texture: number; params: number[] }[]; ui?: PreparedGpuUi };
 type TextureInfo = { id: number; width: number; height: number; revision?: number };
 type TextureSource = { texture_info_json(): string; texture_bytes(id: number): Uint8Array };
-type CachedTexture = { texture: GPUTexture; width: number; height: number; revision: number };
+type CachedTexture = { texture: GPUTexture; view: GPUTextureView; bindGroup: GPUBindGroup; uiBindGroup: GPUBindGroup; width: number; height: number; revision: number };
+type UiLayerTex = { texture: GPUTexture; view: GPUTextureView; bindGroup: GPUBindGroup; width: number; height: number };
+type UiDrawItem = { instanceIndex: number; blendIdx: number; bindGroup: GPUBindGroup; bindKey: string };
+type UiStep =
+  | { kind: 'layer'; targetIdx: number; width: number; height: number; clear: boolean; items: UiDrawItem[] }
+  | { kind: 'effect'; srcIdx: number; auxIdx: number; dstIdx: number; width: number; height: number; uniformIdx: number };
 
-/** Rasterizes real prepared Watch sprite/particle draws. No CPU frame upload. */
+function uiBlendIndex(blend: UiGpuBlend): number {
+  if (blend === 'add') return 1;
+  if (blend === 'premul-normal') return 2;
+  if (blend === 'premul-add') return 3;
+  return 0;
+}
+
+function uiBlendState(idx: number): GPUBlendState {
+  const alpha: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+  if (idx === 1) return { color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' }, alpha };
+  if (idx === 2) return { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha };
+  if (idx === 3) return { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha };
+  return { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha };
+}
+
+function fillGaussianWeights(out: Float32Array, floatOffset: number, sigma: number, radius: number): void {
+  const r = Math.min(256, Math.max(1, radius | 0));
+  const s = Math.max(0.25, sigma);
+  const twoS2 = 2 * s * s;
+  let total = 1;
+  for (let k = 1; k <= r; k++) total += 2 * Math.exp(-(k * k) / twoS2);
+  out.fill(0, floatOffset, floatOffset + 65 * 4);
+  out[floatOffset] = 1 / total;
+  for (let k = 1; k <= r; k++) out[floatOffset + k] = Math.exp(-(k * k) / twoS2) / total;
+}
+
+function nextPow2Min64(v: number): number {
+  let n = Math.max(64, v | 0);
+  n--;
+  n |= n >> 1; n |= n >> 2; n |= n >> 4; n |= n >> 8; n |= n >> 16;
+  return n + 1;
+}
+
+/** Rasterizes real prepared Watch sprite/particle draws and Runtime UI using instanced batching. No CPU frame upload. */
 export class WebGpuRenderer {
   private textures = new Map<number, CachedTexture>();
+  private uiLayers: UiLayerTex[] = [];
+  private uiEffectUniforms: GPUBuffer[] = [];
+  private uiInstanceBuffer?: GPUBuffer;
+  private uiInstanceCapacity = 0;
+  private uiInstanceData?: Float32Array<ArrayBuffer>;
   private target?: GPUTexture;
   private readback?: GPUBuffer;
+  private rgbBuffer?: Uint8Array<ArrayBuffer>;
+  private instanceBuffer?: GPUBuffer;
+  private instanceCapacity = 0;
+  private instanceData?: Float32Array<ArrayBuffer>;
   private size = '';
   private lost?: string;
   readonly adapterInfo: string;
-  private constructor(private device: GPUDevice, private pipeline: GPURenderPipeline, private layout: GPUBindGroupLayout, adapter: GPUAdapter) {
+  private constructor(
+    private device: GPUDevice,
+    private pipeline: GPURenderPipeline,
+    private layout: GPUBindGroupLayout,
+    private uiQuadLayout: GPUBindGroupLayout,
+    private uiQuadRgba8: GPURenderPipeline[],
+    private uiQuadF16: GPURenderPipeline[],
+    private uiEffectLayout: GPUBindGroupLayout,
+    private uiEffectPipeline: GPURenderPipeline,
+    private uiDummyTex: GPUTexture,
+    private uiDummyView: GPUTextureView,
+    private uiDummyBindGroup: GPUBindGroup,
+    adapter: GPUAdapter
+  ) {
     this.adapterInfo = [adapter.info.vendor, adapter.info.architecture, adapter.info.device, adapter.info.description].filter(Boolean).join(' / ');
     void device.lost.then((info) => { this.lost = info.message || info.reason; this.clearTextures(); });
   }
@@ -37,25 +141,155 @@ export class WebGpuRenderer {
       const errors = compilation.messages.filter((message) => message.type === 'error');
       if (errors.length) throw new Error(errors.map((message) => `${message.lineNum}: ${message.message}`).join('\n'));
       const layout = device.createBindGroupLayout({ entries: [
-        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 144 } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } }
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } }
       ] });
-      const pipeline = await device.createRenderPipelineAsync({ layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] }, primitive: { topology: 'triangle-list' } });
+      const pipeline = await device.createRenderPipelineAsync({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: {
+          module,
+          entryPoint: 'vs',
+          buffers: [{ arrayStride: INSTANCE_STRIDE, stepMode: 'instance', attributes: INSTANCE_ATTRIBUTES }]
+        },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
+        primitive: { topology: 'triangle-list' }
+      });
+
+      const uiQuadModule = device.createShaderModule({ code: uiQuadShader, label: 'Sono Runtime UI quad shader' });
+      const uiQuadLayout = device.createBindGroupLayout({ entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } }
+      ] });
+      const uiQuadPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [uiQuadLayout] });
+      const makeUiQuadPipe = (format: GPUTextureFormat, idx: number) => device.createRenderPipelineAsync({
+        layout: uiQuadPipeLayout,
+        vertex: { module: uiQuadModule, entryPoint: 'vs', buffers: [{ arrayStride: UI_INSTANCE_STRIDE, stepMode: 'instance', attributes: UI_INSTANCE_ATTRIBUTES }] },
+        fragment: { module: uiQuadModule, entryPoint: 'fs', targets: [{ format, blend: uiBlendState(idx) }] },
+        primitive: { topology: 'triangle-list' }
+      });
+      const uiQuadRgba8 = await Promise.all([0, 1, 2, 3].map((i) => makeUiQuadPipe('rgba8unorm', i)));
+      const uiQuadF16 = await Promise.all([0, 1, 2, 3].map((i) => makeUiQuadPipe('rgba16float', i)));
+
+      const uiEffectModule = device.createShaderModule({ code: uiEffectShader, label: 'Sono Runtime UI effect shader' });
+      const uiEffectLayout = device.createBindGroupLayout({ entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }
+      ] });
+      const uiEffectPipeline = await device.createRenderPipelineAsync({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [uiEffectLayout] }),
+        vertex: { module: uiEffectModule, entryPoint: 'vs' },
+        fragment: { module: uiEffectModule, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] },
+        primitive: { topology: 'triangle-list' }
+      });
+
+      const uiDummyTex = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      device.queue.writeTexture({ texture: uiDummyTex }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
+      const uiDummyView = uiDummyTex.createView();
+      const uiDummyBindGroup = device.createBindGroup({ layout: uiQuadLayout, entries: [
+        { binding: 0, resource: uiDummyView },
+        { binding: 1, resource: uiDummyView }
+      ] });
+
       const error = await device.popErrorScope();
       if (error) throw new Error(error.message);
-      return new WebGpuRenderer(device, pipeline, layout, adapter);
+      return new WebGpuRenderer(device, pipeline, layout, uiQuadLayout, uiQuadRgba8, uiQuadF16, uiEffectLayout, uiEffectPipeline, uiDummyTex, uiDummyView, uiDummyBindGroup, adapter);
     } catch (error) { device.destroy(); throw error; }
+  }
+
+  private ensureUiLayer(idx: number, minW: number, minH: number): UiLayerTex {
+    const needW = Math.max(1, minW | 0);
+    const needH = Math.max(1, minH | 0);
+    const existing = this.uiLayers[idx];
+    if (existing && existing.width >= needW && existing.height >= needH) return existing;
+    while (this.uiLayers.length <= idx) {
+      const w = this.uiLayers.length === idx ? nextPow2Min64(needW) : 1;
+      const h = this.uiLayers.length === idx ? nextPow2Min64(needH) : 1;
+      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const view = texture.createView();
+      const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
+        { binding: 0, resource: view },
+        { binding: 1, resource: this.uiDummyView }
+      ] });
+      this.uiLayers.push({ texture, view, bindGroup, width: w, height: h });
+    }
+    if (existing) {
+      existing.texture.destroy();
+      const w = nextPow2Min64(needW);
+      const h = nextPow2Min64(needH);
+      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const view = texture.createView();
+      const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
+        { binding: 0, resource: view },
+        { binding: 1, resource: this.uiDummyView }
+      ] });
+      this.uiLayers[idx] = { texture, view, bindGroup, width: w, height: h };
+    }
+    return this.uiLayers[idx];
+  }
+
+  private writeEffectUniform(idx: number, dims: [number, number, number, number], scalar: number, sigma?: number, radius?: number): void {
+    while (this.uiEffectUniforms.length <= idx) {
+      this.uiEffectUniforms.push(this.device.createBuffer({ size: UI_EFFECT_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    }
+    const buf = new ArrayBuffer(UI_EFFECT_UNIFORM_BYTES);
+    const u32 = new Uint32Array(buf);
+    const f32 = new Float32Array(buf);
+    u32[0] = dims[0]; u32[1] = dims[1]; u32[2] = dims[2]; u32[3] = dims[3];
+    f32[4] = scalar; f32[5] = 0; f32[6] = 0; f32[7] = 0;
+    if (sigma !== undefined && radius !== undefined) fillGaussianWeights(f32, 8, sigma, radius);
+    this.device.queue.writeBuffer(this.uiEffectUniforms[idx], 0, buf);
+  }
+
+  private drawUiItems(pass: GPURenderPassEncoder, pipelines: GPURenderPipeline[], items: UiDrawItem[]): void {
+    let curBlend = -1;
+    let curKey = '';
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (curBlend !== item.blendIdx) {
+        pass.setPipeline(pipelines[item.blendIdx]);
+        curBlend = item.blendIdx;
+      }
+      if (!item.bindKey || curKey !== item.bindKey) {
+        pass.setBindGroup(0, item.bindGroup);
+        curKey = item.bindKey;
+      }
+      const start = item.instanceIndex;
+      let end = start + 1;
+      if (item.bindKey) {
+        while (i + 1 < items.length) {
+          const next = items[i + 1];
+          if (next.blendIdx !== item.blendIdx || next.instanceIndex !== end || next.bindKey !== item.bindKey) break;
+          end++; i++;
+        }
+      }
+      pass.draw(6, end - start, 0, start);
+    }
   }
 
   clearTextures(): void {
     for (const entry of this.textures.values()) entry.texture.destroy();
     this.textures.clear();
+    for (const layer of this.uiLayers) layer.texture.destroy();
+    this.uiLayers = [];
+    for (const u of this.uiEffectUniforms) u.destroy();
+    this.uiEffectUniforms = [];
+    this.uiInstanceBuffer?.destroy(); this.uiInstanceBuffer = undefined;
+    this.uiInstanceCapacity = 0; this.uiInstanceData = undefined;
     this.target?.destroy(); this.target = undefined;
     this.readback?.destroy(); this.readback = undefined;
+    this.rgbBuffer = undefined;
+    this.instanceBuffer?.destroy(); this.instanceBuffer = undefined;
+    this.instanceCapacity = 0;
+    this.instanceData = undefined;
     this.size = '';
   }
 
-  destroy(): void { this.lost = 'WebGPU device was explicitly destroyed.'; this.clearTextures(); this.device.destroy(); }
+  destroy(): void {
+    this.lost = 'WebGPU device was explicitly destroyed.';
+    this.clearTextures();
+    this.uiDummyTex.destroy();
+    this.device.destroy();
+  }
 
   async render(frame: GpuFrame, source: TextureSource): Promise<Uint8Array<ArrayBuffer>> {
     if (this.lost) throw new Error(`WebGPU device lost: ${this.lost}`);
@@ -77,51 +311,246 @@ export class WebGpuRenderer {
       if (cached && cached.width === info.width && cached.height === info.height && cached.revision === revision) continue;
       const pixels = source.texture_bytes(info.id);
       if (pixels.byteLength !== info.width * info.height * 4) throw new Error('GPU texture length does not match its dimensions.');
-      const texture = cached && cached.width === info.width && cached.height === info.height
+      const reusable = cached && cached.width === info.width && cached.height === info.height;
+      const texture = reusable
         ? cached.texture
         : this.device.createTexture({ size: [info.width, info.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-      if (cached && cached.texture !== texture) cached.texture.destroy();
+      if (cached && !reusable) cached.texture.destroy();
+      const view = reusable ? cached.view : texture.createView();
+      const bindGroup = reusable ? cached.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
+      const uiBindGroup = reusable ? cached.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
       this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
-      this.textures.set(info.id, { texture, width: info.width, height: info.height, revision });
+      this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: info.width, height: info.height, revision });
     }
     const padded = Math.ceil(width * 4 / 256) * 256;
     if (this.size !== `${width}x${height}`) {
       this.target?.destroy(); this.readback?.destroy();
       this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
       this.readback = this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      this.rgbBuffer = new Uint8Array(new ArrayBuffer(width * height * 3));
       this.size = `${width}x${height}`;
     }
-    const stride = Math.ceil(144 / this.device.limits.minUniformBufferOffsetAlignment) * this.device.limits.minUniformBufferOffsetAlignment;
-    const byteLength = Math.max(144, stride * frame.draws.length);
+    const byteLength = INSTANCE_STRIDE * frame.draws.length;
     if (byteLength > this.device.limits.maxBufferSize) throw new Error('Draw parameters exceed GPU buffer limits.');
-    const parameters = new Float32Array(new ArrayBuffer(byteLength));
-    frame.draws.forEach((draw, index) => { if (draw.params.length !== 36) throw new Error('Invalid prepared GPU draw.'); parameters.set(draw.params, index * stride / 4); });
-    const uniforms = this.device.createBuffer({ size: byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    try {
-      this.device.pushErrorScope('validation');
-      this.device.queue.writeBuffer(uniforms, 0, parameters);
-      const bindings = new Map<number, GPUBindGroup>();
-      for (const [id, entry] of this.textures) bindings.set(id, this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: uniforms, size: 144 } }, { binding: 1, resource: entry.texture.createView() }] }));
-      const encoder = this.device.createCommandEncoder();
-      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: this.target!.createView(), clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
-      pass.setPipeline(this.pipeline);
-      frame.draws.forEach((draw, index) => { const binding = bindings.get(draw.texture); if (!binding) throw new Error('GPU draw references a missing texture.'); pass.setBindGroup(0, binding, [index * stride]); pass.draw(6); });
-      pass.end();
-      encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readback!, bytesPerRow: padded }, [width, height]);
-      this.device.queue.submit([encoder.finish()]);
-      const validation = await this.device.popErrorScope();
-      if (validation) throw new Error(validation.message);
-      await this.readback!.mapAsync(GPUMapMode.READ);
-      try {
-        const mapped = new Uint8Array(this.readback!.getMappedRange());
-        const rgb = new Uint8Array(width * height * 3);
-        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-          const offset = y * padded + x * 4;
-          const target = (y * width + x) * 3;
-          rgb[target] = mapped[offset]; rgb[target + 1] = mapped[offset + 1]; rgb[target + 2] = mapped[offset + 2];
+    const batches: { texture: number; first: number; count: number }[] = [];
+    if (byteLength > 0) {
+      if (!this.instanceBuffer || this.instanceCapacity < byteLength) {
+        this.instanceBuffer?.destroy();
+        let nextCap = Math.max(this.instanceCapacity || INSTANCE_STRIDE * 64, INSTANCE_STRIDE * 64);
+        while (nextCap < byteLength) nextCap *= 2;
+        nextCap = Math.min(nextCap, this.device.limits.maxBufferSize);
+        this.instanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        this.instanceCapacity = nextCap;
+        this.instanceData = new Float32Array(new ArrayBuffer(nextCap));
+      }
+      const parameters = this.instanceData!;
+      for (let index = 0; index < frame.draws.length; index++) {
+        const draw = frame.draws[index];
+        if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
+        parameters.set(draw.params, index * INSTANCE_FLOATS);
+        const last = batches[batches.length - 1];
+        if (last && last.texture === draw.texture) {
+          last.count++;
+        } else {
+          batches.push({ texture: draw.texture, first: index, count: 1 });
         }
-        return rgb;
-      } finally { this.readback!.unmap(); }
-    } finally { uniforms.destroy(); }
+      }
+    }
+
+    // Build Runtime UI instance buffer + pre-pass layer/effect steps.
+    const uiSteps: UiStep[] = [];
+    let uiMainItems: UiDrawItem[] = [];
+    let uiInstanceCount = 0;
+    if (frame.ui && frame.ui.plan.commands.length > 0) {
+      const ui = frame.ui;
+      const cmds = ui.plan.commands;
+      let maxInstances = 0;
+      for (const c of cmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+      const neededBytes = maxInstances * UI_INSTANCE_STRIDE;
+      if (!this.uiInstanceBuffer || this.uiInstanceCapacity < neededBytes) {
+        this.uiInstanceBuffer?.destroy();
+        let nextCap = Math.max(this.uiInstanceCapacity || UI_INSTANCE_STRIDE * 64, UI_INSTANCE_STRIDE * 64);
+        while (nextCap < neededBytes) nextCap *= 2;
+        this.uiInstanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        this.uiInstanceCapacity = nextCap;
+        this.uiInstanceData = new Float32Array(new ArrayBuffer(nextCap));
+      }
+      const data = this.uiInstanceData!;
+      const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
+        const idx = uiInstanceCount++;
+        const o = idx * UI_INSTANCE_FLOATS;
+        data[o] = bounds[0]; data[o + 1] = bounds[1]; data[o + 2] = bounds[2]; data[o + 3] = bounds[3];
+        data[o + 4] = m[0]; data[o + 5] = m[1]; data[o + 6] = m[2]; data[o + 7] = m[3];
+        data[o + 8] = m[4]; data[o + 9] = m[5]; data[o + 10] = tw; data[o + 11] = th;
+        data[o + 12] = rect[0]; data[o + 13] = rect[1]; data[o + 14] = rect[2]; data[o + 15] = rect[3];
+        data[o + 16] = src[0]; data[o + 17] = src[1]; data[o + 18] = src[2]; data[o + 19] = src[3];
+        data[o + 20] = color[0]; data[o + 21] = color[1]; data[o + 22] = color[2]; data[o + 23] = color[3];
+        data[o + 24] = flags[0]; data[o + 25] = flags[1]; data[o + 26] = flags[2]; data[o + 27] = flags[3];
+        return idx;
+      };
+      let cursor = 0;
+      let nextLayer = 2; // 0 = blur_h, 1 = temp
+      let nextUniform = 0;
+      const walk = (targetLayerIdx: number | undefined, tw: number, th: number): UiDrawItem[] => {
+        let items: UiDrawItem[] = [];
+        let firstPass = true;
+        while (cursor < cmds.length) {
+          const cmd = cmds[cursor++];
+          if (cmd.kind === 'quad') {
+            const mode = cmd.texture_index === U32_MAX ? 0 : cmd.mask_index !== U32_MAX ? 2 : 1;
+            const instIdx = pushInst(cmd.bounds, cmd.matrix, tw, th, cmd.rect, cmd.source, cmd.color, [cmd.opacity, cmd.radius, cmd.border, mode]);
+            let bindGroup = this.uiDummyBindGroup;
+            let bindKey = 'd';
+            if (cmd.texture_index !== U32_MAX) {
+              const tEntry = this.textures.get(ui.texture_ids[cmd.texture_index]);
+              if (!tEntry) throw new Error('UI GPU quad references a missing texture.');
+              if (cmd.mask_index !== U32_MAX) {
+                const mEntry = this.textures.get(ui.texture_ids[cmd.mask_index]);
+                if (!mEntry) throw new Error('UI GPU quad references a missing mask texture.');
+                bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: tEntry.view }, { binding: 1, resource: mEntry.view }] });
+                bindKey = '';
+              } else {
+                bindGroup = tEntry.uiBindGroup;
+                bindKey = `t${ui.texture_ids[cmd.texture_index]}`;
+              }
+            }
+            items.push({ instanceIndex: instIdx, blendIdx: uiBlendIndex(cmd.blend), bindGroup, bindKey });
+          } else if (cmd.kind === 'begin-layer') {
+            const childIdx = nextLayer++;
+            this.ensureUiLayer(childIdx, cmd.width, cmd.height);
+            if (targetLayerIdx !== undefined && (items.length > 0 || firstPass)) {
+              uiSteps.push({ kind: 'layer', targetIdx: targetLayerIdx, width: tw, height: th, clear: firstPass, items });
+              items = [];
+              firstPass = false;
+            }
+            const returned = walk(childIdx, cmd.width, cmd.height);
+            for (const r of returned) {
+              const o = r.instanceIndex * UI_INSTANCE_FLOATS;
+              data[o + 10] = tw;
+              data[o + 11] = th;
+            }
+            items.push(...returned);
+          } else {
+            const myIdx = targetLayerIdx!;
+            uiSteps.push({ kind: 'layer', targetIdx: myIdx, width: cmd.width, height: cmd.height, clear: firstPass, items });
+            let curTexIdx = myIdx;
+            for (const eff of cmd.effects) {
+              if (eff.kind === 'glow' || eff.kind === 'backlight') {
+                const r = Math.min(256, Math.max(1, eff.radius | 0));
+                this.ensureUiLayer(0, cmd.width, cmd.height);
+                this.ensureUiLayer(1, cmd.width, cmd.height);
+                const dstIdx = curTexIdx === 1 ? myIdx : 1;
+                const uH = nextUniform++;
+                this.writeEffectUniform(uH, [cmd.width, cmd.height, r, 0], 0, eff.sigma, r);
+                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx: 0, width: cmd.width, height: cmd.height, uniformIdx: uH });
+                const uV = nextUniform++;
+                this.writeEffectUniform(uV, [cmd.width, cmd.height, r, eff.kind === 'glow' ? 1 : 2], eff.amount, eff.sigma, r);
+                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: 0, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: uV });
+                curTexIdx = dstIdx;
+              } else {
+                this.ensureUiLayer(1, cmd.width, cmd.height);
+                const dstIdx = curTexIdx === 1 ? myIdx : 1;
+                const u = nextUniform++;
+                this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], eff.factor);
+                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: u });
+                curTexIdx = dstIdx;
+              }
+            }
+            let resultIdx = curTexIdx;
+            if (resultIdx === 1) {
+              const finalSlot = nextLayer++;
+              this.ensureUiLayer(finalSlot, cmd.width, cmd.height);
+              const u = nextUniform++;
+              this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], 1.0);
+              uiSteps.push({ kind: 'effect', srcIdx: 1, auxIdx: 1, dstIdx: finalSlot, width: cmd.width, height: cmd.height, uniformIdx: u });
+              resultIdx = finalSlot;
+            }
+            const instIdx = pushInst(cmd.bounds, [1, 0, 0, 1, 0, 0], 1, 1, [0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 1], [cmd.opacity, 0, 0, 3]);
+            const blendIdx = cmd.blend === 'add' ? 3 : 2;
+            return [{ instanceIndex: instIdx, blendIdx, bindGroup: this.uiLayers[resultIdx].bindGroup, bindKey: `l${resultIdx}` }];
+          }
+        }
+        return items;
+      };
+      uiMainItems = walk(undefined, width, height);
+    }
+
+    this.device.pushErrorScope('validation');
+    if (byteLength > 0) {
+      this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, frame.draws.length * INSTANCE_FLOATS);
+    }
+    if (uiInstanceCount > 0) {
+      this.device.queue.writeBuffer(this.uiInstanceBuffer!, 0, this.uiInstanceData!, 0, uiInstanceCount * UI_INSTANCE_FLOATS);
+    }
+    const encoder = this.device.createCommandEncoder();
+    for (const step of uiSteps) {
+      if (step.kind === 'layer') {
+        const target = this.uiLayers[step.targetIdx];
+        const lpass = encoder.beginRenderPass({ colorAttachments: [{ view: target.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }] });
+        if (step.items.length > 0) {
+          lpass.setViewport(0, 0, step.width, step.height, 0, 1);
+          lpass.setScissorRect(0, 0, step.width, step.height);
+          lpass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+          this.drawUiItems(lpass, this.uiQuadF16, step.items);
+        }
+        lpass.end();
+      } else {
+        const src = this.uiLayers[step.srcIdx];
+        const aux = this.uiLayers[step.auxIdx];
+        const dst = this.uiLayers[step.dstIdx];
+        const ebg = this.device.createBindGroup({ layout: this.uiEffectLayout, entries: [
+          { binding: 0, resource: src.view },
+          { binding: 1, resource: aux.view },
+          { binding: 2, resource: { buffer: this.uiEffectUniforms[step.uniformIdx] } }
+        ] });
+        const epass = encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
+        epass.setViewport(0, 0, step.width, step.height, 0, 1);
+        epass.setScissorRect(0, 0, step.width, step.height);
+        epass.setPipeline(this.uiEffectPipeline);
+        epass.setBindGroup(0, ebg);
+        epass.draw(3);
+        epass.end();
+      }
+    }
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: this.target!.createView(), clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+    if (batches.length > 0) {
+      pass.setPipeline(this.pipeline);
+      pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+      let boundTexture: number | undefined;
+      for (const batch of batches) {
+        if (boundTexture !== batch.texture) {
+          const entry = this.textures.get(batch.texture);
+          if (!entry) throw new Error('GPU draw references a missing texture.');
+          pass.setBindGroup(0, entry.bindGroup);
+          boundTexture = batch.texture;
+        }
+        pass.draw(6, batch.count, 0, batch.first);
+      }
+    }
+    if (uiMainItems.length > 0) {
+      pass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+      this.drawUiItems(pass, this.uiQuadRgba8, uiMainItems);
+    }
+    pass.end();
+    encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readback!, bytesPerRow: padded }, [width, height]);
+    this.device.queue.submit([encoder.finish()]);
+    const validation = await this.device.popErrorScope();
+    if (validation) throw new Error(validation.message);
+    await this.readback!.mapAsync(GPUMapMode.READ);
+    try {
+      const mapped = new Uint8Array(this.readback!.getMappedRange());
+      const rgb = this.rgbBuffer!;
+      for (let y = 0; y < height; y++) {
+        let offset = y * padded;
+        let target = y * width * 3;
+        for (let x = 0; x < width; x++) {
+          rgb[target++] = mapped[offset];
+          rgb[target++] = mapped[offset + 1];
+          rgb[target++] = mapped[offset + 2];
+          offset += 4;
+        }
+      }
+      return rgb;
+    } finally { this.readback!.unmap(); }
   }
 }

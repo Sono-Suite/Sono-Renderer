@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit current and versioned Switch-family branch selection, return values, evaluation order/frequency, laziness, default behavior, and renderer parity.",
+  "official_sources": [
+    {
+      "function": "Switch",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/switch",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "Discriminant followed by test_0/consequent_0, test_1/consequent_1, and further pairs.",
+        "Return": "Consequent of the branch whose test equals the discriminant, or 0 if none matches."
+      },
+      "version_scope": "Current page is versionless."
+    },
+    {
+      "function": "SwitchWithDefault",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/switch-with-default",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "Discriminant, ordered test/consequent pairs, and final consequent_def.",
+        "Return": "Matching consequent or consequent_def if no test matches."
+      },
+      "version_scope": "Current page is versionless."
+    },
+    {
+      "function": "SwitchInteger",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/switch-integer",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "Discriminant followed by consequent_0, consequent_1, consequent_2, and further consequents.",
+        "Return": "Consequent_n when discriminant equals n, or 0 if no branch matches."
+      },
+      "version_scope": "Current page is versionless."
+    },
+    {
+      "function": "SwitchIntegerWithDefault",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/switch-integer-with-default",
+      "accessed_at": "2026-12-05",
+      "sections": {
+        "Arguments": "Discriminant, zero-indexed consequent list, and final consequent_def.",
+        "Return": "Consequent_n when discriminant equals n, or consequent_def if no branch matches."
+      },
+      "version_scope": "Current page is versionless."
+    },
+    {
+      "source_type": "official_release_notes",
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.5.3",
+      "accessed_at": "2026-12-05",
+      "version": "0.5.3",
+      "finding": "The release notes say Switch, SwitchWithDefault (misspelled SwithWithDefault in the page), SwitchInteger, and SwitchIntegerWithDefault changed to return the executed branch. They do not state the previous return rule."
+    }
+  ],
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "explicit_switches": "Switch tests pairs in order and evaluates the first matching consequent. SwitchWithDefault uses the same pair scan and evaluates its last argument if no test matches.",
+    "integer_switches": "SwitchInteger compares the discriminant by exact equality against zero-based branch indices and returns 0 when unmatched. SwitchIntegerWithDefault uses the final argument as fallback.",
+    "shared_by": ["native renderer", "browser renderer-core", "WASM renderer"],
+    "note": "The current live pages state the result values, while test order/frequency and unselected-expression laziness are implementation behaviors that have not been confirmed against an official client."
+  },
+  "tests": {
+    "shared_test_module": "runtime::watch_switch_function_tests",
+    "new_regressions": [
+      {
+        "test": "explicit_switches_test_in_order_and_evaluate_only_the_selected_consequent",
+        "coverage": "For Switch and SwitchWithDefault, side-effecting test expressions run in order only through the first match; only the selected consequent runs once; later tests, other consequents, and default remain unevaluated."
+      },
+      {
+        "test": "integer_switches_select_one_branch_or_the_documented_fallback",
+        "coverage": "For SwitchInteger variants, an exact index selects one branch lazily; a fractional discriminant selects no branch, then returns zero or evaluates the final default once."
+      },
+      {
+        "test": "switch_functions_reject_missing_discriminants_and_malformed_pair_shapes",
+        "coverage": "Missing discriminants and malformed explicit pair/default argument shapes return errors."
+      }
+    ],
+    "runs": [
+      {
+        "platform": "Windows x86-64",
+        "implementation": "Native shared Watch evaluator",
+        "command": "cargo test --locked --lib watch_switch_function_tests -- --nocapture",
+        "passed": 3,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Windows x86-64",
+        "implementation": "Browser renderer-core host tests",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_switch_function_tests -- --nocapture --test-threads=1",
+        "passed": 3,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "implementation": "Native shared Watch evaluator",
+        "command": "cargo test --locked --lib watch_switch_function_tests -- --nocapture",
+        "passed": 3,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "implementation": "Browser renderer-core host tests",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core watch_switch_function_tests -- --nocapture --test-threads=1",
+        "passed": 3,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Windows x86-64",
+        "implementation": "Native Watch integration suite",
+        "command": "cargo test --locked --test m0 switch -- --nocapture",
+        "passed": 6,
+        "failed": 0,
+        "result": "PASS"
+      },
+      {
+        "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+        "implementation": "Native Watch integration suite",
+        "command": "cargo test --locked --test m0 switch -- --nocapture",
+        "passed": 6,
+        "failed": 0,
+        "result": "PASS"
+      }
+    ]
+  },
+  "limitations": [
+    "The official function pages do not define test evaluation order, evaluation frequency, or whether unselected test and consequent nodes remain lazy.",
+    "The 0.5.3 release notes record a return behavior change without specifying the old rule or exact change details.",
+    "NaN, infinities, signed zero, and other exceptional discriminants have not been compared with an official Sonolus client.",
+    "No differential run against an official Sonolus client has been performed.",
+    "The shared renderer-core tests execute the common host runtime, not a WASM/browser client comparison."
+  ]
+}

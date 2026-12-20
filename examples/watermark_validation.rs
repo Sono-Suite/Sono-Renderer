@@ -185,6 +185,7 @@ fn make_session<'a>(
         false,
         &ResourceOverrides::default(),
         watermark,
+        None,
     )
 }
 

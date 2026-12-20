@@ -11,6 +11,8 @@ use std::{
 };
 use zip::ZipArchive;
 
+pub const NEXT_SEKAI_SKIN_NAME: &str = "coconut-next-sekai-1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineMetadata {
     #[serde(default)]
@@ -37,6 +39,27 @@ pub struct EngineMetadata {
     pub extra: serde_json::Map<String, Value>,
 }
 impl EngineMetadata {
+    /// NSE's official format-v13 metadata is identified by its name, title, or
+    /// upstream project URL. Do not classify unrelated format-13 engines by
+    /// version alone.
+    pub fn is_next_sekai(&self) -> bool {
+        if self.version != Some(13) {
+            return false;
+        }
+        fn has_identity(value: &Value) -> bool {
+            match value {
+                Value::String(value) => {
+                    let normalized = value.to_ascii_lowercase().replace('-', " ");
+                    normalized.contains("next sekai")
+                }
+                Value::Array(values) => values.iter().any(has_identity),
+                Value::Object(values) => values.values().any(has_identity),
+                _ => false,
+            }
+        }
+        self.title.as_ref().is_some_and(has_identity) || self.extra.values().any(has_identity)
+    }
+
     pub fn resource_defaults(&self) -> Vec<(String, String)> {
         let pairs = [
             ("skins", self.skin_name.as_ref(), self.skin.as_ref()),
@@ -362,25 +385,15 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     let file =
         fs::File::open(path).with_context(|| format!("opening package {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("package is not a valid ZIP archive")?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_string();
-        if member_name_matches(&name, candidates) {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
-            return decode_payload(data).map(Some);
-        }
-    }
-    Ok(None)
-}
-fn member_name_matches(name: &str, candidates: &[&str]) -> bool {
-    let basename = name
-        .rsplit(|separator| separator == '/' || separator == '\\')
-        .next()
-        .unwrap_or(name);
-    candidates
-        .iter()
-        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
+    let Some(index) =
+        crate::zip_member::select_index(&mut zip, candidates, "engine package member")?
+    else {
+        return Ok(None);
+    };
+    let mut entry = zip.by_index(index)?;
+    let mut data = Vec::new();
+    entry.read_to_end(&mut data)?;
+    decode_payload(data).map(Some)
 }
 fn json_file(path: &Path) -> Result<Value> {
     serde_json::from_slice(&read_payload(path)?)
@@ -1907,5 +1920,99 @@ mod particle_resource_tests {
             2,
             "only rendered {rendered_effects:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod engine_zip_member_tests {
+    use super::{
+        load_background_assets, load_effect_assets, load_engine, load_particle_assets,
+        load_skin_assets, zip_member_optional,
+    };
+    use std::{
+        fs,
+        io::{Cursor, Write},
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    static NEXT_ARCHIVE_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn archive(members: &[(&str, &[u8])]) -> PathBuf {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in members {
+            writer
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        let path = std::env::temp_dir().join(format!(
+            "renderer-core-engine-{}-{}.zip",
+            std::process::id(),
+            NEXT_ARCHIVE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, writer.finish().unwrap().into_inner()).unwrap();
+        path
+    }
+
+    fn repository_fixture(path: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../").join(path)
+    }
+
+    #[test]
+    fn original_holodreams_engine_archive_loads_uppercase_rom_in_browser_core() {
+        let path = repository_fixture("TestingSuite/Broken/HoloDreams+.zip");
+        let package = load_engine(&path).unwrap();
+
+        assert_eq!(package.metadata.version, Some(13));
+        assert_eq!(package.rom.len(), 53_424);
+        assert_eq!(package.watch.nodes.len(), 396_223);
+        assert_eq!(package.watch.entity_memory_length, 49);
+        assert_eq!(package.watch.entity_data_length, 38);
+        assert_eq!(package.watch.entity_shared_memory_length, 32);
+    }
+
+    #[test]
+    fn original_hololive_scp_loads_all_holodreams_resource_types_in_browser_core() {
+        let path = repository_fixture("TestingSuite/Broken/Hololive.scp");
+
+        let skin = load_skin_assets(&path, "holodori-next-rush").unwrap();
+        assert!(!skin.sprites.is_empty());
+        assert!(!skin.rgba.is_empty());
+
+        let background = load_background_assets(&path, "holodori").unwrap();
+        assert!(!background.rgba.is_empty());
+
+        let effects = load_effect_assets(&path, "holodori").unwrap();
+        assert!(!effects.clips.is_empty());
+        assert!(effects
+            .clips
+            .values()
+            .any(|clip| clip.as_ref().is_some_and(|audio| !audio.is_empty())));
+
+        let particles = load_particle_assets(&path, "next-sekai").unwrap();
+        assert!(!particles.sprites.is_empty());
+        assert!(!particles.effects.is_empty());
+    }
+
+    #[test]
+    fn engine_zip_lookup_obeys_candidate_priority_not_archive_order() {
+        let path = archive(&[("rom", b"fallback"), ("nested/EngineRom", b"preferred")]);
+        let result = zip_member_optional(&path, &["EngineRom", "rom"]).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(result.as_deref(), Some(b"preferred".as_slice()));
+    }
+
+    #[test]
+    fn engine_zip_lookup_rejects_ambiguous_case_insensitive_basenames() {
+        let path = archive(&[("ROM", b"first"), ("nested/rom", b"second")]);
+        let error = zip_member_optional(&path, &["EngineRom", "rom"])
+            .unwrap_err()
+            .to_string();
+        fs::remove_file(path).unwrap();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(error.contains("ROM"), "{error}");
+        assert!(error.contains("nested/rom"), "{error}");
     }
 }

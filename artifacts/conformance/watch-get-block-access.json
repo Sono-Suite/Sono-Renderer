@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Conform to official Watch Get value and missing/out-of-range behavior across shared native and browser implementations.",
+  "sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/get",
+      "authority": "Official Sonolus Wiki, current versionless Watch function page",
+      "observed_contract": "Arguments are id and index. Return the value at that index, or 0 when the index is out of range or the block does not exist.",
+      "accessed": "2026-12-06"
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/watch-blocks/overview",
+      "authority": "Official Sonolus Wiki, current versionless Watch block overview",
+      "observed_contract": "Blocks are continuous floating-point memories; the page lists callback read/write permissions.",
+      "accessed": "2026-12-06"
+    },
+    {
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.7.0",
+      "authority": "Official Sonolus release notes",
+      "observed_contract": "The 0.7.0 notes record removal of argument execution short-circuiting for non-control-flow functions. They do not specify Get address conversion or exact operand order.",
+      "accessed": "2026-12-06"
+    }
+  ],
+  "implementation": [
+    "src/runtime.rs::WatchVm::eval_function (Get)",
+    "src/runtime.rs::WatchVm::memory_get_untraced",
+    "src/watch_memory_address.rs::integer",
+    "src/watch_memory_address.rs::index_of",
+    "web/crates/renderer-core/src/upstream/watch.rs"
+  ],
+  "regressions": [
+    {
+      "name": "watch_get_function_tests::get_evaluates_block_then_index_once_each",
+      "result": "PASS",
+      "asserts": "Two nested DebugLog effects occur once each in block-then-index order, and Get returns the stored value."
+    },
+    {
+      "name": "watch_get_function_tests::get_returns_documented_values_or_zero_for_selected_block_backends",
+      "result": "PASS",
+      "asserts": "In-range and out-of-range results for Runtime Background, Engine ROM, bounded Entity Data, flattened Entity Data Array, sparse memory, and an absent block."
+    },
+    {
+      "name": "watch_get_function_tests::get_reads_every_currently_mapped_watch_block_backend",
+      "result": "PASS",
+      "asserts": "In-range values and absent/out-of-range zero results across all 29 Watch block IDs currently enumerated by the shared VM, including sparse callback memory and specialized Runtime Background, Engine ROM, Entity Memory/Data/Shared Memory/Info, and entity data/shared/info arrays."
+    }
+  ],
+  "host_runs": [
+    {
+      "environment": "Windows native renderer",
+      "command": "cargo test --locked --lib watch_get_function_tests",
+      "result": "PASS (3/3)"
+    },
+    {
+      "environment": "Windows browser renderer-core host tests",
+      "command": "cargo test --locked -p renderer-core watch_get_function_tests (working directory web/)",
+      "result": "PASS (3/3)"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS under WSL2, Linux renderer-core host tests",
+      "command": "wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/web/Cargo.toml -p renderer-core watch_get_function_tests'",
+      "result": "PASS (3/3)"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS under WSL2, Linux native renderer",
+      "command": "wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo test --locked --manifest-path /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/Cargo.toml --lib watch_get_function_tests'",
+      "result": "PASS (3/3)"
+    }
+  ],
+  "observed_results": {
+    "operand_debug_log_values_in_order": [2000.0, 5.0],
+    "get_return_value": 77.0,
+    "all_currently_mapped_watch_block_backends": {
+      "block_ids_tested": [
+        1000, 1001, 1002, 1003, 1004, 1005, 1007,
+        2000, 2001, 2002, 2003, 2004, 2005, 3000,
+        4000, 4001, 4002, 4003, 4004, 4005, 4006,
+        4101, 4102, 4103, 4104, 4105, 5000, 5001, 10000
+      ],
+      "valid_values_read": 29,
+      "absent_or_out_of_range_reads_returning_zero": 29,
+      "specialized_backends": [
+        "Runtime Background (1004)",
+        "Engine ROM (3000)",
+        "Entity Memory (4000)",
+        "Entity Data (4001)",
+        "Entity Shared Memory (4002)",
+        "Entity Info (4003)",
+        "Entity Data Array (4101)",
+        "Entity Shared Memory Array (4102)",
+        "Entity Info Array (4103)"
+      ],
+      "storage_values_are_unique_per_block": true
+    }
+  },
+  "production_artifacts": {
+    "build_source_digest": "c547490b73686660b31e97830300118597444ff8565918d14dbafc56aadba54d",
+    "wasm_bindgen_version": "0.2.129",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "abda27349ad3d99cd3eaa59d227691fb9406a9d8427ae35298b75cee07f1adde",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    }
+  },
+  "production_browser_validation": {
+    "command": "$env:SONO_BROWSER_TEST_OUTPUT_DIR='artifacts/conformance/renderer-wasm-production-browser-run-20261206-get-block-access'; npm.cmd run renderer:browser-test",
+    "working_directory": "web/",
+    "browser": "Headless Edge 158, Win32 x64",
+    "original_run_output_directory": "web/artifacts/conformance/renderer-wasm-production-browser-run-20261206-get-block-access/",
+    "evidence_directory_after_move": "artifacts/conformance/renderer-wasm-production-browser-run-20261206-get-block-access/",
+    "report": "artifacts/conformance/renderer-wasm-production-browser-run-20261206-get-block-access/browser-verification.json",
+    "result": "PASS",
+    "horizon_packages_loaded": true,
+    "default_skin_draws": 40,
+    "custom_skin_name": "coconut-horizon-1",
+    "custom_skin_draws": 40,
+    "cpu_reference_frames_pixel_exact": 10,
+    "webgpu_adapter": "nvidia / ampere",
+    "webgpu_comparisons": 5,
+    "maximum_webgpu_channel_error": 2,
+    "pixels_over_error_two": 0,
+    "offline_video_frames_with_audio": 120,
+    "trimmed_video_frames_with_audio": 60,
+    "ui_video_export_with_audio": true,
+    "cancel_and_recovery": true,
+    "spa_unmount_export_survived": true
+  },
+  "unresolved": [
+    "Fractional and non-finite block/index conversion is not specified by the cited public pages and has not been compared with the official client.",
+    "The tests enumerate all Watch block IDs currently represented by this VM, but this does not establish which IDs are normative and accessible in every historical Watch version or callback.",
+    "Malformed Get node arity, exact Sonolus client operand order, historical engine-version applicability, and official-client differential behavior remain unverified."
+  ],
+  "official_client_compared": false
+}

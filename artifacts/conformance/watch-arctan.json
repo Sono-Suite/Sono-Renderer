@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Arctan argument count, inverse-tangent return behavior, operand evaluation, signed zero, and exceptional values across the shared native and browser Watch evaluator.",
+  "official_sources": [
+    {
+      "repository": "Sonolus/wiki-engine-specs",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "path": "docs/functions/arctan.md",
+      "blob": "f2916d1792d3aaeecb34cf826e9a5cfb810cba03",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/arctan.md",
+      "accessed_at": "2026-12-05",
+      "version_scope": "The versionless page does not establish Watch or historical engine-version applicability.",
+      "arguments": "value (Value)",
+      "return": "Arctan of value."
+    },
+    {
+      "repository": "Sonolus/sonolus.js",
+      "commit": "d4149899cf29278bfbbc8c121b5c61ffb58c425b",
+      "path": "src/lib/augmentations/Math.ts",
+      "blob": "22fd2fd22ef3ee011721da4dd3c54bf5b044e60d",
+      "url": "https://github.com/Sonolus/sonolus.js/blob/d4149899cf29278bfbbc8c121b5c61ffb58c425b/src/lib/augmentations/Math.ts",
+      "accessed_at": "2026-12-05",
+      "mapping": "Math.atan maps to native.Arctan."
+    },
+    {
+      "repository": "ECMA-262",
+      "edition": "2026",
+      "section": "21.3.2.6 Math.atan(x)",
+      "url": "https://tc39.es/ecma262/2026/multipage/numbers-and-dates.html#sec-math.atan",
+      "accessed_at": "2026-12-05",
+      "reference_behavior": "Radians in [-pi/2, pi/2]; NaN and signed zeros are preserved; positive and negative infinity map to implementation-approximated +/-pi/2; finite nonzero values use the inverse tangent."
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "dispatch": "Arctan shares the exact-one-argument unary guard and applies f64::atan() to the once-evaluated operand.",
+    "implementation_change": "No production logic change was needed; focused regressions now protect the existing shared dispatch."
+  },
+  "regression": {
+    "test_module": "runtime::watch_trigonometric_tests",
+    "cases": [
+      {
+        "expressions": ["Arctan(-sqrt(3))", "Arctan(-1)", "Arctan(1)", "Arctan(sqrt(3))"],
+        "expected": ["-pi/3", "-pi/4", "pi/4", "pi/3"],
+        "basis": "Mathematical inverse-tangent reference values; ECMAScript specifies radians and the principal range."
+      },
+      {
+        "expression": "Arctan(Execute(DebugLog(1), 1))",
+        "expected": "pi/4",
+        "observed_operand_evaluations": 1,
+        "basis": "Shared evaluator side-effect observation; the Sonolus function page does not specify evaluation frequency."
+      },
+      {
+        "expressions": ["Arctan(-0)", "Arctan(+0)", "Arctan(+infinity)", "Arctan(-infinity)", "Arctan(NaN)"],
+        "observed": ["negative zero", "positive zero", "approximately +pi/2", "approximately -pi/2", "NaN"],
+        "basis": "ECMAScript 2026 Math.atan algorithm and shared Rust evaluator observations."
+      }
+    ],
+    "fixed_unary_arity_test_module": "runtime::watch_unary_arity_tests",
+    "fixed_unary_arity_cases": "The shared test rejects zero and two arguments for Arctan among 21 fixed-unary operations.",
+    "selected_tests": 3,
+    "passed_tests": 3,
+    "failed_tests": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_trigonometric_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_trigonometric_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_trigonometric_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-arctan-validation-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_trigonometric_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The pinned Sonolus function page is versionless and does not establish historical Watch applicability.",
+    "The function page does not specify angle units, principal range, exceptional-value behavior, or operand evaluation semantics.",
+    "The ECMAScript reference and official sonolus.js mapping support the chosen cross-check but do not replace a direct official Sonolus client differential.",
+    "Browser renderer-core host tests execute the shared evaluator and are not browser/WASM runtime integration tests."
+  ]
+}

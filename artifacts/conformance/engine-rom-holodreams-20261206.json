@@ -1,0 +1,47 @@
+{
+  "status": "PASS",
+  "fixture": "TestingSuite\\Broken\\HoloDreams+.zip",
+  "package_sha256": "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be",
+  "rom_member": "ROM",
+  "zip_extracted_member_bytes": 11956,
+  "zip_extracted_member_sha256": "101592e4663ad0fbc19467ef2f09efc853a5ee7b4db2272c6108bc159998b447",
+  "gzip_decoded_rom_bytes": 53424,
+  "little_endian_f32_value_count": 13356,
+  "first_three_values": [
+    "NaN",
+    "+Infinity",
+    "-Infinity"
+  ],
+  "inspect_engine_command": "target/debug/renderer.exe inspect-engine TestingSuite/Broken/HoloDreams+.zip",
+  "inspect_engine_succeeded": true,
+  "inspect_engine_report_fields": [
+    "archetypes",
+    "currently_unsupported_runtime_features",
+    "effect_bindings",
+    "functions_operators",
+    "memory_blocks",
+    "particle_bindings",
+    "required_resources",
+    "skin_bindings",
+    "sonolus_version",
+    "support"
+  ],
+  "regressions": {
+    "native_zip_loader": "PASS: formats::engine_archive_case_tests::zip_engine_loader_decompresses_gzip_rom_binary_payloads",
+    "native_watch_binding": "PASS: watch_runtime::engine_rom_binding_tests::engine_rom_binding_decodes_little_endian_f32_values_and_rejects_partial_values",
+    "browser_zip_loader": "PASS: browser_formats::package_compatibility_tests::engine_loader_decompresses_gzip_rom_binary_payloads",
+    "browser_watch_binding": "PASS: watch_runtime::engine_rom_binding_tests::engine_rom_binding_decodes_little_endian_f32_values_and_rejects_partial_values"
+  },
+  "official_schema": "GZip-compressed list of IEEE 754 single-precision floats, little-endian",
+  "linux_validation": {
+    "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+    "native_test_command": "cargo test --locked --lib rom_ -- --nocapture",
+    "native_test_result": "PASS: 24 passed, 0 failed; includes engine_rom_binding_decodes_little_endian_f32_values_and_rejects_partial_values and zip_engine_loader_decompresses_gzip_rom_binary_payloads",
+    "browser_core_test_command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core rom_ -- --nocapture",
+    "browser_core_test_result": "PASS: 19 passed, 0 failed; includes the browser engine ROM binding and gzip package-loader regressions",
+    "actual_package_inspection_command": "cargo run --locked --bin renderer -- inspect-engine TestingSuite/Broken/HoloDreams+.zip",
+    "actual_package_inspection_result": "PASS: native Linux CLI exited 0 and reported Sonolus format version 13, the expected archetype/resource metadata fields, and required resources holodori, holodori-next-rush, and next-sekai",
+    "fixture_sha256": "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be",
+    "limitations": "Linux tests cover the synthetic ROM schema and actual package inspection; no confirmed compatible chart or official-client runtime comparison was performed."
+  }
+}

@@ -1,0 +1,136 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-06",
+    "status":  "PASS_FOR_SCOPED_FIXTURE",
+    "requirement":  "Compare the current native Windows and Linux Watch runtime and CPU rendering outputs with identical fixtures, execution settings, and checkpoints.",
+    "environment":  {
+                        "windows":  "Windows x86-64 release",
+                        "linux":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                        "kernel":  "6.18.33.2-microsoft-standard-WSL2"
+                    },
+    "builds":  {
+                   "windows_command":  "cargo build --locked --release --bin renderer",
+                   "windows_binary":  "target/release/renderer.exe",
+                   "windows_binary_sha256":  "49d096dc9c2ff3af165837afc85e37c4d2696b3ecbf898b2a905659eb54794a2",
+                   "linux_command":  "wsl.exe -d Ubuntu-24.04 -- bash /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/scripts/build-linux.sh /mnt/c/Users/Admin/Documents/GitHub/Sono-Renderer/target/linux-watch-single-precision-20261206",
+                   "linux_binary":  "target/x86_64-unknown-linux-gnu/release/renderer",
+                   "linux_binary_sha256":  "6a6741aa2bb84de04de14559824b10545167f96fc3fd5a0a7e15b3aa55669ab6"
+               },
+    "fixture":  {
+                    "TestingSuite/Next RUSH Official (2).zip":  "7598d8f0d6b3878809cba4f52ff6b4da1ef37bf1986263378a08f4d0108a4689",
+                    "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz":  "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+                    "target/arrow-investigation/merged-resources.scp":  "36d814a25e7cfea7f369e669413d7006bf878f2b49618614a9c5b8f1cb4ca63d"
+                },
+    "settings":  {
+                     "command":  "run-watch",
+                     "execution":  "interpreter, ordered single-threaded",
+                     "resolution":  "1280x720",
+                     "disabled_layers":  [
+                                             "UI",
+                                             "particles",
+                                             "SFX",
+                                             "BGM"
+                                         ],
+                     "outputs":  [
+                                     "Watch display-list JSON",
+                                     "skin-textured P6 PPM via CPU path"
+                                 ],
+                     "time_seconds":  [
+                                          0,
+                                          5,
+                                          10,
+                                          15,
+                                          20,
+                                          30,
+                                          60
+                                      ]
+                 },
+    "source_and_dependency_sha256":  {
+                                         "src/runtime.rs":  "9f93a9fac67771459f3720ece71e52d14a2305a4bb0449bc5cb55fa9cab9c20a",
+                                         "src/watch_numeric.rs":  "9a00ea8ccc799a58c0f633da59181fc69745f783b37329752c371a1c43d73415",
+                                         "src/watch_runtime.rs":  "c1f673f7323a034b02b7c7a3c4b52a78a08f0fc31657c1b23515e79f6245c0f1",
+                                         "src/sono_gcc.rs":  "b288a3b94e540405dc47a429af35bfebc7ff996d9646f47fc70b90264df988d5",
+                                         "src/offline.rs":  "86220674189208fa2072722abde419cb6b39a819979d599522f80fb8f6e6bdc6",
+                                         "web/crates/renderer-core/src/upstream/watch_runtime.rs":  "6104ac2a206650dbc4ccca8b768e1857ea3975e29ddeeb8315fa8845f404a82e",
+                                         "Cargo.toml":  "91771ae29a9dbeb76122acd8f241b625cadc34549dbb24a2bf14cea07e5d652f",
+                                         "Cargo.lock":  "db3ca4183e187d8057108c8d8fa824b949c885a9abcc11ccf7b99ef4fa734e50"
+                                     },
+    "frames":  [
+                   {
+                       "time_seconds":  0,
+                       "display_list_sha256_windows":  "4ac4b235398e0a301c4693df35cc821775bfc0571d1085fb8ec187a69875366e",
+                       "display_list_sha256_linux":  "4ac4b235398e0a301c4693df35cc821775bfc0571d1085fb8ec187a69875366e",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "8799be870f6f027c92a2b4d99b0a3eda189f0f59401f54d95384c4ec290d9f09",
+                       "frame_ppm_sha256_linux":  "8799be870f6f027c92a2b4d99b0a3eda189f0f59401f54d95384c4ec290d9f09",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  5,
+                       "display_list_sha256_windows":  "237ecd9f45cfa8c05943694b1b648b2bdbc857dc67e0d87b983158f83f040024",
+                       "display_list_sha256_linux":  "237ecd9f45cfa8c05943694b1b648b2bdbc857dc67e0d87b983158f83f040024",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "2a4cc2204cf86a0af0c6c09ca32989dbe25113c0033a7d24738a2851c6d2a9e9",
+                       "frame_ppm_sha256_linux":  "2a4cc2204cf86a0af0c6c09ca32989dbe25113c0033a7d24738a2851c6d2a9e9",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  10,
+                       "display_list_sha256_windows":  "4207b8a1265e7703fbea376ee9e1d444c398c90efbaca3d7ea05fc12e2498016",
+                       "display_list_sha256_linux":  "4207b8a1265e7703fbea376ee9e1d444c398c90efbaca3d7ea05fc12e2498016",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "61883208e5b168cc49dbca8987235e5b88bd3367837dbfad864dcb954ecc07c5",
+                       "frame_ppm_sha256_linux":  "61883208e5b168cc49dbca8987235e5b88bd3367837dbfad864dcb954ecc07c5",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  15,
+                       "display_list_sha256_windows":  "d180ea49b5ef4451801bd95f8ae543ba5e9632d075ce2d5d3b9c9b73558d0039",
+                       "display_list_sha256_linux":  "d180ea49b5ef4451801bd95f8ae543ba5e9632d075ce2d5d3b9c9b73558d0039",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "0b075052320aa65b218091e1ee1b9fad933199fe7265e8f58b6d4bf22dfc870b",
+                       "frame_ppm_sha256_linux":  "0b075052320aa65b218091e1ee1b9fad933199fe7265e8f58b6d4bf22dfc870b",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  20,
+                       "display_list_sha256_windows":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_list_sha256_linux":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frame_ppm_sha256_linux":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  30,
+                       "display_list_sha256_windows":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_list_sha256_linux":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frame_ppm_sha256_linux":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   },
+                   {
+                       "time_seconds":  60,
+                       "display_list_sha256_windows":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_list_sha256_linux":  "8d6cbe8ef299051d14ea6155d9d0dfdfaae33b647fae91cd3f54317e5a19cff7",
+                       "display_lists_identical":  true,
+                       "frame_ppm_sha256_windows":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frame_ppm_sha256_linux":  "4906f76dd330b5e83f2ff160a5a2187d32f377de6eb656b1c30c810dff5aa852",
+                       "frames_identical":  true,
+                       "frame_ppm_bytes":  2764816
+                   }
+               ],
+    "limitations":  [
+                        "This is one engine/chart/resource fixture and does not establish general Sonolus conformance.",
+                        "The comparison uses CPU rendering and does not cover GPU hardware parity, physical audio, MV workflows, or exports.",
+                        "WSL2 provides a real Ubuntu 24.04.5 Linux userland; bare-metal Linux hardware/display behavior remains unverified.",
+                        "The result establishes scoped Windows/Linux parity for the current binary32 implementation, not agreement with an official Sonolus client."
+                    ]
+}

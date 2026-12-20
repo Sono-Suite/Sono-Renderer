@@ -59,6 +59,31 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\presentation-pack.json'))) {
         throw 'Packaged presentation assets are missing.'
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\presentation-source-manifest.json'))) {
+        throw 'Pinned presentation pack provenance is missing.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\PROSEKA_FAITHFUL_ASSET_TERMS.md'))) {
+        throw 'Separately licensed presentation asset terms are missing.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'ASSET_LICENSES.md'))) {
+        throw 'Software and asset license boundaries are missing.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\append_bg.png'))) {
+        throw 'Packaged presentation image assets are missing.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'assets\score\digit\..png'))) {
+        throw 'Packaged presentation glyph asset with a leading dot in its filename is missing.'
+    }
+    foreach ($requiredNseAsset in @(
+        'assets\nse\next-sekai-engine.zip',
+        'assets\nse\next-sekai-skin.scp',
+        'assets\nse\manifest.json',
+        'assets\nse\next-sekai-skin-manifest.json'
+    )) {
+        if (-not (Test-Path -LiteralPath (Join-Path $portableRoot $requiredNseAsset) -PathType Leaf)) {
+            throw "Packaged Next SEKAI resource is missing: $requiredNseAsset"
+        }
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'MEDIA_ACQUISITION.md'))) {
         throw 'Packaged media acquisition documentation is missing.'
     }

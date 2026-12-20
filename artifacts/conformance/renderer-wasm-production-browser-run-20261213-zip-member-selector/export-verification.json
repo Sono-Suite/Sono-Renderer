@@ -1,0 +1,106 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PASS",
+    "command":  "$env:SONO_EXPORT_CASE=\u0027short\u0027; npm.cmd run renderer:export-test",
+    "working_directory":  "web/",
+    "browser":  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "production_assets":  {
+                              "build_source_digest":  "2faab54c578cc9706971e7eb69e6df4b540a27771d6f05ca4b59f68dc8358bdd",
+                              "wasm_bindgen_version":  "0.2.129",
+                              "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                              "manifest_sha256":  "eb4a86ab5bbcc9470212c6e4ffa4f97ada31506b1230fe8a2341dc988a1c8453",
+                              "worker_sha256":  "d9c3590bc444f24383b8224acc2d2dfe0481e4668f51662156e0a5fb067090f6",
+                              "artifacts":  {
+                                                "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                "sono_renderer_renderer_bg.wasm":  "91a41e79ef0590a7f8fba41bd9b7dcd601f364365da6bce73274410ff68c1d4e",
+                                                "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                            }
+                          },
+    "fixture":  "TestingSuite/Horizon",
+    "description":  "Headless Edge export check against the freshly generated production build; each output completed 120 frames, then Edge decoded 320x180 video with audio and checked its 0.5 second checkpoint.",
+    "cases":  [
+                  {
+                      "name":  "worker-mp4",
+                      "settings":  {
+
+                                   },
+                      "status":  "PASS",
+                      "frames":  120,
+                      "total_frames":  120,
+                      "output":  "web/artifacts/worker-mp4.mp4",
+                      "output_bytes":  384083,
+                      "output_sha256":  "7d6f962099d1c3547fce5bc6fda93db741a42ab89fb0a922a94ed5722f8d033a",
+                      "decoded":  {
+                                      "width":  320,
+                                      "height":  180,
+                                      "duration":  2,
+                                      "checkpointSeconds":  0.5,
+                                      "earlyRoundedSeek":  true,
+                                      "checkpointMae":  2.3251909722222224
+                                  }
+                  },
+                  {
+                      "name":  "worker-webm",
+                      "settings":  {
+                                       "container":  "webm",
+                                       "videoCodec":  "vp9"
+                                   },
+                      "status":  "PASS",
+                      "frames":  120,
+                      "total_frames":  120,
+                      "output":  "web/artifacts/worker-webm.webm",
+                      "output_bytes":  421954,
+                      "output_sha256":  "080eb2e2a69ef944a298025fc8860d2e9fbf5966f7355dd0bd99fb2545ff0729",
+                      "decoded":  {
+                                      "width":  320,
+                                      "height":  180,
+                                      "duration":  2,
+                                      "checkpointSeconds":  0.5,
+                                      "earlyRoundedSeek":  false,
+                                      "checkpointMae":  2.004212962962963
+                                  }
+                  },
+                  {
+                      "name":  "worker-remux",
+                      "settings":  {
+                                       "pipeline":  "ffmpeg-remux"
+                                   },
+                      "status":  "PASS",
+                      "frames":  120,
+                      "total_frames":  120,
+                      "output":  "web/artifacts/worker-remux.mp4",
+                      "output_bytes":  383731,
+                      "output_sha256":  "6561939f69be6380302da27231458d63a8c802bda9bf53004b6eb921b4d6b17c",
+                      "decoded":  {
+                                      "width":  320,
+                                      "height":  180,
+                                      "duration":  2,
+                                      "checkpointSeconds":  0.5,
+                                      "earlyRoundedSeek":  true,
+                                      "checkpointMae":  2.3251909722222224
+                                  }
+                  },
+                  {
+                      "name":  "worker-software",
+                      "settings":  {
+                                       "pipeline":  "ffmpeg-software"
+                                   },
+                      "status":  "PASS",
+                      "frames":  120,
+                      "total_frames":  120,
+                      "output":  "web/artifacts/worker-software.mp4",
+                      "output_bytes":  374602,
+                      "output_sha256":  "a6bc0754748cb8e7cfa53278469ba37d149bd828237207ee103db5b6a3e50625",
+                      "decoded":  {
+                                      "width":  320,
+                                      "height":  180,
+                                      "duration":  2,
+                                      "checkpointSeconds":  0.5,
+                                      "earlyRoundedSeek":  true,
+                                      "checkpointMae":  2.5706712962962963
+                                  }
+                  }
+              ]
+}

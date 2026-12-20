@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PASS",
+  "requirement": "The standard frontend production build must work with only web/, installed Node dependencies, and matching precompiled WASM artifacts, without parent-repository files or Rust tools.",
+  "command": "npm.cmd run test:standalone-build",
+  "working_directory": "web/",
+  "isolated_copy": "%TEMP%/sono-renderer-web-pQ1dSe/web",
+  "copy_scope": "Only web/ source, configuration, and matching static/renderer-wasm artifacts were copied to an OS temp directory outside the checkout. Generated caches, target outputs, and node_modules were excluded; locked Node dependencies were installed in the copy with npm ci.",
+  "node_version": "v24.21.0",
+  "input_artifact_manifest": {
+    "wasm_bindgen_version": "0.2.129",
+    "build_source_digest": "f30e8a31dee08fea8cb20c1b335d565437450d9e685e108761845ef3e23d1718",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "6c4df2b600be3e5f69492fb5b880544a65049b7edd372df10279ccc67e61e8c6",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    }
+  },
+  "toolchain_availability": {
+    "cargo": false,
+    "rustup": false,
+    "wasm_bindgen_cli": false
+  },
+  "parent_repository_files_available_to_build": false,
+  "source_freshness_separation": "The copied manifest buildSourceDigest was changed to a different valid SHA-256 digest before prepare/build. The standard production path did not hash or require files outside web/; rendererSourceDigest remains confined to full-checkout WASM generation.",
+  "steps": [
+    {
+      "command": "npm ci",
+      "result": "PASS",
+      "result_details": "Installed 121 locked Node packages in the isolated copy; no parent node_modules/.bin path was retained. npm audit reported 3 dependency advisories (1 low, 1 moderate, 1 high)."
+    },
+    {
+      "command": "npm run prepare",
+      "result": "PASS"
+    },
+    {
+      "command": "npm run build",
+      "result": "PASS",
+      "result_details": "Vite generated the production static site; renderer artifact SHA-256 integrity, Cargo.lock-pinned wasm-bindgen version, and all 27 RendererSession interface checks passed against both static/renderer-wasm/ and build/renderer-wasm/."
+    }
+  ],
+  "sandbox_note": "The workspace sandbox denied Vite/esbuild's ancestor-directory metadata probe from an external OS temp directory. The standalone test passed with filesystem access permitted; this was an environment restriction, not a source/build failure.",
+  "deployment_workflow": "CI generates and uploads matching sono-renderer-wasm artifacts. A Node-only deployment extracts them into web/static/renderer-wasm/, then runs npm ci, npm run build, and npm start from web/.",
+  "no_new_production_dependency": true,
+  "latest_rerun": {
+    "checked_date": "2026-12-06",
+    "isolated_copy": "%TEMP%/sono-renderer-web-pQ1dSe/web",
+    "only_web_directory_copied": true,
+    "parent_repository_sources_present": false,
+    "node_modules_copied": false,
+    "locked_dependencies_installed_in_copy": true,
+    "cargo_available": false,
+    "rustup_available": false,
+    "wasm_bindgen_cli_available": false,
+    "source_freshness_checked": false,
+    "input_build_source_digest": "f30e8a31dee08fea8cb20c1b335d565437450d9e685e108761845ef3e23d1718",
+    "copied_manifest_source_digest_changed": true,
+    "copied_manifest_source_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "artifact_sha256_verified": true,
+    "artifact_sha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "6c4df2b600be3e5f69492fb5b880544a65049b7edd372df10279ccc67e61e8c6",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "wasm_bindgen_version_verified": true,
+    "renderer_session_methods_verified": 27,
+    "integrity_manifest_verified": true,
+    "commands_passed": [
+      "npm ci",
+      "npm run prepare",
+      "npm run build"
+    ],
+    "execution_result": "PASS",
+    "execution_command": "npm.cmd run test:standalone-build",
+    "execution_note": "Reran from web/ on Node v24.21.0. The standalone test used %TEMP%/sono-renderer-web-pQ1dSe/web and removed the OS temporary copy after completion. Vite/esbuild's external-temp ancestor metadata probe required permitted filesystem access; the full isolated build passed after access was permitted.",
+    "sandboxed_attempt_limitation": "The standalone build passed after Vite/esbuild ancestor metadata probes from the OS temp directory were permitted."
+  }
+}

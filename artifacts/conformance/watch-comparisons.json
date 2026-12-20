@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit the six official comparison function entries, arity, return behavior, evaluation, edge inputs, and shared native/browser implementation.",
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/equal",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Live, versionless Engine Specs page",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if values are equal, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by the page."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/not-equal",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Live, versionless Engine Specs page",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if values are not equal, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by the page."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/greater",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Live, versionless Engine Specs page",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if lhs is greater than rhs, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by the page."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/less",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Live, versionless Engine Specs page",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if lhs is less than rhs, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by the page."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/greater-or",
+      "pinned_source_url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/greater-or.md",
+      "git_blob_sha": "c873ad238809ef02aa63e9ce6484f15bf570cf86",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Official Sonolus/wiki-engine-specs source pinned at commit f36988cfdbbd0c6fd5396a3e3c967025022ecb52; source file blob c873ad238809ef02aa63e9ce6484f15bf570cf86. Live HTML remains inaccessible to the audit reader; source content fetched 2026-12-05.",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if lhs is greater than or equal to rhs, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by this versionless source."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/less-or",
+      "pinned_source_url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/less-or.md",
+      "git_blob_sha": "55371ce2303b5ace560e4168071577734c438150",
+      "accessed_at": "2026-12-05",
+      "source_scope": "Official Sonolus/wiki-engine-specs source pinned at commit f36988cfdbbd0c6fd5396a3e3c967025022ecb52; source file blob 55371ce2303b5ace560e4168071577734c438150. Live HTML remains inaccessible to the audit reader; source content fetched 2026-12-05.",
+      "sections": {
+        "Arguments": "lhs and rhs, both described as Value.",
+        "Return": "1 if lhs is less than or equal to rhs, 0 otherwise."
+      },
+      "watch_and_historical_version_applicability": "Not established by this versionless source."
+    }
+  ],
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "native_dispatch": "Equal, NotEqual, Greater, GreaterOr, Less, and LessOr use Rust f64 comparisons and convert the boolean result to 1.0 or 0.0.",
+    "browser_dispatch": "web/crates/renderer-core/src/lib.rs imports and uses the same src/runtime.rs evaluator.",
+    "arity": "The shared binary operand path now rejects comparison nodes unless they contain exactly two arguments.",
+    "evaluation": "The shared binary operand path evaluates argument zero followed by argument one; tests observe one DebugLog event per operand in that order."
+  },
+  "regression": {
+    "test_module": "runtime::watch_comparison_tests",
+    "selected": 4,
+    "passed": 4,
+    "failed": 0,
+    "cases": [
+      "Finite inputs exercise all six operators and both true and false outcomes, including strict true, equality true, and false boundary cases for GreaterOr and LessOr.",
+      "Nested DebugLog operands verify one evaluation each in lhs/rhs order for all six operators.",
+      "All six operators reject one or three arguments.",
+      "Signed zero compares equal; positive and negative infinity order as expected by current f64 comparisons.",
+      "NaN equality, inequality, and ordered-comparison results are recorded as current implementation observations, not official requirements."
+    ]
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --locked --lib watch_comparison_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core Watch VM",
+      "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_comparison_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 cargo test --locked --lib watch_comparison_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_comparison_tests -- --nocapture",
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "No official Sonolus client comparison has been performed.",
+    "The four available Engine Specs pages are versionless and do not establish their applicability to Watch or historical releases.",
+    "The GreaterOr and LessOr live HTML pages could not be retrieved; official pinned source files were recovered from the Sonolus/wiki-engine-specs repository. Watch and historical release applicability remain unverified.",
+    "The public source pages do not specify evaluation order or count, signed zero, infinities, or NaN behavior; tests record current runtime observations for those cases.",
+    "The browser renderer-core tests run on host targets and are not a browser/WASM runtime execution test."
+  ]
+}

@@ -2,8 +2,21 @@
 
 The semantic application version has one source: `package.version` in
 `Cargo.toml`. The build script embeds the Cargo version, short Git commit,
-dirty-source marker, build channel, target triple, and build profile. Use a
-clean source tag `v<version>` to create a stable release.
+dirty-source marker, build channel, target triple, and build profile.
+
+## Release channels and tags
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) is the
+single versioned release workflow (triggered on `push: tags: ['v*']` or
+`workflow_dispatch` with an existing `tag` input). It enforces two channels:
+
+| Channel | Tag format | Branch ancestry requirement | Extra gate | GitHub Release mode |
+| --- | --- | --- | --- | --- |
+| Preview | `vX.Y.Z-preview.N`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N` | Tag commit must be an ancestor of `origin/dev` | Matching `Cargo.toml` version and `release-notes/vX.Y.Z.md` | Published with `--prerelease` |
+| Stable | `vX.Y.Z` | Tag commit must be an ancestor of `origin/main` | Matching `Cargo.toml` version, `release-notes/vX.Y.Z.md`, and `node scripts/check-stable-release-readiness.mjs` (all applicable `docs/CONFORMANCE.md` rows `VERIFIED`) | Standard release |
+
+The workflow refuses to replace or edit an existing GitHub Release with the
+same tag.
 
 ## Prepare a release
 
@@ -12,39 +25,56 @@ clean source tag `v<version>` to create a stable release.
 2. Create `release-notes/v<version>.md` from `release-notes/TEMPLATE.md` and
    write human-reviewed changes, compatibility notes, and known issues.
    Verify distribution rights and attribution for every packaged asset under
-   `assets/`; Cargo notices do not cover that media pack.
+   `assets/`; Cargo notices do not cover that media pack. Original
+   Sono-Renderer software uses the AGPL-3.0-or-later license in `LICENSE`; bundled
+   presentation assets retain their separate terms in
+   `PROSEKA_FAITHFUL_ASSET_TERMS.md` and `ASSET_LICENSES.md`.
 3. Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets`,
-   `cargo test --locked --no-fail-fast`, and a release build. Complete the
-   representative real-engine regression and GUI checks that are available;
-   record fixture and environment limitations explicitly.
-4. Create a clean annotated Git tag exactly matching `v<version>` and push it.
-   `.github/workflows/release-windows.yml` rejects a dirty tree, mismatched
-   version, missing notes, and test/build failures. The Linux job builds and
-   packages on Ubuntu 24.04 before the Windows job assembles the draft release.
+   `cargo test --locked --no-fail-fast`, `./scripts/validate-locales.ps1`, and a
+   release build. Complete the representative real-engine regression and GUI
+   checks that are available; record fixture and environment limitations
+   explicitly.
+4. For a **stable** release, ensure `node scripts/check-stable-release-readiness.mjs`
+   passes on `origin/main`.
+5. Create a clean annotated Git tag matching the target channel (`v<version>`
+   on `main` for stable, or `v<version>-preview.<N>` / `-alpha.<N>` /
+   `-beta.<N>` / `-rc.<N>` on `dev` for preview) and push it.
+   `.github/workflows/release.yml` validates channel/branch ancestry, version,
+   clean worktree, and release notes, then verifies pinned offline resources
+   (`npm run nse:skin:verify`, `npm run nse:verify`, `npm run nse:verify:desktop`,
+   `npm run presentation:verify`) before building all three platform jobs:
+   `linux-x86_64`, `windows-x86_64`, and `web-node`.
 
 The workflow builds the same `renderer` binary as development, stages the
 application, shipped asset/profile directories, notices, and Windows user
 guides, creates an x86_64 Windows per-user Inno Setup installer plus a portable
-ZIP, and includes the native Linux x86-64 `tar.gz` package and its SHA-256 file.
+ZIP, builds the native Linux x86-64 `tar.gz` package and its SHA-256 file, and
+packages the standalone Node.js web distribution ZIP and manifest from the
+matching precompiled renderer WASM artifact.
 The Linux archive includes available asset/profile/localization data, a concise
 `README-LINUX.txt`, `LINUX_DEPENDENCIES.txt`, the project license, and
 third-party Cargo notices. Detailed Linux user and developer guides remain in
-the source repository under `docs/`. The workflow writes Windows SHA-256
-checksums and a JSON release manifest. It tests portable
+the source repository under `docs/`. The Windows job tests portable
 launch from a directory containing spaces, with a different current working
 directory and a restricted `PATH`; then it installs, runs CLI commands,
 reinstalls, uninstalls, and checks that app data and an external Unicode-path
-project survive. GitHub build-provenance attestations are generated before
-creating a **draft** GitHub release. The draft must be reviewed before it is
-made public, including asset redistribution rights and Windows Authenticode
-signing status.
+project survive. The web job runs `npm test`, `npm run check`, standalone build
+verification, production build, real Edge browser presentation testing, and
+`scripts/smoke-web-release.mjs`. The `publish` job calls
+`scripts/assemble-release-assets.py` to generate release-wide checksums and
+build manifest, generates GitHub build-provenance attestations via
+`actions/attest-build-provenance@v2`, and publishes a new GitHub Release
+(`--prerelease` for preview tags). Review asset redistribution rights and
+Windows Authenticode signing status before announcing a release.
 
 ## Release contents and limits
 
 - `Sono-Renderer-<version>-windows-x86_64-setup.exe`
 - `Sono-Renderer-<version>-windows-x86_64-portable.zip`
 - `sono-renderer-<version>-linux-x86_64.tar.gz` and its `.sha256` file
-- `SHA256SUMS.txt` (Windows packages)
+- `Sono-Renderer-<version>-web-node.zip`
+- `Sono-Renderer-<version>-web-release-manifest.json`
+- `SHA256SUMS.txt` (release-wide asset checksums)
 - `Sono-Renderer-<version>-release-manifest.json`
 - The tag-specific release notes
 

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Remap and RemapClamped map x from range a..b into c..d; RemapClamped additionally clamps normalized progress. Both use five fixed operands.",
+  "official_sources": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-12-06",
+    "functions": [
+      {
+        "name": "Remap",
+        "path": "docs/functions/remap.md",
+        "blob": "a22ffff8359211536e7e82a335f6b1abe82a67f4",
+        "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/remap.md",
+        "arguments": ["a: from minimum", "b: from maximum", "c: to minimum", "d: to maximum", "x: value"],
+        "return": "x remapped from range a to b to range c to d"
+      },
+      {
+        "name": "RemapClamped",
+        "path": "docs/functions/remap-clamped.md",
+        "blob": "7d455d78f89012674892beeb2fd762f99c51c6d6",
+        "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/remap-clamped.md",
+        "arguments": ["a: from minimum", "b: from maximum", "c: to minimum", "d: to maximum", "x: value"],
+        "return": "x remapped from range a to b to range c to d clamped"
+      }
+    ],
+    "runtime_metadata": {
+      "repository": "Sonolus/runtime-metadata",
+      "commit": "8da7fab2580701fdff82e10224f428db05add4bc",
+      "path": "Runtime/Functions.json",
+      "blob": "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+      "url": "https://github.com/Sonolus/runtime-metadata/blob/8da7fab2580701fdff82e10224f428db05add4bc/Runtime/Functions.json",
+      "contract": "Both operations declare exactly five item parameters a, b, c, d, x; sideEffects=false, pure=true, controlFlow=false."
+    },
+    "version_scope": "The sources are versionless and do not establish historical client availability or Watch applicability."
+  },
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "formula": "t = (x - a) / (b - a); result = c + (d - c) * t",
+    "clamped_formula": "RemapClamped bounds t to [0,1] before applying the target-range formula.",
+    "arity": "Both operations now require exactly five operands before evaluating any operand.",
+    "previous_behavior": "Malformed calls evaluated their operands before eventually rejecting a non-five-argument call.",
+    "shared_by": ["Windows native renderer", "Windows browser renderer-core", "Ubuntu 24.04.5 WSL2 native renderer", "Ubuntu 24.04.5 WSL2 browser renderer-core"]
+  },
+  "tests": {
+    "module": "runtime::watch_remap_function_tests",
+    "cases": [
+      {
+        "test": "remap_family_maps_values_and_clamps_normalized_progress",
+        "coverage": "Checks ordinary mapping, below/above-range extrapolation, clamping, descending source range, and reversed destination range."
+      },
+      {
+        "test": "remap_family_evaluates_each_argument_once_from_left_to_right",
+        "coverage": "DebugLog observations check all five operands are evaluated exactly once in their node order."
+      },
+      {
+        "test": "remap_family_rejects_wrong_arity_before_evaluating_operands",
+        "coverage": "Four- and six-operand calls fail before any side-effecting operand runs."
+      }
+    ],
+    "passed": 3,
+    "failed": 0,
+    "configurations": [
+      "Windows x86-64 native",
+      "Windows x86-64 browser renderer-core host tests",
+      "Ubuntu 24.04.5 LTS x86-64 under WSL2 native",
+      "Ubuntu 24.04.5 LTS x86-64 under WSL2 browser renderer-core host tests"
+    ],
+    "commands": [
+      "cargo test --locked --lib runtime::watch_remap_function_tests -- --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_remap_function_tests -- --nocapture",
+      "CARGO_TARGET_DIR=/tmp/sono-renderer-remap-20261206 cargo test --locked --lib runtime::watch_remap_function_tests -- --nocapture",
+      "CARGO_TARGET_DIR=/tmp/sono-renderer-remap-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_remap_function_tests -- --nocapture"
+    ]
+  },
+  "limitations": [
+    "The pages describe remapping intent but do not explicitly state the numeric formula or exact definition of clamping; the implemented normalized-progress formula follows mathematical range mapping.",
+    "Degenerate input ranges, NaN, infinities, and other exceptional-value behavior are not specified or tested against an official client.",
+    "Historical engine-version applicability and Watch applicability are not established by the versionless sources.",
+    "No controlled differential against an official Sonolus client has been run."
+  ]
+}

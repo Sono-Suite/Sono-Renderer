@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Lerp performs linear interpolation from x to y using s; LerpClamped uses the same interpolation with s clamped to [0,1]. Both consume exactly three arguments.",
+  "official_sources": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-12-06",
+    "functions": [
+      {
+        "name": "Lerp",
+        "page": "https://wiki.sonolus.com/engine-specs/functions/lerp",
+        "blob": "a45613b4539db28393aafe913dad48178fcfe108",
+        "arguments": ["x: minimum", "y: maximum", "s: value"],
+        "return": "s linearly interpolated between x and y"
+      },
+      {
+        "name": "LerpClamped",
+        "page": "https://wiki.sonolus.com/engine-specs/functions/lerp-clamped",
+        "blob": "79f0a71e954664f6db8a6aa26f4d97c65ed0f70a",
+        "arguments": ["x: minimum", "y: maximum", "s: value"],
+        "return": "s linearly interpolated between x and y clamped"
+      }
+    ],
+    "runtime_metadata": {
+      "repository": "Sonolus/runtime-metadata",
+      "commit": "8da7fab2580701fdff82e10224f428db05add4bc",
+      "blob": "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+      "checked_at": "2026-12-06",
+      "contract": "Both functions declare exactly x, y, and s and are marked pure, side-effect-free, and non-control-flow."
+    },
+    "version_scope": "The function pages are versionless. Historical client availability and Watch applicability are not established."
+  },
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "formula": "x + (y - x) * s",
+    "clamp": "LerpClamped clamps s to [0,1] before interpolation; Lerp leaves s unbounded.",
+    "arity": "Both operations require exactly three arguments before evaluating operands.",
+    "shared_by": [
+      "Windows native renderer",
+      "Windows browser renderer-core",
+      "Ubuntu 24.04.5 WSL2 native renderer",
+      "Ubuntu 24.04.5 WSL2 browser renderer-core"
+    ]
+  },
+  "tests": {
+    "module": "runtime::watch_interpolation_function_tests",
+    "cases": [
+      {
+        "test": "lerp_family_matches_linear_interpolation_and_clamped_weight",
+        "coverage": "Checks both endpoints, an interior value, Lerp extrapolation below and above the segment, and LerpClamped behavior below/above the allowed weight."
+      },
+      {
+        "test": "lerp_family_evaluates_arguments_once_from_left_to_right",
+        "coverage": "DebugLog observations verify x, y, s evaluation order and exactly one evaluation for each function."
+      },
+      {
+        "test": "lerp_family_rejects_wrong_arity_before_evaluating_operands",
+        "coverage": "Missing and extra operands are rejected before any side-effecting argument executes."
+      }
+    ],
+    "passed": 3,
+    "failed": 0,
+    "configurations": [
+      "Windows native",
+      "Windows browser renderer-core",
+      "Ubuntu 24.04.5 WSL2 native",
+      "Ubuntu 24.04.5 WSL2 browser renderer-core"
+    ],
+    "commands": [
+      "cargo test --locked --lib runtime::watch_interpolation_function_tests -- --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_interpolation_function_tests -- --nocapture"
+    ]
+  },
+  "limitations": [
+    "The function pages do not pin these operations to a Sonolus release or establish Watch applicability.",
+    "Exceptional numeric behavior such as NaN, infinity, and extreme finite endpoints has not been compared with the official client.",
+    "No controlled official-client differential has been run."
+  ]
+}

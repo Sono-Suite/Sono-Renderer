@@ -441,22 +441,11 @@ fn verify_archive_controlled(
     path: &Path,
     control: &crate::export_control::ExportControl,
 ) -> Result<()> {
-    let escaped = path.to_string_lossy().replace('\'', "''");
-    let command = format!(
-        "$ErrorActionPreference='Stop'; (Get-FileHash -Algorithm SHA256 -LiteralPath '{escaped}').Hash"
-    );
-    let output =
-        control
-            .output(
-                crate::export_control::hide_child_window(&mut Command::new("powershell.exe"))
-                    .args(["-NoProfile", "-NonInteractive", "-Command", &command]),
-            )
-            .context("calculating managed FFmpeg archive SHA-256")?;
-    let result = ensure_success(output, "calculating managed FFmpeg archive SHA-256")?;
-    let actual = String::from_utf8_lossy(&result.stdout)
-        .trim()
-        .to_ascii_uppercase();
-    if actual != DISTRIBUTION_SHA256 {
+    control.check()?;
+    let (actual, _) = crate::content_hash::sha256_file(path)
+        .context("calculating managed FFmpeg archive SHA-256")?;
+    control.check()?;
+    if !actual.eq_ignore_ascii_case(DISTRIBUTION_SHA256) {
         let _ = fs::remove_file(path);
         bail!("managed FFmpeg archive SHA-256 mismatch (got {actual})");
     }

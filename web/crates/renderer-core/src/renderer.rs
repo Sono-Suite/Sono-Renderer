@@ -76,6 +76,7 @@ pub struct BrowserRenderer {
     engine: Option<EnginePackage>,
     level: Option<LevelData>,
     assets: Option<BrowserAssets>,
+    bundled_nse_skin: Option<std::sync::Arc<SkinAssets>>,
     runtime: Option<WatchRuntime>,
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
@@ -84,6 +85,7 @@ pub struct BrowserRenderer {
     last_summary: Option<FrameSummary>,
     last_audio_events: Vec<FrameAudioEvents>,
     presentation: Option<crate::browser_presentation::BrowserPresentation>,
+    presentation_revision: u64,
     mv_background: Option<BackgroundAssets>,
     mv_background_revision: u64,
     mv_follow_runtime_background: bool,
@@ -96,7 +98,21 @@ pub struct FrameSummary {
     pub entities: usize,
     pub active_entities: usize,
     pub skin_draws: usize,
+    pub draw_sha1: String,
+    pub skin_rgba_sha1: String,
+    pub background_rgba_sha1: Option<String>,
+    pub runtime_skin_transform: [f64; 16],
+    pub runtime_background_quad: [f64; 8],
+    pub particle_instances: usize,
+    pub particle_instance_sha1: String,
     pub particle_draws: usize,
+    pub particle_draw_sha1: String,
+    pub particle_draw_corners_sha1: String,
+    pub particle_draw_alpha_sha1: String,
+    pub particle_draw_sprite_color_sha1: String,
+    pub particle_draw_order_sha1: String,
+    pub particle_rgba_sha1: Option<String>,
+    pub runtime_particle_transform: [f64; 16],
     pub audio_effect_events: usize,
     pub vm_evaluations: u64,
     pub unsupported: Vec<UnsupportedFeature>,
@@ -148,6 +164,7 @@ impl BrowserRenderer {
             engine: None,
             level: None,
             assets: None,
+            bundled_nse_skin: None,
             runtime: None,
             runtime_fps: None,
             runtime_aspect_ratio: None,
@@ -156,6 +173,7 @@ impl BrowserRenderer {
             last_summary: None,
             last_audio_events: Vec::new(),
             presentation: None,
+            presentation_revision: 0,
             mv_background: None,
             mv_background_revision: 0,
             mv_follow_runtime_background: false,
@@ -249,6 +267,14 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Decode and retain the pinned NxSk atlas once for NSE default-skin use.
+    /// The same Arc is reused across resource loads without copying its pixels.
+    pub fn load_next_sekai_skin(&mut self, bytes: &[u8]) -> Result<()> {
+        let skin = browser_formats::load_skin_archive(bytes, crate::formats::NEXT_SEKAI_SKIN_NAME)?;
+        self.bundled_nse_skin = Some(skin);
+        Ok(())
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<()> {
         self.level = Some(browser_formats::load_level(bytes)?);
         if let Some(presentation) = &mut self.presentation {
@@ -274,10 +300,11 @@ impl BrowserRenderer {
             .engine
             .as_ref()
             .context("load an engine before its resources")?;
-        self.assets = Some(browser_formats::load_resources(
+        self.assets = Some(browser_formats::load_resources_with_nse_skin(
             engine,
             bytes,
             skin_name_override,
+            self.bundled_nse_skin.as_ref(),
         )?);
         self.reset_runtime();
         self.last_summary = None;
@@ -297,6 +324,7 @@ impl BrowserRenderer {
             crate::browser_presentation::BrowserPresentation::load(bytes, level)?;
         presentation.prepare(1920, 1080)?;
         self.presentation = Some(presentation);
+        self.presentation_revision = self.presentation_revision.wrapping_add(1);
         Ok(())
     }
 
@@ -566,13 +594,35 @@ impl BrowserRenderer {
                     || self.presentation.is_none()
             })
             .collect::<Vec<_>>();
+        let particle_draw_components =
+            crate::particles::hash_particle_draw_components(&packet.particle_draws);
         self.last_summary = Some(FrameSummary {
             frame_index,
             time_seconds: packet.time_seconds,
             entities: packet.report.runtime_entity_count,
             active_entities: packet.report.active_entity_count,
             skin_draws: packet.display_list.sprites.len(),
+            draw_sha1: packet.display_list.draw_sha1(),
+            skin_rgba_sha1: sha1_hex(&assets.skin.rgba),
+            background_rgba_sha1: assets
+                .background
+                .as_ref()
+                .map(|background| sha1_hex(&background.rgba)),
+            runtime_skin_transform: packet.runtime_skin_transform,
+            runtime_background_quad: packet.runtime_background_quad,
+            particle_instances: particle_instances.len(),
+            particle_instance_sha1: crate::runtime::hash_particle_instances(&particle_instances),
             particle_draws: packet.particle_draws.len(),
+            particle_draw_sha1: crate::particles::hash_particle_draws(&packet.particle_draws),
+            particle_draw_corners_sha1: particle_draw_components.corners_sha1,
+            particle_draw_alpha_sha1: particle_draw_components.alpha_sha1,
+            particle_draw_sprite_color_sha1: particle_draw_components.sprite_color_sha1,
+            particle_draw_order_sha1: particle_draw_components.order_sha1,
+            particle_rgba_sha1: assets
+                .particles
+                .as_ref()
+                .map(|particles| sha1_hex(&particles.rgba)),
+            runtime_particle_transform: packet.runtime_particle_transform,
             audio_effect_events: packet.report.audio_events.len()
                 + packet.report.scheduled_effects.len()
                 + packet.report.scheduled_looped_effects.len()
@@ -616,7 +666,7 @@ impl BrowserRenderer {
         let engine = self.engine.as_ref().context("load an engine first")?;
         let assets = self.assets.as_ref().context("load resources first")?;
         let aspect = f64::from(width) / f64::from(height);
-        let bindings = skin_bindings(&engine.watch.skin, &assets.skin)?;
+        let bindings = skin_bindings(&engine.watch.skin)?;
         let background = self.background_for_packet(packet, width, height)?;
         let mode = engine
             .watch
@@ -655,7 +705,13 @@ impl BrowserRenderer {
         rgb: &mut [u8],
     ) -> Result<()> {
         if let (Some(presentation), Some(state)) = (&self.presentation, &packet.ui_state) {
-            crate::render_ui::render_gameplay_ui(rgb, width, height, &presentation.config, state)?;
+            crate::render_ui::render_gameplay_ui_validated(
+                rgb,
+                width,
+                height,
+                &presentation.config,
+                state,
+            )?;
         }
         Ok(())
     }
@@ -668,9 +724,9 @@ impl BrowserRenderer {
     ) -> Result<crate::PreparedGpuFrame> {
         let engine = self.engine.as_ref().context("load an engine first")?;
         let assets = self.assets.as_ref().context("load resources first")?;
-        let bindings = skin_bindings(&engine.watch.skin, &assets.skin)?;
+        let bindings = skin_bindings(&engine.watch.skin)?;
         let background = self.background_for_packet(packet, width, height)?;
-        crate::browser_gpu::prepare(
+        let mut frame = crate::browser_gpu::prepare(
             packet,
             assets,
             &bindings,
@@ -681,7 +737,41 @@ impl BrowserRenderer {
             width,
             height,
             background,
-        )
+        )?;
+        if let (Some(presentation), Some(state)) = (&self.presentation, &packet.ui_state) {
+            if let Some(plan) = crate::render_ui::build_gameplay_ui_gpu_plan(
+                width,
+                height,
+                &presentation.config,
+                state,
+            )? {
+                let mut texture_ids = Vec::with_capacity(plan.textures.len());
+                let mut all_mapped = true;
+                for tex in &plan.textures {
+                    let found = presentation
+                        .config
+                        .loaded_assets
+                        .values()
+                        .enumerate()
+                        .find(|(_, bitmap)| {
+                            bitmap.width == tex.width
+                                && bitmap.height == tex.height
+                                && std::sync::Arc::ptr_eq(&bitmap.rgba, &tex.rgba)
+                        })
+                        .map(|(i, _)| 100 + i as u32);
+                    if let Some(id) = found {
+                        texture_ids.push(id);
+                    } else {
+                        all_mapped = false;
+                        break;
+                    }
+                }
+                if all_mapped {
+                    frame.ui = Some(crate::browser_gpu::PreparedGpuUi { texture_ids, plan });
+                }
+            }
+        }
+        Ok(frame)
     }
 
     pub fn texture_info(&self) -> Result<Vec<crate::TextureInfo>> {
@@ -712,6 +802,18 @@ impl BrowserRenderer {
                 revision: 0,
             });
         }
+        if let Some(presentation) = &self.presentation {
+            if presentation.config.enabled {
+                for (i, bitmap) in presentation.config.loaded_assets.values().enumerate() {
+                    info.push(crate::TextureInfo {
+                        id: 100 + i as u32,
+                        width: bitmap.width,
+                        height: bitmap.height,
+                        revision: self.presentation_revision,
+                    });
+                }
+            }
+        }
         Ok(info)
     }
 
@@ -730,6 +832,20 @@ impl BrowserRenderer {
                 .as_ref()
                 .map(|a| a.rgba.as_slice())
                 .context("no particle texture"),
+            n if n >= 100 => {
+                let presentation = self
+                    .presentation
+                    .as_ref()
+                    .context("no presentation assets loaded")?;
+                let idx = (n - 100) as usize;
+                presentation
+                    .config
+                    .loaded_assets
+                    .values()
+                    .nth(idx)
+                    .map(|b| b.rgba.as_slice())
+                    .context("unknown presentation texture ID")
+            }
             _ => anyhow::bail!("unknown texture ID"),
         }
     }
@@ -773,6 +889,11 @@ impl BrowserRenderer {
                 .map(|bg| (bg, quad_from_flat(packet.runtime_background_quad))))
         }
     }
+}
+
+fn sha1_hex(bytes: &[u8]) -> String {
+    use sha1::Digest;
+    hex::encode(sha1::Sha1::digest(bytes))
 }
 
 fn create_runtime(
@@ -837,10 +958,7 @@ fn render_cpu(
     )
 }
 
-fn skin_bindings(
-    skin_config: &serde_json::Value,
-    skin: &SkinAssets,
-) -> Result<BTreeMap<u32, String>> {
+fn skin_bindings(skin_config: &serde_json::Value) -> Result<BTreeMap<u32, String>> {
     let values = skin_config
         .get("sprites")
         .and_then(serde_json::Value::as_array)
@@ -855,15 +973,30 @@ fn skin_bindings(
             .get("id")
             .and_then(serde_json::Value::as_u64)
             .context("EngineWatchData skin binding has no nonnegative ID")?;
-        if skin.sprites.contains_key(name) {
-            let id = u32::try_from(id).context("skin sprite ID exceeds u32")?;
-            ensure!(
-                bindings.insert(id, name.to_owned()).is_none(),
-                "duplicate EngineWatchData skin sprite ID {id}"
-            );
-        }
+        let id = u32::try_from(id).context("skin sprite ID exceeds u32")?;
+        ensure!(
+            bindings.insert(id, name.to_owned()).is_none(),
+            "duplicate EngineWatchData skin sprite ID {id}"
+        );
     }
     Ok(bindings)
+}
+
+#[cfg(test)]
+mod skin_binding_tests {
+    use super::skin_bindings;
+
+    #[test]
+    fn keeps_engine_sprite_ids_even_when_selected_skin_may_not_have_the_name() {
+        let config = serde_json::json!({
+            "sprites": [{ "id": 7, "name": "Absent From Selected Skin" }]
+        });
+        let bindings = skin_bindings(&config).unwrap();
+        assert_eq!(
+            bindings.get(&7).map(String::as_str),
+            Some("Absent From Selected Skin")
+        );
+    }
 }
 
 fn particle_effect_bindings(particle_config: &serde_json::Value) -> Result<BTreeMap<i64, String>> {

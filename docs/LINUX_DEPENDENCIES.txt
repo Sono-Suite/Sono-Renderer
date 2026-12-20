@@ -49,6 +49,23 @@ The application checks the release SHA-256 and version before running the
 downloaded executable. Local media import and rendering do not require curl or
 network access.
 
+Optional local speech transcription
+-----------------------------------
+Presentation Studio can install the pinned upstream whisper.cpp v1.9.2 Ubuntu
+x86-64 CPU runtime and multilingual Base model after an explicit user action.
+Runtime installation requires HTTPS access and `curl`; running the upstream
+CLI requires `libgomp1` on Ubuntu 24.04. Install these optional packages with:
+
+  sudo apt-get install --yes curl libgomp1
+
+The runtime is SHA-256 checked and installed under
+`$XDG_DATA_HOME/sono-renderer/dependencies/whisper.cpp/1.9.2/` (defaulting to
+`~/.local/share/sono-renderer/`). The model is downloaded separately to the
+`models/whisper.cpp/` subdirectory. Neither dependency is bundled with the
+application release; subtitle import/export and non-speech workflows do not
+require them. The live runtime install path passed on Ubuntu 24.04.5 WSL2;
+model provisioning and inference remain unverified on Linux.
+
 No public Linux release has been approved from this checkout. The current
 maintainer build is a validation artifact; GPU, display, and physical audio
 behavior still require validation on a native Linux desktop.

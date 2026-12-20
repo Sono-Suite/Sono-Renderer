@@ -9,7 +9,7 @@
 #endif
 
 #define AppName "Sono-Renderer"
-#define AppId "{4B8AC640-9D6D-4A8A-9DC1-EBC0D87052F4}"
+#define AppId "{{4B8AC640-9D6D-4A8A-9DC1-EBC0D87052F4}"
 
 [Setup]
 AppId={#AppId}

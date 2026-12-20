@@ -26,6 +26,7 @@ type RendererWorkerRequest = {
 type RendererSession = {
   chart_end_evidence_json(width: number, height: number): string;
   load_engine(bytes: Uint8Array): void;
+  load_next_sekai_skin(bytes: Uint8Array): void;
   load_level(bytes: Uint8Array): void;
   load_resources(bytes: Uint8Array): void;
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
@@ -45,6 +46,7 @@ type RendererSession = {
   reset(): void;
   frame_summary_json(): string;
   frame_audio_events_json(): string;
+  frame_scheduled_life_changes_json(): string;
   effect_clip_bindings_json(): string;
   effect_clip_bytes(name: string): Uint8Array;
   set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightnessPercent: number): void;
@@ -111,6 +113,11 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         requireSession().load_engine(new Uint8Array(requireBytes(request)));
         result = true;
         lastFrame = undefined;
+        gpu?.clearTextures();
+        break;
+      case 'load_next_sekai_skin':
+        requireSession().load_next_sekai_skin(new Uint8Array(requireBytes(request)));
+        result = true;
         gpu?.clearTextures();
         break;
       case 'load_level':
@@ -225,8 +232,9 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
           try {
             if (gpuFailure) throw new Error(gpuFailure);
             gpu ??= await WebGpuRenderer.create();
-            pixels = await gpu.render(JSON.parse(renderer.gpu_frame_json()) as GpuFrame, renderer);
-            if (presentationEnabled) pixels = renderer.composite_presentation(pixels);
+            const gpuFrame = JSON.parse(renderer.gpu_frame_json()) as GpuFrame;
+            pixels = await gpu.render(gpuFrame, renderer);
+            if (presentationEnabled && !gpuFrame.ui) pixels = renderer.composite_presentation(pixels);
             backend = 'webgpu';
           } catch (error) {
             gpuFailure = error instanceof Error ? error.message : String(error);
@@ -237,16 +245,17 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         pixels ??= renderer.rasterize_last_frame();
         if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
         const summary = JSON.parse(renderer.frame_summary_json());
+        const scheduledLifeChanges = JSON.parse(renderer.frame_scheduled_life_changes_json());
         if (backend === 'webgpu') summary.unsupported = summary.unsupported.filter((feature: string) => feature !== 'web_gpu');
         const metadata = { backend, backendReason, adapterInfo: gpu?.adapterInfo, timings: { evaluationMs: evaluated - started - mvDecodeMs - mvCompositeMs, rasterMs: performance.now() - evaluated, mvDecodeMs, mvCompositeMs, mvFrameBytes }, presentationState: JSON.parse(renderer.presentation_state_json()) };
         const bitmap = bitmapFromRgb(pixels, width, height);
         if (bitmap) {
-          result = { width, height, bitmap, summary, audioEvents, ...metadata };
+          result = { width, height, bitmap, summary, audioEvents, scheduledLifeChanges, ...metadata };
           transfer = [bitmap];
         } else {
           const buffer = new ArrayBuffer(pixels.byteLength);
           new Uint8Array(buffer).set(pixels);
-          result = { width, height, rgb: buffer, summary, audioEvents, ...metadata };
+          result = { width, height, rgb: buffer, summary, audioEvents, scheduledLifeChanges, ...metadata };
           transfer = [buffer];
         }
         break;

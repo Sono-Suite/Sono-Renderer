@@ -111,8 +111,10 @@ fn canonical_next_rush_normal_holds_schedule_three_matched_intervals() {
     {
         assert_eq!(start.clip_id, 7);
         assert_eq!(start.instance_id, stop.instance_id);
-        assert!((start.start_time - (12.0 + 3.0 * i as f64) / 7.0).abs() < 1e-10);
-        assert!((stop.end_time - (15.0 + 3.0 * i as f64) / 7.0).abs() < 1e-10);
+        let expected_start = f64::from(((12.0 + 3.0 * i as f64) / 7.0) as f32);
+        let expected_stop = f64::from(((15.0 + 3.0 * i as f64) / 7.0) as f32);
+        assert_eq!(start.start_time, expected_start);
+        assert_eq!(stop.end_time, expected_stop);
     }
     // Scheduling happens once in preprocess, not on every rendered frame.
     let next = rt.frame(1.8).unwrap();

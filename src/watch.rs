@@ -151,6 +151,27 @@ mod tests {
         )
         .is_err());
     }
+
+    #[test]
+    fn watch_archetypes_do_not_model_play_export_slots() {
+        let archetype: WatchArchetype = serde_json::from_value(serde_json::json!({
+            "name": "Note",
+            "imports": [],
+            "exports": ["score"],
+            "hasInput": true
+        }))
+        .unwrap();
+
+        // Watch's official schema has imports but no exports member. The
+        // flattened extension map preserves an unexpected field without
+        // making it part of Watch's runtime import/export contract.
+        assert_eq!(archetype.name, "Note");
+        assert_eq!(archetype.imports, Vec::<Value>::new());
+        assert_eq!(
+            archetype.callbacks.get("exports"),
+            Some(&serde_json::json!(["score"]))
+        );
+    }
 }
 /// A compiled Sonolus node. `func` is deliberately an open string: engines may
 /// use any operation name, even when this renderer has no VM implementation.
@@ -171,8 +192,6 @@ pub struct WatchArchetype {
     pub name: String,
     #[serde(default)]
     pub imports: Vec<Value>,
-    #[serde(default)]
-    pub exports: Vec<Value>,
     #[serde(default)]
     #[serde(rename = "hasInput", alias = "has_input")]
     pub has_input: bool,

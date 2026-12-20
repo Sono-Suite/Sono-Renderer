@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Audit StreamSet against official Sonolus semantics, including signature, side effects, numeric edge cases, mutation behavior, version scope, and platform parity.",
+  "official_sources": [
+    {
+      "title": "Sonolus Engine Specs: StreamSet",
+      "url": "https://wiki.sonolus.com/engine-specs/functions/stream-set",
+      "sections": [
+        "Arguments",
+        "Return"
+      ],
+      "verified_claim": "Arguments are id, key, and value; return value is 0.",
+      "version_scope": "Current page is versionless.",
+      "accessed": "2026-12-06"
+    },
+    {
+      "title": "Sonolus release notes 0.9.0",
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.9.0",
+      "section": "Changelog",
+      "verified_claim": "Stream functions were added to the engine runtime in 0.9.0.",
+      "version_scope": "0.9.0",
+      "accessed": "2026-12-06"
+    }
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function, StreamSet branch",
+    "browser_path": "web/crates/renderer-core/src/upstream/watch_runtime.rs imports the same shared runtime evaluator",
+    "current_behavior": "Requires exactly three operands; converts id to an integer; rejects nonfinite keys/values; inserts by sorted key; replaces a value when the key compares equal; returns 0. Mutable StreamSet output and replay input use the same shared stream store. A one-million-entry cap is enforced and the host marks this operation approximate.",
+    "normative_status": "Only the three-argument signature and zero return are stated by the cited function page. Other details above are implementation behavior, not established requirements."
+  },
+  "tests": {
+    "status": "PASS",
+    "cases": [
+      "stream_set_upserts_sorted_replay_visible_values_and_returns_zero: checks documented zero return, insertion of out-of-order keys, equal-key replacement, and interpolation visible through StreamGetValue.",
+      "stream_set_evaluates_each_operand_once_and_rejects_wrong_arity_before_effects: checks one DebugLog effect for each of id/key/value; rejects both missing and extra arguments before evaluating any operand effect."
+    ],
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Native renderer",
+        "command": "cargo test --locked --lib stream_set_",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib stream_set_",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Native renderer",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-timescale-host-20261206 cargo test --locked --lib stream_set_",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 WSL2 x86-64",
+        "implementation": "Browser renderer-core",
+        "command": "CARGO_TARGET_DIR=/tmp/sono-timescale-host-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib stream_set_",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "Formatting",
+        "command": "cargo fmt --all -- --check",
+        "result": "PASS"
+      }
+    ]
+  },
+  "limitations": [
+    "The official page does not define duplicate-key handling, sorted order, whether nonfinite key/value data is accepted, capacity limits, evaluation order, concurrency, or replay-input mutation interaction.",
+    "The current runtime emits an approximate-compatibility warning for StreamSet.",
+    "No differential run against an official Sonolus client has been performed.",
+    "Pre-0.9.0 behavior and historical engine applicability beyond the 0.9.0 introduction note remain unverified."
+  ],
+  "next_actions": [
+    "Run controlled StreamSet fixtures through the official Sonolus client, including duplicate/equal keys, negative and nonfinite values, and replay plus callback mutation.",
+    "Establish supported engine-version boundaries and verify historical behavior before 0.9.0."
+  ]
+}

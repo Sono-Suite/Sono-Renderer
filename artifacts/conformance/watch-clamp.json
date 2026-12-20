@@ -1,0 +1,198 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PARTIAL",
+    "requirement":  "Audit Clamp argument order, interval behavior, arity, evaluation frequency, and edge behavior in native and shared browser Watch execution.",
+    "official_source":  {
+                            "repository":  "Sonolus/wiki-engine-specs",
+                            "commit":  "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+                            "path":  "docs/functions/clamp.md",
+                            "blob":  "ac6e6cd9a827c6a889631fbec047b1137eb41d3b",
+                            "url":  "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/clamp.md",
+                            "accessed_at":  "2026-12-05",
+                            "version_scope":  "The source is versionless and does not establish Watch or historical engine-version applicability.",
+                            "arguments":  [
+                                              {
+                                                  "name":  "x",
+                                                  "description":  "Value"
+                                              },
+                                              {
+                                                  "name":  "a",
+                                                  "description":  "Minimum"
+                                              },
+                                              {
+                                                  "name":  "b",
+                                                  "description":  "Maximum"
+                                              }
+                                          ],
+                            "return":  "a if x is less than a; b if x is greater than b; x otherwise."
+                        },
+    "implementation":  {
+                           "shared_source":  "src/runtime.rs::WatchVm::eval_function",
+                           "browser_source":  "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+                           "behavior":  "Clamp requires exactly three arguments and evaluates them once in node order. It follows the source branch order: return a when x \u003c a, otherwise b when x \u003e b, otherwise x. This avoids the host f64::clamp panic for reversed or NaN bounds; those outputs are implementation observations, not official semantics.",
+                           "change":  "The prior implementation sorted a and b and accepted extra arguments. It now preserves the documented minimum/maximum order, rejects invalid arity before evaluating child nodes, and uses direct source-ordered comparisons instead of f64::clamp. The direct comparisons avoid a host panic and do not claim official behavior for reversed or NaN bounds.",
+                           "invalid_arity_side_effect_check":  "The 0-, 2-, and 4-argument cases each use DebugLog operands and verify that rejection occurs before any child evaluation."
+                       },
+    "regression":  {
+                       "test_module":  "runtime::watch_clamp_tests",
+                       "cases":  [
+                                     {
+                                         "expression":  "Clamp(-1, 0, 10)",
+                                         "expected":  0,
+                                         "basis":  "Official lower-bound return rule."
+                                     },
+                                     {
+                                         "expression":  "Clamp(0, 0, 10)",
+                                         "expected":  0,
+                                         "basis":  "Official return rule at lower boundary."
+                                     },
+                                     {
+                                         "expression":  "Clamp(5, 0, 10)",
+                                         "expected":  5,
+                                         "basis":  "Official in-range return rule."
+                                     },
+                                     {
+                                         "expression":  "Clamp(10, 0, 10)",
+                                         "expected":  10,
+                                         "basis":  "Official return rule at upper boundary."
+                                     },
+                                     {
+                                         "expression":  "Clamp(11, 0, 10)",
+                                         "expected":  10,
+                                         "basis":  "Official upper-bound return rule."
+                                     },
+                                     {
+                                         "expression":  "Clamp(Execute(DebugLog(2.5), 2.5), Execute(DebugLog(-1), -1), Execute(DebugLog(4), 4))",
+                                         "expected":  2.5,
+                                         "observed_argument_evaluations":  3,
+                                         "observed_order":  [
+                                                                2.5,
+                                                                -1,
+                                                                4
+                                                            ],
+                                         "basis":  "Shared evaluator observation; function page does not specify side-effect order."
+                                     },
+                                     {
+                                         "expression":  "Clamp with 0, 2, or 4 arguments and DebugLog operands",
+                                         "expected":  "error with zero child evaluations",
+                                         "basis":  "Official source lists three arguments; zero effects before rejection is an explicitly tested evaluator invariant, not a documented Sonolus ordering rule."
+                                     },
+                                     {
+                                         "expression":  "Clamp(-infinity, 0, 10)",
+                                         "observed":  0,
+                                         "basis":  "Current IEEE implementation observation; not specified by the official page."
+                                     },
+                                     {
+                                         "expression":  "Clamp(+infinity, 0, 10)",
+                                         "observed":  10,
+                                         "basis":  "Current IEEE implementation observation; not specified by the official page."
+                                     },
+                                     {
+                                         "expression":  "Clamp(NaN, 0, 10)",
+                                         "observed":  "NaN",
+                                         "basis":  "Current IEEE implementation observation; not specified by the official page."
+                                     },
+                                     {
+                                         "expression":  "Clamp(5, 10, 0)",
+                                         "observed":  10,
+                                         "basis":  "Observed branch order: x \u003c a returns a even when bounds are reversed; official source does not define reversed bounds."
+                                     },
+                                     {
+                                         "expression":  "Clamp(15, 10, 0)",
+                                         "observed":  0,
+                                         "basis":  "Observed branch order: after the first condition, x \u003e b returns b; official source does not define reversed bounds."
+                                     },
+                                     {
+                                         "expression":  "Clamp(5, NaN, 10)",
+                                         "observed":  5,
+                                         "basis":  "Both comparisons with NaN are false; implementation observation, not specified officially."
+                                     },
+                                     {
+                                         "expression":  "Clamp(15, NaN, 10)",
+                                         "observed":  10,
+                                         "basis":  "x \u003c NaN is false and x \u003e 10 is true; implementation observation, not specified officially."
+                                     },
+                                     {
+                                         "expression":  "Clamp(5, 0, NaN)",
+                                         "observed":  5,
+                                         "basis":  "Both comparisons with NaN are false; implementation observation, not specified officially."
+                                     }
+                                 ],
+                       "selected_tests":  4,
+                       "passed_tests":  4,
+                       "failed_tests":  0
+                   },
+    "runs":  [
+                 {
+                     "environment":  "Windows x86-64",
+                     "implementation":  "Native Watch VM",
+                     "command":  "cargo test --offline --lib watch_clamp_tests -- --nocapture",
+                     "passed":  4,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Windows x86-64",
+                     "implementation":  "Browser renderer-core host tests using the shared evaluator",
+                     "command":  "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests -- --nocapture",
+                     "passed":  4,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "Native Watch VM",
+                     "command":  "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_clamp_tests -- --nocapture",
+                     "passed":  4,
+                     "failed":  0,
+                     "result":  "PASS"
+                 },
+                 {
+                     "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                     "implementation":  "Browser renderer-core host tests using the shared evaluator",
+                     "command":  "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_clamp_tests -- --nocapture",
+                     "passed":  4,
+                     "failed":  0,
+                     "result":  "PASS"
+                 }
+             ],
+    "production_artifacts":  {
+                                 "build_command":  "npm.cmd run build:full",
+                                 "build_result":  "WASM generation and binding validation PASS; initial Vite invocation was sandbox-blocked, then standard production build passed with workspace access",
+                                 "build_source_digest":  "8930a9017b4151020c2dffd3d5f1e72994d6d882ec8e574afaf337d4212924b0",
+                                 "wasm_sha256":  "574138d72707c104720d3057b937623103d17bb8d87056d49de037e7c2667552",
+                                 "manifest_sha256":  "51bd6f3e178a78d1c7546a788d8274ae7d9e0074e8748f495e63462318cb762c",
+                                 "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                                 "renderer_session_interface_methods_verified":  27,
+                                 "node_only_standalone_build":  "PASS from an isolated web-only copy without Cargo, rustup, wasm-bindgen-cli, or the parent checkout",
+                                 "browser_regression":  {
+                                                            "command":  "npm.cmd run renderer:browser-test",
+                                                            "result":  "PASS",
+                                                            "browser":  "Microsoft Edge 159.0.0.0 headless Chromium, Windows x86-64",
+                                                            "cpu_reference_frames_pixel_exact":  10,
+                                                            "webgpu_reference_frames":  5,
+                                                            "webgpu_maximum_channel_error":  1,
+                                                            "webgpu_channels_over_error_two":  0,
+                                                            "default_skin_draws":  40,
+                                                            "custom_skin":  "coconut-horizon-1",
+                                                            "custom_skin_draws":  40,
+                                                            "default_and_custom_skin_previews":  "PASS",
+                                                            "video_export_frames_with_audio":  [
+                                                                                                   120,
+                                                                                                   60
+                                                                                               ],
+                                                            "synchronized_video_frames":  60,
+                                                            "cancellation_recovery":  "PASS",
+                                                            "single_page_navigation_export":  "PASS",
+                                                            "scope_note":  "Production browser testing loaded the Horizon engine, level, and resource package, rendered default and selected skin previews, and exported video with audio. Clamp vectors are covered by shared native/browser-core host tests; this production run does not invoke Clamp through a dedicated WASM vector.",
+                                                            "report":  "../renderer-wasm-production-browser-run-20261213-runtime-arity/browser-verification.json"
+                                                        }
+                             },
+    "limitations":  [
+                        "No official Sonolus client differential has been run.",
+                        "The pinned source is versionless and does not establish historical Watch applicability.",
+                        "The official source does not define NaN, infinity, or reversed-bound behavior; results for those inputs are implementation observations only.",
+                        "Browser renderer-core host tests execute the shared evaluator and are not browser/WASM runtime integration tests."
+                    ]
+}

@@ -1,0 +1,99 @@
+﻿{
+  "windowsFile": "artifacts/conformance/renderer-particle-platform-parity-20261213/trace-windows-rustc-1.99.jsonl",
+  "linuxFile": "artifacts/conformance/renderer-particle-platform-parity-20261213/trace-linux-release.jsonl",
+  "windowsEvents": 76,
+  "linuxEvents": 76,
+  "scalarStats": {
+    "spawn_time": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "lifetime": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "age": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "progress": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "effect_corners": {
+      "different": 10,
+      "maxAbs": 3.3306690738754696e-16
+    },
+    "local_corners": {
+      "different": 11,
+      "maxAbs": 3.3306690738754696e-16
+    },
+    "final_corners": {
+      "different": 10,
+      "maxAbs": 3.3306690738754696e-16
+    },
+    "pixels": {
+      "different": 6,
+      "maxAbs": 1.1368683772161603e-13
+    }
+  },
+  "propertyStats": {
+    "x": {
+      "different": 4,
+      "maxAbs": 1.1102230246251565e-16
+    },
+    "y": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "width": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "height": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "rotation": {
+      "different": 0,
+      "maxAbs": 0
+    },
+    "alpha": {
+      "different": 0,
+      "maxAbs": 0
+    }
+  },
+  "finalCornerMaxF64Delta": 3.3306690738754696e-16,
+  "finalCornerF32DifferentComponents": 0,
+  "firstTimingOrPropertyDifference": {
+    "key": "168:1:1:0",
+    "windows": {
+      "spawn_time": 9.866666666666667,
+      "lifetime": 0.45000001788139343,
+      "age": 0.13333333333333286,
+      "progress": 0.2962962845225387,
+      "properties": {
+        "alpha": 0.49614632729789543,
+        "height": 0.09164078814712004,
+        "rotation": 0,
+        "width": 0.09164078814712004,
+        "x": 0.2636166864691704,
+        "y": -0.7395981152179752
+      }
+    },
+    "linux": {
+      "spawn_time": 9.866666666666667,
+      "lifetime": 0.45000001788139343,
+      "age": 0.13333333333333286,
+      "progress": 0.2962962845225387,
+      "properties": {
+        "alpha": 0.49614632729789543,
+        "height": 0.09164078814712004,
+        "rotation": 0,
+        "width": 0.09164078814712004,
+        "x": 0.2636166864691703,
+        "y": -0.7395981152179752
+      }
+    }
+  }
+}

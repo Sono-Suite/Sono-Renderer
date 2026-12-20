@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Sonolus Cosh, Sinh, and Tanh argument shape, computation, evaluation count, and observed edge behavior in shared native and browser Watch execution.",
+  "official_sources": [
+    {
+      "name": "Cosh",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/cosh.md",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "2f76b2c7e6a0d75440592216ae975c61a9117c74",
+      "arguments": "One Value named value.",
+      "return": "Cosh of value.",
+      "accessed_at": "2026-12-05"
+    },
+    {
+      "name": "Sinh",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/sinh.md",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "954f30ad687b4adfe2754543e5ca083e701bbb28",
+      "arguments": "One Value named value.",
+      "return": "Sinh of value.",
+      "accessed_at": "2026-12-05"
+    },
+    {
+      "name": "Tanh",
+      "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/tanh.md",
+      "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "blob": "693f50e9500c5db492588984b680d5ffd118272c",
+      "arguments": "One Value named value.",
+      "return": "Tanh of value.",
+      "accessed_at": "2026-12-05"
+    }
+  ],
+  "official_text_limitations": [
+    "The pages are versionless and do not establish Watch or historical engine release applicability.",
+    "The pages do not describe signed-zero, infinity, or NaN behavior."
+  ],
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "dispatch": "All three use the exactly-one fixed_unary path; Cosh calls f64::cosh(), Sinh calls f64::sinh(), and Tanh calls f64::tanh().",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "production_compiler": "Browser production artifacts compile renderer-core and shared runtime source; renderer-core host tests do not exercise the actual browser WASM runtime."
+  },
+  "regressions": {
+    "test_module": "runtime::watch_hyperbolic_tests",
+    "tests": [
+      {
+        "name": "hyperbolic_functions_match_current_finite_reference_vectors",
+        "cases": [
+          "Cosh(0) = 1; Cosh(1) and Cosh(-1) equal 1.5430806348152437 within 8 f64 epsilons.",
+          "Sinh(0) = 0; Sinh(1) and Sinh(-1) equal +/-1.1752011936438014 within 8 f64 epsilons.",
+          "Tanh(0) = 0; Tanh(1) and Tanh(-1) equal +/-0.7615941559557649 within 8 f64 epsilons."
+        ]
+      },
+      {
+        "name": "hyperbolic_functions_evaluate_their_operand_once",
+        "cases": [
+          "Each operation evaluates one nested DebugLog operand once.",
+          "Cosh(1), Sinh(1), and Tanh(1) match their recorded finite reference results."
+        ]
+      },
+      {
+        "name": "hyperbolic_functions_record_current_zero_and_non_finite_observations",
+        "cases": [
+          "Cosh(-0) currently returns 1; Sinh(-0) and Tanh(-0) preserve negative zero.",
+          "Cosh(-infinity) returns +infinity; Sinh and Tanh preserve the sign of infinity (Tanh saturates to +/-1).",
+          "Cosh/Sinh/Tanh of NaN currently return NaN."
+        ],
+        "normative": false
+      }
+    ],
+    "arity_test_module": "runtime::watch_unary_arity_tests",
+    "arity_test": "fixed_unary_functions_reject_missing_and_extra_arguments",
+    "arity_scope": "The shared 21-function fixed-unary list includes Cosh, Sinh, and Tanh."
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_hyperbolic_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_hyperbolic_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_hyperbolic_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_hyperbolic_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "arity_runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM fixed unary arity regression",
+      "command": "cargo test --offline --lib watch_unary_arity_tests -- --nocapture",
+      "functions_in_test_set": 21,
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host fixed unary arity regression",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture",
+      "functions_in_test_set": 21,
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM fixed unary arity regression",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_unary_arity_tests -- --nocapture",
+      "functions_in_test_set": 21,
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host fixed unary arity regression",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture",
+      "functions_in_test_set": 21,
+      "passed": 4,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The official pages are versionless and historical Watch applicability is unknown.",
+    "The official descriptions do not specify exceptional values; edge tests record current implementation behavior only.",
+    "No official Sonolus client differential has been run.",
+    "Browser renderer-core tests execute the shared evaluator on the host; they are not actual browser/WASM runtime tests."
+  ]
+}

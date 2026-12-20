@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-13",
+  "status": "VERIFIED",
+  "scope": "Linux no-UI package-backed CPU video export with custom skin, BGM, and MV; this does not verify HUD asset-pack loading or full Linux feature parity.",
+  "root_cause": {
+    "description": "The render configuration correctly set GameplayUiMode::Off for --no-ui, but FrameSession::new_configured_with_sources_and_watermark unconditionally called RendererUiConfig::prepare_external_data. The dormant built-in presentation-pack.json path was therefore opened even though the gameplay UI was disabled.",
+    "repair": "Added RendererUiConfig::prepare_for_render to load external assets only for Custom mode, preserve Legacy behavior, and disable Off mode without loading dormant assets. Both RenderConfig materialization and FrameSession construction now use it.",
+    "files": [
+      "src/render_ui.rs",
+      "src/render.rs",
+      "src/offline.rs"
+    ],
+    "source_sha256": {
+      "src/render_ui.rs": "ef66e6cebfd427861f986723dc64f7770afd16b9f3387ea012b444533fec43f7",
+      "src/render.rs": "20025cf2ed50bbb26b2cb8440ebf876c58cefa1c577fdd73a4032ff7f9cec418",
+      "src/offline.rs": "7fb9650f06d47f67f39cb3b423dbccbe394bd580745b17c1a7157784cd38ff8c"
+    }
+  },
+  "regression_test": {
+    "command": "cargo test off_ui_does_not_load_its_dormant_asset_pack --lib",
+    "result": "PASS: 1 passed, 0 failed",
+    "assertion": "Off mode with a configured missing presentation-pack.json path prepares successfully, remains disabled, and does not mark external data loaded."
+  },
+  "linux_environment": {
+    "distribution": "Ubuntu 24.04.5 LTS",
+    "execution": "WSL2",
+    "architecture": "x86_64",
+    "build_command": "cargo build --locked --release --target x86_64-unknown-linux-gnu --bin renderer",
+    "executable": "target/x86_64-unknown-linux-gnu/release/renderer",
+    "executable_sha256": "f6aae5c69ae3573e935f6832a2ad9b24d656afa6342664a56f49a30c4ce5f631",
+    "release_archive": "target/linux-no-ui-release-20261213/sono-renderer-0.1.0-linux-x86_64.tar.gz",
+    "release_archive_sha256": "245cd6dda71b55af5d73324deca687db64f2a9fa986a97e629f34d96b758de18",
+    "release_archive_checksum_passed": true,
+    "packaged_executable_sha256_matches_validated_executable": true,
+    "smoke_checks": {
+      "version": "Sono-Renderer 0.1.0",
+      "help": "PASS",
+      "ldd_missing_libraries": 0
+    }
+  },
+  "windows_environment": {
+    "build_command": "cargo build --locked --release --bin renderer",
+    "executable": "target/release/renderer.exe",
+    "executable_sha256": "812fa307cf3aac1f4896156fe91acc765d27c0a971c167d0af4cd0b6da5583ca"
+  },
+  "export": {
+    "working_directory": "repository root",
+    "command": "target/x86_64-unknown-linux-gnu/release/renderer render-video 'TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip' 'target/arrow-investigation/next-sekai-arrow-resources.scp' 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz' 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3' 'target/linux-package-mv-export-20261213/next-sekai-arrow-mv-visible-40-linux.mp4' --mv 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4' --mv-background 40 --skin-name coconut-next-sekai-1 --start-time 5 --duration 1 --fps 12 --width 320 --height 180 --backend cpu --no-ui --no-watermark --no-notifications --single-threaded",
+    "exit_code": 0,
+    "ffprobe": {
+      "video_codec": "h264",
+      "video_dimensions": [320, 180],
+      "video_frames": 12,
+      "audio_codec": "aac",
+      "audio_sample_rate": 44100,
+      "audio_channels": 2,
+      "duration_seconds": 1.0,
+      "size_bytes": 83155
+    },
+    "watch_start_seconds": 5.0,
+    "level_bgm_offset_seconds": -1.454,
+    "mapped_mv_media_start_seconds": 3.546,
+    "mapped_mv_media_interval_seconds": [3.546, 4.546],
+    "output": "target/linux-package-mv-export-20261213/next-sekai-arrow-mv-visible-40-linux.mp4",
+    "output_sha256": "5f9d0b5c4485a99d0148e9af17047f296b0353edd5ec482cbf8136c94e6b1849"
+  },
+  "windows_linux_parity": {
+    "same_fixture_and_settings": true,
+    "settings": "same engine, resources, level, BGM, MV, selected skin, 5.0-6.0s Watch interval, 12 FPS, 320x180, CPU backend, and disabled UI; MV media interval is 3.546-4.546s because bgmOffset is -1.454s",
+    "scheduled_sfx_sequence_sha1_both": "6331e4129466d4b80cd66b6d0beeb9e09f74c4da",
+    "ffprobe_metadata_each_brightness_both": {
+      "video_codec": "h264",
+      "video_dimensions": [320, 180],
+      "video_frames": 12,
+      "audio_codec": "aac",
+      "audio_sample_rate": 44100,
+      "audio_channels": 2,
+      "duration_seconds": 1.0,
+      "container_sizes_bytes_by_brightness": {
+        "0": 70019,
+        "40": 83155,
+        "100": 88113
+      }
+    },
+    "brightness_sweep": {
+      "0": {
+        "renderer_rgb_sequence_sha1_both": "9a3771680735c5102bac97df4cb6bffc33b333db",
+        "decoded_video_rgb_sha256_both": "7fd6b4e30022d0d945f18fcd0c249486ea0961d442fcc04457de65e0fbae16dc",
+        "mean_decoded_rgb_byte_windows": 34.287
+      },
+      "40": {
+        "renderer_rgb_sequence_sha1_both": "7d8c1010f2646c47849ea44cfc425e3fa7729720",
+        "decoded_video_rgb_sha256_both": "9a280cfb84f9bd00756a9245c741cd3b844a6b8d298dd8db07e89607220f6f26",
+        "windows_mp4_sha256": "5b365cf7a35862a0b76bfe12877c4b9ec228ad082033cb73bde4425894e4d75d",
+        "linux_mp4_sha256": "5f9d0b5c4485a99d0148e9af17047f296b0353edd5ec482cbf8136c94e6b1849",
+        "mean_decoded_rgb_byte_windows": 84.339
+      },
+      "100": {
+        "renderer_rgb_sequence_sha1_both": "ab812a8bebc5ca241b3ecb903a33ce62ac699784",
+        "decoded_video_rgb_sha256_both": "f22972bb4584f85e8758ddb2a51c1ecc6fbd45f8970ffc3bdb40a8c44303bed9",
+        "mean_decoded_rgb_byte_windows": 160.081
+      }
+    },
+    "brightness_levels_produce_distinct_monotonically_brighter_video": true,
+    "decoded_stereo_pcm_s16le_44100_sha256_both_at_40_percent": "54f304bc00cb95742decf9201c56d7ecb435bf68158b5be580dd081c6f9c9153",
+    "comparison_tool": "FFmpeg 8.1 on Windows decoded each Windows/Linux MP4 to RGB24 raw frames, and the 40% pair to stereo 44.1 kHz signed 16-bit PCM, before SHA-256 comparison.",
+    "parity_command_template": "{renderer} render-video 'TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip' 'target/arrow-investigation/next-sekai-arrow-resources.scp' 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz' 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3' '{output}' --mv 'TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4' --mv-background {brightness} --skin-name coconut-next-sekai-1 --start-time 5 --duration 1 --fps 12 --width 320 --height 180 --backend cpu --no-ui --no-watermark --no-notifications --single-threaded",
+    "platforms": {
+      "windows_renderer": "target/release/renderer.exe",
+      "linux_renderer": "target/x86_64-unknown-linux-gnu/release/renderer"
+    }
+  },
+  "input_sha256": {
+    "TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip": "91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd",
+    "target/arrow-investigation/next-sekai-arrow-resources.scp": "a692a043ce81813dcfd47b50c1936e0df95f1b20870be45aeeda631dc86f3ae8",
+    "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
+    "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp3": "fe0dc62f92382347dd012bca6c2cc8f72f60cbba602d7470fe9e80d3ea5253c8",
+    "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.mp4": "3cffadf47750f885aab8bc3b3e11a907ec778d36d98456dc679efe93f7b2169f"
+  },
+  "acceptance_boundary": "Closes the missing-pack failure in the explicit --no-ui path and verifies exact Windows/Linux decoded-video parity at 0%, 40%, and 100% MV brightness, plus exact decoded audio parity at 40%, for a package-backed CPU export with a valid MV media interval. The earlier time-zero run did not contain an MV frame because watch + bgmOffset was negative; it is not counted as MV evidence. UI-enabled Linux export, GPU output, GUI rendering, broader chart timelines, and full platform feature parity remain PARTIAL or UNVERIFIED."
+}

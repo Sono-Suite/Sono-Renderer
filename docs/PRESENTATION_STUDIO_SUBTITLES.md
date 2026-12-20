@@ -23,9 +23,9 @@ Raw local results are cached by decoded selected-audio content, model/runtime id
 
 ## Local dependencies and platform status
 
-The Windows managed setup pins `whisper.cpp` v1.9.2 CPU runtime and its multilingual `ggml-base` model. The runtime ZIP and model bytes are checked against pinned SHA-256 digests before use. Downloads happen only after the user requests installation, use HTTPS, and are staged before being installed. The runtime MIT notice and model attribution notice are placed beside the installed files. Runtime and model live in the per-user application data directory, outside the project; generated cue data is self-contained in the project.
+The managed setup supports Windows and Linux x86-64. It pins the `whisper.cpp` v1.9.2 CPU runtime and the multilingual `ggml-base` model. Windows uses the upstream ZIP; Linux uses the [official Ubuntu x86-64 release asset](https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-ubuntu-x64.tar.gz) from the [v1.9.2 release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.2). Both runtime archives and the model bytes are checked against pinned SHA-256 digests before use. Downloads happen only after the user requests installation, use HTTPS, and are staged before being installed. The runtime MIT notice and model attribution notice are placed beside the installed files. Runtime and model live in the per-user application data directory, outside the project; generated cue data is self-contained in the project.
 
-Current managed provisioning and the integrated UI are Windows-only. The code can use platform FFmpeg resolution for audio extraction, but it does not currently provide a non-Windows whisper runtime/model installer or a settings UI for selecting an externally installed recognizer. A missing runtime/model produces an actionable error; normal editing and export continue to work. CPU inference is supported without CUDA. The Base model is multilingual, but recognition quality depends on speech, language, recording conditions, and the selected language; automatic detection is not guaranteed.
+On Linux, install `curl` for the explicit runtime/model downloads and `libgomp1` to run the upstream CLI. The Ubuntu 24.04.5 WSL2 integration test has installed the pinned runtime into an isolated XDG data directory, validated its hash and version, and launched it. The managed runtime and integrated controls are supported on both desktop platforms; Linux model installation and real-speech inference remain unverified. A missing runtime/model produces an actionable error; normal editing and export continue to work. CPU inference is supported without CUDA. The Base model is multilingual, but recognition quality depends on speech, language, recording conditions, and the selected language; automatic detection is not guaranteed.
 
 The backend currently returns phrase/segment timestamps only. Word-level timing, confidence, speaker diarization, editable word highlighting, mixed-language speaker separation, and composition-mix transcription are not claimed or synthesized. `-sns` suppresses non-speech tokens, but it is not a voice-activity detector; silence/music may still produce recognition errors and results require human review.
 
@@ -42,6 +42,12 @@ The real FFmpeg selected-clip extraction test is opt-in and requires the already
 
 ```powershell
 cargo test --locked --lib subtitles::tests::real_ffmpeg_transcription_extraction_applies_trim_speed_and_mono_pcm -- --ignored --nocapture
+```
+
+The pinned Linux runtime installation was exercised with this network-dependent test from the repository root; it uses a temporary XDG data directory and downloads only the 9.5 MB runtime archive:
+
+```bash
+cargo test --locked --lib -- --ignored --exact subtitles::tests::linux_installs_the_pinned_whisper_runtime_to_xdg_user_data --nocapture
 ```
 
 Real speech recognition, multilingual accuracy, device-specific inference performance, and packaged-application execution must be validated on a machine with the optional runtime/model installed. No transcript is treated as ground truth; compare and edit it against the source speech.

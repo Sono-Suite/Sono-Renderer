@@ -18,7 +18,7 @@
       "returned": 40,
       "stored": 41,
       "native_test": "watch_increment_pre_shifted_returns_before_and_writes_incremented_value",
-      "browser_test": "runtime::watch_set_tests::increment_pre_shifted_returns_before_and_writes_incremented_value"
+      "browser_test": "runtime_browser_tests::watch_set_tests::increment_pre_shifted_returns_before_and_writes_incremented_value"
     },
     {
       "name": "IncrementPostShifted",
@@ -29,7 +29,7 @@
       "returned": 41,
       "stored": 41,
       "native_test": "watch_increment_post_shifted_returns_incremented_value",
-      "browser_test": "runtime::watch_set_tests::increment_post_shifted_returns_incremented_value"
+      "browser_test": "runtime_browser_tests::watch_set_tests::increment_post_shifted_returns_incremented_value"
     },
     {
       "name": "DecrementPreShifted",
@@ -40,7 +40,7 @@
       "returned": 40,
       "stored": 39,
       "native_test": "watch_decrement_pre_shifted_returns_before_and_writes_decremented_value",
-      "browser_test": "runtime::watch_set_tests::decrement_pre_shifted_returns_before_and_writes_decremented_value"
+      "browser_test": "runtime_browser_tests::watch_set_tests::decrement_pre_shifted_returns_before_and_writes_decremented_value"
     },
     {
       "name": "DecrementPostShifted",
@@ -51,7 +51,7 @@
       "returned": 39,
       "stored": 39,
       "native_test": "watch_decrement_post_shifted_returns_decremented_value",
-      "browser_test": "runtime::watch_set_tests::decrement_post_shifted_returns_decremented_value"
+      "browser_test": "runtime_browser_tests::watch_set_tests::decrement_post_shifted_returns_decremented_value"
     }
   ],
   "shared_fixture": {

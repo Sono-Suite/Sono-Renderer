@@ -2,7 +2,7 @@ name: Windows and Linux build validation
 
 on:
   push:
-    branches: ['**']
+    branches: [dev, main]
   pull_request:
   workflow_dispatch:
 
@@ -10,24 +10,85 @@ permissions:
   contents: read
 
 jobs:
+  nse-engine-bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tracked Sono-Overlay source fixture and license hashes
+        run: python3 scripts/verify-sono-overlay-reference.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install pinned frontend and NSE packages
+        run: npm ci
+        working-directory: web
+      - name: Verify the pinned official NxSk item offline
+        run: |
+          npm run test:reproducible-zip
+          npm run nse:skin:verify
+        working-directory: web
+      - name: Bundle and verify pinned NSE and NxSk for browser and desktop
+        run: |
+          npm run nse:bundle
+          npm run nse:bundle:desktop
+          npm run nse:verify
+          npm run nse:verify:desktop
+          npm run presentation:package
+          npm run presentation:verify
+          python3 ../scripts/install-presentation-pack.py \
+            static/presentation \
+            ..
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: |
+            assets/
+            web/static/nse/
+            web/static/presentation/
+          include-hidden-files: true
+          if-no-files-found: error
+
   windows-x86_64:
+    needs: nse-engine-bundle
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Validate localization resources
+        shell: pwsh
+        run: ./scripts/validate-locales.ps1
       - name: Build Windows desktop executable
         run: cargo build --locked --release --bin renderer
+      - name: Run Rust regression suite
+        run: cargo test --locked --lib --no-fail-fast
 
   linux-x86_64:
+    needs: nse-engine-bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
       - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Install native Linux build dependencies
         run: |
@@ -39,10 +100,127 @@ jobs:
             libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Verify Linux Whisper archive extraction regressions
+        run: cargo test --locked --lib subtitles::tests::linux_whisper_archive -- --nocapture
+      - name: Verify the pinned NSE and official skin load in the native renderer
+        run: cargo test --locked --lib next_sekai_identity_tests -- --nocapture
+      - name: Verify the pinned NSE and official skin load in browser renderer-core
+        run: cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pinned_nse_engine_and_skin_load_through_browser_core -- --nocapture
       - name: Build and package native Linux release executable
         run: bash scripts/build-linux.sh target/distribution
+      - name: Smoke-test packaged Linux executable and presentation assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(find target/distribution -maxdepth 1 -type f -name 'sono-renderer-*-linux-x86_64.tar.gz' -print -quit)"
+          test -n "$archive"
+          sha256sum --check "$archive.sha256"
+          members="$(tar -tzf "$archive")"
+          grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
+          grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
+          grep -F '/assets/PROSEKA_FAITHFUL_ASSET_TERMS.md' <<< "$members" >/dev/null
+          grep -F '/ASSET_LICENSES.md' <<< "$members" >/dev/null
+          grep -F '/assets/score/digit/..png' <<< "$members" >/dev/null
+          smoke="$(mktemp -d)"
+          trap 'rm -rf -- "$smoke"' EXIT
+          tar -xzf "$archive" -C "$smoke"
+          executable="$(find "$smoke" -type f -name renderer -print -quit)"
+          test -x "$executable"
+          "$executable" --version
+          "$executable" --help
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-linux-x86_64
-          path: target/distribution/sono-renderer-*-linux-x86_64.tar.gz*
+          path: target/distribution/sono-renderer-*-linux-x86_64*
+          if-no-files-found: error
+
+  browser-renderer-wasm:
+    needs: nse-engine-bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web -> web/target
+      - name: Install matching wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Generate and validate renderer WASM artifact set
+        run: npm run renderer:wasm
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-wasm
+          path: web/static/renderer-wasm/
+          if-no-files-found: error
+
+  browser-renderer-production:
+    needs: [browser-renderer-wasm, nse-engine-bundle]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-wasm
+          path: web/static/renderer-wasm/
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: web
+      - name: Run web unit and type checks
+        run: |
+          npm test
+          npm run check
+        working-directory: web
+      - name: Verify the distributed NSE engine matches the pinned upstream package
+        run: npm run nse:verify
+        working-directory: web
+      - name: Verify Node-only standalone web build
+        run: npm run test:standalone-build
+        working-directory: web
+      - name: Build production frontend from precompiled renderer WASM
+        run: npm run build
+        working-directory: web
+      - name: Verify bundled presentation pack in a real browser
+        if: runner.os == 'Windows'
+        run: npm run renderer:browser-presentation-test
+        working-directory: web
+      - name: Package and smoke-test the Node-only web deployment
+        shell: bash
+        working-directory: web
+        run: |
+          set -euo pipefail
+          version="$(node -e "const fs = require('node:fs'); const match = fs.readFileSync('../Cargo.toml', 'utf8').match(/^version\\s*=\\s*\"([^\"]+)\"/m); if (!match) process.exit(1); process.stdout.write(match[1]);")"
+          tag="v${version}-preview.${{ github.run_number }}"
+          node scripts/package-web-release.mjs "$tag"
+          node scripts/smoke-web-release.mjs "../target/distribution/web/Sono-Renderer-${version}-web-node.zip" "../target/distribution/web/Sono-Renderer-${version}-web-release-manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-web-${{ matrix.os }}
+          path: |
+            web/build/
+            target/distribution/web/*
           if-no-files-found: error

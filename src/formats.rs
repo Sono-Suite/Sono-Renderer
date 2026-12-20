@@ -4,12 +4,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     fs,
     io::{Cursor, Read},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::SystemTime,
 };
 use zip::ZipArchive;
+
+pub const NEXT_SEKAI_SKIN_NAME: &str = "coconut-next-sekai-1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineMetadata {
@@ -37,6 +41,27 @@ pub struct EngineMetadata {
     pub extra: serde_json::Map<String, Value>,
 }
 impl EngineMetadata {
+    /// Identify NSE packages from their Sonolus engine format metadata. The
+    /// official npm package uses the stable `next-sekai` name and upstream
+    /// repository URL; server-exported EngineItems may use `Next SEKAI` titles.
+    pub fn is_next_sekai(&self) -> bool {
+        if self.version != Some(13) {
+            return false;
+        }
+        fn has_identity(value: &Value) -> bool {
+            match value {
+                Value::String(value) => {
+                    let normalized = value.to_ascii_lowercase().replace('-', " ");
+                    normalized.contains("next sekai")
+                }
+                Value::Array(values) => values.iter().any(has_identity),
+                Value::Object(values) => values.values().any(has_identity),
+                _ => false,
+            }
+        }
+        self.title.as_ref().is_some_and(has_identity) || self.extra.values().any(has_identity)
+    }
+
     pub fn resource_defaults(&self) -> Vec<(String, String)> {
         let pairs = [
             ("skins", self.skin_name.as_ref(), self.skin.as_ref()),
@@ -65,6 +90,28 @@ impl EngineMetadata {
             })
             .collect()
     }
+}
+
+/// Locate the active NxSk archive beside the selected engine, in the verified
+/// user-local NSE update cache, or alongside the installed application.
+/// External engine paths do not change the app bundle.
+pub fn bundled_next_sekai_skin_path(engine_path: &Path) -> Option<PathBuf> {
+    if let Some(candidate) = engine_path
+        .parent()
+        .map(|parent| parent.join("next-sekai-skin.scp"))
+        .filter(|path| path.is_file())
+    {
+        return Some(candidate);
+    }
+    if let Some(active) = crate::nse_updater::resolve_active_nse_skin_path() {
+        return Some(active);
+    }
+    let executable = std::env::current_exe().ok()?;
+    executable
+        .parent()?
+        .ancestors()
+        .map(|directory| directory.join("assets/nse/next-sekai-skin.scp"))
+        .find(|path| path.is_file())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -362,26 +409,17 @@ fn zip_member_optional(path: &Path, candidates: &[&str]) -> Result<Option<Vec<u8
     let file =
         fs::File::open(path).with_context(|| format!("opening package {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("package is not a valid ZIP archive")?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_string();
-        if member_name_matches(&name, candidates) {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
-            return decode_payload(data).map(Some);
-        }
-    }
-    Ok(None)
+    let Some(index) =
+        crate::zip_member::select_index(&mut zip, candidates, "engine package member")?
+    else {
+        return Ok(None);
+    };
+    let mut entry = zip.by_index(index)?;
+    let mut data = Vec::new();
+    entry.read_to_end(&mut data)?;
+    decode_payload(data).map(Some)
 }
-fn member_name_matches(name: &str, candidates: &[&str]) -> bool {
-    let basename = name
-        .rsplit(|separator| separator == '/' || separator == '\\')
-        .next()
-        .unwrap_or(name);
-    candidates
-        .iter()
-        .any(|candidate| basename.eq_ignore_ascii_case(candidate))
-}
+
 fn json_file(path: &Path) -> Result<Value> {
     serde_json::from_slice(&read_payload(path)?)
         .with_context(|| format!("decoding JSON {}", path.display()))
@@ -762,6 +800,15 @@ pub fn load_particle_effect_names(path: &Path, name: &str) -> Result<BTreeSet<St
     load_named_resource_names(path, "particles", name, "effects")
 }
 
+/// Load names for an optional particle resource. A missing named resource
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_particle_effect_names_optional(
+    path: &Path,
+    name: &str,
+) -> Result<Option<BTreeSet<String>>> {
+    load_named_resource_names_optional(path, "particles", name, "effects")
+}
+
 /// Load the selected effect's named audio clips from its content-addressed ZIP.
 pub fn load_effect_assets(path: &Path, name: &str) -> Result<EffectAssets> {
     load_effect_assets_inner(path, name)?.context("selected effect resource is missing")
@@ -837,6 +884,12 @@ pub fn load_particle_assets(path: &Path, name: &str) -> Result<ParticleAssets> {
     load_particle_assets_with_mode(path, name, ParticleValidationMode::Permissive)
 }
 
+/// Load particle assets when present. A missing named particle resource
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_particle_assets_optional(path: &Path, name: &str) -> Result<Option<ParticleAssets>> {
+    load_particle_assets_with_mode_optional(path, name, ParticleValidationMode::Permissive)
+}
+
 /// Load a particle resource using an explicit validation policy. Strict mode
 /// is intended for resource diagnostics; rendering should use permissive mode
 /// so an isolated malformed effect does not discard valid effects or the atlas.
@@ -845,13 +898,26 @@ pub fn load_particle_assets_with_mode(
     name: &str,
     mode: ParticleValidationMode,
 ) -> Result<ParticleAssets> {
+    load_particle_assets_with_mode_optional(path, name, mode)?
+        .with_context(|| format!("particle resource {name:?} is missing"))
+}
+
+fn load_particle_assets_with_mode_optional(
+    path: &Path,
+    name: &str,
+    mode: ParticleValidationMode,
+) -> Result<Option<ParticleAssets>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/particles/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("particle resource {name:?} is missing"))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding particle manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -937,7 +1003,7 @@ pub fn load_particle_assets_with_mode(
     if texture_width != width || texture_height != height {
         bail!("particle texture dimensions do not match ParticleData");
     }
-    Ok(ParticleAssets {
+    Ok(Some(ParticleAssets {
         width,
         height,
         interpolation,
@@ -945,7 +1011,7 @@ pub fn load_particle_assets_with_mode(
         sprites,
         effects,
         warnings,
-    })
+    }))
 }
 
 fn validate_particle_effect(effect: &ParticleEffectData, sprite_count: usize) -> Result<()> {
@@ -1290,16 +1356,145 @@ pub fn load_skin_assets(path: &Path, name: &str) -> Result<SkinAssets> {
     })
 }
 
+const NATIVE_SKIN_CACHE_MAX_ENTRIES: usize = 4;
+const NATIVE_SKIN_CACHE_MAX_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct SkinDecodeCacheKey {
+    path: PathBuf,
+    name: String,
+    length: u64,
+    modified: SystemTime,
+}
+
+struct CachedSkinAssets {
+    assets: Arc<SkinAssets>,
+    bytes: usize,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct SkinDecodeCache {
+    entries: HashMap<SkinDecodeCacheKey, CachedSkinAssets>,
+    retained_bytes: usize,
+    clock: u64,
+}
+
+impl SkinDecodeCache {
+    fn get(&mut self, key: &SkinDecodeCacheKey) -> Option<Arc<SkinAssets>> {
+        self.clock = self.clock.wrapping_add(1);
+        let tick = self.clock;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.assets))
+    }
+
+    fn insert(&mut self, key: SkinDecodeCacheKey, assets: Arc<SkinAssets>) {
+        let bytes = assets.rgba.len();
+        if bytes > NATIVE_SKIN_CACHE_MAX_BYTES {
+            return;
+        }
+        while self.entries.len() >= NATIVE_SKIN_CACHE_MAX_ENTRIES
+            || self.retained_bytes.saturating_add(bytes) > NATIVE_SKIN_CACHE_MAX_BYTES
+        {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.retained_bytes = self.retained_bytes.saturating_sub(removed.bytes);
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.retained_bytes = self.retained_bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            CachedSkinAssets {
+                assets,
+                bytes,
+                last_used: self.clock,
+            },
+        );
+    }
+}
+
+static DECODED_NATIVE_SKINS: OnceLock<Mutex<SkinDecodeCache>> = OnceLock::new();
+
+/// Reuse a prepared atlas across desktop frame sessions. The bounded cache
+/// covers the default NxSk and explicitly selected custom skins alike; its
+/// metadata key invalidates entries when an archive is replaced in place.
+pub fn load_cached_skin_assets(path: &Path, name: &str) -> Result<Arc<SkinAssets>> {
+    let path = path
+        .canonicalize()
+        .with_context(|| format!("resolving skin archive {}", path.display()))?;
+    let metadata = fs::metadata(&path)
+        .with_context(|| format!("inspecting skin archive {}", path.display()))?;
+    let key = SkinDecodeCacheKey {
+        path: path.clone(),
+        name: name.to_owned(),
+        length: metadata.len(),
+        modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    };
+    let cache = DECODED_NATIVE_SKINS.get_or_init(|| Mutex::new(SkinDecodeCache::default()));
+    let mut cache = cache
+        .lock()
+        .map_err(|_| anyhow!("skin decode cache lock poisoned"))?;
+    if let Some(skin) = cache.get(&key) {
+        return Ok(skin);
+    }
+    drop(cache);
+
+    let skin = Arc::new(load_skin_assets(&path, name)?);
+    let mut cache = DECODED_NATIVE_SKINS
+        .get_or_init(|| Mutex::new(SkinDecodeCache::default()))
+        .lock()
+        .map_err(|_| anyhow!("skin decode cache lock poisoned"))?;
+    // Multiple preview sessions can request the same cold atlas concurrently.
+    // Keep and return the first resident allocation once the decode finishes.
+    if let Some(cached) = cache.get(&key) {
+        return Ok(cached);
+    }
+    cache.insert(key, Arc::clone(&skin));
+    Ok(skin)
+}
+
+/// Keep the existing NxSk loader name for callers that specifically select
+/// the pinned default package.
+pub fn load_bundled_next_sekai_skin(path: &Path, name: &str) -> Result<Arc<SkinAssets>> {
+    if name != NEXT_SEKAI_SKIN_NAME {
+        return load_skin_assets(path, name).map(Arc::new);
+    }
+    load_cached_skin_assets(path, name)
+}
+
 /// Load a named Sonolus background image and its data/configuration from an SCP.
 /// Every content-addressed payload is SHA-1 verified before decoding.
 pub fn load_background_assets(path: &Path, name: &str) -> Result<BackgroundAssets> {
+    load_background_assets_optional(path, name)?
+        .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+}
+
+/// Load a named Sonolus background when present. A missing named background
+/// yields `None`; malformed present resources and I/O failures remain errors.
+pub fn load_background_assets_optional(
+    path: &Path,
+    name: &str,
+) -> Result<Option<BackgroundAssets>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/backgrounds/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("background {name:?} is not present in {}", path.display()))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding background manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -1319,13 +1514,13 @@ pub fn load_background_assets(path: &Path, name: &str) -> Result<BackgroundAsset
     let _ = data.runtime_quad(1.0, natural_aspect)?;
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
-    Ok(BackgroundAssets {
+    Ok(Some(BackgroundAssets {
         width,
         height,
         rgba,
         data,
         configuration,
-    })
+    }))
 }
 
 /// Resolve only the Runtime Background quad inputs. This verifies and decodes
@@ -1337,13 +1532,28 @@ pub fn load_background_runtime_quad(
     name: &str,
     screen_aspect_ratio: f64,
 ) -> Result<[[f64; 2]; 4]> {
+    load_background_runtime_quad_optional(path, name, screen_aspect_ratio)?
+        .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+}
+
+/// Resolve Runtime Background quad inputs when the named background exists.
+/// Missing named backgrounds yield `None`; malformed present resources remain errors.
+pub fn load_background_runtime_quad_optional(
+    path: &Path,
+    name: &str,
+    screen_aspect_ratio: f64,
+) -> Result<Option<[[f64; 2]; 4]>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/backgrounds/{name}");
     let mut manifest_bytes = Vec::new();
-    zip.by_name(&manifest_path)
-        .with_context(|| format!("background {name:?} is not present in {}", path.display()))?
-        .read_to_end(&mut manifest_bytes)?;
+    match zip.by_name(&manifest_path) {
+        Ok(mut entry) => {
+            entry.read_to_end(&mut manifest_bytes)?;
+        }
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {manifest_path}")),
+    }
     let manifest: Value = serde_json::from_slice(&manifest_bytes)
         .with_context(|| format!("decoding background manifest {manifest_path}"))?;
     let item = manifest.get("item").unwrap_or(&manifest);
@@ -1362,6 +1572,7 @@ pub fn load_background_runtime_quad(
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
     data.runtime_quad(screen_aspect_ratio, f64::from(width) / f64::from(height))
+        .map(Some)
 }
 
 fn png_dimensions(data: &[u8]) -> Result<(u32, u32)> {
@@ -1785,15 +1996,19 @@ mod particle_resource_tests {
     use crate::{particles, runtime::ParticleEffectInstance};
     use std::{collections::BTreeMap, path::PathBuf};
 
-    fn fixture() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    fn fixture() -> Option<PathBuf> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("TestingSuite")
-            .join("proseka_official+2.scp")
+            .join("proseka_official+2.scp");
+        path.is_file().then_some(path)
     }
 
     #[test]
     fn toasted_bread_skips_only_the_out_of_range_circular_hold_particles() {
-        let path = fixture();
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local TestingSuite/proseka_official+2.scp is unavailable");
+            return;
+        };
         let assets = load_particle_assets(&path, "toasted-bread-st").unwrap();
         assert!(!assets.effects.contains_key("#NOTE_CIRCULAR_HOLD_GREEN"));
 
@@ -1828,8 +2043,12 @@ mod particle_resource_tests {
 
     #[test]
     fn strict_particle_validation_reports_the_exact_effect_and_field() {
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local TestingSuite/proseka_official+2.scp is unavailable");
+            return;
+        };
         let error = load_particle_assets_with_mode(
-            &fixture(),
+            &path,
             "toasted-bread-st",
             ParticleValidationMode::Strict,
         )
@@ -1841,7 +2060,11 @@ mod particle_resource_tests {
 
     #[test]
     fn valid_toasted_bread_effects_still_produce_particle_draws() {
-        let assets = load_particle_assets(&fixture(), "toasted-bread-st").unwrap();
+        let Some(path) = fixture() else {
+            eprintln!("skipping fixture-backed particle test: local TestingSuite/proseka_official+2.scp is unavailable");
+            return;
+        };
+        let assets = load_particle_assets(&path, "toasted-bread-st").unwrap();
         let corners = [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]];
         let mut rendered_effects = Vec::new();
 
@@ -1890,13 +2113,21 @@ mod engine_archive_case_tests {
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     fn engine_archive(rom_member: &str) -> Vec<u8> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, bytes) in [
+        engine_archive_with_rom(rom_member, b"rom-payload")
+    }
+
+    fn engine_archive_with_rom(rom_member: &str, rom_payload: &[u8]) -> Vec<u8> {
+        engine_archive_with_members(&[
             ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
             ("engineconfiguration", br#"{}"#.as_slice()),
             ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
-            (rom_member, b"rom-payload".as_slice()),
-        ] {
+            (rom_member, rom_payload),
+        ])
+    }
+
+    fn engine_archive_with_members(members: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in members {
             archive
                 .start_file(name, SimpleFileOptions::default())
                 .unwrap();
@@ -1916,6 +2147,65 @@ mod engine_archive_case_tests {
     }
 
     #[test]
+    fn zip_engine_loader_rejects_duplicate_case_insensitive_member_basenames() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("ambiguous-engine.zip");
+        fs::write(
+            &path,
+            engine_archive_with_members(&[
+                ("ENGINE.JSON", br#"{"skin_name":"default-skin"}"#.as_slice()),
+                ("engineconfiguration", br#"{}"#.as_slice()),
+                ("enginewatchdata", br#"{"nodes":[]}"#.as_slice()),
+                ("ROM", b"first"),
+                ("nested/rom", b"second"),
+            ]),
+        )
+        .unwrap();
+
+        let error = load_engine(&path).unwrap_err().to_string();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(error.contains("ROM"), "{error}");
+        assert!(error.contains("nested/rom"), "{error}");
+    }
+
+    #[test]
+    fn zip_engine_loader_decompresses_gzip_rom_binary_payloads() {
+        use flate2::{write::GzEncoder, Compression};
+
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        let expected = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&expected).unwrap();
+        let compressed_rom = encoder.finish().unwrap();
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("engine.zip");
+        fs::write(
+            &path,
+            engine_archive_with_rom("nested\\ROM", &compressed_rom),
+        )
+        .unwrap();
+
+        let package = load_engine(&path).unwrap();
+        assert_eq!(package.rom, expected);
+        let decoded = package
+            .rom
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(decoded[0], values[0]);
+        assert!(decoded[1].is_infinite() && decoded[1].is_sign_positive());
+        assert!(decoded[2].is_infinite() && decoded[2].is_sign_negative());
+    }
+
+    #[test]
     fn extracted_engine_loader_matches_case_insensitive_names() {
         let temp = tempfile::tempdir().unwrap();
         fs::write(
@@ -1929,5 +2219,80 @@ mod engine_archive_case_tests {
 
         let package = load_engine(temp.path()).unwrap();
         assert_eq!(package.rom, b"rom-payload");
+    }
+}
+
+#[cfg(test)]
+mod next_sekai_identity_tests {
+    use super::{
+        load_background_assets, load_cached_skin_assets, load_effect_assets, load_engine,
+        load_particle_assets, load_skin_assets, EngineMetadata, NEXT_SEKAI_SKIN_NAME,
+    };
+    use std::path::PathBuf;
+
+    #[test]
+    fn official_nse_identity_is_detected_from_upstream_metadata() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r###"{"name":"next-sekai","version":13,"title":{"en":"##LOCALIZE:{\"en\":\"Next SEKAI\"}"},"description":{"en":"https://github.com/Next-SEKAI/sonolus-next-sekai-engine"}}"###,
+        )
+        .unwrap();
+        assert!(metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn unrelated_format_thirteen_engine_is_not_detected_as_nse() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r#"{"version":13,"title":{"en":"Another Engine"},"description":{"en":"A Sekai-inspired engine"}}"#,
+        )
+        .unwrap();
+        assert!(!metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn same_engine_name_with_another_sonolus_format_is_not_detected_as_nse() {
+        let metadata: EngineMetadata = serde_json::from_str(
+            r#"{"version":12,"name":"next-sekai","title":{"en":"Next SEKAI"}}"#,
+        )
+        .unwrap();
+        assert!(!metadata.is_next_sekai());
+    }
+
+    #[test]
+    fn pinned_nse_engine_and_skin_archives_load() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let engine = load_engine(&repository.join("assets/nse/next-sekai-engine.zip")).unwrap();
+        assert_eq!(engine.metadata.version, Some(13));
+        assert!(engine.metadata.is_next_sekai());
+        assert_eq!(
+            engine.metadata.resource_defaults()[0],
+            ("skins".to_owned(), NEXT_SEKAI_SKIN_NAME.to_owned())
+        );
+
+        let skin = load_skin_assets(
+            &repository.join("web/static/nse/next-sekai-skin.scp"),
+            NEXT_SEKAI_SKIN_NAME,
+        )
+        .unwrap();
+        assert!(!skin.sprites.is_empty());
+        assert!(skin.width > 0 && skin.height > 0);
+        assert_eq!(skin.rgba.len(), (skin.width * skin.height * 4) as usize);
+
+        let defaults_path = repository.join("assets/nse/next-sekai-defaults.scp");
+        let effects = load_effect_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(!effects.clips.is_empty());
+        assert!(effects.clips.values().any(Option::is_some));
+        let particles = load_particle_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(!particles.effects.is_empty());
+        let background = load_background_assets(&defaults_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(background.width > 0 && background.height > 0);
+    }
+
+    #[test]
+    fn native_skin_cache_reuses_prepared_atlas_across_frame_sessions() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let skin_path = repository.join("assets/nse/next-sekai-skin.scp");
+        let first = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        let second = load_cached_skin_assets(&skin_path, NEXT_SEKAI_SKIN_NAME).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
     }
 }

@@ -1,0 +1,211 @@
+﻿{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PASS",
+    "requirement":  "The standard Node-only production build succeeds from an isolated copy containing only web/ and matching precompiled WASM/JavaScript bindings.",
+    "command":  "npm.cmd run test:standalone-build",
+    "working_directory":  "web/",
+    "isolated_copy":  "%TEMP%/sono-renderer-web-LS67Hx/web",
+    "copy_scope":  "Only web/ source/configuration and matching static/renderer-wasm artifacts; generated caches, node_modules, Cargo target, and parent repository files excluded.",
+    "node_version":  "v24.21.0",
+    "result":  {
+                   "npm_ci":  "PASS",
+                   "npm_run_prepare":  "PASS",
+                   "npm_run_build":  "PASS",
+                   "temporary_copy_removed":  true,
+                   "cargo_available":  false,
+                   "rustup_available":  false,
+                   "wasm_bindgen_cli_available":  false,
+                   "checkout_node_modules_available":  false,
+                   "production_source_freshness_check":  false,
+                   "artifact_sha256_checks":  4,
+                   "wasm_bindgen_version_check":  "0.2.129 PASS",
+                   "renderer_session_methods_checked":  27,
+                   "actual_wasm_exports_checked":  true,
+                   "production_copy_revalidated_after_vite":  true,
+                   "no_new_production_dependency":  true,
+                   "sandboxed_attempt":  "Vite/esbuild could not inspect a temp-directory ancestor under the workspace sandbox; the same isolated test passed with temporary-directory access.",
+                   "npmCiAdvisorySummary":  "npm ci reported 3 dependency advisories (1 low, 1 moderate, 1 high); no dependency remediation was part of this verification."
+               },
+    "input_artifact_set":  {
+                               "build_source_digest":  "7db577e580f323ade588fce75fc83fba3dcb9e94581c91ece8aee5b50edfea76",
+                               "wasm_bindgen_version":  "0.2.129",
+                               "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                               "manifest_sha256":  "4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e",
+                               "artifact_sha256":  {
+                                                       "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                       "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                       "sono_renderer_renderer_bg.wasm":  "0c0caf7cc9675fa062257b2dc0419ff4b68d23867ff3f0be9d78b9a2cbd2e04a",
+                                                       "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                                   }
+                           },
+    "production_browser_regressions":  [
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-final-regression/browser-verification.json",
+                                               "report_sha256":  "2ed283582de392476b71c1f10f0fedd70cf3863c60a7799221b6d68f8094d6ed",
+                                               "scope":  "Headless Edge 159 current production assets; package loading, default/custom preview, CPU/GPU comparisons, audio video exports, cancellation, and SPA unmount."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-timeline-fingerprints/browser-verification.json",
+                                               "report_sha256":  "dcceba72a6cfc5d9aa1f9ee884822cdaf7ac20140a8fb64a0a0d1458bd72abec",
+                                               "scope":  "Default and Arrow skins at 0/10/60 seconds; six pixel-exact native/browser samples."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-component-fingerprints/browser-verification.json",
+                                               "report_sha256":  "33675f8cba055f632ccd6aa6e20d9548d8bfdadaf0d27bc9078a994f92b86c0a",
+                                               "scope":  "Headless Edge 159 on current production assets; Arrow/Next Sekai default and Arrow skins at 0/10/60 seconds, 6 pixel-exact CPU frames, and particle component fingerprint validation."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-portable-math-regression/browser-verification.json",
+                                               "report_sha256":  "b1d04a9c182e2545e028755047f64fbf1ef81e63707113df9f645730a39da2f7",
+                                               "scope":  "Current production assets in Headless Edge 159; CPU/WebGPU/HUD parity, device-loss fallback, audio and trimmed/synchronized video exports, cancellation, skin previews, and SPA-unmount export."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-arrow-next-sekai-portable-math/browser-verification.json",
+                                               "report_sha256":  "3e7a10c2a36890f9eb27fedd7b7a0cd14164ff68b19b5fdcc659a3b198865641",
+                                               "scope":  "Current production assets in Headless Edge 159; Next Sekai default/Arrow at 0/10/60 seconds, six native pixel-exact frames and matching particle component fingerprints."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector/browser-verification.json",
+                                               "report_sha256":  "930035db2e1b7dbeca8507c156394f18db5ff3ccdaff9ead3edff8347e4e574b",
+                                               "scope":  "Headless Edge 159 on freshly built production assets; Arrow/Next Sekai package loading, default/custom skin selection, preview at 0/10/60 seconds, six pixel-exact CPU comparisons."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector/export-verification.json",
+                                               "report_sha256":  "7b769105ea34933e6e7fbce7303811588f14ed7c0acbf6f8326236df6af80bbe",
+                                               "scope":  "Headless Edge 159 production export regression; MP4, WebM, FFmpeg remux MP4, and software MP4 completed 120-frame exports and decoded at 320x180."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector-full/browser-verification.json",
+                                               "report_sha256":  "e3b6076232caf9ca5beb066cc2eb7c7037d2d15ebb2ef8785e3e34bd327ba165",
+                                               "scope":  "Headless Edge 159 on current production assets; 10 exact CPU reference frames, 5 NVIDIA WebGPU comparisons with max channel error 1 and zero pixels over 2, 4 HUD checks, 120-frame audio video, trimmed/synchronized exports, cancellation recovery, default/custom-skin previews, and SPA-unmount export."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi/browser-verification.json",
+                                               "report_sha256":  "8283998f0599c53255f46fbf3ecfc7a0da7250ce096aa7d9ccaa52940e6463a8",
+                                               "scope":  "Current post-stack-ABI production artifacts in Headless Edge 159; package loading, default/custom skins, 10 exact CPU frames, five WebGPU comparisons (max channel error 1), audio video exports, cancellation, and SPA unmount."
+                                           },
+                                           {
+                                               "report":  "artifacts/conformance/renderer-wasm-production-browser-run-20261213-stack-abi-arrow/browser-verification.json",
+                                               "report_sha256":  "bf3b3035d81901a171c2778e642682a0631f2712560c7f8427df3828e5b4620c",
+                                               "scope":  "Current post-stack-ABI Headless Edge 159 Arrow/Next Sekai probe: default and explicit Arrow skins at 0/10/60 seconds; six pixel-exact reference frames and particle component fingerprints. The freshly rebuilt Windows release also matches all six browser RGB frames exactly; see native-vs-browser-current-source.json."
+                                           }
+                                       ],
+    "verification_dependencies":  [
+                                      {
+                                          "path":  "web/scripts/test-standalone-build.mjs",
+                                          "sha256":  "1c45e28c3f12373b94010f653c4f417947d3b0a9bf98b2d1439bba2c347efe19"
+                                      },
+                                      {
+                                          "path":  "web/scripts/validate-renderer-bindings.mjs",
+                                          "sha256":  "c3a2a1cc46e9cc77674d1867a20e5e9e278b6476196d83932f94d5a789b3e591"
+                                      },
+                                      {
+                                          "path":  "web/scripts/build-renderer-wasm.mjs",
+                                          "sha256":  "30bb3fb433d3696d2ecf1d02b1982dcae0ffc994b18b3f28836f2959df73fd07"
+                                      },
+                                      {
+                                          "path":  "web/package.json",
+                                          "sha256":  "246effb5ba36b00606afcb17d5f3f943c3e2865c654aa8e3d24ce35858e204a3"
+                                      },
+                                      {
+                                          "path":  "web/package-lock.json",
+                                          "sha256":  "bf639126dabf6197f23e8b21016e97762c3d2f3f8bc1d1a66dc0c5b9d0b032b4"
+                                      },
+                                      {
+                                          "path":  "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+                                          "sha256":  "2cf86e839023c44de503b0af78189862a63f073394e7b3c5ac8917ad0f22a5a1"
+                                      }
+                                  ],
+    "previous_artifact_sets":  [
+                                   {
+                                       "recorded_date":  "2026-12-13 earlier standalone run",
+                                       "build_source_digest":  "5262a69fca097931fb18405547cdada0e3f50300f803e07511312084302d293f",
+                                       "wasm_bindgen_version":  "0.2.129",
+                                       "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                                       "manifest_sha256":  "6b33417d985b7a9ef5df3d382f760e5b052855049f5ec31d7bb48f6aed4e5bef",
+                                       "artifact_sha256":  {
+                                                               "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                               "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                               "sono_renderer_renderer_bg.wasm":  "fb492f9dce6c20f06eecc00342b27e61cd46b1b79bd3773703953be74e717afc",
+                                                               "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                                           }
+                                   },
+                                   {
+                                       "recorded_date":  "2026-12-13 portable-math predecessor",
+                                       "build_source_digest":  "821c4d131bce91cebaf4a462cf15f1bb16e1c8c69a6258150f906fa9602c5157",
+                                       "wasm_bindgen_version":  "0.2.129",
+                                       "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                                       "manifest_sha256":  "2320f815aeb80de43e28e418a5cd4548b7e156ccd7a699781379800fe94afd06",
+                                       "artifact_sha256":  {
+                                                               "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                               "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                               "sono_renderer_renderer_bg.wasm":  "eb926b3bce113f5535b63d8a413cd6fb731215609aada674c7ee5afc3667e59e",
+                                                               "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                                           }
+                                   },
+                                   {
+                                       "build_source_digest":  "2faab54c578cc9706971e7eb69e6df4b540a27771d6f05ca4b59f68dc8358bdd",
+                                       "wasm_bindgen_version":  "0.2.129",
+                                       "renderer_session_interface_digest":  "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+                                       "manifest_sha256":  "eb4a86ab5bbcc9470212c6e4ffa4f97ada31506b1230fe8a2341dc988a1c8453",
+                                       "artifact_sha256":  {
+                                                               "sono_renderer_renderer.js":  "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+                                                               "sono_renderer_renderer.d.ts":  "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+                                                               "sono_renderer_renderer_bg.wasm":  "91a41e79ef0590a7f8fba41bd9b7dcd601f364365da6bce73274410ff68c1d4e",
+                                                               "sono_renderer_renderer_bg.wasm.d.ts":  "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+                                                           }
+                                   }
+                               ],
+    "latest_revalidation":  {
+                                "status":  "PASS",
+                                "command":  "npm.cmd run test:standalone-build",
+                                "working_directory":  "web/",
+                                "isolated_copy":  "%TEMP%/sono-renderer-web-VbFVzf/web",
+                                "copy_scope":  "Only web/ source/configuration and matching precompiled static/renderer-wasm artifacts; parent repository, Cargo, rustup, wasm-bindgen-cli, and checkout node_modules absent from build path.",
+                                "node_version":  "v24.21.0",
+                                "npm_ci":  "PASS",
+                                "prepare":  "PASS",
+                                "standard_build":  "PASS",
+                                "cargo_available":  false,
+                                "rustup_available":  false,
+                                "wasm_bindgen_cli_available":  false,
+                                "checkout_node_modules_available":  false,
+                                "production_source_freshness_check":  false,
+                                "artifact_sha256_checks":  4,
+                                "wasm_bindgen_version_check":  "0.2.129 PASS",
+                                "renderer_session_methods_checked":  27,
+                                "actual_wasm_exports_checked":  true,
+                                "production_copy_revalidated_after_vite":  true,
+                                "no_new_production_dependency":  true,
+                                "temporary_copy_removed":  true,
+                                "npmCiAdvisorySummary":  "3 advisories (1 low, 1 moderate, 1 high); no dependency update was part of this check.",
+                                "result_note":  "Current post-stack-ABI artifact set: buildSourceDigest 7db577e580f323ade588fce75fc83fba3dcb9e94581c91ece8aee5b50edfea76, manifest SHA-256 4dbe21264831f06ca3eba9c60b407da0581072a2a204fe76485e67aa71c4f24e, WASM SHA-256 ."
+                            },
+    "previous_revalidations":  [
+                                   {
+                                       "status":  "PASS",
+                                       "command":  "npm.cmd run test:standalone-build",
+                                       "working_directory":  "web/",
+                                       "isolated_copy":  "%TEMP%/sono-renderer-web-rLwJov/web",
+                                       "copy_scope":  "Only web/ source/configuration and matching static/renderer-wasm artifacts; no parent files copied; Rust tool commands absent from isolated build PATH.",
+                                       "node_version":  "v24.21.0",
+                                       "npm_ci":  "PASS",
+                                       "prepare":  "PASS",
+                                       "standard_build":  "PASS",
+                                       "cargo_available":  false,
+                                       "rustup_available":  false,
+                                       "wasm_bindgen_cli_available":  false,
+                                       "checkout_node_modules_available":  false,
+                                       "production_source_freshness_check":  false,
+                                       "artifact_sha256_checks":  4,
+                                       "wasm_bindgen_version_check":  "0.2.129 PASS",
+                                       "renderer_session_methods_checked":  27,
+                                       "actual_wasm_exports_checked":  true,
+                                       "production_copy_revalidated_after_vite":  true,
+                                       "no_new_production_dependency":  true,
+                                       "temporary_copy_removed":  true,
+                                       "result_note":  "After the ZIP selector consolidation, buildSourceDigest 2faab54c578cc9706971e7eb69e6df4b540a27771d6f05ca4b59f68dc8358bdd, WASM SHA-256 , manifest SHA-256 eb4a86ab5bbcc9470212c6e4ffa4f97ada31506b1230fe8a2341dc988a1c8453."
+                                   }
+                               ]
+}

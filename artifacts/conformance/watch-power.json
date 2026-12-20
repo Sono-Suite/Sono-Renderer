@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Power fold order, variadic behavior, argument evaluation, and observed numeric edge behavior in native and shared browser Watch execution.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "path": "docs/functions/power.md",
+    "blob": "8db6f590c32eab963dad9d1705537a28cf935d02",
+    "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/power.md",
+    "accessed_at": "2026-12-05",
+    "version_scope": "The versionless source does not establish Watch or historical engine-version applicability.",
+    "arguments": "value... (Values)",
+    "return": "Result of values exponentiated from first to last."
+  },
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "dispatch": "Power shares the variadic exponentiation fold with Divide; the first argument is the initial accumulator and each following argument is applied in order with f64::powf.",
+    "implementation_change": "No production logic change was needed; regressions now protect the current fold order, argument evaluation, and observed numeric cases."
+  },
+  "regression": {
+    "test_module": "runtime::watch_power_tests",
+    "cases": [
+      { "expression": "Power(2, 3, 2)", "expected": 64, "basis": "Official first-to-last fold: (2^3)^2." },
+      { "expression": "Power(2, 3)", "expected": 8, "basis": "Official first-to-last fold." },
+      { "expression": "Power(2)", "expected": 2, "basis": "Current singleton behavior; page lists variadic values but does not explicitly state minimum count." },
+      { "expression": "Power(-0.0)", "observed_bits": "negative zero preserved", "basis": "Current IEEE implementation observation." },
+      { "expression": "Power()", "observed": "error: variadic function requires an argument", "basis": "Current implementation observation; minimum arity is not explicit in the source." },
+      { "expression": "Power(Execute(DebugLog(2), 2), Execute(DebugLog(3), 3), Execute(DebugLog(2), 2))", "expected": 64, "observed_argument_evaluations": 3, "observed_order": [2, 3, 2], "basis": "Shared evaluator observation; page does not specify side-effect order." },
+      { "expression": "Power(0, 0)", "observed": 1, "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Power(-2, 0.5)", "observed": "NaN", "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Power(2, 1024)", "observed": "+infinity", "basis": "Current IEEE implementation observation; not specified by the official page." },
+      { "expression": "Power(0, -1)", "observed": "+infinity", "basis": "Current IEEE implementation observation; not specified by the official page." }
+    ],
+    "selected_tests": 3,
+    "passed_tests": 3,
+    "failed_tests": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_power_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_power_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_power_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_power_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "No official Sonolus client differential has been run.",
+    "The pinned source is versionless and does not establish historical Watch applicability.",
+    "The source does not specify zero-argument, NaN, infinity, overflow, signed-zero, or side-effect-order behavior.",
+    "Browser renderer-core host tests execute the shared evaluator and are not browser/WASM runtime integration tests."
+  ]
+}

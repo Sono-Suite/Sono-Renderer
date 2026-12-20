@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "functions": [
+    {
+      "name": "BeatToBPM",
+      "official_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/beat-to-bpm.md",
+      "source_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "source_blob": "8651c89615b10e370039f3b5dd61cec36231e5dc",
+      "documented_contract": "One beat argument; return the BPM change active at that beat."
+    },
+    {
+      "name": "BeatToStartingBeat",
+      "official_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/beat-to-starting-beat.md",
+      "source_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "source_blob": "97a1ca27f3ec970a59f59229bf6c6558dd7159e2",
+      "documented_contract": "One beat argument; return the starting beat of the BPM change active at that beat."
+    },
+    {
+      "name": "BeatToStartingTime",
+      "official_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/beat-to-starting-time.md",
+      "source_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "source_blob": "36f74a758b0a1bcca602baebe6594d41d1244802",
+      "documented_contract": "One beat argument; return the starting time of the BPM change active at that beat."
+    },
+    {
+      "name": "BeatToTime",
+      "official_source": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/beat-to-time.md",
+      "source_commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+      "source_blob": "818b42374787c6ac9d9bf6a005a07aaae4e85774",
+      "documented_contract": "One beat argument; return the time at that beat."
+    }
+  ],
+  "source_scope": "The pinned Engine Specs pages are versionless and do not establish Watch applicability or historical release scope.",
+  "implementation": {
+    "shared_location": "src/runtime.rs::WatchVm::eval_function and WatchContext beat/BPM conversion methods",
+    "browser_location": "web/crates/renderer-core/src/lib.rs includes the repository-root src/runtime.rs evaluator",
+    "root_cause": "The four evaluator branches read argument zero directly and silently ignored additional arguments, contrary to their documented unary interfaces.",
+    "repair": "All four branches now use fixed_unary(self), which requires exactly one argument and evaluates it once.",
+    "observed_conversion": "BeatToTime integrates each piecewise-constant BPM segment at 60/BPM seconds per beat. Segment queries choose the latest entry at or before the requested beat; before the first entry the current implementation extrapolates from or falls back to the first entry. Pre-first behavior is an implementation observation, not a documented requirement."
+  },
+  "regression_tests": {
+    "shared_module": "runtime::watch_beat_time_conversion_tests",
+    "cases": [
+      "Piecewise BPM integration before, at, between, and after tempo boundaries.",
+      "Active BPM segment and starting beat/time anchors at boundary and neighboring beats.",
+      "One evaluation of a nested DebugLog beat operand for each function.",
+      "Rejection of missing BPM maps.",
+      "Rejection of zero and two arguments for all four unary functions."
+    ],
+    "windows_native": "5 focused tests passed; fixed_unary_functions_reject_missing_and_extra_arguments passed; existing m0 BPM-boundary/timescale integration test passed.",
+    "windows_browser_renderer_core": "5 focused tests passed; fixed_unary_functions_reject_missing_and_extra_arguments passed.",
+    "ubuntu_24_04_5_wsl2_native": "5 focused tests passed; fixed_unary_functions_reject_missing_and_extra_arguments passed; existing m0 BPM-boundary/timescale integration test passed.",
+    "ubuntu_24_04_5_wsl2_browser_renderer_core": "5 focused tests passed; fixed_unary_functions_reject_missing_and_extra_arguments passed."
+  },
+  "outstanding": [
+    "Determine supported Watch and historical engine-version applicability from authoritative versioned sources and fixtures.",
+    "Compare the conversions and boundary cases against the official Sonolus client.",
+    "Determine specified behavior for beats before the first BPM change and additional numeric edge cases."
+  ]
+}

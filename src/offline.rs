@@ -98,6 +98,7 @@ pub struct FrameSession<'a> {
     atlas_identity_preparation: std::time::Duration,
     ui_event_index: usize,
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
+    particle_scratch: Vec<crate::runtime::ParticleEffectInstance>,
 }
 
 /// Immutable renderer inputs shared with the render worker. Watch state is
@@ -106,7 +107,7 @@ pub struct FrameSession<'a> {
 pub(crate) struct FrameRenderResources {
     requested_skin_mode: crate::skin_render_mode::SkinRenderModePreference,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
-    skin: formats::SkinAssets,
+    skin: std::sync::Arc<formats::SkinAssets>,
     skin_atlas_identity: Option<crate::gpu_render::AtlasIdentity>,
     background: Option<formats::BackgroundAssets>,
     background_reference_quad: Option<[[f64; 2]; 4]>,
@@ -483,7 +484,7 @@ impl<'a> EventSession<'a> {
         let sprite_names = formats::load_skin_sprite_names(resources_path, skin_name)?;
         runtime.bind_skin_sprite_names(&sprite_names)?;
         if let Some(name) = effect_name {
-            let names = formats::load_effect_clip_names_optional(
+            let names = formats::load_effect_clip_names(
                 sources.effects.as_deref().unwrap_or(resources_path),
                 name,
             )
@@ -494,7 +495,7 @@ impl<'a> EventSession<'a> {
                 .and_then(serde_json::Value::as_array)
                 .is_some()
             {
-                runtime.bind_effect_clip_names(&names.unwrap_or_default())?;
+                runtime.bind_effect_clip_names(&names)?;
             }
         }
         if let Some(name) = particle_name {
@@ -747,6 +748,7 @@ impl<'a> FrameSession<'a> {
             draw_tracing,
             sources,
             crate::watermark::WatermarkConfig::default(),
+            None,
         )
     }
 
@@ -774,6 +776,7 @@ impl<'a> FrameSession<'a> {
         draw_tracing: bool,
         sources: &crate::render::ResourceOverrides,
         mut watermark: crate::watermark::WatermarkConfig,
+        skin_archive_path: Option<&std::path::Path>,
     ) -> Result<Self> {
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             bail!("frame dimensions must be in 1..=8192");
@@ -781,7 +784,7 @@ impl<'a> FrameSession<'a> {
         if fps == 0 || fps > 240 {
             bail!("FPS must be in 1..=240");
         }
-        ui.prepare_external_data()?;
+        ui.prepare_for_render()?;
         ui.prepare_scoring_for_level(level);
         ui.validate()?;
         if watermark.enabled && watermark.loaded_assets.is_empty() && !watermark.assets.is_empty() {
@@ -819,12 +822,14 @@ impl<'a> FrameSession<'a> {
         runtime.set_profiling(profile);
         runtime.set_vm_accounting(false);
         runtime.set_screen_aspect_ratio(f64::from(width) / f64::from(height))?;
-        let skin = formats::load_skin_assets(resources_path, skin_name)?;
+        let skin_path = skin_archive_path.unwrap_or(resources_path);
+        let skin = formats::load_cached_skin_assets(skin_path, skin_name)
+            .with_context(|| format!("loading skin {skin_name:?}"))?;
         let bindings = skin_bindings(watch)?;
         let sprite_names = skin.sprites.keys().cloned().collect();
         runtime.bind_skin_sprite_names(&sprite_names)?;
         if let Some(name) = effect_name {
-            let names = formats::load_effect_clip_names_optional(
+            let names = formats::load_effect_clip_names(
                 sources.effects.as_deref().unwrap_or(resources_path),
                 name,
             )
@@ -835,7 +840,7 @@ impl<'a> FrameSession<'a> {
                 .and_then(serde_json::Value::as_array)
                 .is_some()
             {
-                runtime.bind_effect_clip_names(&names.unwrap_or_default())?;
+                runtime.bind_effect_clip_names(&names)?;
             }
         }
         let mut particles = None;
@@ -963,6 +968,7 @@ impl<'a> FrameSession<'a> {
             atlas_identity_preparation,
             ui_event_index: 0,
             ui_gameplay_state,
+            particle_scratch: Vec::new(),
         })
     }
 
@@ -1026,6 +1032,7 @@ impl<'a> FrameSession<'a> {
         backend: crate::render::RenderBackend,
         ui: crate::render_ui::RendererUiConfig,
     ) -> Result<RenderedFrame> {
+        ui.validate()?;
         let mut resources = (*self.render).clone();
         resources.backend = backend;
         resources.ui = ui;
@@ -1040,8 +1047,24 @@ impl<'a> FrameSession<'a> {
     /// Advance the deterministic host at every frame from level time zero.
     /// The returned buffer is tightly packed top-to-bottom RGB24.
     pub fn render_global_frame(&mut self, frame_index: u64) -> Result<RenderedFrame> {
+        self.render_global_frame_into(frame_index, Vec::new())
+    }
+
+    pub(crate) fn render_global_frame_into(
+        &mut self,
+        frame_index: u64,
+        out_rgb: Vec<u8>,
+    ) -> Result<RenderedFrame> {
         let prepared = self.prepare_global_frame(frame_index)?;
-        render_prepared_frame(self.render.clone(), self.profile, prepared)
+        render_prepared_frame_into(self.render.clone(), self.profile, prepared, out_rgb)
+    }
+
+    pub(crate) fn submit_global_gpu_frame(
+        &mut self,
+        frame_index: u64,
+    ) -> Result<PendingGpuPreparedFrame<'static>> {
+        let prepared = self.prepare_global_frame(frame_index)?;
+        submit_prepared_gpu_frame(self.render.clone(), self.profile, prepared)
     }
 
     /// Attach bounded diagnostics to this session's single Watch traversal.
@@ -1061,28 +1084,33 @@ impl<'a> FrameSession<'a> {
         let execution_trace = self.stepper.runtime_mut().context.execution_trace.clone();
         let particle_draws = if self.render.particles_enabled {
             if let Some(assets) = &self.render.particles {
-                Some(crate::particles::render_instances_traced(
-                    assets,
-                    &self.render.particle_bindings,
-                    &self
-                        .stepper
-                        .runtime_mut()
-                        .context
-                        .particle_instances
-                        .read()
-                        .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?
-                        .instances()
-                        .values()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    report.timeline.unwrap_or(0.0),
-                    execution_trace.as_ref(),
-                    Some((
-                        self.render.width,
-                        self.render.height,
-                        &report.runtime_particle_transform,
-                    )),
-                )?)
+                let guard = self
+                    .stepper
+                    .runtime_mut()
+                    .context
+                    .particle_instances
+                    .read()
+                    .map_err(|_| anyhow::anyhow!("particle instance state lock was poisoned"))?;
+                if guard.instances().is_empty() {
+                    Some(Vec::new())
+                } else {
+                    self.particle_scratch.clear();
+                    self.particle_scratch
+                        .extend(guard.instances().values().cloned());
+                    drop(guard);
+                    Some(crate::particles::render_instances_traced(
+                        assets,
+                        &self.render.particle_bindings,
+                        &self.particle_scratch,
+                        report.timeline.unwrap_or(0.0),
+                        execution_trace.as_ref(),
+                        Some((
+                            self.render.width,
+                            self.render.height,
+                            &report.runtime_particle_transform,
+                        )),
+                    )?)
+                }
             } else {
                 None
             }
@@ -1128,6 +1156,11 @@ impl<'a> FrameSession<'a> {
                 f64::from(self.stepper.fps),
             );
         }
+        let ui_needs_memory = match self.render.ui.mode {
+            crate::render_ui::GameplayUiMode::Off => false,
+            crate::render_ui::GameplayUiMode::Custom => self.render.ui.enabled,
+            crate::render_ui::GameplayUiMode::Legacy => true,
+        };
         let ui_state = crate::render_ui::UiFrameState {
             time: timeline,
             frame_rate: f64::from(self.stepper.fps),
@@ -1145,7 +1178,7 @@ impl<'a> FrameSession<'a> {
             scheduled_events: report.audio_events.len()
                 + report.scheduled_effects.len()
                 + report.particle_events.len(),
-            memory: Some(self.stepper.runtime_mut().global_memory.clone()),
+            memory: ui_needs_memory.then(|| self.stepper.runtime_mut().global_memory.clone()),
             gameplay: self.ui_gameplay_state.clone(),
             scoring_status: self.render.ui.scoring_status().map(str::to_owned),
             scoring_details: self.render.ui.scoring_details(),
@@ -1174,10 +1207,241 @@ impl<'a> FrameSession<'a> {
     }
 }
 
+pub(crate) struct PendingGpuPreparedFrame<'a> {
+    resources: std::sync::Arc<FrameRenderResources>,
+    profile_enabled: bool,
+    report: FrameReport,
+    mv_media_pts: Option<f64>,
+    particle_draw_count: usize,
+    ui_state: crate::render_ui::UiFrameState,
+    ui_rendered_on_gpu: bool,
+    ui_plan_build: std::time::Duration,
+    vm: std::time::Duration,
+    preparation: std::time::Duration,
+    backend_start: Option<std::time::Instant>,
+    total_start: Option<std::time::Instant>,
+    runtime_construction: std::time::Duration,
+    atlas_identity_preparation: std::time::Duration,
+    pending_gpu: crate::gpu_render::PendingGpuFrame<'a>,
+}
+
+impl PendingGpuPreparedFrame<'_> {
+    pub(crate) fn finish_into(self, mut rgb: Vec<u8>) -> Result<RenderedFrame> {
+        let mut gpu_profile = self
+            .profile_enabled
+            .then(crate::gpu_render::GpuFrameProfile::default);
+        self.pending_gpu
+            .finish_into(&mut rgb, gpu_profile.as_mut())?;
+        let cpu_render = self.backend_start.map(|t| t.elapsed()).unwrap_or_default();
+        let backend_wall = cpu_render;
+        let ui_start = self.profile_enabled.then(std::time::Instant::now);
+        if !self.ui_rendered_on_gpu {
+            crate::watermark::render_before_gameplay_ui(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.watermark,
+                self.ui_state.time,
+            )?;
+            crate::render_ui::render_gameplay_ui_validated(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.ui,
+                &self.ui_state,
+            )?;
+            crate::watermark::render_after_gameplay_ui(
+                &mut rgb,
+                self.resources.width,
+                self.resources.height,
+                &self.resources.watermark,
+                self.ui_state.time,
+            )?;
+        }
+        let runtime_ui = self.ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
+        let profile = self.total_start.map(|_| FrameStageProfile {
+            vm: self.vm,
+            preparation: self.preparation,
+            cpu_render,
+            backend_wall,
+            runtime_ui,
+            total: std::time::Duration::ZERO,
+            entities: self.report.runtime_entity_count,
+            skin_draws: self.report.display_list.sprites.len(),
+            particle_draws: self.particle_draw_count,
+            gpu_encode_submit: gpu_profile.as_ref().map_or_default(|p| p.encode_submit),
+            gpu_draw_preparation: gpu_profile.as_ref().map_or_default(|p| p.draw_preparation),
+            gpu_render_target_setup: gpu_profile
+                .as_ref()
+                .map_or_default(|p| p.render_target_setup),
+            gpu_initial_rgba_conversion: gpu_profile
+                .as_ref()
+                .map_or_default(|p| p.initial_rgba_conversion),
+            gpu_initial_framebuffer_upload: gpu_profile
+                .as_ref()
+                .map_or_default(|p| p.initial_framebuffer_upload),
+            gpu_atlas_hashing: gpu_profile.as_ref().map_or_default(|p| p.atlas_hashing),
+            gpu_atlas_cache_upload: gpu_profile
+                .as_ref()
+                .map_or_default(|p| p.atlas_cache_upload),
+            gpu_readback_buffer_setup: gpu_profile
+                .as_ref()
+                .map_or_default(|p| p.readback_buffer_setup),
+            gpu_wait_map: gpu_profile.as_ref().map_or_default(|p| p.wait_map),
+            framebuffer_unpack: gpu_profile.as_ref().map_or_default(|p| p.unpack),
+            gpu_draw_calls: gpu_profile.as_ref().map_or(0, |p| p.draw_calls),
+            atlas_uploads: gpu_profile.as_ref().map_or(0, |p| p.atlas_uploads),
+            readback_bytes: gpu_profile.as_ref().map_or(0, |p| p.readback_bytes),
+            adapter: gpu_profile.and_then(|p| p.adapter),
+            runtime: self.report.runtime_profile.clone(),
+            runtime_construction: self.runtime_construction,
+            atlas_identity_preparation: self.atlas_identity_preparation,
+        });
+        let mut rendered = RenderedFrame {
+            mv_media_pts: self.mv_media_pts,
+            report: self.report,
+            rgb,
+            profile,
+            ui_state: self.ui_state,
+        };
+        if let (Some(start), Some(profile)) = (self.total_start, rendered.profile.as_mut()) {
+            profile.total = start.elapsed();
+        }
+        Ok(rendered)
+    }
+}
+
+pub(crate) fn submit_prepared_gpu_frame(
+    resources: std::sync::Arc<FrameRenderResources>,
+    profile_enabled: bool,
+    prepared: PreparedFrame,
+) -> Result<PendingGpuPreparedFrame<'static>> {
+    let PreparedFrame {
+        report,
+        mv_frame,
+        apply_engine_background_rotation,
+        particle_draws,
+        ui_state,
+        vm,
+        preparation,
+        total_start,
+        runtime_construction,
+        atlas_identity_preparation,
+    } = prepared;
+    let backend_start = profile_enabled.then(std::time::Instant::now);
+    let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
+        let q = &report.runtime_background_quad;
+        [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
+    } else {
+        anyhow::bail!("Runtime Background quad has invalid length");
+    };
+    let background = if let Some(frame) = mv_frame.as_ref() {
+        let mv_quad = if apply_engine_background_rotation {
+            let reference = resources.background_reference_quad.context(
+                "engine background rotation needs the selected Sonolus background geometry",
+            )?;
+            crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
+                .context("transferring Runtime Background transform to MV footage")?
+        } else {
+            frame.quad
+        };
+        Some((&frame.assets, mv_quad))
+    } else {
+        resources.background.as_ref().map(|assets| (assets, quad))
+    };
+    let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+    let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+    crate::watermark::append_before_gameplay_ui_gpu_plan(
+        &mut ui_plan,
+        &resources.watermark,
+        ui_state.time,
+    )?;
+    let ui_rendered_on_gpu =
+        crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
+    if ui_rendered_on_gpu {
+        crate::watermark::append_after_gameplay_ui_gpu_plan(
+            &mut ui_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+    }
+    let ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
+    let pending_gpu = crate::gpu_render::submit_display_list_with_ui(
+        resources
+            .gpu
+            .as_ref()
+            .context("wgpu backend was not initialized")?,
+        &report.display_list,
+        resources.width,
+        resources.height,
+        f64::from(resources.width) / f64::from(resources.height),
+        &resources.skin,
+        resources
+            .skin_atlas_identity
+            .context("wgpu skin atlas identity was not initialized")?,
+        &resources.bindings,
+        &report.runtime_skin_transform,
+        background.map(|(assets, quad)| {
+            (
+                assets,
+                quad,
+                mv_frame
+                    .as_ref()
+                    .map(|frame| frame.identity)
+                    .or(resources.background_atlas_identity)
+                    .expect("background identity follows loaded background"),
+            )
+        }),
+        resources
+            .particles
+            .as_ref()
+            .zip(particle_draws.as_deref())
+            .map(|(assets, draws)| {
+                (
+                    assets,
+                    draws,
+                    &report.runtime_particle_transform,
+                    resources
+                        .particle_atlas_identity
+                        .expect("particle identity follows loaded particles"),
+                )
+            }),
+        ui_rendered_on_gpu.then_some(&ui_plan),
+        profile_enabled,
+        resources.skin_mode,
+    )?;
+    Ok(PendingGpuPreparedFrame {
+        resources,
+        profile_enabled,
+        report,
+        mv_media_pts: mv_frame.as_ref().map(|f| f.media_pts),
+        particle_draw_count: particle_draws.as_ref().map_or(0, Vec::len),
+        ui_state,
+        ui_rendered_on_gpu,
+        ui_plan_build,
+        vm,
+        preparation,
+        backend_start,
+        total_start,
+        runtime_construction,
+        atlas_identity_preparation,
+        pending_gpu,
+    })
+}
+
 pub(crate) fn render_prepared_frame(
     resources: std::sync::Arc<FrameRenderResources>,
     profile_enabled: bool,
     prepared: PreparedFrame,
+) -> Result<RenderedFrame> {
+    render_prepared_frame_into(resources, profile_enabled, prepared, Vec::new())
+}
+
+pub(crate) fn render_prepared_frame_into(
+    resources: std::sync::Arc<FrameRenderResources>,
+    profile_enabled: bool,
+    prepared: PreparedFrame,
+    mut rgb: Vec<u8>,
 ) -> Result<RenderedFrame> {
     let PreparedFrame {
         report,
@@ -1194,13 +1458,12 @@ pub(crate) fn render_prepared_frame(
     let render_start = profile_enabled.then(std::time::Instant::now);
     let mut gpu_profile = profile_enabled.then(crate::gpu_render::GpuFrameProfile::default);
     let backend_start = profile_enabled.then(std::time::Instant::now);
-    let quad = report
-        .runtime_background_quad
-        .chunks_exact(2)
-        .map(|xy| [xy[0], xy[1]])
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("Runtime Background quad has invalid length"))?;
+    let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
+        let q = &report.runtime_background_quad;
+        [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
+    } else {
+        anyhow::bail!("Runtime Background quad has invalid length");
+    };
     let background = if let Some(frame) = mv_frame.as_ref() {
         let mv_quad = if apply_engine_background_rotation {
             let reference = resources.background_reference_quad.context(
@@ -1215,19 +1478,43 @@ pub(crate) fn render_prepared_frame(
     } else {
         resources.background.as_ref().map(|assets| (assets, quad))
     };
-    let mut rgb = match resources.backend {
-        crate::render::RenderBackend::Cpu => report.display_list.render_skin_rgb_with_mode(
-            resources.width,
-            resources.height,
-            f64::from(resources.width) / f64::from(resources.height),
-            &resources.skin,
-            &resources.bindings,
-            &report.runtime_skin_transform,
-            background,
-            resources.skin_mode,
-        )?,
+    let mut ui_rendered_on_gpu = false;
+    let mut ui_plan_build = std::time::Duration::ZERO;
+    match resources.backend {
+        crate::render::RenderBackend::Cpu => {
+            rgb = report.display_list.render_skin_rgb_with_mode(
+                resources.width,
+                resources.height,
+                f64::from(resources.width) / f64::from(resources.height),
+                &resources.skin,
+                &resources.bindings,
+                &report.runtime_skin_transform,
+                background,
+                resources.skin_mode,
+            )?;
+        }
         crate::render::RenderBackend::Wgpu => {
-            crate::gpu_render::render_display_list_rgb_with_skin_mode(
+            let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+            let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+            crate::watermark::append_before_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
+            ui_rendered_on_gpu = crate::render_ui::append_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.ui,
+                &ui_state,
+            )?;
+            if ui_rendered_on_gpu {
+                crate::watermark::append_after_gameplay_ui_gpu_plan(
+                    &mut ui_plan,
+                    &resources.watermark,
+                    ui_state.time,
+                )?;
+            }
+            ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
+            crate::gpu_render::render_display_list_with_ui_into(
                 resources
                     .gpu
                     .as_ref()
@@ -1267,11 +1554,13 @@ pub(crate) fn render_prepared_frame(
                                 .expect("particle identity follows loaded particles"),
                         )
                     }),
+                ui_rendered_on_gpu.then_some(&ui_plan),
                 gpu_profile.as_mut(),
                 resources.skin_mode,
-            )?
+                &mut rgb,
+            )?;
         }
-    };
+    }
     if resources.backend == crate::render::RenderBackend::Cpu {
         if let (Some(assets), Some(draws)) = (&resources.particles, particle_draws.as_deref()) {
             DisplayList::composite_particle_sprites(
@@ -1288,28 +1577,30 @@ pub(crate) fn render_prepared_frame(
     let cpu_render = render_start.map(|t| t.elapsed()).unwrap_or_default();
     let backend_wall = backend_start.map(|t| t.elapsed()).unwrap_or_default();
     let ui_start = profile_enabled.then(std::time::Instant::now);
-    crate::watermark::render_before_gameplay_ui(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.watermark,
-        ui_state.time,
-    )?;
-    crate::render_ui::render_gameplay_ui(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.ui,
-        &ui_state,
-    )?;
-    crate::watermark::render_after_gameplay_ui(
-        &mut rgb,
-        resources.width,
-        resources.height,
-        &resources.watermark,
-        ui_state.time,
-    )?;
-    let runtime_ui = ui_start.map(|t| t.elapsed()).unwrap_or_default();
+    if !ui_rendered_on_gpu {
+        crate::watermark::render_before_gameplay_ui(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+        crate::render_ui::render_gameplay_ui_validated(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.ui,
+            &ui_state,
+        )?;
+        crate::watermark::render_after_gameplay_ui(
+            &mut rgb,
+            resources.width,
+            resources.height,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+    }
+    let runtime_ui = ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
     let profile = total_start.map(|_| FrameStageProfile {
         vm,
         preparation,
@@ -1404,39 +1695,7 @@ pub fn ppm_rgb_payload(ppm: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 }
 
 pub fn hash_draw_commands(display_list: &crate::runtime::DisplayList) -> String {
-    use sha1::{Digest, Sha1};
-    let mut digest = Sha1::new();
-    digest.update((display_list.sprites.len() as u64).to_le_bytes());
-    for draw in &display_list.sprites {
-        digest.update(draw.sprite_id.to_le_bytes());
-        for coordinate in draw.corners.iter().flatten().chain(draw.z.iter()) {
-            digest.update(coordinate.to_bits().to_le_bytes());
-        }
-        if draw.source_uv != [0.0, 0.0, 1.0, 1.0] {
-            digest.update(b"source-uv");
-            for coordinate in draw.source_uv {
-                digest.update(coordinate.to_bits().to_le_bytes());
-            }
-        }
-        digest.update(draw.alpha.to_bits().to_le_bytes());
-        if let Some(source) = &draw.provenance {
-            digest.update(
-                source
-                    .entity_id
-                    .map(|id| id as u64)
-                    .unwrap_or(u64::MAX)
-                    .to_le_bytes(),
-            );
-            digest.update((source.draw_node as u64).to_le_bytes());
-            for text in [source.archetype.as_deref(), source.callback.as_deref()] {
-                if let Some(text) = text {
-                    digest.update((text.len() as u64).to_le_bytes());
-                    digest.update(text.as_bytes());
-                }
-            }
-        }
-    }
-    hex::encode(digest.finalize())
+    display_list.draw_sha1()
 }
 
 pub fn hash_rgb(rgb: &[u8]) -> String {
@@ -1451,11 +1710,17 @@ mod tests {
     #[test]
     fn prepared_frame_keeps_particle_and_ui_snapshots_after_runtime_advances() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping prepared_frame_keeps_particle_and_ui_snapshots_after_runtime_advances: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = formats::load_engine(&engine_path).unwrap();
+        let level = formats::load_level(&level_path).unwrap();
         let defaults: BTreeMap<_, _> = package.metadata.resource_defaults().into_iter().collect();
         let mut ui = crate::render_ui::RendererUiConfig::default();
         ui.enabled = true;
@@ -1781,7 +2046,7 @@ mod tests {
         let frame = timeline.advance_to(0).unwrap();
         assert!(matches!(
             frame.debug_events.as_slice(),
-            [crate::runtime::DebugEvent::Log { value: 10.8, .. }]
+            [crate::runtime::DebugEvent::Log { value, .. }] if *value == f64::from(10.8f32)
         ));
     }
 }

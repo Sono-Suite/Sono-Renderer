@@ -519,6 +519,21 @@ enum Command {
         action: CacheAction,
     },
     FfmpegInfo,
+    /// Show the active Next SEKAI Engine (NSE) and Next SEKAI Skin (NxSk) versions and source.
+    NseStatus {
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check for and optionally install updated Next SEKAI Engine (NSE) and Skin (NxSk) bundles.
+    NseUpdate {
+        /// Check remote registries without downloading or modifying the local cache.
+        #[arg(long)]
+        check_only: bool,
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
     ValidateProject {
         engine: PathBuf,
         resources: PathBuf,
@@ -596,8 +611,19 @@ enum Command {
         /// Select a skin resource by name instead of the engine metadata default.
         #[arg(long)]
         skin_name: Option<String>,
+        /// Select an effect resource by name instead of the engine metadata default.
+        #[arg(long)]
+        effect_name: Option<String>,
+        /// Select a background resource by name instead of the engine metadata default.
+        #[arg(long)]
+        background_name: Option<String>,
         #[arg(long, default_value_t = 0.0)]
         time: f64,
+        /// Advance Watch from frame zero at this FPS before reporting the requested time.
+        /// The requested time must fall exactly on a frame boundary; useful for stateful
+        /// effects such as particles when comparing timeline frames across renderers.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=240))]
+        advance_from_zero_fps: Option<u32>,
         /// Watch execution mode (sono-gcc safely falls back for unsupported paths).
         #[arg(long = "vm", value_enum, default_value_t = ExecutionModeArg::Interpreter)]
         execution_mode: ExecutionModeArg,
@@ -660,11 +686,36 @@ enum Command {
     },
     /// Render a deterministic Watch segment or whole chart to MP4 with level music.
     RenderVideo {
-        engine: PathBuf,
-        resources: PathBuf,
-        level: PathBuf,
-        music: PathBuf,
-        output: PathBuf,
+        /// Optional positional engine ZIP (legacy form). Omit to use the bundled/cached Next SEKAI Engine.
+        #[arg(value_name = "ENGINE")]
+        engine_pos: Option<PathBuf>,
+        /// Optional positional resource SCP/ZIP (legacy form). Omit to use the bundled/cached Next SEKAI Skin.
+        #[arg(value_name = "RESOURCES")]
+        resources_pos: Option<PathBuf>,
+        /// Optional positional level/chart path (legacy form).
+        #[arg(value_name = "LEVEL")]
+        level_pos: Option<PathBuf>,
+        /// Optional positional music/BGM path (legacy form).
+        #[arg(value_name = "MUSIC")]
+        music_pos: Option<PathBuf>,
+        /// Optional positional output MP4 path (legacy form).
+        #[arg(value_name = "OUTPUT")]
+        output_pos: Option<PathBuf>,
+        /// Explicit engine ZIP override (defaults to active Next SEKAI Engine).
+        #[arg(long = "engine")]
+        engine_opt: Option<PathBuf>,
+        /// Explicit resource SCP/ZIP override (defaults to active Next SEKAI Skin).
+        #[arg(long = "resources")]
+        resources_opt: Option<PathBuf>,
+        /// Level or chart file path.
+        #[arg(long = "level")]
+        level_opt: Option<PathBuf>,
+        /// Music / BGM audio file path.
+        #[arg(long = "music", alias = "bgm-file", alias = "audio")]
+        music_opt: Option<PathBuf>,
+        /// Output MP4 file path (defaults to `<level_dir>/<level_stem>.mp4`).
+        #[arg(long = "output")]
+        output_opt: Option<PathBuf>,
         /// Optional presentation asset; not used in gameplay rendering.
         #[arg(long)]
         cover: Option<PathBuf>,
@@ -688,6 +739,12 @@ enum Command {
         /// Select a skin resource by name instead of the engine metadata default.
         #[arg(long)]
         skin_name: Option<String>,
+        /// Select an effect resource by name instead of the engine metadata default.
+        #[arg(long)]
+        effect_name: Option<String>,
+        /// Select a background resource by name instead of the engine metadata default.
+        #[arg(long)]
+        background_name: Option<String>,
         #[arg(long)]
         start_time: Option<f64>,
         #[arg(long, conflicts_with = "whole_chart")]
@@ -1260,6 +1317,30 @@ fn flush_cli_notifications() {
     }
 }
 
+const MAX_WATCH_TIMELINE_FRAME_INDEX: u32 = 1_000_000;
+
+fn watch_timeline_target_frame(time_seconds: f64, fps: u32) -> Result<u32> {
+    anyhow::ensure!(
+        (1..=240).contains(&fps),
+        "timeline FPS must be between 1 and 240"
+    );
+    anyhow::ensure!(
+        time_seconds.is_finite() && time_seconds >= 0.0,
+        "timeline time must be finite and nonnegative"
+    );
+    let frame = time_seconds * f64::from(fps);
+    anyhow::ensure!(
+        frame.is_finite() && frame <= f64::from(MAX_WATCH_TIMELINE_FRAME_INDEX),
+        "timeline frame exceeds {MAX_WATCH_TIMELINE_FRAME_INDEX}"
+    );
+    let rounded = frame.round();
+    anyhow::ensure!(
+        (frame - rounded).abs() <= 1e-6,
+        "timeline time {time_seconds} does not fall on a {fps} FPS frame boundary"
+    );
+    Ok(rounded as u32)
+}
+
 fn parse_mv_background(value: &str) -> std::result::Result<f64, String> {
     let value = value
         .parse::<f64>()
@@ -1787,6 +1868,130 @@ fn run_cli(cli: Cli) -> Result<()> {
             eprintln!("FFprobe: {}", installation.ffprobe.display());
             println!("{}", serde_json::to_string_pretty(&installation)?);
         }
+        Command::NseStatus { json } => {
+            let status = renderer::nse_updater::read_local_nse_status();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!(
+                    "Engine: {} ({}) {}",
+                    status.engine.version.as_deref().unwrap_or("unknown"),
+                    status.engine.source.as_str(),
+                    status
+                        .engine
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
+                println!(
+                    "Skin: {} v{} ({}) {}",
+                    status.skin.name.as_deref().unwrap_or("unknown"),
+                    status
+                        .skin
+                        .version
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "?".into()),
+                    status.skin.source.as_str(),
+                    status
+                        .skin
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
+                let defaults_items = if status.defaults.items.is_empty() {
+                    "unknown".to_owned()
+                } else {
+                    status
+                        .defaults
+                        .items
+                        .iter()
+                        .map(|item| format!("{}={}@v{}", item.kind, item.name, item.version))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                println!(
+                    "Defaults: [{}] ({}) {}",
+                    defaults_items,
+                    status.defaults.source.as_str(),
+                    status
+                        .defaults
+                        .path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "missing".into())
+                );
+                println!("Cache directory: {}", status.cache_dir.display());
+            }
+        }
+        Command::NseUpdate { check_only, json } => {
+            if check_only {
+                let check = renderer::nse_updater::check_nse_updates()?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&check)?);
+                } else {
+                    println!(
+                        "Engine: local {} -> remote {} ({})",
+                        check.engine.local_version.as_deref().unwrap_or("none"),
+                        check.engine.remote_version,
+                        if check.engine.update_available {
+                            "update available"
+                        } else {
+                            "up to date"
+                        }
+                    );
+                    println!(
+                        "Skin: local v{} -> remote v{} ({})",
+                        check
+                            .skin
+                            .local_version
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "none".into()),
+                        check.skin.remote_version,
+                        if check.skin.update_available {
+                            "update available"
+                        } else {
+                            "up to date"
+                        }
+                    );
+                }
+            } else {
+                let engine_result = renderer::nse_updater::update_nse_engine()?;
+                let skin_result = renderer::nse_updater::update_nse_skin()?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "engine": engine_result,
+                            "skin": skin_result,
+                        }))?
+                    );
+                } else {
+                    println!(
+                        "Engine: {} {} ({})",
+                        engine_result.version,
+                        if engine_result.updated {
+                            "updated"
+                        } else {
+                            "already up to date"
+                        },
+                        engine_result.path.display()
+                    );
+                    println!(
+                        "Skin: {} v{} {} ({})",
+                        skin_result.name,
+                        skin_result.version,
+                        if skin_result.updated {
+                            "updated"
+                        } else {
+                            "already up to date"
+                        },
+                        skin_result.path.display()
+                    );
+                }
+            }
+        }
         Command::ValidateProject {
             engine,
             resources,
@@ -1953,7 +2158,10 @@ fn run_cli(cli: Cli) -> Result<()> {
             watch_trace_output,
             resources,
             skin_name,
+            effect_name,
+            background_name,
             time,
+            advance_from_zero_fps,
             execution_mode,
             watch_compatibility_policy,
             watch_random_seed,
@@ -2108,9 +2316,9 @@ fn run_cli(cli: Cli) -> Result<()> {
                         assets.sprites.len()
                     );
                 }
-                let effect_name = defaults
-                    .get("effects")
-                    .map(String::as_str)
+                let effect_name = effect_name
+                    .as_deref()
+                    .or_else(|| defaults.get("effects").map(String::as_str))
                     .or(package.metadata.effect_name.as_deref());
                 if effect_name.is_none() && has_effect_bindings {
                     anyhow::bail!(
@@ -2180,9 +2388,9 @@ fn run_cli(cli: Cli) -> Result<()> {
             };
             let background_assets = match (
                 resource_path,
-                defaults
-                    .get("backgrounds")
-                    .map(String::as_str)
+                background_name
+                    .as_deref()
+                    .or_else(|| defaults.get("backgrounds").map(String::as_str))
                     .or(package.metadata.background_name.as_deref()),
             ) {
                 (Some(resources), Some(background_name)) => {
@@ -2204,7 +2412,16 @@ fn run_cli(cli: Cli) -> Result<()> {
                 (Some(_), None) | (None, _) => None,
             };
             let frame_started = std::time::Instant::now();
-            let execution = runtime.frame(time);
+            let execution = if let Some(fps) = advance_from_zero_fps {
+                let last_frame = watch_timeline_target_frame(time, fps)?;
+                let mut report = None;
+                for frame_index in 0..=last_frame {
+                    report = Some(runtime.frame(f64::from(frame_index) / f64::from(fps))?);
+                }
+                report.context("Watch timeline produced no frame")
+            } else {
+                runtime.frame(time)
+            };
             let frame_elapsed = frame_started.elapsed();
             if let (Some(trace), Some(path)) = (&execution_trace, &watch_trace_output) {
                 trace
@@ -2220,6 +2437,12 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "Watch frame execution elapsed: {:.3}s",
                 frame_elapsed.as_secs_f64()
             );
+            if let Some(fps) = advance_from_zero_fps {
+                println!(
+                    "Watch timeline advanced from frame zero at {fps} FPS through frame {}",
+                    watch_timeline_target_frame(time, fps)?
+                );
+            }
             if profile {
                 let profile = &report.runtime_profile;
                 println!(
@@ -2305,6 +2528,20 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "raw Draw SHA-1: {}",
                 renderer::offline::hash_draw_commands(&report.display_list)
             );
+            if let Some(skin) = skin_assets.as_ref() {
+                use sha1::Digest;
+                println!(
+                    "skin RGBA SHA-1: {}",
+                    hex::encode(sha1::Sha1::digest(&skin.rgba))
+                );
+            }
+            if let Some(background) = background_assets.as_ref() {
+                use sha1::Digest;
+                println!(
+                    "background RGBA SHA-1: {}",
+                    hex::encode(sha1::Sha1::digest(&background.rgba))
+                );
+            }
             println!(
                 "Runtime Background quad (BL,TL,TR,BR): {:?}",
                 report
@@ -2486,9 +2723,13 @@ fn run_cli(cli: Cli) -> Result<()> {
                 let background = background_assets
                     .as_ref()
                     .map(|assets| (assets, runtime_background));
+                let skin_render_mode = package
+                    .watch
+                    .skin_render_mode()?
+                    .resolve(renderer::skin_render_mode::SkinRenderMode::Standard);
                 let mut ppm = report
                     .display_list
-                    .render_skin_ppm_with_runtime_transform_and_background(
+                    .render_skin_ppm_with_runtime_transform_background_and_mode(
                         width,
                         height,
                         f64::from(width) / f64::from(height),
@@ -2496,6 +2737,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                         &skin_bindings,
                         &report.runtime_skin_transform,
                         background,
+                        skin_render_mode,
                     )?;
                 if render_layers.layers().particles {
                     if let Some(assets) = particle_assets_for_render.as_ref() {
@@ -2528,6 +2770,34 @@ fn run_cli(cli: Cli) -> Result<()> {
                             &draws,
                             &report.runtime_particle_transform,
                         )?;
+                        println!(
+                            "particle instances: {} (SHA-1 {})",
+                            instances.len(),
+                            renderer::runtime::hash_particle_instances(&instances)
+                        );
+                        println!(
+                            "particle draws: {} (SHA-1 {})",
+                            draws.len(),
+                            renderer::particles::hash_particle_draws(&draws)
+                        );
+                        let particle_draw_components =
+                            renderer::particles::hash_particle_draw_components(&draws);
+                        println!(
+                            "particle draw components (SHA-1): corners={} alpha={} sprite_color={} order={}",
+                            particle_draw_components.corners_sha1,
+                            particle_draw_components.alpha_sha1,
+                            particle_draw_components.sprite_color_sha1,
+                            particle_draw_components.order_sha1
+                        );
+                        println!(
+                            "Runtime Particle Transform (row-major values 0..15): {:?}",
+                            report.runtime_particle_transform
+                        );
+                        use sha1::Digest;
+                        println!(
+                            "particle RGBA SHA-1: {}",
+                            hex::encode(sha1::Sha1::digest(&assets.rgba))
+                        );
                         ppm = {
                             let mut bytes = format!("P6\n{width} {height}\n255\n").into_bytes();
                             bytes.extend_from_slice(&rgb);
@@ -2628,11 +2898,16 @@ fn run_cli(cli: Cli) -> Result<()> {
             println!("wrote {}x{} PPM to {}", width, height, output.display());
         }
         Command::RenderVideo {
-            engine,
-            resources,
-            level,
-            music,
-            output,
+            engine_pos,
+            resources_pos,
+            level_pos,
+            music_pos,
+            output_pos,
+            engine_opt,
+            resources_opt,
+            level_opt,
+            music_opt,
+            output_opt,
             cover,
             custom_mv,
             no_mv,
@@ -2641,6 +2916,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             particle_resources,
             particle_name,
             skin_name,
+            effect_name,
+            background_name,
             start_time,
             duration,
             whole_chart,
@@ -2673,6 +2950,37 @@ fn run_cli(cli: Cli) -> Result<()> {
             sequential_frames,
         } => {
             let _optional_cover = cover;
+            let engine_explicit = engine_opt.or(engine_pos);
+            let resources_explicit = resources_opt.or(resources_pos);
+            let engine_was_omitted = engine_explicit.is_none();
+            let engine = match engine_explicit {
+                Some(path) => path,
+                None => renderer::nse_updater::resolve_active_nse_engine_path().context(
+                    "no active Next SEKAI Engine could be resolved; pass --engine <ZIP>",
+                )?,
+            };
+            let resources = match resources_explicit {
+                Some(path) => path,
+                None if engine_was_omitted => {
+                    renderer::nse_updater::resolve_active_nse_skin_path().context(
+                        "no active Next SEKAI Skin could be resolved; pass --resources <SCP>",
+                    )?
+                }
+                None => anyhow::bail!(
+                    "explicit --engine requires --resources <SCP/ZIP> (or omit --engine to use the bundled Next SEKAI Engine & Skin)"
+                ),
+            };
+            let level = level_opt
+                .or(level_pos)
+                .context("level input is required (--level <FILE>)")?;
+            let music = music_opt
+                .or(music_pos)
+                .context("music/BGM input is required (--music <FILE>)")?;
+            let output = match output_opt.or(output_pos) {
+                Some(path) => path,
+                None => renderer::render::RenderConfig::auto_output_path_for_level(&level)
+                    .context("output MP4 path is required (--output <FILE>)")?,
+            };
             let option_overrides = level_options
                 .iter()
                 .map(|value| parse_level_option_override(value))
@@ -2716,7 +3024,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 notifications.enabled = false;
             }
             print_notification_diagnostics(&notifications);
-            let config = renderer::render::RenderConfig {
+            let mut config = renderer::render::RenderConfig {
                 engine,
                 resources,
                 level,
@@ -2729,6 +3037,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 resource_overrides: renderer::render::ResourceOverrides {
                     particles: particle_resources,
                     particle_name,
+                    effect_name,
+                    background_name,
                     ..Default::default()
                 },
                 output: Some(output.clone()),
@@ -2770,6 +3080,23 @@ fn run_cli(cli: Cli) -> Result<()> {
                     && !sequential_sfx_prepass,
                 frame_pipeline: !sequential_frames,
             };
+            config.apply_zero_setup_defaults()?;
+            if engine_was_omitted {
+                let defaults_label = config
+                    .resource_overrides
+                    .effects
+                    .as_ref()
+                    .or(config.resource_overrides.particles.as_ref())
+                    .or(config.resource_overrides.background.as_ref())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "none".into());
+                println!(
+                    "using default Next SEKAI bundle: engine={}, skin={}, defaults={}",
+                    config.engine.display(),
+                    config.resources.display(),
+                    defaults_label
+                );
+            }
             let report =
                 render_with_diagnostics(&config, renderer::export_progress::terminal_sink());
             flush_cli_notifications();
@@ -5022,6 +5349,32 @@ mod cli_tests {
             "52",
         ];
         assert!(super::Cli::try_parse_from(invalid_quality.drain(..)).is_err());
+        let zero_setup = super::Cli::try_parse_from([
+            "renderer",
+            "render-video",
+            "--level",
+            "level.json",
+            "--music",
+            "music.mp3",
+            "--output",
+            "out.mp4",
+        ])
+        .unwrap();
+        assert!(matches!(
+            zero_setup.command,
+            super::Command::RenderVideo {
+                engine_pos: None,
+                resources_pos: None,
+                engine_opt: None,
+                resources_opt: None,
+                level_opt: Some(level),
+                music_opt: Some(music),
+                output_opt: Some(output),
+                ..
+            } if level == PathBuf::from("level.json")
+                && music == PathBuf::from("music.mp3")
+                && output == PathBuf::from("out.mp4")
+        ));
     }
 
     #[test]
@@ -5416,6 +5769,38 @@ mod cli_tests {
                 ..
             } if name == "chosen-skin"
         ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [
+                    watch.as_slice(),
+                    &["--effect-name", "chosen-effect", "--background-name", "chosen-bg"],
+                ]
+                .concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RunWatch {
+                effect_name: Some(effect),
+                background_name: Some(bg),
+                ..
+            } if effect == "chosen-effect" && bg == "chosen-bg"
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [
+                    video.as_slice(),
+                    &["--effect-name", "chosen-effect", "--background-name", "chosen-bg"],
+                ]
+                .concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RenderVideo {
+                effect_name: Some(effect),
+                background_name: Some(bg),
+                ..
+            } if effect == "chosen-effect" && bg == "chosen-bg"
+        ));
     }
 
     #[test]
@@ -5662,6 +6047,51 @@ mod cli_tests {
 #[cfg(test)]
 mod desktop_cli_tests {
     use super::*;
+
+    #[test]
+    fn watch_timeline_target_frame_is_bounded_and_uses_frame_boundaries() {
+        assert_eq!(super::watch_timeline_target_frame(0.0, 60).unwrap(), 0);
+        assert_eq!(super::watch_timeline_target_frame(10.0, 60).unwrap(), 600);
+        assert_eq!(super::watch_timeline_target_frame(60.0, 60).unwrap(), 3600);
+        assert!(super::watch_timeline_target_frame(-1.0, 60).is_err());
+        assert!(super::watch_timeline_target_frame(f64::INFINITY, 60).is_err());
+        assert!(super::watch_timeline_target_frame(0.11, 30).is_err());
+        assert!(super::watch_timeline_target_frame(10_000.0, 240).is_err());
+        assert!(super::watch_timeline_target_frame(1.0, 0).is_err());
+        assert!(super::watch_timeline_target_frame(1.0, 241).is_err());
+    }
+
+    #[test]
+    fn run_watch_timeline_advance_flag_is_optional_and_bounded() {
+        let watch = ["renderer", "run-watch", "engine.zip", "level.json"];
+        assert!(matches!(
+            super::Cli::try_parse_from(watch).unwrap().command,
+            super::Command::RunWatch {
+                advance_from_zero_fps: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            super::Cli::try_parse_from(
+                [watch.as_slice(), &["--advance-from-zero-fps", "60"]].concat()
+            )
+            .unwrap()
+            .command,
+            super::Command::RunWatch {
+                advance_from_zero_fps: Some(60),
+                ..
+            }
+        ));
+        assert!(super::Cli::try_parse_from([
+            "renderer",
+            "run-watch",
+            "engine.zip",
+            "level.json",
+            "--advance-from-zero-fps",
+            "241"
+        ])
+        .is_err());
+    }
     use clap::Parser;
     #[test]
     fn mv_percent_and_particle_sources_parse_in_shared_cli() {
@@ -5926,6 +6356,8 @@ mod job_cli_tests {
         config.engine = engine;
         config.resources = resources;
         config.level = level;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.layers.bgm = false;
         config.output = Some(dir.path().join("queued.mp4"));
         let config_path = dir.path().join("renderer.json");
@@ -5979,6 +6411,8 @@ mod job_cli_tests {
         let config_path = dir.path().join("settings.json");
         let mut config = renderer::render::RenderConfig::default();
         config.width = 1280;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.execution_mode = renderer::sono_gcc::WatchExecutionMode::SonoGcc;
         config.save_config(&config_path).unwrap();
 
@@ -6061,7 +6495,11 @@ mod job_cli_tests {
             },
         )
         .unwrap();
-        assert_eq!(manager.get("Draft").unwrap().config, Default::default());
+        assert_eq!(
+            serde_json::to_value(&manager.get("Draft").unwrap().config).unwrap(),
+            serde_json::to_value(renderer::render::RenderConfig::default()).unwrap(),
+            "reset restores the complete durable renderer defaults"
+        );
         run_profile_command(Some(profile_store.clone()), ProfileAction::Deselect).unwrap();
         assert!(manager.active().unwrap().is_none());
         run_profile_command(
@@ -6087,6 +6525,8 @@ mod job_cli_tests {
         config.engine = engine;
         config.resources = resources;
         config.level = level;
+        config.ui = renderer::render_ui::RendererUiConfig::default();
+        config.ui.intentionally_empty = true;
         config.output = Some(dir.path().join("from-profile.mp4"));
         config.layers.bgm = false;
         config.width = 640;
@@ -6114,7 +6554,11 @@ mod job_cli_tests {
         let job = queue.jobs().unwrap().remove(0);
         assert_eq!(job.profile_id.as_deref(), Some(profile.id.as_str()));
         assert_eq!(job.profile_name.as_deref(), Some("Queue Preview"));
-        assert_eq!(job.config, config);
+        assert_eq!(
+            serde_json::to_value(&job.config).unwrap(),
+            serde_json::to_value(&config).unwrap(),
+            "persisted job snapshot preserves the complete durable render config"
+        );
 
         let mut changed = config.clone();
         changed.width = 1280;

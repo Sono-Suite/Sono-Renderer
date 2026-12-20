@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "checked_at_utc": "2026-12-06T08:52:15Z",
+  "specification": {
+    "sources": {
+      "if": "https://wiki.sonolus.com/engine-specs/functions/if",
+      "and": "https://wiki.sonolus.com/engine-specs/functions/and",
+      "do_while": "https://wiki.sonolus.com/engine-specs/functions/do-while",
+      "or": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/or.md",
+      "control_flow_optimizations": "https://wiki.sonolus.com/engine-specs/function-optimizations/control-flow-functions",
+      "while_function_pinned": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/while.md",
+      "while_release_notes": "https://wiki.sonolus.com/release-notes/versions/0.7.0",
+      "while_function": "https://wiki.sonolus.com/engine-specs/functions/while"
+    },
+    "sections": [
+      "If: Arguments and Return",
+      "And: Return",
+      "DoWhile: Arguments and Return",
+      "Control Flow Functions: overview and branching functions",
+      "While: live versionless optimization example and 0.7.0 release-note change"
+    ],
+    "source_version": "If, And, and DoWhile are live, versionless Engine Specs pages; Or is pinned to official Sonolus/wiki-engine-specs commit f36988cfdbbd0c6fd5396a3e3c967025022ecb52 (file blob b48a92ea15c3a226cf8b6b5621cab90c0bc07fc). While is pinned to the official function page at that same wiki-engine-specs commit (blob eb07b815c73574af46ca5aa8c4e060ed312ca58e), which documents test/body arguments and normal return 0. The official Sonolus/wiki 0.7.0 release note (commit 3d321effae9990c758634552655a87bf52aa8cf8, blob 639764cc25dcc9a1dbd80a635095d15d8a6dcc1e) says While changed to one body argument. Historical applicability and the exact transition between forms remain unresolved.",
+    "documented_rules": [
+      "If returns its consequent for a truthy test and its alternate otherwise.",
+      "And returns its last value if all values are nonzero, otherwise zero.",
+      "Or returns the first nonzero value, or zero if none is nonzero.",
+      "DoWhile repeatedly executes body while test is truthy and returns zero.",
+      "Control-flow functions conditionally execute arguments.",
+      "The pinned official While function page specifies test then body, truthy repetition, and normal return zero; the 0.7.0 release notes document a one-body change, so historical applicability remains unresolved."
+    ]
+  },
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "native_module": "src/runtime.rs",
+    "browser_module": "web/crates/renderer-core/src/lib.rs imports src/runtime.rs",
+    "browser_specific_runtime_tests": "web/crates/renderer-core/src/runtime_browser_tests.rs"
+  },
+  "regressions": {
+    "test_module": "runtime::watch_control_flow_tests",
+    "cases": [
+      "Truthy If executes its consequent, skips the alternate side effect, and returns the consequent value.",
+      "Falsy If executes its alternate, skips the consequent side effect, and returns the alternate value.",
+      "And stops after zero without evaluating a later DebugPause argument.",
+      "And(2, -3) returns the last nonzero argument, -3.",
+      "Or returns the first positive or negative nonzero value and skips a later DebugPause argument.",
+      "DoWhile executes the body before the test; a test-side DebugLog observes the updated memory value and the function returns zero.",
+      "DoWhile repeats the body while a counter comparison remains truthy, then exits with zero.",
+      "One-body While repeats until Break and currently propagates the Break value.",
+      "Two-child While path tests before the body and returns zero after normal completion.",
+      "Break unwinding through the two-child loop preserves the Break value in the tested implementation.",
+      "Zero- and three-child While calls reject before operand side effects."
+    ],
+    "runs": [
+      {
+        "environment": "Windows x86-64",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_control_flow_tests",
+        "passed": 9,
+        "failed": 0
+      },
+      {
+        "environment": "Windows x86-64",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_control_flow_tests",
+        "passed": 9,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "native",
+        "command": "cargo test --locked --lib watch_control_flow_tests",
+        "passed": 9,
+        "failed": 0
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS under WSL2",
+        "implementation": "browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_control_flow_tests",
+        "passed": 9,
+        "failed": 0
+      }
+    ]
+  },
+  "status": "PARTIAL",
+  "outstanding": [
+    "Compare function behavior and side effects against an official Sonolus client.",
+    "Establish the applicability of these live, versionless pages to each supported historical engine version.",
+    "Verify Break interactions and truthiness edge cases against an official Sonolus client.",
+    "Establish applicability of these live, versionless and pinned official sources to each supported historical engine version.",
+    "Establish the exact engine release where the current two-child While form superseded the version 0.7.0 single-body form and verify both forms against an official client.",
+    "Establish historical version applicability and differential behavior for all audited operations.",
+    "Extend coverage to Block, Break, JumpLoop, Switch variants, and remaining control-flow functions."
+  ]
+}

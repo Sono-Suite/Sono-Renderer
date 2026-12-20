@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "requirement": "Unlerp(a,b,x) returns the inverse linear interpolation of x between minimum a and maximum b; UnlerpClamped clamps that result. Both use three fixed operands.",
+  "official_sources": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "accessed_at": "2026-12-06",
+    "functions": [
+      {
+        "name": "Unlerp",
+        "path": "docs/functions/unlerp.md",
+        "blob": "2a536940ba483b1d9a5ed6f8f44cc47c626dd67e",
+        "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/unlerp.md",
+        "arguments": ["a: minimum", "b: maximum", "x: value"],
+        "return": "x inverse linear interpolated between a and b"
+      },
+      {
+        "name": "UnlerpClamped",
+        "path": "docs/functions/unlerp-clamped.md",
+        "blob": "4b1193194d57b01fd2be6f46beb2a29f6fe709e5",
+        "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/unlerp-clamped.md",
+        "arguments": ["a: minimum", "b: maximum", "x: value"],
+        "return": "x inverse linear interpolated between a and b clamped"
+      }
+    ],
+    "runtime_metadata": {
+      "repository": "Sonolus/runtime-metadata",
+      "commit": "8da7fab2580701fdff82e10224f428db05add4bc",
+      "path": "Runtime/Functions.json",
+      "blob": "3f4d6644543d09cdf1d4b4dc5cde55972035c639",
+      "url": "https://github.com/Sonolus/runtime-metadata/blob/8da7fab2580701fdff82e10224f428db05add4bc/Runtime/Functions.json",
+      "contract": "Both operations declare exactly three item parameters a, b, x; sideEffects=false, pure=true, controlFlow=false."
+    },
+    "version_scope": "The pages are versionless and do not establish historical client availability or Watch applicability."
+  },
+  "implementation": {
+    "shared_dispatch": "src/runtime.rs::WatchVm::eval_function",
+    "formula": "(x - a) / (b - a)",
+    "clamped_formula": "UnlerpClamped bounds the normalized result to [0,1].",
+    "arity": "Both operations now require exactly three operands before evaluating any operand.",
+    "previous_behavior": "Malformed calls evaluated their operands before rejecting too few operands; extra operands were ignored after evaluation.",
+    "shared_by": ["Windows native renderer", "Windows browser renderer-core", "Ubuntu 24.04.5 WSL2 native renderer", "Ubuntu 24.04.5 WSL2 browser renderer-core"]
+  },
+  "tests": {
+    "module": "runtime::watch_unlerp_function_tests",
+    "cases": [
+      {
+        "test": "unlerp_family_returns_normalized_progress_and_clamps_it",
+        "coverage": "Checks endpoints, an interior value, unbounded extrapolation, clamping, and descending bounds."
+      },
+      {
+        "test": "unlerp_family_evaluates_each_argument_once_from_left_to_right",
+        "coverage": "DebugLog observations check the a, b, x order and exactly one evaluation per operand."
+      },
+      {
+        "test": "unlerp_family_rejects_wrong_arity_before_evaluating_operands",
+        "coverage": "Two- and four-operand calls fail before any side-effecting operand runs."
+      }
+    ],
+    "passed": 3,
+    "failed": 0,
+    "configurations": [
+      "Windows x86-64 native",
+      "Windows x86-64 browser renderer-core host tests",
+      "Ubuntu 24.04.5 LTS x86-64 under WSL2 native",
+      "Ubuntu 24.04.5 LTS x86-64 under WSL2 browser renderer-core host tests"
+    ],
+    "commands": [
+      "cargo test --locked --lib runtime::watch_unlerp_function_tests -- --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_unlerp_function_tests -- --nocapture",
+      "CARGO_TARGET_DIR=/tmp/sono-renderer-remap-20261206 cargo test --locked --lib runtime::watch_unlerp_function_tests -- --nocapture",
+      "CARGO_TARGET_DIR=/tmp/sono-renderer-remap-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::watch_unlerp_function_tests -- --nocapture"
+    ]
+  },
+  "limitations": [
+    "The pages describe inverse interpolation but do not explicitly give the numeric formula; the implementation uses its mathematical definition.",
+    "Degenerate bounds, NaN, infinities, and exact clamp behavior are not specified or differentially verified against an official client.",
+    "Historical engine-version applicability and Watch applicability are not established by the versionless sources.",
+    "No controlled differential against an official Sonolus client has been run."
+  ]
+}

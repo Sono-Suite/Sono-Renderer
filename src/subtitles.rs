@@ -16,10 +16,17 @@ use std::{
 };
 
 const WHISPER_VERSION: &str = "1.9.2";
+#[cfg(windows)]
 const WHISPER_RUNTIME_URL: &str =
     "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip";
+#[cfg(windows)]
 const WHISPER_RUNTIME_SHA256: &str =
     "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const WHISPER_RUNTIME_URL: &str = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-ubuntu-x64.tar.gz";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const WHISPER_RUNTIME_SHA256: &str =
+    "46811a3ecf584307480a220b9ef5ff81b7b22dc41577cbc274ce3afc61f753b1";
 const BASE_MODEL_URL: &str =
     "https://huggingface.co/ggml-org/whisper.cpp/resolve/main/ggml-base.bin";
 const BASE_MODEL_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
@@ -673,19 +680,22 @@ fn install_runtime(
     control: &crate::export_control::ExportControl,
     progress: &mut impl FnMut(String, Option<f32>),
 ) -> Result<PathBuf> {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
     {
         let _ = (control, progress);
-        bail!("managed whisper.cpp provisioning is currently supported only by the Windows release; configure a local whisper-cli build on this platform");
+        bail!("managed whisper.cpp provisioning is supported on Windows and Linux x86-64 only");
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     {
-        let parent = managed_runtime_path()
+        let executable = managed_runtime_path();
+        let final_directory = executable
             .parent()
-            .context("managed recognizer path has no parent")?
+            .context("managed recognizer path has no runtime directory")?
             .to_path_buf();
-        let final_directory = parent.join(WHISPER_VERSION);
-        let executable = final_directory.join("whisper-cli.exe");
+        let parent = final_directory
+            .parent()
+            .context("managed runtime directory has no dependency parent")?
+            .to_path_buf();
         if is_regular_file_without_symlink(&executable)
             && runtime_version(&executable).is_ok_and(|version| version == WHISPER_VERSION)
         {
@@ -696,7 +706,11 @@ fn install_runtime(
             .prefix(".whisper-install-")
             .tempdir_in(&parent)
             .context("creating staged speech runtime directory")?;
-        let archive_path = staging.path().join("whisper-runtime.zip");
+        let archive_path = staging.path().join(if cfg!(windows) {
+            "whisper-runtime.zip"
+        } else {
+            "whisper-runtime.tar.gz"
+        });
         progress(
             "Downloading pinned whisper.cpp CPU runtime (~8 MB)…".into(),
             None,
@@ -717,9 +731,9 @@ fn install_runtime(
         let payload = staging.path().join("runtime");
         fs::create_dir(&payload).context("creating staged whisper.cpp runtime payload")?;
         extract_runtime_archive(&archive_path, &payload)?;
-        let staged_executable = payload.join("whisper-cli.exe");
+        let staged_executable = payload.join(runtime_executable_name());
         if !staged_executable.is_file() {
-            bail!("the official whisper.cpp archive did not contain a runnable whisper-cli.exe");
+            bail!("the official whisper.cpp archive did not contain a runnable whisper-cli");
         }
         if runtime_version(&staged_executable)? != WHISPER_VERSION {
             bail!("downloaded whisper.cpp runtime version did not match the pinned v{WHISPER_VERSION}");
@@ -803,11 +817,103 @@ fn download_checked_file(
     control: &crate::export_control::ExportControl,
     progress: &mut impl FnMut(String, Option<f32>),
 ) -> Result<()> {
-    #[cfg(not(windows))]
-    {
-        let _ = (url, target, max_bytes, expected_bytes, control, progress);
-        bail!("managed speech dependency downloads are currently supported only on Windows");
+    let curl = speech_curl_path()?;
+    let mut stderr = tempfile::tempfile().context("creating speech downloader stderr sink")?;
+    let mut command = Command::new(curl);
+    command
+        .arg("--fail")
+        .arg("--location")
+        .arg("--silent")
+        .arg("--show-error")
+        .arg("--proto")
+        .arg("=https")
+        .arg("--proto-redir")
+        .arg("=https")
+        .arg("--tlsv1.2")
+        .arg("--max-filesize")
+        .arg(max_bytes.to_string())
+        .arg("--output")
+        .arg(target)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(stderr.try_clone()?));
+    crate::export_control::hide_child_window(&mut command);
+    let mut child = command
+        .spawn()
+        .context("starting HTTPS speech dependency downloader")?;
+    let mut last_reported = 0_u64;
+    let status = loop {
+        if control.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(target);
+            bail!("speech dependency download canceled");
+        }
+        if let Ok(metadata) = fs::metadata(target) {
+            if metadata.len() > max_bytes {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_file(target);
+                bail!("speech dependency download exceeded its size limit");
+            }
+            let downloaded = metadata.len();
+            if downloaded.saturating_sub(last_reported) >= 512 * 1024 {
+                last_reported = downloaded;
+                let fraction = expected_bytes
+                    .filter(|expected| *expected > 0)
+                    .map(|expected| (downloaded as f64 / expected as f64).clamp(0.0, 0.99) as f32);
+                progress(
+                    format!(
+                        "Downloaded {} / {} bytes",
+                        downloaded,
+                        expected_bytes.map_or("unknown".into(), |v| v.to_string())
+                    ),
+                    fraction,
+                );
+            }
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => thread::sleep(PROCESS_POLL),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_file(target);
+                return Err(error).context("checking speech dependency download process");
+            }
+        }
+    };
+    stderr.seek(std::io::SeekFrom::Start(0))?;
+    let mut diagnostics = Vec::new();
+    stderr
+        .take(MAX_TRANSCRIPTION_DIAGNOSTIC_BYTES as u64)
+        .read_to_end(&mut diagnostics)?;
+    if !status.success() {
+        let _ = fs::remove_file(target);
+        bail!(
+            "HTTPS speech dependency download failed: {}",
+            bounded_diagnostic(&diagnostics)
+        );
     }
+    control.check()?;
+    let metadata = fs::metadata(target).context("download did not create speech dependency")?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > max_bytes {
+        let _ = fs::remove_file(target);
+        bail!("downloaded speech dependency has an invalid file size");
+    }
+    if expected_bytes.is_some_and(|expected| metadata.len() != expected) {
+        let _ = fs::remove_file(target);
+        bail!("downloaded speech model size did not match the upstream pinned size");
+    }
+    progress(
+        "Dependency download finished; validating contents…".into(),
+        Some(1.0),
+    );
+    Ok(())
+}
+
+fn speech_curl_path() -> Result<PathBuf> {
     #[cfg(windows)]
     {
         let windir = std::env::var_os("WINDIR")
@@ -815,104 +921,18 @@ fn download_checked_file(
             .context("Windows system directory is unavailable for secure dependency download")?;
         let curl = windir.join("System32").join("curl.exe");
         if !curl.is_file() {
-            bail!("Windows system curl.exe is unavailable; download/install the speech dependency through the updated Windows package");
+            bail!("Windows system curl.exe is unavailable; install the speech dependency manually");
         }
-        let mut stderr = tempfile::tempfile().context("creating speech downloader stderr sink")?;
-        let mut command = Command::new(curl);
-        command
-            .arg("--fail")
-            .arg("--location")
-            .arg("--silent")
-            .arg("--show-error")
-            .arg("--proto")
-            .arg("=https")
-            .arg("--proto-redir")
-            .arg("=https")
-            .arg("--tlsv1.2")
-            .arg("--max-filesize")
-            .arg(max_bytes.to_string())
-            .arg("--output")
-            .arg(target)
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(stderr.try_clone()?));
-        crate::export_control::hide_child_window(&mut command);
-        let mut child = command
-            .spawn()
-            .context("starting Windows HTTPS dependency downloader")?;
-        let mut last_reported = 0_u64;
-        let status = loop {
-            if control.is_cancelled() {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = fs::remove_file(target);
-                bail!("speech dependency download canceled");
-            }
-            if let Ok(metadata) = fs::metadata(target) {
-                if metadata.len() > max_bytes {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = fs::remove_file(target);
-                    bail!("speech dependency download exceeded its size limit");
-                }
-                let downloaded = metadata.len();
-                if downloaded.saturating_sub(last_reported) >= 512 * 1024 {
-                    last_reported = downloaded;
-                    let fraction =
-                        expected_bytes
-                            .filter(|expected| *expected > 0)
-                            .map(|expected| {
-                                (downloaded as f64 / expected as f64).clamp(0.0, 0.99) as f32
-                            });
-                    progress(
-                        format!(
-                            "Downloaded {} / {} bytes",
-                            downloaded,
-                            expected_bytes.map_or("unknown".into(), |v| v.to_string())
-                        ),
-                        fraction,
-                    );
-                }
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => thread::sleep(PROCESS_POLL),
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = fs::remove_file(target);
-                    return Err(error).context("checking speech dependency download process");
-                }
-            }
-        };
-        stderr.seek(std::io::SeekFrom::Start(0))?;
-        let mut diagnostics = Vec::new();
-        stderr
-            .take(MAX_TRANSCRIPTION_DIAGNOSTIC_BYTES as u64)
-            .read_to_end(&mut diagnostics)?;
-        if !status.success() {
-            let _ = fs::remove_file(target);
-            bail!(
-                "HTTPS speech dependency download failed: {}",
-                bounded_diagnostic(&diagnostics)
-            );
-        }
-        control.check()?;
-        let metadata = fs::metadata(target).context("download did not create speech dependency")?;
-        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > max_bytes {
-            let _ = fs::remove_file(target);
-            bail!("downloaded speech dependency has an invalid file size");
-        }
-        if expected_bytes.is_some_and(|expected| metadata.len() != expected) {
-            let _ = fs::remove_file(target);
-            bail!("downloaded speech model size did not match the upstream pinned size");
-        }
-        progress(
-            "Dependency download finished; validating contents…".into(),
-            Some(1.0),
-        );
-        Ok(())
+        Ok(curl)
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        crate::media_acquisition::system_curl()
+            .context("finding system curl for Linux speech dependency download")
+    }
+    #[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
+    {
+        bail!("managed speech dependency downloads are supported on Windows and Linux x86-64 only")
     }
 }
 
@@ -958,6 +978,141 @@ fn extract_runtime_archive(archive_path: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn extract_runtime_archive(archive_path: &Path, output: &Path) -> Result<()> {
+    use std::{
+        collections::HashSet,
+        os::unix::fs::{symlink, PermissionsExt},
+    };
+
+    let file =
+        File::open(archive_path).context("opening pinned Ubuntu whisper.cpp runtime archive")?;
+    let decoder = flate2::read::GzDecoder::new(file);
+    let mut archive = tar::Archive::new(decoder);
+    let mut entries = archive
+        .entries()
+        .context("reading pinned Ubuntu whisper.cpp tar.gz")?;
+    let mut seen = HashSet::new();
+    let mut links = Vec::<(String, String)>::new();
+    let mut total = 0_u64;
+    let mut count = 0_usize;
+
+    for entry in entries.by_ref() {
+        let mut entry = entry.context("reading Ubuntu whisper.cpp archive entry")?;
+        count += 1;
+        if count > 128 {
+            bail!("whisper.cpp runtime archive contains too many entries");
+        }
+        let entry_type = entry.header().entry_type();
+        let path = entry
+            .path()
+            .context("reading Ubuntu whisper.cpp archive path")?
+            .into_owned();
+        let components = path.components().collect::<Vec<_>>();
+        if entry_type.is_dir()
+            && matches!(components.as_slice(), [std::path::Component::Normal(root)] if *root == "whisper-bin-ubuntu-x64")
+        {
+            continue;
+        }
+        let [std::path::Component::Normal(root), std::path::Component::Normal(leaf)] =
+            components.as_slice()
+        else {
+            bail!("whisper.cpp runtime archive contains an unexpected path");
+        };
+        if *root != "whisper-bin-ubuntu-x64" {
+            bail!("whisper.cpp runtime archive has an unexpected root directory");
+        }
+        let leaf = leaf
+            .to_str()
+            .context("whisper.cpp archive contains a non-UTF-8 file name")?;
+        if leaf.is_empty() || leaf.contains(['/', '\\', ':']) || leaf == "." || leaf == ".." {
+            bail!("whisper.cpp archive contains an unsafe file name");
+        }
+
+        if entry_type.is_file() {
+            let size = entry.size();
+            total = total.saturating_add(size);
+            if size == 0 || size > MAX_RUNTIME_UNPACKED_BYTES || total > MAX_RUNTIME_UNPACKED_BYTES
+            {
+                bail!("whisper.cpp runtime archive exceeds the extraction size limit");
+            }
+            if !is_linux_runtime_file(leaf) {
+                continue;
+            }
+            if !seen.insert(leaf.to_owned()) {
+                bail!("whisper.cpp archive contains duplicate runtime file names");
+            }
+            let destination = output.join(leaf);
+            let mut target = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+                .context("creating staged whisper.cpp runtime file")?;
+            std::io::copy(&mut entry, &mut target)
+                .context("extracting pinned Linux whisper.cpp runtime file")?;
+            target.flush()?;
+            let mode = entry.header().mode().unwrap_or(0o644) & 0o777;
+            fs::set_permissions(&destination, fs::Permissions::from_mode(mode))
+                .context("setting staged whisper.cpp runtime file permissions")?;
+        } else if entry_type.is_symlink() {
+            let target = entry
+                .link_name()
+                .context("reading Ubuntu whisper.cpp symlink target")?
+                .context("whisper.cpp archive contains a symlink without a target")?;
+            let target_components = target.components().collect::<Vec<_>>();
+            let [std::path::Component::Normal(target_leaf)] = target_components.as_slice() else {
+                bail!("whisper.cpp archive contains an unsafe symlink target");
+            };
+            let target_leaf = target_leaf
+                .to_str()
+                .context("whisper.cpp symlink target is not UTF-8")?;
+            if !is_linux_runtime_file(leaf) || !is_linux_runtime_file(target_leaf) {
+                bail!("whisper.cpp archive contains an unexpected symlink");
+            }
+            if !seen.insert(leaf.to_owned()) {
+                bail!("whisper.cpp archive contains duplicate runtime file names");
+            }
+            links.push((leaf.to_owned(), target_leaf.to_owned()));
+        } else if !entry_type.is_dir() {
+            bail!("whisper.cpp archive contains an unsupported entry type");
+        }
+    }
+
+    if !seen.contains("whisper-cli")
+        || !seen.contains("libwhisper.so.1.9.2")
+        || !seen.contains("libggml.so.0.18.1")
+        || !seen.contains("libggml-base.so.0.18.1")
+    {
+        bail!("Ubuntu whisper.cpp archive is missing required executable or shared libraries");
+    }
+
+    while !links.is_empty() {
+        let before = links.len();
+        let mut pending = Vec::new();
+        for (leaf, target_leaf) in links {
+            let target = output.join(&target_leaf);
+            if target.exists() {
+                symlink(&target_leaf, output.join(&leaf))
+                    .context("creating staged whisper.cpp shared-library link")?;
+            } else {
+                pending.push((leaf, target_leaf));
+            }
+        }
+        if pending.len() == before {
+            bail!("whisper.cpp runtime archive contains a broken or cyclic symlink");
+        }
+        links = pending;
+    }
+
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn is_linux_runtime_file(leaf: &str) -> bool {
+    leaf == "whisper-cli"
+        || (leaf.starts_with("lib") && (leaf.ends_with(".so") || leaf.contains(".so.")))
+}
+
 fn runtime_version(path: &Path) -> Result<String> {
     let path = process_safe_path(path)?;
     let mut command = Command::new(path);
@@ -988,11 +1143,15 @@ fn managed_runtime_path() -> PathBuf {
         .join("dependencies")
         .join("whisper.cpp")
         .join(WHISPER_VERSION)
-        .join(if cfg!(windows) {
-            "whisper-cli.exe"
-        } else {
-            "whisper-cli"
-        })
+        .join(runtime_executable_name())
+}
+
+fn runtime_executable_name() -> &'static str {
+    if cfg!(windows) {
+        "whisper-cli.exe"
+    } else {
+        "whisper-cli"
+    }
 }
 
 fn is_regular_file_without_symlink(path: &Path) -> bool {
@@ -1496,6 +1655,182 @@ mod tests {
                 .text,
             "hello there friend"
         );
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn linux_whisper_archive_extraction_keeps_only_safe_runtime_files_and_links() -> Result<()> {
+        use flate2::{write::GzEncoder, Compression};
+        use std::os::unix::fs::PermissionsExt;
+
+        assert_eq!(
+            WHISPER_RUNTIME_URL,
+            "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-ubuntu-x64.tar.gz"
+        );
+        assert_eq!(
+            WHISPER_RUNTIME_SHA256,
+            "46811a3ecf584307480a220b9ef5ff81b7b22dc41577cbc274ce3afc61f753b1"
+        );
+
+        fn append_file(
+            archive: &mut tar::Builder<GzEncoder<File>>,
+            path: &str,
+            bytes: &[u8],
+            mode: u32,
+        ) -> Result<()> {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(mode);
+            header.set_cksum();
+            archive.append_data(&mut header, path, bytes)?;
+            Ok(())
+        }
+
+        fn append_link(
+            archive: &mut tar::Builder<GzEncoder<File>>,
+            path: &str,
+            target: &str,
+        ) -> Result<()> {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_path(path)?;
+            header.set_size(0);
+            header.set_link_name(target)?;
+            header.set_cksum();
+            archive.append(&header, std::io::empty())?;
+            Ok(())
+        }
+
+        let temp = tempfile::tempdir()?;
+        let archive_path = temp.path().join("runtime.tar.gz");
+        let encoder = GzEncoder::new(File::create(&archive_path)?, Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        append_link(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/libwhisper.so",
+            "libwhisper.so.1",
+        )?;
+        append_link(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/libwhisper.so.1",
+            "libwhisper.so.1.9.2",
+        )?;
+        append_file(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/whisper-cli",
+            b"#!/bin/sh\nexit 0\n",
+            0o755,
+        )?;
+        append_file(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/libwhisper.so.1.9.2",
+            b"whisper-library",
+            0o644,
+        )?;
+        append_file(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/libggml.so.0.18.1",
+            b"ggml-library",
+            0o644,
+        )?;
+        append_file(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/libggml-base.so.0.18.1",
+            b"ggml-base-library",
+            0o644,
+        )?;
+        append_file(
+            &mut archive,
+            "whisper-bin-ubuntu-x64/README.txt",
+            b"not installed",
+            0o644,
+        )?;
+        archive.into_inner()?.finish()?;
+
+        let output = temp.path().join("runtime");
+        fs::create_dir(&output)?;
+        extract_runtime_archive(&archive_path, &output)?;
+        assert!(output.join("whisper-cli").is_file());
+        assert_eq!(
+            fs::metadata(output.join("whisper-cli"))?
+                .permissions()
+                .mode()
+                & 0o111,
+            0o111
+        );
+        assert!(fs::symlink_metadata(output.join("libwhisper.so"))?
+            .file_type()
+            .is_symlink());
+        assert!(output.join("libwhisper.so").exists());
+        assert!(!output.join("README.txt").exists());
+        assert_eq!(runtime_executable_name(), "whisper-cli");
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn linux_whisper_archive_rejects_traversal_paths() -> Result<()> {
+        use flate2::{write::GzEncoder, Compression};
+
+        let temp = tempfile::tempdir()?;
+        let archive_path = temp.path().join("unsafe-runtime.tar.gz");
+        let encoder = GzEncoder::new(File::create(&archive_path)?, Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        let traversal = b"../escape";
+        header.as_mut_bytes()[..traversal.len()].copy_from_slice(traversal);
+        header.as_mut_bytes()[traversal.len()] = 0;
+        header.set_size(7);
+        header.set_mode(0o644);
+        header.set_cksum();
+        archive.append(&header, &b"payload"[..])?;
+        archive.into_inner()?.finish()?;
+
+        let output = temp.path().join("runtime");
+        fs::create_dir(&output)?;
+        assert!(extract_runtime_archive(&archive_path, &output).is_err());
+        assert!(!temp.path().join("escape").exists());
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "network integration: downloads the pinned official whisper.cpp Ubuntu runtime"]
+    fn linux_installs_the_pinned_whisper_runtime_to_xdg_user_data() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let data_home = tempfile::tempdir()?;
+        let prior_data_home = std::env::var_os("XDG_DATA_HOME");
+        std::env::set_var("XDG_DATA_HOME", data_home.path());
+        let expected = managed_runtime_path();
+        let install_result = install_dependency(
+            SpeechDependency::Runtime,
+            &crate::export_control::ExportControl::default(),
+            |_, _| {},
+        );
+        if let Some(prior_data_home) = prior_data_home {
+            std::env::set_var("XDG_DATA_HOME", prior_data_home);
+        } else {
+            std::env::remove_var("XDG_DATA_HOME");
+        }
+        let installed = install_result?;
+        assert_eq!(installed, expected);
+        assert_eq!(runtime_version(&installed)?, WHISPER_VERSION);
+        assert_eq!(
+            fs::metadata(&installed)?.permissions().mode() & 0o111,
+            0o111
+        );
+        let parent = installed
+            .parent()
+            .context("runtime path has no directory")?;
+        for library in [
+            "libwhisper.so.1.9.2",
+            "libggml.so.0.18.1",
+            "libggml-base.so.0.18.1",
+        ] {
+            assert!(parent.join(library).is_file(), "missing {library}");
+        }
+        Ok(())
     }
 
     #[test]

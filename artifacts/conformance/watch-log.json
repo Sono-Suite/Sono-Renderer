@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit the official Log function definition, argument arity, evaluation, edge inputs, and shared native/browser behavior.",
+  "official_source": {
+    "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/log.md",
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "file_blob": "e26140d1aa08f998e95177f60eff30c4c4217a9f",
+    "accessed_at": "2026-12-05",
+    "source_scope": "Official Engine Specs function page; versionless.",
+    "sections": {
+      "Arguments": "One argument named value, described as Value.",
+      "Return": "Natural log of value."
+    },
+    "watch_and_historical_version_applicability": "Not established by the source."
+  },
+  "implementation": {
+    "shared_evaluator": "src/runtime.rs::WatchVm::eval_function",
+    "native_dispatch": "The fixed-unary branch requires exactly one argument and returns value.ln().",
+    "browser_dispatch": "web/crates/renderer-core/src/lib.rs imports the same src/runtime.rs evaluator.",
+    "evaluation": "The operand is retrieved once through WatchVm::arg. A nested DebugLog regression observes one log event.",
+    "arity_scope": "watch_unary_arity_tests covers all 21 fixed numeric unary operations, including Log, and protects separate If, Block, and easing arities."
+  },
+  "regression": {
+    "test_module": "runtime::watch_log_tests",
+    "cases": [
+      { "expression": "Log(1)", "expected": 0.0, "basis": "Natural logarithm." },
+      { "expression": "Log(e)", "expected_approximately": 1.0, "tolerance": 1e-12, "basis": "Natural logarithm." },
+      { "expression": "Log(0.5)", "expected_approximately": "-ln(2)", "tolerance": 1e-12, "basis": "Natural logarithm." },
+      { "expression": "Log(smallest-positive-subnormal)", "expected_approximately": "f64::ln(smallest-positive-subnormal)", "tolerance": 1e-12, "basis": "Finite-domain implementation coverage." },
+      { "expression": "Log(+0.0)", "observed": "-infinity", "basis": "Exceptional behavior not specified by the official page." },
+      { "expression": "Log(-0.0)", "observed": "-infinity", "basis": "Exceptional behavior not specified by the official page." },
+      { "expression": "Log(-1)", "observed": "NaN", "basis": "Exceptional behavior not specified by the official page." },
+      { "expression": "Log(+infinity)", "observed": "+infinity", "basis": "Exceptional behavior not specified by the official page." },
+      { "expression": "Log(NaN)", "observed": "NaN", "basis": "Exceptional behavior not specified by the official page." },
+      { "expression": "Log(DebugLog(-7))", "observed_result": "-infinity", "expected_side_effects": 1, "basis": "DebugLog returns zero in this runtime; the Log operand is evaluated once." }
+    ],
+    "unary_arity_test_module": "runtime::watch_unary_arity_tests",
+    "selected": { "watch_log_tests": 3, "watch_unary_arity_tests": 4 },
+    "passed": { "watch_log_tests": 3, "watch_unary_arity_tests": 4 },
+    "failed": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "cargo test --offline --lib watch_log_tests -- --nocapture",
+        "cargo test --offline --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "commands": [
+        "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_log_tests -- --nocapture",
+        "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_log_tests -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using shared evaluator",
+      "commands": [
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_log_tests -- --nocapture",
+        "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_unary_arity_tests -- --nocapture"
+      ],
+      "passed": 7,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The versionless official source does not establish Watch applicability or historical engine-version scope.",
+    "The official page does not specify zero, negative, infinity, or NaN behavior; these are implementation observations.",
+    "No official Sonolus client differential has been run for Log.",
+    "Browser renderer-core tests execute the shared evaluator on the host and are not browser/WASM runtime integration tests."
+  ]
+}

@@ -6,8 +6,11 @@ pub const ASSET_PACK_FORMAT: &str = "sono-renderer-presentation-asset-pack";
 pub const ASSET_PACK_SCHEMA_VERSION: u32 = 1;
 pub const MAX_ASSET_PACK_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_ASSET_COUNT: usize = 4096;
+#[allow(dead_code)]
 const MAX_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+#[allow(dead_code)]
 const MAX_IMAGE_DIMENSION: u32 = 32768;
+#[allow(dead_code)]
 const MAX_IMAGE_PIXELS: u64 = 268_435_456;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -1,0 +1,395 @@
+name: Build and publish versioned releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.metadata.outputs.tag }}
+      version: ${{ steps.metadata.outputs.version }}
+      channel: ${{ steps.metadata.outputs.channel }}
+      commit: ${{ steps.metadata.outputs.commit }}
+    steps:
+      - name: Check out the requested release tag and branch history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify release channel, branch ancestry, version, and readiness
+        id: metadata
+        shell: bash
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          GITHUB_EVENT_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="$REQUESTED_TAG"
+          git check-ref-format "refs/tags/$tag"
+          git fetch origin dev main --quiet
+          source_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then test "$source_commit" = "$GITHUB_EVENT_COMMIT"; fi
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-(preview|alpha|beta|rc)\.([0-9]+)$ ]]; then
+            test "v${BASH_REMATCH[1]}" = "v$version"
+            channel=preview
+            git merge-base --is-ancestor "$source_commit" origin/dev
+          elif [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            test "v${BASH_REMATCH[1]}" = "v$version"
+            channel=stable
+            git merge-base --is-ancestor "$source_commit" origin/main
+            node scripts/check-stable-release-readiness.mjs
+          else
+            echo "Unsupported release tag: $tag" >&2
+            exit 1
+          fi
+          test -z "$(git status --porcelain=v1 --untracked-files=normal)"
+          notes="release-notes/v${version}.md"
+          test -f "$notes"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "commit=$source_commit" >> "$GITHUB_OUTPUT"
+
+  pinned-resources:
+    needs: release-metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - name: Verify tracked Sono-Overlay source fixture and license hashes
+        run: python3 scripts/verify-sono-overlay-reference.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked frontend and official NSE package
+        run: npm ci
+        working-directory: web
+      - name: Verify the pinned official NxSk server item offline
+        run: |
+          npm run test:reproducible-zip
+          npm run nse:skin:verify
+        working-directory: web
+      - name: Verify official pinned engine, skin, and presentation pack provenance
+        run: |
+          npm run nse:bundle
+          npm run nse:bundle:desktop
+          npm run nse:verify
+          npm run nse:verify:desktop
+          npm run presentation:package
+          npm run presentation:verify
+          python3 ../scripts/install-presentation-pack.py \
+            static/presentation \
+            ..
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: |
+            assets/
+            web/static/nse/
+            web/static/presentation/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+
+  renderer-wasm:
+    needs: [release-metadata, pinned-resources]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: web -> web/target
+      - name: Install the Cargo.lock-matched wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - name: Build and validate generated JavaScript/WASM interface artifacts
+        run: npm run renderer:wasm
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-matching-wasm
+          path: web/static/renderer-wasm/
+          if-no-files-found: error
+          compression-level: 0
+
+  linux-x86_64:
+    needs: [release-metadata, pinned-resources]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Ubuntu 24.04 native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config python3 libasound2-dev libudev-dev \
+            libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+      - name: Format and run native plus browser-core compatibility regressions
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --lib next_sekai_identity_tests -- --nocapture
+          cargo test --locked --manifest-path web/Cargo.toml -p renderer-core pinned_nse_engine_and_skin_load_through_browser_core -- --nocapture
+      - name: Build and package native Linux release executable
+        env:
+          SONO_RENDERER_BUILD_CHANNEL: ${{ needs.release-metadata.outputs.channel }}
+          SONO_RENDERER_BUILD_DIRTY: 'false'
+          SONO_RENDERER_GIT_COMMIT: ${{ needs.release-metadata.outputs.commit }}
+        run: bash scripts/build-linux.sh target/distribution
+      - name: Execute packaged Linux binary and verify bundled runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(find target/distribution -maxdepth 1 -type f -name 'sono-renderer-*-linux-x86_64.tar.gz' -print -quit)"
+          test -n "$archive"
+          sha256sum --check "$archive.sha256"
+          members="$(tar -tzf "$archive")"
+          grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
+          grep -F '/assets/append_bg.png' <<< "$members" >/dev/null
+          grep -F '/assets/score/digit/..png' <<< "$members" >/dev/null
+          grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
+          grep -F '/assets/PROSEKA_FAITHFUL_ASSET_TERMS.md' <<< "$members" >/dev/null
+          grep -F '/ASSET_LICENSES.md' <<< "$members" >/dev/null
+          smoke="$(mktemp -d)"
+          trap 'rm -rf -- "$smoke"' EXIT
+          tar -xzf "$archive" -C "$smoke"
+          executable="$(find "$smoke" -type f -name renderer -print -quit)"
+          test -x "$executable"
+          "$executable" --version
+          "$executable" --help
+          if ldd "$executable" | grep -q 'not found'; then echo 'Linux release has unresolved shared libraries.' >&2; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-linux-x86_64
+          path: target/distribution/sono-renderer-*-linux-x86_64*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-x86_64:
+    needs: [release-metadata, pinned-resources]
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting, lint, and full generic compatibility suite
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets
+          cargo test --locked --no-fail-fast
+      - name: Validate localization resources
+        shell: pwsh
+        run: ./scripts/validate-locales.ps1
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            foreach ($candidate in @(
+              'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+              'C:\Program Files\Inno Setup 6\ISCC.exe'
+            )) {
+              if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $iscc = $candidate
+                break
+              }
+            }
+          }
+          if ($iscc) {
+            Write-Host "Reusing preinstalled Inno Setup 6: $iscc"
+          } else {
+            choco install innosetup --yes --no-progress
+          }
+      - name: Locate the Windows resource compiler
+        shell: pwsh
+        run: |
+          $rc = (Get-Command 'rc.exe' -ErrorAction SilentlyContinue).Source
+          if (-not $rc) {
+            $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+            $rc = Get-ChildItem -LiteralPath $sdkRoot -Filter 'rc.exe' -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\x64\\rc\.exe$' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $rc) { throw 'Windows SDK rc.exe is required to package the release.' }
+          "RC=$rc" >> $env:GITHUB_ENV
+      - name: Package Windows x86-64 release
+        shell: pwsh
+        env:
+          SONO_RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
+          SONO_RENDERER_GIT_COMMIT: ${{ needs.release-metadata.outputs.commit }}
+        run: ./scripts/package-windows.ps1 -Channel '${{ needs.release-metadata.outputs.channel }}' -RequireInstaller
+      - name: Smoke-test extracted portable and installer distributions
+        shell: pwsh
+        run: ./scripts/smoke-test-windows-package.ps1 -DistributionDirectory target/distribution
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-windows-x86_64
+          path: target/distribution/*
+          if-no-files-found: error
+          compression-level: 0
+
+  web-node:
+    needs: [release-metadata, pinned-resources, renderer-wasm]
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-matching-wasm
+          path: web/static/renderer-wasm/
+      - name: Install locked Node dependencies
+        run: npm ci
+        working-directory: web
+      - name: Run frontend, bindings, and pinned offline-resource checks
+        run: |
+          npm test
+          npm run check
+          npm run nse:verify
+          npm run presentation:verify
+        working-directory: web
+      - name: Verify standalone build without parent repository or Rust toolchain
+        run: npm run test:standalone-build
+        working-directory: web
+      - name: Build web production files from the matching precompiled WASM artifact
+        run: npm run build
+        working-directory: web
+      - name: Run real Edge browser against the generated WASM and presentation archive
+        run: npm run renderer:browser-presentation-test
+        working-directory: web
+      - name: Package and smoke-test the standalone Node.js web distribution
+        env:
+          SONO_RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
+          SONO_RENDERER_GIT_COMMIT: ${{ needs.release-metadata.outputs.commit }}
+        run: |
+          node scripts/package-web-release.mjs "$env:SONO_RELEASE_TAG"
+          node scripts/smoke-web-release.mjs "../target/distribution/web/Sono-Renderer-${{ needs.release-metadata.outputs.version }}-web-node.zip" "../target/distribution/web/Sono-Renderer-${{ needs.release-metadata.outputs.version }}-web-release-manifest.json"
+        shell: pwsh
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sono-renderer-web-node
+          path: target/distribution/web/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [release-metadata, linux-x86_64, windows-x86_64, web-node]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out versioned release notes
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-linux-x86_64
+          path: target/distribution
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-windows-x86_64
+          path: target/distribution
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-web-node
+          path: target/distribution
+      - name: Create release-wide asset checksums and build manifest
+        run: python3 scripts/assemble-release-assets.py target/distribution '${{ needs.release-metadata.outputs.version }}' '${{ needs.release-metadata.outputs.tag }}' '${{ needs.release-metadata.outputs.channel }}' '${{ needs.release-metadata.outputs.commit }}'
+      - name: Attest every downloadable release file
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'target/distribution/*'
+      - name: Publish a new GitHub Release without replacing any existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.release-metadata.outputs.channel }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to replace or edit it." >&2
+            exit 1
+          fi
+          notes="release-notes/v${RELEASE_VERSION}.md"
+          args=(release create "$RELEASE_TAG" --verify-tag --title "Sono-Renderer ${RELEASE_VERSION} (${RELEASE_CHANNEL})" --notes-file "$notes")
+          if [[ "$RELEASE_CHANNEL" == preview ]]; then args+=(--prerelease); fi
+          mapfile -t files < <(find target/distribution -maxdepth 1 -type f -printf '%p\n' | sort)
+          test "${#files[@]}" -gt 0
+          gh "${args[@]}" "${files[@]}"

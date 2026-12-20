@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "bundle": "Next SEKAI Defaults (effect, particle, background)",
+  "official_items": [
+    {
+      "kind": "effects",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI 01",
+      "subtitle": "Next SEKAI",
+      "author": "##:Burrito#1000",
+      "version": 5,
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/effects/coconut-next-sekai-1"
+    },
+    {
+      "kind": "particles",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI",
+      "subtitle": "Next SEKAI",
+      "author": "##:Burrito#1000",
+      "version": 3,
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/particles/coconut-next-sekai-1"
+    },
+    {
+      "kind": "backgrounds",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI",
+      "subtitle": "Next SEKAI",
+      "author": "##:Burrito#1000",
+      "version": 2,
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/backgrounds/coconut-next-sekai-1"
+    }
+  ],
+  "server": "https://coconut.sonolus.com/next-sekai",
+  "retrieved_on": "2026-12-19",
+  "upstream_content_sha1": {
+    "effects": {
+      "thumbnail": "e5f439916eac9bbd316276e20aed999993653560",
+      "data": "c7fb106c6912e9cee19e5caea43956df1eb2c766",
+      "audio": "ad8bbc5a89efb86527b4a7a89dd051a6d3852018"
+    },
+    "particles": {
+      "thumbnail": "a2c4057e3e89244e1b77f8895ebe731be622090e",
+      "data": "6aea2c2762c9b4b18f761b39d669c72fc106426e",
+      "texture": "a99f11bfdc2b6bd2b9b079db33b794a667fcc976"
+    },
+    "backgrounds": {
+      "thumbnail": "5ee3d76beeeede48f960d7b755e7db73f9e987ea",
+      "data": "36dafd64ccc499f29889c06954778954cc7b90c0",
+      "image": "cb85a4ba9841177bc55bd06e3c75f2dd2238ded2",
+      "configuration": "9ca9d886bf616cf754f4ad747dc38635b835ca5a"
+    }
+  },
+  "archive_sha256": "0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac",
+  "archive_bytes": 6653575,
+  "contents": {
+    "sonolus/backgrounds/coconut-next-sekai-1": 1069,
+    "sonolus/effects/coconut-next-sekai-1": 935,
+    "sonolus/particles/coconut-next-sekai-1": 934,
+    "sonolus/repository/36dafd64ccc499f29889c06954778954cc7b90c0": 94,
+    "sonolus/repository/5ee3d76beeeede48f960d7b755e7db73f9e987ea": 69560,
+    "sonolus/repository/6aea2c2762c9b4b18f761b39d669c72fc106426e": 218157,
+    "sonolus/repository/9ca9d886bf616cf754f4ad747dc38635b835ca5a": 61,
+    "sonolus/repository/a2c4057e3e89244e1b77f8895ebe731be622090e": 318523,
+    "sonolus/repository/a99f11bfdc2b6bd2b9b079db33b794a667fcc976": 4855575,
+    "sonolus/repository/ad8bbc5a89efb86527b4a7a89dd051a6d3852018": 274951,
+    "sonolus/repository/c7fb106c6912e9cee19e5caea43956df1eb2c766": 231,
+    "sonolus/repository/cb85a4ba9841177bc55bd06e3c75f2dd2238ded2": 1018976,
+    "sonolus/repository/e5f439916eac9bbd316276e20aed999993653560": 58525
+  }
+}

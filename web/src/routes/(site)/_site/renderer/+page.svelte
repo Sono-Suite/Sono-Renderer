@@ -2,6 +2,15 @@
   import { base } from '$app/paths';
   import { onMount } from 'svelte';
   import { RendererWorkerClient, type RendererSummary, type RenderedPixels } from '$lib/renderer/client';
+  import {
+    checkForNseUpdates,
+    loadBundledNseAssets,
+    loadBundledPresentationAsset,
+    resetBundledSkinOverride,
+    updateNextSekaiSkin,
+    type NseDefaultsVersions,
+    type NseUpdateCheckResult
+  } from '$lib/renderer/bundled-assets';
   import { WatchEffectPlayer } from '$lib/renderer/audio-effects';
   import { exportManager } from '$lib/renderer/export-manager';
   import { exportPresets, type ExportSettings, type ExportTelemetry, type ExportResult } from '$lib/renderer/export-types';
@@ -24,6 +33,20 @@
   let audioPlayer = $state<HTMLAudioElement | undefined>(undefined);
   let client: RendererWorkerClient | undefined;
   let engineFile = $state<File | null>(null);
+  let bundledEngineFile = $state<File | null>(null);
+  let bundledSkinFile = $state<File | null>(null);
+  let bundledDefaultsFile = $state<File | null>(null);
+  let bundledEngineVersion = $state('');
+  let bundledSkinVersion = $state<number | null>(null);
+  let bundledDefaultsVersions = $state<NseDefaultsVersions | null>(null);
+  let bundledSkinSource = $state<'bundled' | 'updated-cache'>('bundled');
+  let updateChecking = $state(false);
+  let skinUpdating = $state(false);
+  let updateStatus = $state('');
+  let updateCheck = $state<NseUpdateCheckResult | null>(null);
+  let bundledPresentationFile = $state<File | null>(null);
+  let bundledPresentationPromise: Promise<File> | null = null;
+  let engineSelectionGeneration = 0;
   let levelFile = $state<File | null>(null);
   let resourcesFile = $state<File | null>(null);
   let skinName = $state('');
@@ -101,9 +124,10 @@
       }
     } catch { /* An invalid preference does not prevent the renderer from opening. */ }
     client = new RendererWorkerClient(base);
+    void loadBundledNse(engineSelectionGeneration);
     client.onProgress = ({ frameIndex, target }) => { status = `Replaying Watch: frame ${frameIndex} of ${target}…`; };
     client.ready
-      .then(() => { if (!exportManager.state.running && !exportManager.state.result) status = 'WebAssembly renderer ready. Files stay in this browser.'; })
+      .then(() => { if (!exportManager.state.running && !exportManager.state.result && !bundledEngineFile) status = 'WebAssembly renderer ready. Files stay in this browser.'; })
       .catch((reason: unknown) => {
         error = messageOf(reason);
         status = 'Renderer initialization failed.';
@@ -130,9 +154,162 @@
   function chooseFile(event: Event, kind: 'engine' | 'level' | 'resources') {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0] ?? null;
-    if (kind === 'engine') engineFile = file;
+    if (kind === 'engine') {
+      engineSelectionGeneration += 1;
+      engineFile = file;
+    }
     if (kind === 'level') levelFile = file;
     if (kind === 'resources') resourcesFile = file;
+    loadedFiles = null;
+    error = '';
+    summary = null;
+  }
+
+  function effectivePresentationFile(): File | null {
+    if (presentationFile) return presentationFile;
+    return engineFile && engineFile === bundledEngineFile ? bundledPresentationFile : null;
+  }
+
+  function effectiveResourcesFile(): File | null {
+    if (resourcesFile) return resourcesFile;
+    return engineFile && engineFile === bundledEngineFile ? bundledDefaultsFile : null;
+  }
+
+  async function loadBundledNse(selectionGeneration: number) {
+    try {
+      if (!client) throw new Error('renderer worker is not available');
+      const assets = await loadBundledNseAssets(base);
+      await client.loadNextSekaiSkin(assets.skinFile);
+      bundledSkinFile = assets.skinFile;
+      bundledDefaultsFile = assets.defaultsFile;
+      bundledEngineFile = assets.engineFile;
+      bundledEngineVersion = assets.engineVersion;
+      bundledSkinVersion = assets.skinVersion;
+      bundledDefaultsVersions = assets.defaultsVersions;
+      bundledSkinSource = assets.skinSource;
+      if (selectionGeneration === engineSelectionGeneration && !engineFile) {
+        engineFile = assets.engineFile;
+        error = '';
+        const sourceLabel = assets.skinSource === 'updated-cache' ? 'cached update' : 'bundled';
+        const defaultsLabel = assets.defaultsFile ? ', SFX/particles/background' : '';
+        status = `Verified bundled Next SEKAI Engine ${assets.engineVersion}, NxSk item v${assets.skinVersion} (${sourceLabel})${defaultsLabel}.`;
+      }
+    } catch (reason) {
+      if (selectionGeneration === engineSelectionGeneration && !engineFile) {
+        error = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
+      }
+    }
+  }
+
+  async function handleCheckForUpdates() {
+    if (updateChecking || skinUpdating) return;
+    updateChecking = true;
+    updateStatus = 'Checking npm registry and Sonolus server for updates…';
+    try {
+      const result = await checkForNseUpdates(base);
+      updateCheck = result;
+      const parts: string[] = [];
+      if (result.engine.ok) {
+        if (result.engine.updateAvailable) {
+          parts.push(`Engine update available: ${result.engine.localVersion ?? 'unknown'} → ${result.engine.latestVersion}.`);
+        } else {
+          parts.push(`Engine ${result.engine.localVersion ?? result.engine.latestVersion} is up to date.`);
+        }
+      } else {
+        parts.push(
+          result.engine.corsOrNetworkError
+            ? 'Engine check unavailable (offline or blocked by CORS).'
+            : `Engine check failed: ${result.engine.error}.`
+        );
+      }
+      if (result.skin.ok) {
+        if (result.skin.updateAvailable) {
+          const reason = result.skin.localVersion !== null && result.skin.remoteVersion === result.skin.localVersion
+            ? 'content hashes changed'
+            : `v${result.skin.localVersion ?? '?'} → v${result.skin.remoteVersion}`;
+          parts.push(`Skin update available (${reason}).`);
+        } else {
+          parts.push(`Skin v${result.skin.localVersion ?? result.skin.remoteVersion} is up to date.`);
+        }
+      } else {
+        parts.push(
+          result.skin.corsOrNetworkError
+            ? 'Skin check unavailable (offline or blocked by CORS).'
+            : `Skin check failed: ${result.skin.error}.`
+        );
+      }
+      updateStatus = parts.join(' ');
+    } finally {
+      updateChecking = false;
+    }
+  }
+
+  async function handleUpdateSkin() {
+    if (skinUpdating || updateChecking) return;
+    skinUpdating = true;
+    updateStatus = 'Downloading and SHA-1 verifying updated Next SEKAI Skin…';
+    try {
+      const updated = await updateNextSekaiSkin(base);
+      if (client) await client.loadNextSekaiSkin(updated.skinFile);
+      bundledSkinFile = updated.skinFile;
+      bundledSkinVersion = updated.version;
+      bundledSkinSource = 'updated-cache';
+      updateCheck = updateCheck
+        ? {
+            ...updateCheck,
+            skin: {
+              ...updateCheck.skin,
+              localVersion: updated.version,
+              hashesMatch: true,
+              updateAvailable: false
+            }
+          }
+        : null;
+      loadedFiles = null;
+      updateStatus = `Updated and verified Next SEKAI Skin v${updated.version} (stored offline in browser cache).`;
+    } catch (reason) {
+      updateStatus = `Skin update failed (${messageOf(reason)}). Pre-bundled skin remains active.`;
+    } finally {
+      skinUpdating = false;
+    }
+  }
+
+  async function handleResetSkinToBundled() {
+    if (skinUpdating || updateChecking) return;
+    skinUpdating = true;
+    updateStatus = 'Restoring pre-bundled Next SEKAI Skin…';
+    try {
+      await resetBundledSkinOverride(base);
+      await loadBundledNse(engineSelectionGeneration);
+      updateCheck = null;
+      loadedFiles = null;
+      updateStatus = `Reset to pre-bundled Next SEKAI Skin${bundledSkinVersion ? ` v${bundledSkinVersion}` : ''}.`;
+    } catch (reason) {
+      updateStatus = `Could not reset skin override (${messageOf(reason)}).`;
+    } finally {
+      skinUpdating = false;
+    }
+  }
+
+  async function loadBundledPresentation(): Promise<File> {
+    if (bundledPresentationFile) return bundledPresentationFile;
+    if (bundledPresentationPromise) return bundledPresentationPromise;
+    if (!bundledEngineFile || engineFile !== bundledEngineFile) throw new Error('The bundled presentation pack is only the default for the bundled Next SEKAI Engine.');
+    const promise = loadBundledPresentationAsset(base).then((asset) => asset.presentationFile);
+    bundledPresentationPromise = promise;
+    try {
+      bundledPresentationFile = await promise;
+      return bundledPresentationFile;
+    } catch (reason) {
+      bundledPresentationPromise = null;
+      throw reason;
+    }
+  }
+
+  function useBundledNse() {
+    if (!bundledEngineFile || !bundledSkinFile) return;
+    engineSelectionGeneration += 1;
+    engineFile = bundledEngineFile;
     loadedFiles = null;
     error = '';
     summary = null;
@@ -160,7 +337,7 @@
 
   function refreshMvPreview() {
     persistMvSettings();
-    if (engineFile && levelFile && resourcesFile && !busy && !playing) void renderFrame();
+    if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame();
   }
 
   async function ensureMvConfigured() {
@@ -195,36 +372,49 @@
   }
 
   async function ensureFilesLoaded() {
-    if (!client || !engineFile || !levelFile || !resourcesFile) {
+    const activeResources = effectiveResourcesFile();
+    if (!client || !engineFile || !levelFile || !activeResources) {
       throw new Error('Choose an engine package, LevelData file, and SCP resource archive first.');
     }
-    const unchanged = (
-      loadedFiles?.engine === engineFile &&
-      loadedFiles.level === levelFile &&
-      loadedFiles.resources === resourcesFile &&
-      loadedFiles.skinName === skinName.trim()
-    );
+    const normalizedSkinName = skinName.trim();
+    const engineChanged = loadedFiles?.engine !== engineFile;
+    const levelChanged = engineChanged || loadedFiles?.level !== levelFile;
+    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.skinName !== normalizedSkinName;
 
-    if (!unchanged) {
-    status = 'Loading selected files into the local renderer...';
-    await client.loadEngine(engineFile);
-    if (configuredEngineFile !== engineFile) {
-      engineOptions = parseEngineOptions(await client.engineConfiguration());
-      optionValues = engineOptions.map((option) => option.def);
-      configuredEngineFile = engineFile;
+    if (engineChanged || levelChanged || resourcesChanged) {
+      status = 'Loading selected files into the local renderer...';
+      if (engineChanged) {
+        await client.loadEngine(engineFile);
+        if (configuredEngineFile !== engineFile) {
+          engineOptions = parseEngineOptions(await client.engineConfiguration());
+          optionValues = engineOptions.map((option) => option.def);
+          configuredEngineFile = engineFile;
+        }
+      }
+      if (levelChanged) {
+        await client.loadLevel(levelFile);
+      }
+      if (resourcesChanged) {
+        await client.loadResources(activeResources, normalizedSkinName);
+      }
+      if (engineChanged) {
+        await saveOptionValues();
+      }
+      if (levelChanged) {
+        bgmOffset = await client.bgmOffsetSeconds();
+      }
+      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: normalizedSkinName };
     }
-    await client.loadLevel(levelFile);
-    await client.loadResources(resourcesFile, skinName.trim());
-    await saveOptionValues();
-    bgmOffset = await client.bgmOffsetSeconds();
-    loadedFiles = { engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim() };
+    let activePresentation = presentationFile;
+    if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
+      activePresentation = await loadBundledPresentation();
     }
-    if (presentationFile && loadedPresentation !== presentationFile) {
-      status = 'Loading local presentation assets…';
-      await client.loadPresentation(presentationFile);
-      loadedPresentation = presentationFile;
+    if (activePresentation && loadedPresentation !== activePresentation) {
+      status = activePresentation === bundledPresentationFile ? 'Loading bundled Next SEKAI presentation assets…' : 'Loading local presentation assets…';
+      await client.loadPresentation(activePresentation);
+      loadedPresentation = activePresentation;
     }
-    if (loadedPresentation) await client.setPresentationOptions(!!presentationFile && hudEnabled, animateScore, Number(presentationDuration));
+    if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration));
   }
 
   async function drawFrame(
@@ -445,7 +635,8 @@
 
   async function exportVideo() {
     if (exportMode === 'recording') return recordVideo();
-    if (busy || !engineFile || !levelFile || !resourcesFile) return;
+    const activeResources = effectiveResourcesFile();
+    if (busy || !engineFile || !levelFile || !activeResources) return;
     busy = true;
     exporting = true;
     error = '';
@@ -459,7 +650,12 @@
       }
       validateRenderSettings();
       if (mvEnabled && !mvFile && !mvUrl.trim()) throw new Error('MV is enabled. Choose a local video file or enter a remote CORS-enabled video URL.');
-      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: resourcesFile, skinName: skinName.trim(), bgm: audioFile, presentation: presentationFile, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
+      let activePresentation = presentationFile;
+      if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
+        activePresentation = await loadBundledPresentation();
+      }
+      const usingBundledNse = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
+      const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: activeResources, skinName: skinName.trim(), nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
         hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, animateScore, presentationDuration,
@@ -719,6 +915,19 @@
       Choose local Sonolus files to run the Watch interpreter and render locally in a Web Worker.
       Rendering does not upload your files or call a renderer API.
     </p>
+    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
+    href="https://nexint.ca/charts">
+      Credit to Nexint is required when using this renderer.
+      Probably won't be enforced though :P
+    </a>
+    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
+    href="https://files.nexint.ca/share/mei2S15D">
+      Engine files and skin are here, if not already pre-bundled.
+    </a>
+
+    <p class="mt-3 max-w-3xl rounded-lg border border-cyan-900/20 bg-cyan-50/70 px-3 py-2 text-sm text-cyan-950 dark:border-cyan-200/20 dark:bg-cyan-950/30 dark:text-cyan-100">
+      <strong>Engine + Skin + SFX/Particles/Background + Presentation Pack are pre-bundled</strong> — you only need a <strong>Level</strong> file and <strong>MP3</strong> (plus an optional MV). Custom Engine, Skin, and Resource inputs below remain available if you want to override them.
+    </p>
 
     <div class="my-8 grid gap-4">
       <label class="grid gap-2 font-semibold">
@@ -726,15 +935,39 @@
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".zip,.engine,application/zip" onchange={(event) => chooseFile(event, 'engine')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{engineFile?.name ?? 'ZIP containing EngineWatchData and EngineConfiguration'}</small>
       </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <button class="min-h-10 rounded-lg border border-cyan-900 px-4 py-2 font-semibold text-cyan-950 disabled:cursor-wait disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={useBundledNse} disabled={!bundledEngineFile || busy}>Use bundled Next SEKAI engine</button>
+        <button class="min-h-10 rounded-lg border border-slate-400 px-4 py-2 font-semibold text-slate-800 disabled:cursor-wait disabled:opacity-50 dark:border-slate-600 dark:text-slate-200" onclick={handleCheckForUpdates} disabled={busy || updateChecking || skinUpdating}>
+          {updateChecking ? 'Checking…' : 'Check for NSE / Skin updates'}
+        </button>
+        {#if updateCheck?.skin.ok && updateCheck.skin.updateAvailable}
+          <button class="min-h-10 rounded-lg border border-emerald-700 bg-emerald-50 px-4 py-2 font-semibold text-emerald-950 disabled:cursor-wait disabled:opacity-50 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-100" onclick={handleUpdateSkin} disabled={busy || skinUpdating || updateChecking}>
+            {skinUpdating ? 'Updating Skin…' : `Update Skin${updateCheck.skin.remoteVersion ? ` (v${updateCheck.skin.remoteVersion})` : ''}`}
+          </button>
+        {/if}
+        {#if bundledSkinSource === 'updated-cache'}
+          <button class="min-h-10 rounded-lg border border-amber-700 px-4 py-2 font-semibold text-amber-950 disabled:cursor-wait disabled:opacity-50 dark:border-amber-400 dark:text-amber-100" onclick={handleResetSkinToBundled} disabled={busy || skinUpdating || updateChecking}>
+            Reset to bundled
+          </button>
+        {/if}
+        {#if bundledEngineFile}
+          <small class="text-sm text-slate-600 dark:text-slate-300">
+            Active: {bundledEngineVersion ? `NSE ${bundledEngineVersion}` : bundledEngineFile.name}{bundledSkinVersion !== null ? ` · NxSk v${bundledSkinVersion} (${bundledSkinSource === 'updated-cache' ? 'cached update' : 'bundled'})` : ''}{bundledDefaultsVersions ? ` · Defaults (effects v${bundledDefaultsVersions.effects}, particles v${bundledDefaultsVersions.particles}, bg v${bundledDefaultsVersions.backgrounds})` : ''}
+          </small>
+        {/if}
+      </div>
+      {#if updateStatus}
+        <p class="m-0 text-sm text-slate-700 dark:text-slate-300" aria-live="polite">{updateStatus}</p>
+      {/if}
       <label class="grid gap-2 font-semibold">
         <span>Level data</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
       </label>
       <label class="grid gap-2 font-semibold">
-        <span>Resource archive</span>
+        <span>Resource archive (optional override)</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
-        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? 'SCP archive with the selected engine skin and optional resources'}</small>
+        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? (bundledDefaultsFile && engineFile === bundledEngineFile ? 'Using pre-bundled Next SEKAI SFX, particles, and background (choose an SCP to override)' : 'SCP archive with the selected engine skin and optional resources')}</small>
       </label>
       <label class="grid gap-2 font-semibold">
         <span>Skin resource name (optional)</span>
@@ -831,9 +1064,10 @@
         <summary class="cursor-pointer font-semibold">Presentation HUD and rendering backend</summary>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <label class="grid gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
-          <label class="grid gap-2 font-semibold"><span>Local presentation ZIP</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">Contains presentation-pack.json, PNG assets, and optionally ui-profile.json and an event track.</small></label>
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} disabled={busy || !presentationFile} />Show presentation HUD</label>
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} disabled={busy || !presentationFile} />Animate score transitions</label>
+          <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
+          {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={() => { presentationFile = null; }} disabled={busy}>Use bundled/default presentation</button>{/if}
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
           <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>
         </div>
       </details>
@@ -889,14 +1123,14 @@
     <input class="mb-4 w-full accent-cyan-800" type="range" min="0" max="1000000" step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
 
     <div class="flex flex-wrap items-end gap-3">
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={busy || !engineFile || !levelFile || !resourcesFile} aria-label="Step backward one frame">−1 frame</button>
-      <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={(busy && !playing) || playing || !engineFile || !levelFile || !resourcesFile}>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1 frame</button>
+      <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={(busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {busy && !playing ? 'Rendering...' : 'Render frame'}
       </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={busy && !playing || !engineFile || !levelFile || !resourcesFile}>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={busy && !playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {playing ? 'Pause' : 'Play'}
       </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={busy || !engineFile || !levelFile || !resourcesFile} aria-label="Step forward one frame">+1 frame</button>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1 frame</button>
       <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Level music offset: {bgmOffset.toFixed(3)} s</p>
     </div>
 
@@ -937,7 +1171,7 @@
         <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.1" max="600" step="0.1" bind:value={exportSeconds} disabled={busy} />
       </label>
       {/if}
-      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !engineFile || !levelFile || !resourcesFile}>
+      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {exporting ? 'Exporting...' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
       </button>
       {#if exporting}
