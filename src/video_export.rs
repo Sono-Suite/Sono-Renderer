@@ -618,6 +618,7 @@ fn export_using_tools_controlled(
     let event_pass_runtime_frames = 0;
     let event_pass_callbacks = 0;
     let event_pass_evaluations = 0;
+    let compute_hashes = request.profile || request.validate_determinism;
     let first_pass_hash = expected_frames.as_ref().map(|frames| {
         hash_sequence(
             &frames
@@ -739,6 +740,7 @@ fn export_using_tools_controlled(
                 &package.watch,
                 request.trace_entity_id,
                 request.profile,
+                compute_hashes,
             ) {
                 Ok(result) => {
                     frame_pipeline_stats = Some(result.stats.clone());
@@ -809,6 +811,7 @@ fn export_using_tools_controlled(
                 "FFmpeg handoff",
                 "FFmpeg final input flush/close",
                 None,
+                compute_hashes,
             ) {
                 Ok(frames) => {
                     let requests = collect_audio_requests(&frames);
@@ -862,7 +865,11 @@ fn export_using_tools_controlled(
     } else {
         empty_audio_requests()
     };
-    let sfx_event_sha1 = hash_audio_requests(&audio_requests)?;
+    let sfx_event_sha1 = if compute_hashes {
+        hash_audio_requests(&audio_requests)?
+    } else {
+        SKIPPED_HASH.to_owned()
+    };
     let sfx_event_counts = count_audio_requests(&audio_requests);
     let audio_start = Instant::now();
     let bgm_pcm = request
@@ -1002,12 +1009,16 @@ fn export_using_tools_controlled(
             probe_start.map_or(Duration::ZERO, |t| t.elapsed()),
         );
     }
-    let second_pass_hash = hash_sequence(
-        &actual_frames
-            .iter()
-            .map(|frame| frame.rgb_sha1.clone())
-            .collect::<Vec<_>>(),
-    );
+    let second_pass_hash = if compute_hashes {
+        hash_sequence(
+            &actual_frames
+                .iter()
+                .map(|frame| frame.rgb_sha1.clone())
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        SKIPPED_HASH.to_owned()
+    };
     let stream_runtime_frames = actual_frames
         .iter()
         .map(|frame| frame.runtime_frame_count)
@@ -1214,6 +1225,7 @@ fn render_diagnostic_pass(
                 &frame,
                 watch,
                 target_entity_id,
+                true,
             );
             let diagnostic_time = diagnostic_start.map_or(Duration::ZERO, |start| start.elapsed());
             if let (Some(p), Some(frame_profile), Some(start)) =
@@ -1237,6 +1249,7 @@ fn stream_frames(
     handoff_label: &'static str,
     flush_label: &'static str,
     cancellation: Option<&AtomicU8>,
+    compute_hashes: bool,
 ) -> Result<Vec<FrameDiagnostic>> {
     if expected_frames.is_some_and(|frames| frames.len() != range.frame_count as usize) {
         bail!("determinism validation returned an unexpected number of frames");
@@ -1262,6 +1275,7 @@ fn stream_frames(
             &frame,
             watch,
             target_entity_id,
+            compute_hashes,
         );
         if let Some(expected) = expected_frames.map(|frames| &frames[segment_index]) {
             if !frame_hashes_match(expected, &diagnostic) {
@@ -1476,6 +1490,7 @@ fn stream_frames_pipelined(
     watch: &crate::watch::WatchData,
     target_entity_id: Option<usize>,
     profile_enabled: bool,
+    compute_hashes: bool,
 ) -> Result<PipelineResult> {
     if expected_frames.is_some_and(|frames| frames.len() != range.frame_count as usize) {
         bail!("determinism validation returned an unexpected number of frames");
@@ -1532,6 +1547,7 @@ fn stream_frames_pipelined(
                             &rendered,
                             worker_watch,
                             target_entity_id,
+                            compute_hashes,
                         );
                         let diagnostics_time = diagnostic_start.elapsed();
                         if let Some(expected) =
@@ -1859,6 +1875,8 @@ fn compare_frame_diagnostics(first: &[FrameDiagnostic], second: &[FrameDiagnosti
             .all(|(a, b)| frame_hashes_match(a, b))
 }
 
+const SKIPPED_HASH: &str = "skipped";
+
 fn frame_diagnostic(
     output_index: u64,
     global_index: u64,
@@ -1866,6 +1884,7 @@ fn frame_diagnostic(
     frame: &RenderedFrame,
     watch: &crate::watch::WatchData,
     target_entity_id: Option<usize>,
+    compute_hashes: bool,
 ) -> FrameDiagnostic {
     let target_entity_draws = target_entity_id.map_or_else(Vec::new, |entity_id| {
         frame
@@ -1948,8 +1967,16 @@ fn frame_diagnostic(
         runtime_entity_count: frame.report.runtime_entity_count,
         active_entity_count: frame.report.active_entity_count,
         draw_count: frame.report.display_list.sprites.len(),
-        raw_draw_sha1: hash_draw_commands(&frame.report.display_list),
-        rgb_sha1: hash_rgb(&frame.rgb),
+        raw_draw_sha1: if compute_hashes {
+            hash_draw_commands(&frame.report.display_list)
+        } else {
+            String::new()
+        },
+        rgb_sha1: if compute_hashes {
+            hash_rgb(&frame.rgb)
+        } else {
+            String::new()
+        },
         target_entity_draws,
         audio_events: frame.report.audio_events.clone(),
         scheduled_effects: frame.report.scheduled_effects.clone(),
@@ -2795,6 +2822,7 @@ mod tests {
             config.layers.sfx = false;
             config.layers.bgm = false;
             config.notifications.enabled = false;
+            config.profile = true;
             config
         };
         let manager = crate::job_manager::RenderJobManager::open_at(
@@ -3428,6 +3456,7 @@ mod tests {
             "FFmpeg handoff",
             "FFmpeg final input flush/close",
             None,
+            true,
         )
         .unwrap();
         assert_eq!(frames.len(), 1);
@@ -3507,6 +3536,7 @@ mod tests {
                 "test handoff",
                 "test close",
                 None,
+                true,
             )
             .unwrap();
             assert_eq!(
@@ -3535,6 +3565,7 @@ mod tests {
                 &package.watch,
                 None,
                 false,
+                true,
             )
             .unwrap();
             assert_eq!(
@@ -3555,6 +3586,7 @@ mod tests {
                 "test handoff",
                 "test close",
                 None,
+                false,
             )
             .unwrap();
             let bytes = 64 * 36 * 3;
@@ -3589,6 +3621,7 @@ mod tests {
             None,
             &package.watch,
             None,
+            false,
             false,
         )
         .err()
@@ -3656,6 +3689,7 @@ mod tests {
             "FFmpeg handoff",
             "FFmpeg final input flush/close",
             None,
+            true,
         )
         .unwrap();
         let mut pipeline_rgb = Vec::new();
@@ -3667,6 +3701,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            true,
         )
         .unwrap();
         assert_eq!(pipeline_rgb, sequential_rgb);
@@ -3749,6 +3784,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            true,
         )
         .unwrap();
         let pipelined_frames: Vec<_> = pipelined
@@ -3789,6 +3825,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            false,
         )
         .unwrap();
         assert_eq!(slowed.stats.queue_high_water, FRAME_QUEUE_CAPACITY);
@@ -3802,6 +3839,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            false,
         );
         assert!(format!("{:#}", broken.err().unwrap()).contains("simulated FFmpeg stdin closure"));
 
@@ -3812,6 +3850,7 @@ mod tests {
             None,
             &package.watch,
             None,
+            false,
             false,
         );
         assert!(panicked
@@ -3836,6 +3875,7 @@ mod tests {
             None,
             &package.watch,
             None,
+            false,
             false,
         );
         assert!(format!("{:#}", producer_failure.err().unwrap())
@@ -3910,6 +3950,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            true,
         )
         .unwrap();
         let pipelined_hashes: Vec<_> = output
@@ -4108,6 +4149,7 @@ mod tests {
             &package.watch,
             None,
             false,
+            true,
         )
         .unwrap();
         assert_eq!(
