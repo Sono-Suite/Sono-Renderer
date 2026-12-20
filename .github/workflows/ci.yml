@@ -44,7 +44,7 @@ jobs:
         shell: bash
         env:
           INPUTS_COMPREHENSIVE: ${{ inputs.comprehensive }}
-          INPUTS_INTEGRATION: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+          INPUTS_INTEGRATION: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || github.base_ref == 'dev' || github.base_ref == 'main' }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_call || "${INPUTS_COMPREHENSIVE:-false}" == true || "${INPUTS_INTEGRATION:-false}" == true ]]; then
