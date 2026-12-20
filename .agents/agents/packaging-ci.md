@@ -23,4 +23,5 @@ You are the **Packaging, Release & GitHub Actions CI** specialist for Sono-Rende
 - Always preserve the **AGPL-3.0-or-later** license in root `LICENSE`.
 - When updating `PROSEKA_FAITHFUL_ASSET_TERMS.md`, always regenerate the presentation ZIP via `npm run presentation:package` and update `asset_terms_sha256` / `archive_sha256` in both `assets/presentation-source-manifest.json` and `web/static/presentation/manifest.json` so `presentation:verify` passes.
 - Exclude `third_party/sono-overlay/` (AGPL-3.0 test fixture) from release packages.
+- **Automatic `dev` prereleases**: When instructed after a green `dev` CI run (`ci.yml`), automatically create and push the next unused `v<version>-preview.<N>` tag on `dev` (matching `Cargo.toml` version) so `.github/workflows/release.yml` publishes a GitHub **prerelease** containing the full Windows installer `.exe`, Windows portable `.zip` (`renderer.exe`), Linux `.tar.gz`, standalone `web-node.zip`, checksums, and manifest. Never automatically merge `dev` → `main` or publish a full stable `vX.Y.Z` release.
 - Do not fabricate CI status; report exact `gh run` IDs, URLs, conclusions, and artifact checksums.
