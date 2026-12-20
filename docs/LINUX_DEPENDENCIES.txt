@@ -1,71 +1,30 @@
-Sono-Renderer native Linux x86-64 dependencies
-================================================
+Sono-Renderer Linux runtime and optional dependencies
+====================================================
 
-Validation baseline
--------------------
-Ubuntu 24.04 LTS (x86-64). The current validation environment is Ubuntu
-24.04.5 LTS under WSL2.
+The supported packaged desktop target is x86-64 Linux. The archive includes
+this guide and the renderer executable. Ubuntu 24.04 is the validated CI and
+release environment; other distributions may require equivalent system
+libraries.
 
-Packages for a reproducible release build
------------------------------------------
-Run these commands from an Ubuntu 24.04 x86-64 environment:
+Required desktop dependencies
+-----------------------------
+The application uses the standard Linux audio and graphics/windowing stacks.
+If the application fails to start due to a missing shared library, install the
+matching package from your distribution. On Ubuntu, the corresponding package
+families include ALSA, udev, X11, Wayland, EGL/OpenGL, and Vulkan.
 
-  sudo apt-get update
-  sudo apt-get install --yes --no-install-recommends \
-    build-essential pkg-config python3 git ffmpeg \
-    libasound2-dev libudev-dev \
-    libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-    libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
-    libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
-
-The release script also requires the stable Rust toolchain and the
-x86_64-unknown-linux-gnu target. In the source checkout, see docs/BUILDING.md
-for the build command and release archive behavior.
-
-Runtime requirements
+Optional media tools
 --------------------
-On a minimal Ubuntu 24.04 x86-64 system, install the shared runtime packages:
-
-  sudo apt-get install --yes ffmpeg libasound2t64 libudev1 libvulkan1 \
-    libegl1 libgl1 libx11-6 libxkbcommon0 libxkbcommon-x11-0 \
-    libwayland-client0 libxrandr2 libxi6 libxcursor1 libxinerama1
-
-The desktop GUI uses the host's Vulkan/OpenGL driver and Linux audio stack;
-graphics drivers and audio devices are not bundled. A working Vulkan driver is
-required for GPU rendering; Ubuntu's Mesa driver package is `mesa-vulkan-drivers`
-when a vendor-specific driver is not used. The FFmpeg package provides
-`ffprobe`. Both `ffmpeg` and `ffprobe` must be on PATH and report matching
-versions.
+Video and audio export may use FFmpeg and ffprobe. Install a matching pair
+from your distribution and ensure both commands are available on PATH.
 
 Optional URL media acquisition
 ------------------------------
-URL acquisition is user-triggered and downloads the pinned official yt-dlp
-Linux x86-64 executable into per-user application data. Install `curl` and have
-network access for its first explicit URL inspection:
+User-triggered URL acquisition requires curl and network access for the
+explicit acquisition operation. Ordinary local rendering does not require it.
 
-  sudo apt-get install --yes curl
-
-The application checks the release SHA-256 and version before running the
-downloaded executable. Local media import and rendering do not require curl or
-network access.
-
-Optional local speech transcription
------------------------------------
-Presentation Studio can install the pinned upstream whisper.cpp v1.9.2 Ubuntu
-x86-64 CPU runtime and multilingual Base model after an explicit user action.
-Runtime installation requires HTTPS access and `curl`; running the upstream
-CLI requires `libgomp1` on Ubuntu 24.04. Install these optional packages with:
-
-  sudo apt-get install --yes curl libgomp1
-
-The runtime is SHA-256 checked and installed under
-`$XDG_DATA_HOME/sono-renderer/dependencies/whisper.cpp/1.9.2/` (defaulting to
-`~/.local/share/sono-renderer/`). The model is downloaded separately to the
-`models/whisper.cpp/` subdirectory. Neither dependency is bundled with the
-application release; subtitle import/export and non-speech workflows do not
-require them. The live runtime install path passed on Ubuntu 24.04.5 WSL2;
-model provisioning and inference remain unverified on Linux.
-
-No public Linux release has been approved from this checkout. The current
-maintainer build is a validation artifact; GPU, display, and physical audio
-behavior still require validation on a native Linux desktop.
+Optional speech transcription
+-----------------------------
+Presentation Studio can install its pinned whisper.cpp runtime and model after
+an explicit user action. That optional operation requires HTTPS access and
+curl; Ubuntu may also require libgomp1.
