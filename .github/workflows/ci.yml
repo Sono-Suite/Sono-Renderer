@@ -2,15 +2,180 @@ name: Windows and Linux build validation
 
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, refactor, 'fix/**', 'refactor/**', 'feature/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      comprehensive:
+        description: Run comprehensive integration and release qualification
+        required: true
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      comprehensive:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
 jobs:
+  classify-change:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.scope.outputs.docs-only }}
+      native: ${{ steps.scope.outputs.native }}
+      browser: ${{ steps.scope.outputs.browser }}
+      workflow: ${{ steps.scope.outputs.workflow }}
+      integration: ${{ steps.scope.outputs.integration }}
+      fast: ${{ steps.scope.outputs.fast }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths conservatively
+        id: scope
+        shell: bash
+        env:
+          INPUTS_COMPREHENSIVE: ${{ inputs.comprehensive }}
+          INPUTS_INTEGRATION: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_call || "${INPUTS_COMPREHENSIVE:-false}" == true || "${INPUTS_INTEGRATION:-false}" == true ]]; then
+            changed="ALL"
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base="$GITHUB_BASE_REF"
+            git fetch origin "$base" --depth=1
+            changed="$(git diff --name-only "origin/$base...$GITHUB_SHA")"
+          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$GITHUB_EVENT_BEFORE" && "$GITHUB_EVENT_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            changed="$(git diff --name-only "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA")"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_call ]]; then
+            changed="ALL"
+          else
+            changed="ALL"
+          fi
+          docs_only=false
+          native=false
+          browser=false
+          workflow=false
+          integration=false
+          fast=false
+          if [[ "$changed" != ALL && -n "$changed" ]]; then
+            docs_only=true
+            while IFS= read -r path; do
+              [[ -z "$path" ]] && continue
+              case "$path" in
+                .github/workflows/*|.github/actions/*) workflow=true; docs_only=false ;;
+                docs/*|web/docs/*|README.md|Goal.md|AGENTS.md|SONOLUS_CONFORMANCE_GOAL.md|.agents/*.md|.agents/agents/*.md) ;;
+                web/*) browser=true; docs_only=false; fast=true ;;
+                *) native=true; docs_only=false; fast=true ;;
+              esac
+            done <<< "$changed"
+          fi
+          if [[ "${INPUTS_INTEGRATION:-false}" == true || "${INPUTS_COMPREHENSIVE:-false}" == true || "$GITHUB_EVENT_NAME" == workflow_call ]]; then integration=true; fi
+          if [[ "$changed" == ALL ]]; then
+            docs_only=false
+            native=true
+            browser=true
+            fast=true
+          fi
+          if [[ "$workflow" == true ]]; then integration=true; native=true; browser=true; fi
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "native=$native" >> "$GITHUB_OUTPUT"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          echo "workflow=$workflow" >> "$GITHUB_OUTPUT"
+          echo "integration=$integration" >> "$GITHUB_OUTPUT"
+          echo "fast=$fast" >> "$GITHUB_OUTPUT"
+
+  fast-check:
+    needs: classify-change
+    if: needs.classify-change.outputs.fast == 'true' && needs.classify-change.outputs.integration != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Fast native unit regressions
+        if: needs.classify-change.outputs.native == 'true'
+        run: cargo test --locked --lib --no-fail-fast -- --skip looped_sfx_does_not_suppress_subsequent_oneshot_play_on_same_clip --skip malformed_or_unsupported_present_clip_remains_fatal --skip missing_and_empty_payload_clips_warn_once_and_valid_clip_still_mixes --skip mixes_play_and_loop_requests_and_requires_declared_clip_binding
+      - uses: actions/setup-node@v4
+        if: needs.classify-change.outputs.browser == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Fast browser unit and type checks
+        if: needs.classify-change.outputs.browser == 'true'
+        run: npm ci && npm test && npm run check
+        working-directory: web
+
+  docs-validation:
+    needs: classify-change
+    if: needs.classify-change.outputs.docs-only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Markdown links to repository files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files = [Path("README.md"), *Path("docs").rglob("*.md"), *Path("web/docs").rglob("*.md")]
+          missing = []
+          for file in files:
+              for target in re.findall(r"\[[^]]*\]\(([^)]+)\)", file.read_text(encoding="utf-8")):
+                  target = target.split("#", 1)[0]
+                  if not target or "://" in target or target.startswith(("mailto:", "#")):
+                      continue
+                  if not (file.parent / target).resolve().exists() and not Path(target.lstrip("/ ")).exists():
+                      missing.append(f"{file}: {target}")
+          if missing:
+              raise SystemExit("Missing local documentation links:\n" + "\n".join(missing))
+          print(f"Checked links in {len(files)} Markdown files")
+          PY
+
+  validation-summary:
+    if: always()
+    needs: [classify-change, docs-validation, fast-check, nse-engine-bundle, windows-x86_64, linux-x86_64, browser-renderer-wasm, browser-renderer-production]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require applicable validation jobs to pass
+        shell: bash
+        env:
+          DOCS: ${{ needs.docs-validation.result }}
+          FAST: ${{ needs.fast-check.result }}
+          BUNDLE: ${{ needs.nse-engine-bundle.result }}
+          WINDOWS: ${{ needs.windows-x86_64.result }}
+          LINUX: ${{ needs.linux-x86_64.result }}
+          WASM: ${{ needs.browser-renderer-wasm.result }}
+          BROWSER: ${{ needs.browser-renderer-production.result }}
+        run: |
+          set -euo pipefail
+          for result in "$DOCS" "$FAST" "$BUNDLE" "$WINDOWS" "$LINUX" "$WASM" "$BROWSER"; do
+            if [[ "$result" != success && "$result" != skipped ]]; then
+              echo "Applicable validation failed: $result" >&2
+              exit 1
+            fi
+          done
+
   nse-engine-bundle:
+    needs: classify-change
+    if: needs.classify-change.outputs.integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -53,7 +218,8 @@ jobs:
           if-no-files-found: error
 
   windows-x86_64:
-    needs: nse-engine-bundle
+    needs: [classify-change, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.native == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -77,7 +243,8 @@ jobs:
         run: cargo test --locked --lib --no-fail-fast
 
   linux-x86_64:
-    needs: nse-engine-bundle
+    needs: [classify-change, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -135,7 +302,8 @@ jobs:
           if-no-files-found: error
 
   browser-renderer-wasm:
-    needs: nse-engine-bundle
+    needs: [classify-change, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -165,7 +333,8 @@ jobs:
           if-no-files-found: error
 
   browser-renderer-production:
-    needs: [browser-renderer-wasm, nse-engine-bundle]
+    needs: [classify-change, browser-renderer-wasm, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.browser == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
