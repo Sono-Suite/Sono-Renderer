@@ -73,6 +73,7 @@ jobs:
               case "$path" in
                 .github/workflows/*|.github/actions/*) workflow=true; docs_only=false ;;
                 docs/*|web/docs/*|README.md|Goal.md|AGENTS.md|SONOLUS_CONFORMANCE_GOAL.md|.agents/*.md|.agents/agents/*.md) ;;
+                web/crates/renderer-core/*|web/crates/renderer-wasm/*) native=true; browser=true; docs_only=false; fast=true ;;
                 web/*) browser=true; docs_only=false; fast=true ;;
                 *) native=true; docs_only=false; fast=true ;;
               esac
