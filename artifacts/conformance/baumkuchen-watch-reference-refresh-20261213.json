@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-13",
+  "title": "Baumkuchen Watch evaluation and audio reference refresh",
+  "status": "RESOLVED_STALE_REFERENCE",
+  "root_cause": {
+    "summary": "The Baumkuchen 1080p regression retained historical Watch telemetry and audio-request hashes after the shared Watch runtime gained binary32 semantics. The old assertions no longer described the current interpreter output; the focused test had stopped at the first stale assertion, hiding the stale audio hash that followed it.",
+    "evidence": [
+      "The historical VM evaluation pin is 12,871,006; the current exact-range event-only interpreter and frame pipeline both report 12,871,108.",
+      "The historical event-request hash 2d8c261fbba9a28a77842a05665720e655d73f0f changed to f4249ef11d7daa67f0b96213d09f81c847f4b14a while event counts remained unchanged.",
+      "The existing binary32 audit documents Sonolus 1.1.4 System.Single evidence and independently records changed runtime, audio, and particle summaries after the precision correction. It remains PARTIAL because no live official-client differential was run.",
+      "The current test now passes sequential versus pipelined RGB equality, exact runtime/callback/evaluation totals, the current event hash/counts, and event-only versus frame-session audio-request equality."
+    ],
+    "scope_limit": "This resolves stale test reference data and establishes current desktop execution-path agreement. It does not establish live official-client audio equivalence or complete Sonolus conformance."
+  },
+  "historical_failure": {
+    "evidence": "windows-native-test-followup-20261213.json",
+    "expected_vm_evaluations": 12871006,
+    "observed_vm_evaluations": 12871108,
+    "expected_event_sha1": "2d8c261fbba9a28a77842a05665720e655d73f0f",
+    "current_event_sha1": "f4249ef11d7daa67f0b96213d09f81c847f4b14a"
+  },
+  "verification": {
+    "command": "cargo test --locked --lib baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload -- --nocapture",
+    "platform": "Windows host, x86_64-pc-windows-msvc",
+    "result": "PASS",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "duration_seconds": 54.09,
+    "fixture": {
+      "engine": "TestingSuite/Next RUSH/engine/Next RUSH.zip",
+      "level": "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+      "skin": "TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp",
+      "frame_range": {
+        "first_index": 0,
+        "frame_count": 120,
+        "fps": 60,
+        "dimensions": [1920, 1080]
+      }
+    },
+    "assertions": {
+      "sequential_and_pipelined_rgb_hashes_equal": true,
+      "runtime_frames": 120,
+      "callbacks": 10890,
+      "frame_pipeline_vm_evaluations": 12871108,
+      "event_only_vm_evaluations": 12871108,
+      "event_request_sha1": "f4249ef11d7daa67f0b96213d09f81c847f4b14a",
+      "audio_event_counts": {
+        "audio_events": 0,
+        "scheduled_effects": 615,
+        "loop_starts": 90,
+        "loop_stops": 90
+      },
+      "event_only_and_frame_session_audio_hashes_equal": true,
+      "event_only_and_frame_diagnostic_audio_hashes_equal": true
+    }
+  },
+  "dependency_sha256": {
+    "src/video_export.rs": "8ee9dd717c4cc8f80f058df471557abe74e2863f5ee59b6c580e94162ef0b790",
+    "src/runtime.rs": "c50559455d6b4bfe644f554f93f79d4cb83d11bcde9bc66d7c9b87349657a367",
+    "src/watch_numeric.rs": "9a00ea8ccc799a58c0f633da59181fc69745f783b37329752c371a1c43d73415",
+    "src/watch_runtime.rs": "c1f673f7323a034b02b7c7a3c4b52a78a08f0fc31657c1b23515e79f6245c0f1",
+    "artifacts/conformance/watch-single-precision.json": "73268fa7c68ac1c589acbe15818ed24ffbdea27a4b5dd2ea30a62d491f62a7f7",
+    "TestingSuite/Next RUSH/engine/Next RUSH.zip": "932f43adc1fccfe04dd8fc3655bf71fcd0121655ee0cc501663dd64b888ecb12",
+    "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz": "c5c662f37089aa407b8b5666bbc6da058e126aec2bcbb5ecfc162b985f4cc0e1",
+    "TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp": "41d41abe498c3e67af5dda796b09e5549bed9513a2807b270c9bb0debc1b73cf"
+  },
+  "related_evidence": {
+    "binary32_semantics_audit": "watch-single-precision.json",
+    "historical_failure_and_native_followup": "windows-native-test-followup-20261213.json"
+  },
+  "broader_goal_status": "IN_PROGRESS"
+}

@@ -1,0 +1,47 @@
+{
+  "server": "https://coconut.sonolus.com/next-sekai",
+  "retrieved_on": "2026-12-19",
+  "items": [
+    {
+      "kind": "effects",
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/effects/coconut-next-sekai-1",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI 01",
+      "version": 5,
+      "author": "##:Burrito#1000",
+      "hashes": {
+        "thumbnail": "e5f439916eac9bbd316276e20aed999993653560",
+        "data": "c7fb106c6912e9cee19e5caea43956df1eb2c766",
+        "audio": "ad8bbc5a89efb86527b4a7a89dd051a6d3852018"
+      }
+    },
+    {
+      "kind": "particles",
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/particles/coconut-next-sekai-1",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI",
+      "version": 3,
+      "author": "##:Burrito#1000",
+      "hashes": {
+        "thumbnail": "a2c4057e3e89244e1b77f8895ebe731be622090e",
+        "data": "6aea2c2762c9b4b18f761b39d669c72fc106426e",
+        "texture": "a99f11bfdc2b6bd2b9b079db33b794a667fcc976"
+      }
+    },
+    {
+      "kind": "backgrounds",
+      "source": "https://coconut.sonolus.com/next-sekai/sonolus/backgrounds/coconut-next-sekai-1",
+      "name": "coconut-next-sekai-1",
+      "title": "Next SEKAI",
+      "version": 2,
+      "author": "##:Burrito#1000",
+      "hashes": {
+        "thumbnail": "5ee3d76beeeede48f960d7b755e7db73f9e987ea",
+        "data": "36dafd64ccc499f29889c06954778954cc7b90c0",
+        "image": "cb85a4ba9841177bc55bd06e3c75f2dd2238ded2",
+        "configuration": "9ca9d886bf616cf754f4ad747dc38635b835ca5a"
+      }
+    }
+  ],
+  "archive_sha256": "0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac"
+}

@@ -1,0 +1,676 @@
+{
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "comparisons": [
+    {
+      "frame": 0,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 85.60000002384186,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 7
+    },
+    {
+      "frame": 1,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 12.700000047683716,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 7
+    },
+    {
+      "frame": 30,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 30.5,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 0
+    },
+    {
+      "frame": 60,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 26.399999976158142,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 0
+    },
+    {
+      "frame": 120,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 59.5,
+      "entities": 2229,
+      "activeEntities": 30,
+      "skinDraws": 41,
+      "particleDraws": 0
+    },
+    {
+      "frame": 7380,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 9959.100000023842,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 0
+    },
+    {
+      "frame": 7440,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 41.60000002384186,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 0
+    },
+    {
+      "frame": 7560,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 84.39999997615814,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 0
+    },
+    {
+      "frame": 0,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 32.39999997615814,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 7
+    },
+    {
+      "frame": 1,
+      "pixelMismatchCount": 0,
+      "maximumChannelError": 0,
+      "meanAbsoluteError": 0,
+      "elapsedMs": 9.799999952316284,
+      "entities": 2229,
+      "activeEntities": 29,
+      "skinDraws": 40,
+      "particleDraws": 7
+    }
+  ],
+  "gpu": {
+    "adapter": "nvidia / ampere",
+    "comparisons": [
+      {
+        "frame": 0,
+        "pixelMismatchCount": 68,
+        "maximumChannelError": 2,
+        "meanAbsoluteError": 0.0004918981481481481,
+        "pixelsOverTwo": 0,
+        "timings": {
+          "evaluationMs": 20.399999976158142,
+          "rasterMs": 163.20000004768372,
+          "mvDecodeMs": 0,
+          "mvCompositeMs": 0,
+          "mvFrameBytes": 0,
+          "presentationMs": 0.19999992847442627
+        }
+      },
+      {
+        "frame": 1,
+        "pixelMismatchCount": 4044,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.029207175925925925,
+        "pixelsOverTwo": 0,
+        "timings": {
+          "evaluationMs": 1.2999999523162842,
+          "rasterMs": 2.200000047683716,
+          "mvDecodeMs": 0,
+          "mvCompositeMs": 0,
+          "mvFrameBytes": 0,
+          "presentationMs": 0
+        }
+      },
+      {
+        "frame": 30,
+        "pixelMismatchCount": 98,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.0006886574074074074,
+        "pixelsOverTwo": 0,
+        "timings": {
+          "evaluationMs": 19.899999976158142,
+          "rasterMs": 1.399999976158142,
+          "mvDecodeMs": 0,
+          "mvCompositeMs": 0,
+          "mvFrameBytes": 0,
+          "presentationMs": 0.20000004768371582
+        }
+      },
+      {
+        "frame": 60,
+        "pixelMismatchCount": 141,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.0009606481481481482,
+        "pixelsOverTwo": 0,
+        "timings": {
+          "evaluationMs": 19.200000047683716,
+          "rasterMs": 1.2999999523162842,
+          "mvDecodeMs": 0,
+          "mvCompositeMs": 0,
+          "mvFrameBytes": 0,
+          "presentationMs": 0.19999992847442627
+        }
+      },
+      {
+        "frame": 120,
+        "pixelMismatchCount": 78,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.0005208333333333333,
+        "pixelsOverTwo": 0,
+        "timings": {
+          "evaluationMs": 46.09999990463257,
+          "rasterMs": 2.100000023841858,
+          "mvDecodeMs": 0,
+          "mvCompositeMs": 0,
+          "mvFrameBytes": 0,
+          "presentationMs": 0.10000002384185791
+        }
+      }
+    ],
+    "deviceLossFallback": {
+      "backend": "cpu",
+      "diagnostic": "WebGPU fallback: WebGPU device was destroyed for the recovery test."
+    },
+    "export": {
+      "frames": 30,
+      "duration": 0.5,
+      "bytes": 94077,
+      "exportMs": 414.89999997615814,
+      "hud": true
+    }
+  },
+  "hudComparisons": [
+    {
+      "frame": 0,
+      "cpu": {
+        "pixelMismatchCount": 0,
+        "maximumChannelError": 0,
+        "meanAbsoluteError": 0,
+        "pixelsOverTwo": 0
+      },
+      "gpu": {
+        "pixelMismatchCount": 67,
+        "maximumChannelError": 2,
+        "meanAbsoluteError": 0.0004861111111111111,
+        "pixelsOverTwo": 0
+      },
+      "state": {
+        "diagnostics": [],
+        "gameplay": {
+          "combo": 0,
+          "event": null,
+          "judgment": null,
+          "judgment_time": null,
+          "latest_event_time": null,
+          "life": 1000,
+          "note_type": null,
+          "score": 0,
+          "variables": {
+            "ap_combo_alpha": 0.5,
+            "combo_glow_strength": 0,
+            "combo_light_strength": 0,
+            "combo_pop_scale": 1,
+            "combo_pulse_opacity": 0,
+            "combo_pulse_scale": 1,
+            "combo_pulse_visible": 0,
+            "combo_shadow_pulse_opacity": 0,
+            "display_score_count": 0,
+            "effective_level_rating": 0,
+            "judgment_opacity": 0,
+            "judgment_scale": 0,
+            "judgment_visible": 0,
+            "life_overflow_alpha": 0.5,
+            "note_weight": 0,
+            "rank_code": 5,
+            "score_bonus": 0,
+            "score_bonus_absolute": 0,
+            "score_bonus_offset_x": 0,
+            "score_bonus_opacity": 0,
+            "score_bonus_visible": 0,
+            "score_delta": 0,
+            "score_progress": 0,
+            "skill_active": 0
+          }
+        },
+        "progress": 0,
+        "scoring_status": "Gameplay values: Auto-generated All Perfect (588 recognized notes; 237.500 total weight). Effective level rating 0.0 (default). This is not recorded player performance.",
+        "time": 0
+      }
+    },
+    {
+      "frame": 30,
+      "cpu": {
+        "pixelMismatchCount": 0,
+        "maximumChannelError": 0,
+        "meanAbsoluteError": 0,
+        "pixelsOverTwo": 0
+      },
+      "gpu": {
+        "pixelMismatchCount": 97,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.0006828703703703704,
+        "pixelsOverTwo": 0
+      },
+      "state": {
+        "diagnostics": [],
+        "gameplay": {
+          "combo": 0,
+          "event": null,
+          "judgment": null,
+          "judgment_time": null,
+          "latest_event_time": null,
+          "life": 1000,
+          "note_type": null,
+          "score": 0,
+          "variables": {
+            "ap_combo_alpha": 0.9330127018922194,
+            "combo_glow_strength": 0,
+            "combo_light_strength": 0,
+            "combo_pop_scale": 1,
+            "combo_pulse_opacity": 0,
+            "combo_pulse_scale": 1,
+            "combo_pulse_visible": 0,
+            "combo_shadow_pulse_opacity": 0,
+            "display_score_count": 0,
+            "effective_level_rating": 0,
+            "judgment_opacity": 0,
+            "judgment_scale": 0,
+            "judgment_visible": 0,
+            "life_overflow_alpha": 1,
+            "note_weight": 0,
+            "rank_code": 5,
+            "score_bonus": 0,
+            "score_bonus_absolute": 0,
+            "score_bonus_offset_x": 0,
+            "score_bonus_opacity": 0,
+            "score_bonus_visible": 0,
+            "score_delta": 0,
+            "score_progress": 0,
+            "skill_active": 0
+          }
+        },
+        "progress": 0.041666666666666664,
+        "scoring_status": "Gameplay values: Auto-generated All Perfect (588 recognized notes; 237.500 total weight). Effective level rating 0.0 (default). This is not recorded player performance.",
+        "time": 0.5
+      }
+    },
+    {
+      "frame": 120,
+      "cpu": {
+        "pixelMismatchCount": 0,
+        "maximumChannelError": 0,
+        "meanAbsoluteError": 0,
+        "pixelsOverTwo": 0
+      },
+      "gpu": {
+        "pixelMismatchCount": 77,
+        "maximumChannelError": 1,
+        "meanAbsoluteError": 0.0005150462962962963,
+        "pixelsOverTwo": 0
+      },
+      "state": {
+        "diagnostics": [],
+        "gameplay": {
+          "combo": 0,
+          "event": null,
+          "judgment": null,
+          "judgment_time": null,
+          "latest_event_time": null,
+          "life": 1000,
+          "note_type": null,
+          "score": 0,
+          "variables": {
+            "ap_combo_alpha": 0.9330127018922196,
+            "combo_glow_strength": 0,
+            "combo_light_strength": 0,
+            "combo_pop_scale": 1,
+            "combo_pulse_opacity": 0,
+            "combo_pulse_scale": 1,
+            "combo_pulse_visible": 0,
+            "combo_shadow_pulse_opacity": 0,
+            "display_score_count": 0,
+            "effective_level_rating": 0,
+            "judgment_opacity": 0,
+            "judgment_scale": 0,
+            "judgment_visible": 0,
+            "life_overflow_alpha": 0.4999999999999999,
+            "note_weight": 0,
+            "rank_code": 5,
+            "score_bonus": 0,
+            "score_bonus_absolute": 0,
+            "score_bonus_offset_x": 0,
+            "score_bonus_opacity": 0,
+            "score_bonus_visible": 0,
+            "score_delta": 0,
+            "score_progress": 0,
+            "skill_active": 0
+          }
+        },
+        "progress": 0.16666666666666666,
+        "scoring_status": "Gameplay values: Auto-generated All Perfect (588 recognized notes; 237.500 total weight). Effective level rating 0.0 (default). This is not recorded player performance.",
+        "time": 2
+      }
+    },
+    {
+      "frame": 600,
+      "cpu": {
+        "pixelMismatchCount": 0,
+        "maximumChannelError": 0,
+        "meanAbsoluteError": 0,
+        "pixelsOverTwo": 0
+      },
+      "gpu": {
+        "pixelMismatchCount": 1333,
+        "maximumChannelError": 2,
+        "meanAbsoluteError": 0.012366898148148148,
+        "pixelsOverTwo": 0
+      },
+      "state": {
+        "diagnostics": [],
+        "gameplay": {
+          "combo": 7,
+          "event": "note",
+          "judgment": "PERFECT",
+          "judgment_time": 9.600000000000001,
+          "latest_event_time": 9.600000000000001,
+          "life": 1000,
+          "note_type": "SingleHoldNote",
+          "score": 25042,
+          "variables": {
+            "ap_combo_alpha": 0.06698729810778226,
+            "combo_event_time": 9.600000000000001,
+            "combo_glow_strength": 0,
+            "combo_light_strength": 0,
+            "combo_pop_scale": 1,
+            "combo_pulse_opacity": 0,
+            "combo_pulse_scale": 2,
+            "combo_pulse_visible": 0,
+            "combo_shadow_pulse_opacity": 0,
+            "display_score_count": 25039,
+            "effective_level_rating": 0,
+            "judgment_opacity": 0,
+            "judgment_scale": 0,
+            "judgment_visible": 0,
+            "life_overflow_alpha": 0.4999999999999994,
+            "note_weight": 0.1,
+            "previous_combo_event_time": 8,
+            "rank_code": 1,
+            "score_bonus": 410,
+            "score_bonus_absolute": 410,
+            "score_bonus_offset_x": 50.58871767808949,
+            "score_bonus_opacity": 0.9328416025746998,
+            "score_bonus_visible": 1,
+            "score_delta": 410,
+            "score_progress": 0.45408337110719393,
+            "skill_active": 0,
+            "source_entity": 847
+          }
+        },
+        "progress": 0.8333333333333334,
+        "scoring_status": "Gameplay values: Auto-generated All Perfect (588 recognized notes; 237.500 total weight). Effective level rating 0.0 (default). This is not recorded player performance.",
+        "time": 10
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 60,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 1,
+        "rasterMs": 232.90000009536743,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 61,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 0.8000000715255737,
+        "rasterMs": 242.60000002384186,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 62,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 1.100000023841858,
+        "rasterMs": 237.60000002384186,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 60,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 1.5,
+        "rasterMs": 11.100000023841858,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0.09999990463256836
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 61,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 1.2000000476837158,
+        "rasterMs": 10.299999952316284,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "frame": 62,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 1.7000000476837158,
+        "rasterMs": 15.099999904632568,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 60,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 1.1999999284744263,
+        "rasterMs": 933,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0.10000002384185791
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 61,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 1.3000000715255737,
+        "rasterMs": 933.7999999523163,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 62,
+      "requestedBackend": "cpu",
+      "backend": "cpu",
+      "timings": {
+        "evaluationMs": 1.2999999523162842,
+        "rasterMs": 906.5,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0.10000002384185791
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 60,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 1.3000000715255737,
+        "rasterMs": 41.199999928474426,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0.10000002384185791
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 61,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 1.5,
+        "rasterMs": 41,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    },
+    {
+      "width": 3840,
+      "height": 2160,
+      "frame": 62,
+      "requestedBackend": "webgpu",
+      "backend": "webgpu",
+      "timings": {
+        "evaluationMs": 0.8999999761581421,
+        "rasterMs": 61.700000047683716,
+        "mvDecodeMs": 0,
+        "mvCompositeMs": 0,
+        "mvFrameBytes": 0,
+        "presentationMs": 0
+      }
+    }
+  ],
+  "longSeekCancelled": true,
+  "video": {
+    "bytes": 425660,
+    "frames": 120,
+    "duration": 2,
+    "codec": "vp09.00.10.08",
+    "audio": true,
+    "warnings": [],
+    "bgmOffset": 0.05,
+    "exportMs": 1298.3999999761581,
+    "decodedWidth": 320,
+    "decodedHeight": 180,
+    "decodedDuration": 2,
+    "nonBlackPixels": 57600
+  },
+  "trimmedVideo": {
+    "frames": 60,
+    "duration": 1,
+    "audio": true
+  },
+  "syncVideo": {
+    "frames": 60,
+    "duration": 1,
+    "expectedPulseStart": 0.15,
+    "expectedPulseEnd": 0.25
+  },
+  "cancelledAndRecovered": true,
+  "environment": {
+    "platform": "win32",
+    "architecture": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "logicalCpuCount": 16,
+    "totalMemoryBytes": 68546084864
+  },
+  "ui": {
+    "viewport": {
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390
+    },
+    "rates": [
+      2,
+      0.5
+    ],
+    "defaultSkinPreview": {
+      "skinDraws": 40
+    },
+    "customSkinPreview": {
+      "skinName": "coconut-horizon-1",
+      "skinDraws": 40
+    },
+    "status": "Saved offline WebM: 60 frames, 1.000 seconds, vp09.00.10.08 + audio.",
+    "exportedFile": "ui-offline-9adf4825-19bb-407b-8e37-9464a535ed56.webm",
+    "spaExportSurvived": true
+  }
+}

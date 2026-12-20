@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-05",
+  "status": "PARTIAL",
+  "requirement": "Audit Arcsin argument count, mathematical return behavior, operand evaluation, and observed domain/exceptional cases across the shared native and browser Watch evaluator.",
+  "official_source": {
+    "repository": "Sonolus/wiki-engine-specs",
+    "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
+    "path": "docs/functions/arcsin.md",
+    "blob": "9e51f90ed4d0d392444dfab73359395594547b00",
+    "url": "https://github.com/Sonolus/wiki-engine-specs/blob/f36988cfdbbd0c6fd5396a3e3c967025022ecb52/docs/functions/arcsin.md",
+    "accessed_at": "2026-12-05",
+    "version_scope": "The versionless source does not establish Watch or historical engine-version applicability.",
+    "arguments": "value (Value)",
+    "return": "Arcsin of value."
+  },
+  "implementation": {
+    "shared_source": "src/runtime.rs::WatchVm::eval_function",
+    "browser_source": "web/crates/renderer-core/src/lib.rs imports the same repository-root src/runtime.rs evaluator.",
+    "dispatch": "Arcsin shares the fixed-unary argument guard and applies f64::asin() to the once-evaluated operand.",
+    "implementation_change": "No production logic change was needed; focused regressions now protect the existing shared dispatch."
+  },
+  "regression": {
+    "test_module": "runtime::watch_arcsin_tests",
+    "cases": [
+      { "expression": "Arcsin(-1)", "expected": "-pi/2", "basis": "Standard mathematical principal-value reference; the official page does not state units or branch range." },
+      { "expression": "Arcsin(-sqrt(1/2))", "expected": "-pi/4", "basis": "Standard mathematical principal-value reference." },
+      { "expression": "Arcsin(-0)", "observed_bits": "negative zero preserved", "basis": "Current f64::asin implementation observation." },
+      { "expression": "Arcsin(0)", "expected": 0, "basis": "Standard mathematical principal-value reference." },
+      { "expression": "Arcsin(0.5)", "expected": "pi/6", "basis": "Standard mathematical principal-value reference." },
+      { "expression": "Arcsin(1)", "expected": "pi/2", "basis": "Standard mathematical principal-value reference." },
+      { "expression": "Arcsin(Execute(DebugLog(0.5), 0.5))", "expected": "pi/6", "observed_argument_evaluations": 1, "basis": "Shared evaluator side-effect observation; the official page does not specify evaluation order/frequency." },
+      { "expression": "Arcsin(1.000001), Arcsin(-1.000001), Arcsin(+infinity), Arcsin(-infinity), Arcsin(NaN)", "observed": "NaN for every input", "basis": "Current f64::asin implementation observation; the official page does not define domain or exceptional inputs." }
+    ],
+    "fixed_unary_arity_test_module": "runtime::watch_unary_arity_tests",
+    "fixed_unary_arity_cases": "The existing shared test covers Arcsin among 21 fixed-unary operations and rejects missing and extra arguments.",
+    "selected_tests": 3,
+    "passed_tests": 3,
+    "failed_tests": 0
+  },
+  "runs": [
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Native Watch VM",
+      "command": "cargo test --offline --lib watch_arcsin_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Windows x86-64",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "cargo test --offline --manifest-path web/Cargo.toml -p renderer-core --lib watch_arcsin_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Native Watch VM",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --lib watch_arcsin_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    },
+    {
+      "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "implementation": "Browser renderer-core host tests using the shared evaluator",
+      "command": "CARGO_TARGET_DIR=/tmp/sono-renderer-comparison-boundaries-20261205 CARGO_NET_OFFLINE=true cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_arcsin_tests -- --nocapture",
+      "passed": 3,
+      "failed": 0,
+      "result": "PASS"
+    }
+  ],
+  "limitations": [
+    "The pinned source is versionless and does not establish historical Watch applicability.",
+    "The source does not specify angle units, branch range, input domain, exceptional-value behavior, or operand evaluation semantics.",
+    "No official Sonolus client differential has been run.",
+    "Browser renderer-core host tests execute the shared evaluator and are not browser/WASM runtime integration tests."
+  ]
+}

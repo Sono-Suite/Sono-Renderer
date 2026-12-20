@@ -4,8 +4,9 @@ use crate::{
     formats::LevelData,
     runtime::{
         AudioEffectEvent, DebugEvent, DestroyedParticleEffect, DisplayList, Memory,
-        ParticleEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
-        VmContext, WatchCompatibilityPolicy, WatchVm, WatchVmCallbackOutput,
+        ParticleEffectEvent, ScheduledEffect, ScheduledLifeChange, ScheduledLoopedEffect,
+        ScheduledLoopedEffectStop, VmContext, WatchCompatibilityPolicy, WatchVm,
+        WatchVmCallbackOutput,
     },
     sono_gcc::{SonoGccProgram, WatchExecutionMode},
     watch::{WatchArchetype, WatchData},
@@ -272,6 +273,9 @@ pub struct FrameReport {
     pub callbacks: Vec<CallbackRecord>,
     pub spawned: Vec<usize>,
     pub display_list: DisplayList,
+    /// All life changes scheduled during preprocessing, retained across frame
+    /// evaluation and backward/forward seeks.
+    pub scheduled_life_changes: Vec<ScheduledLifeChange>,
     pub scheduled_effects: Vec<ScheduledEffect>,
     pub scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     pub scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
@@ -391,6 +395,7 @@ impl SonoGccCallbackMetrics {
 }
 
 impl FrameRuntimeProfile {
+    #[allow(dead_code)]
     pub(crate) fn accumulate(&mut self, other: &Self) {
         self.frame_count += other.frame_count;
         self.frame += other.frame;
@@ -472,6 +477,7 @@ struct ParallelCallbackTask {
 
 struct ParallelCallbackBatch {
     nodes: Arc<Vec<crate::watch::EngineNode>>,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
     temporary_memory_floor: usize,
     tasks: Vec<ParallelCallbackTask>,
     global_memory: Memory,
@@ -662,6 +668,8 @@ fn execute_parallel_callback(
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
         WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
+    vm.set_compiled_graph(Some(&batch.compiled_graph));
+    vm.set_fast_temp_memory(true);
     vm.set_profiling(batch.profiling);
     vm.set_accounting(batch.collect_vm_accounting);
     vm.set_sono_gcc_program(batch.sono_gcc_program.clone());
@@ -731,6 +739,8 @@ pub struct WatchRuntime {
     watch: WatchData,
     level_entity_count: usize,
     temporary_memory_floor: usize,
+    compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
+    temp_scratch: (Vec<f64>, usize),
     compatibility_callback_evaluation_cap: Option<usize>,
     compatibility_runtime_entity_cap: Option<usize>,
     archetype_defs: Vec<WatchArchetype>,
@@ -738,10 +748,14 @@ pub struct WatchRuntime {
     pub entities: Vec<WatchEntity>,
     pub global_memory: Memory,
     pending: Vec<usize>,
+    active_entity_ids: BTreeSet<usize>,
+    active_update_sequential: Vec<usize>,
+    active_update_parallel: Vec<usize>,
     preprocessed: bool,
     pub context: VmContext,
     pub callback_log: Vec<CallbackRecord>,
     frame_display_list: DisplayList,
+    scheduled_life_changes: Vec<ScheduledLifeChange>,
     frame_scheduled_effects: Vec<ScheduledEffect>,
     frame_scheduled_looped_effects: Vec<ScheduledLoopedEffect>,
     frame_scheduled_looped_effect_stops: Vec<ScheduledLoopedEffectStop>,
@@ -828,6 +842,7 @@ impl WatchRuntime {
 
     /// Apply extra work/entity caps for the opt-in compatibility probe. Normal
     /// rendering keeps its existing limits and behavior.
+    #[allow(dead_code)]
     pub(crate) fn set_compatibility_safety_limits(
         &mut self,
         callback_evaluation_cap: usize,
@@ -844,6 +859,7 @@ impl WatchRuntime {
         )
     }
 
+    #[allow(dead_code)]
     pub(crate) fn set_export_control(&mut self, control: crate::export_control::ExportControl) {
         self.export_control = control;
         if self.execution_mode == WatchExecutionMode::SonoGcc {
@@ -1013,6 +1029,7 @@ impl WatchRuntime {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {
@@ -1064,7 +1081,6 @@ impl WatchRuntime {
                         .enumerate()
                         .map(|(index, name)| serde_json::json!({"name": name, "index": index}))
                         .collect(),
-                    exports: Vec::new(),
                     has_input: false,
                     preprocess: None,
                     spawn_time: None,
@@ -1091,12 +1107,15 @@ impl WatchRuntime {
         // a graph-wide analysis, so cache it once instead of repeating an
         // O(node-count) scan for every lifecycle callback VM.
         let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
+        let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
         let mut runtime = Self {
             export_control: Default::default(),
             watch: watch.clone(),
             level_entity_count,
             temporary_memory_floor,
+            compiled_graph,
+            temp_scratch: (Vec::new(), 0),
             compatibility_callback_evaluation_cap: None,
             compatibility_runtime_entity_cap: None,
             archetype_defs,
@@ -1104,6 +1123,9 @@ impl WatchRuntime {
             entities: Vec::with_capacity(level.entities.len()),
             global_memory: Memory::new(),
             pending: Vec::with_capacity(level.entities.len()),
+            active_entity_ids: BTreeSet::new(),
+            active_update_sequential: Vec::with_capacity(level.entities.len()),
+            active_update_parallel: Vec::with_capacity(level.entities.len()),
             preprocessed: false,
             context: VmContext {
                 timescale: 1.0,
@@ -1115,6 +1137,7 @@ impl WatchRuntime {
             },
             callback_log: Vec::new(),
             frame_display_list: DisplayList::default(),
+            scheduled_life_changes: Vec::new(),
             frame_scheduled_effects: Vec::new(),
             frame_scheduled_looped_effects: Vec::new(),
             frame_scheduled_looped_effect_stops: Vec::new(),
@@ -1173,6 +1196,11 @@ impl WatchRuntime {
                 .archetype
                 .as_str()
                 .with_context(|| format!("level entity {index} archetype must be a string"))?;
+            crate::runtime::validate_standard_timing_entity_data(
+                archetype_name,
+                &source.data,
+                index,
+            )?;
             let archetype_index = *runtime.archetypes.get(archetype_name).ok_or_else(|| {
                 anyhow!(
                     "level entity {index} references unknown Watch archetype {archetype_name:?}"
@@ -1243,19 +1271,9 @@ impl WatchRuntime {
             let archetype = &self.archetype_defs[entity.archetype_index];
             let beat = imported_value(entity, archetype, "#BEAT")?;
             let bpm = imported_value(entity, archetype, "#BPM")?;
-            if !beat.is_finite() || !bpm.is_finite() || bpm <= 0.0 {
-                bail!(
-                    "#BPM_CHANGE entity {} has invalid beat/BPM ({beat}, {bpm})",
-                    entity.id
-                );
-            }
             changes.push((beat, bpm, entity.id));
         }
-        changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
-        Ok(changes
-            .into_iter()
-            .map(|(beat, bpm, _)| (beat, bpm))
-            .collect())
+        crate::runtime::build_bpm_map(changes)
     }
 
     fn build_timescale_maps(&self) -> Result<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
@@ -1267,49 +1285,9 @@ impl WatchRuntime {
             let archetype = &self.archetype_defs[entity.archetype_index];
             let beat = imported_value(entity, archetype, "#BEAT")?;
             let scale = imported_value(entity, archetype, "#TIMESCALE")?;
-            if !beat.is_finite() || !scale.is_finite() {
-                bail!(
-                    "#TIMESCALE_CHANGE entity {} has invalid beat/timescale ({beat}, {scale})",
-                    entity.id
-                );
-            }
-            let time = self.context.beat_to_time(beat)?;
-            changes.push((time, scale, entity.id));
+            changes.push((beat, scale, entity.id));
         }
-        changes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
-        let timescale_map = changes
-            .iter()
-            .map(|(time, scale, _)| (*time, *scale))
-            .collect::<Vec<_>>();
-
-        // Scaled time is the integral of the active timescale from time zero.
-        // Keep zero as an anchor so both positive and negative timestamps have
-        // a defined, deterministic value.
-        let scale_at_zero = timescale_map
-            .iter()
-            .rev()
-            .find(|(time, _)| *time <= 0.0)
-            .map(|(_, scale)| *scale)
-            .unwrap_or(1.0);
-        let mut points: Vec<(f64, f64)> = vec![(0.0, 0.0)];
-        let mut cursor_time = 0.0;
-        let mut cursor_scaled = 0.0;
-        let mut scale = scale_at_zero;
-        for (time, next_scale, _) in changes.iter().filter(|(time, _, _)| *time > 0.0) {
-            cursor_scaled += (*time - cursor_time) * scale;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-            scale = *next_scale;
-        }
-        cursor_time = 0.0;
-        cursor_scaled = 0.0;
-        for (time, scale_before, _) in changes.iter().rev().filter(|(time, _, _)| *time < 0.0) {
-            cursor_scaled -= (cursor_time - *time) * *scale_before;
-            points.push((*time, cursor_scaled));
-            cursor_time = *time;
-        }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok((points, timescale_map))
+        self.context.build_timescale_maps_from_beats(changes)
     }
 
     pub fn resolved_level_entity_count(&self) -> usize {
@@ -1520,7 +1498,7 @@ impl WatchRuntime {
             .write()
             .map_err(|_| anyhow!("Runtime Background lock was poisoned"))?;
         for (index, value) in quad.iter().flatten().enumerate() {
-            values[index] = *value;
+            values[index] = crate::watch_numeric::watch_single(*value);
         }
         Ok(())
     }
@@ -1586,6 +1564,7 @@ impl WatchRuntime {
         Ok(FrameReport {
             runtime_entity_count: self.entities.len(),
             callbacks: self.callback_log.clone(),
+            scheduled_life_changes: self.scheduled_life_changes.clone(),
             scheduled_effects: self.frame_scheduled_effects.clone(),
             scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
             scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
@@ -1654,42 +1633,48 @@ impl WatchRuntime {
         }
 
         let phase_start = self.profiling.then(std::time::Instant::now);
-        let leaving: Vec<usize> = self
-            .entities
-            .iter()
-            .filter(|e| e.active && !in_spawn_range(e, timeline))
-            .map(|e| e.id)
-            .collect();
+        let mut leaving = Vec::new();
+        for &id in &self.active_entity_ids {
+            if !in_spawn_range(&self.entities[id], timeline) {
+                leaving.push(id);
+            }
+        }
         for id in leaving {
             self.invoke_entity(id, LifecycleStage::Terminate)?;
-            self.entities[id].active = false;
+            self.set_entity_active(id, false);
             self.set_entity_info_active(id, false);
             self.entities[id].initialized = false;
             self.pending.push(id);
         }
 
-        let entering: Vec<usize> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|&id| in_spawn_range(&self.entities[id], timeline))
-            .collect();
-        for id in &entering {
-            self.entities[*id].active = true;
-            self.set_entity_info_active(*id, true);
+        let mut entering = Vec::new();
+        let mut keep = 0usize;
+        for read in 0..self.pending.len() {
+            let id = self.pending[read];
+            if in_spawn_range(&self.entities[id], timeline) {
+                entering.push(id);
+            } else {
+                self.pending[keep] = id;
+                keep += 1;
+            }
         }
-        self.pending.retain(|id| !entering.contains(id));
+        self.pending.truncate(keep);
+        for &id in &entering {
+            self.set_entity_active(id, true);
+            self.set_entity_info_active(id, true);
+        }
         if self.parallel_scheduling_available() {
             self.run_parallel_entity_stage(&entering, LifecycleStage::Initialize)?;
-            for id in entering {
+            for &id in &entering {
                 self.entities[id].initialized = true;
             }
         } else {
-            for id in entering {
+            for &id in &entering {
                 self.invoke_entity(id, LifecycleStage::Initialize)?;
                 self.entities[id].initialized = true;
             }
         }
+        self.cache_initialized_active_entities(&entering);
         if let Some(start) = phase_start {
             self.frame_profile.activation += start.elapsed();
         }
@@ -1718,19 +1703,22 @@ impl WatchRuntime {
             ],
             timescale: self.context.timescale,
             runtime_entity_count: self.entities.len(),
-            active_entity_count: self.entities.iter().filter(|entity| entity.active).count(),
+            active_entity_count: self.active_entity_ids.len(),
             callbacks: self.callback_log.clone(),
             spawned: (initial_entity_count..self.entities.len()).collect(),
-            display_list: self.frame_display_list.clone(),
-            scheduled_effects: self.frame_scheduled_effects.clone(),
-            scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
-            scheduled_looped_effect_stops: self.frame_scheduled_looped_effect_stops.clone(),
-            audio_events: self.frame_audio_events.clone(),
-            destroyed_particle_effects: self.frame_destroyed_particle_effects.clone(),
-            particle_events: self.frame_particle_events.clone(),
-            debug_events: self.frame_debug_events.clone(),
-            function_counts: self.frame_function_counts.clone(),
-            skin_checks: self.frame_skin_checks.clone(),
+            display_list: std::mem::take(&mut self.frame_display_list),
+            scheduled_life_changes: self.scheduled_life_changes.clone(),
+            scheduled_effects: std::mem::take(&mut self.frame_scheduled_effects),
+            scheduled_looped_effects: std::mem::take(&mut self.frame_scheduled_looped_effects),
+            scheduled_looped_effect_stops: std::mem::take(
+                &mut self.frame_scheduled_looped_effect_stops,
+            ),
+            audio_events: std::mem::take(&mut self.frame_audio_events),
+            destroyed_particle_effects: std::mem::take(&mut self.frame_destroyed_particle_effects),
+            particle_events: std::mem::take(&mut self.frame_particle_events),
+            debug_events: std::mem::take(&mut self.frame_debug_events),
+            function_counts: std::mem::take(&mut self.frame_function_counts),
+            skin_checks: std::mem::take(&mut self.frame_skin_checks),
             vm_evaluations: self.frame_vm_evaluations,
             spawn_requests_produced: self.frame_spawn_requests,
             runtime_background_quad: self
@@ -1815,25 +1803,91 @@ impl WatchRuntime {
     }
 
     fn run_active_stage(&mut self, stage: LifecycleStage) -> Result<()> {
-        let mut active: Vec<usize> = self
-            .entities
+        let active = match stage {
+            LifecycleStage::UpdateSequential => &mut self.active_update_sequential,
+            LifecycleStage::UpdateParallel => &mut self.active_update_parallel,
+            _ => bail!("cannot run {stage:?} through the active update cache"),
+        };
+        // Entity membership and callback order change only at spawn-window
+        // boundaries. Keep each stable order between boundaries, avoiding a
+        // full active-entity scan, allocation, and sort on every preview frame.
+        let active = std::mem::take(active);
+        let result =
+            if stage != LifecycleStage::UpdateSequential && self.parallel_scheduling_available() {
+                self.run_parallel_entity_stage(&active, stage)
+            } else {
+                let mut result = Ok(());
+                for &id in &active {
+                    if let Err(error) = self.invoke_entity(id, stage) {
+                        result = Err(error);
+                        break;
+                    }
+                }
+                result
+            };
+        match stage {
+            LifecycleStage::UpdateSequential => self.active_update_sequential = active,
+            LifecycleStage::UpdateParallel => self.active_update_parallel = active,
+            _ => unreachable!("stage was validated above"),
+        }
+        result
+    }
+
+    fn set_entity_active(&mut self, id: usize, active: bool) {
+        self.entities[id].active = active;
+        if active {
+            self.active_entity_ids.insert(id);
+        } else {
+            self.active_entity_ids.remove(&id);
+            self.active_update_sequential
+                .retain(|&active_id| active_id != id);
+            self.active_update_parallel
+                .retain(|&active_id| active_id != id);
+        }
+    }
+
+    fn cache_initialized_active_entities(&mut self, ids: &[usize]) {
+        let active_ids: Vec<usize> = ids
             .iter()
-            .filter(|entity| entity.active && entity.initialized)
-            .map(|entity| entity.id)
+            .copied()
+            .filter(|&id| self.entities[id].active && self.entities[id].initialized)
             .collect();
-        active.sort_by_key(|&id| {
-            callback_order(callback_ref(
-                &self.archetype_defs[self.entities[id].archetype_index],
-                stage,
-            ))
-        });
-        if stage != LifecycleStage::UpdateSequential && self.parallel_scheduling_available() {
-            return self.run_parallel_entity_stage(&active, stage);
+        if active_ids.is_empty() {
+            return;
         }
-        for id in active {
-            self.invoke_entity(id, stage)?;
+        for (stage, ordered) in [
+            (
+                LifecycleStage::UpdateSequential,
+                &mut self.active_update_sequential,
+            ),
+            (
+                LifecycleStage::UpdateParallel,
+                &mut self.active_update_parallel,
+            ),
+        ] {
+            let mut activated = active_ids.clone();
+            activated.sort_by_key(|&id| {
+                (
+                    callback_order(callback_ref(
+                        &self.archetype_defs[self.entities[id].archetype_index],
+                        stage,
+                    )),
+                    id,
+                )
+            });
+            ordered.extend(activated);
+            let entities = &self.entities;
+            let archetypes = &self.archetype_defs;
+            ordered.sort_by_key(|&id| {
+                (
+                    callback_order(callback_ref(
+                        &archetypes[entities[id].archetype_index],
+                        stage,
+                    )),
+                    id,
+                )
+            });
         }
-        Ok(())
     }
 
     fn parallel_worker_limit(&self) -> usize {
@@ -1879,6 +1933,7 @@ impl WatchRuntime {
             return requires_order;
         }
         const ORDERED_FUNCTIONS: &[&str] = &[
+            "AddLifeScheduled",
             "PlayLooped",
             "PlayLoopedScheduled",
             "SpawnParticleEffect",
@@ -2130,6 +2185,7 @@ impl WatchRuntime {
 
         let batch = Arc::new(ParallelCallbackBatch {
             nodes: self.watch.nodes.clone(),
+            compiled_graph: self.compiled_graph.clone(),
             temporary_memory_floor: self.temporary_memory_floor,
             tasks,
             global_memory: self.global_memory.clone(),
@@ -2272,6 +2328,8 @@ impl WatchRuntime {
             .extend(output.display_list.sprites);
         self.frame_scheduled_effects
             .extend(output.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(output.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(output.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2325,6 +2383,10 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2332,13 +2394,32 @@ impl WatchRuntime {
             self.frame_profile.callback_vm_construction += start.elapsed();
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
+        if let Some(target) = self
+            .diagnostic_target
+            .filter(|target| target.entity_id == id && target.stage == stage)
+        {
+            vm.enable_limit_diagnostics(target.event_capacity)?;
+        }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
+        std::mem::swap(&mut vm.context, &mut self.context);
         vm.context.entity_data_array_writable = stage == LifecycleStage::Preprocess;
         vm.context.lifecycle_stage = Some(stage as u8);
         vm.context.entity_id = Some(id);
-        vm.context.entity_archetype = Some(archetype_name.clone());
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        match &mut vm.context.entity_archetype {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(&archetype_name);
+            }
+            None => vm.context.entity_archetype = Some(archetype_name.clone()),
+        }
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         vm.context.has_entity_data = self.entities[id].has_entity_data;
@@ -2348,12 +2429,6 @@ impl WatchRuntime {
             archetype_index as f64,
             if self.entities[id].active { 1.0 } else { 0.0 },
         ]);
-        if let Some(target) = self
-            .diagnostic_target
-            .filter(|target| target.entity_id == id && target.stage == stage)
-        {
-            vm.enable_limit_diagnostics(target.event_capacity)?;
-        }
         if let Some(start) = phase_start {
             self.frame_profile.callback_context_setup += start.elapsed();
         }
@@ -2365,6 +2440,15 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.entity_data_array_writable = false;
+        self.context.lifecycle_stage = None;
+        self.context.entity_id = None;
+        self.context.callback_node = None;
+        self.context.has_entity_data = false;
+        self.context.has_entity_shared_memory = false;
+        self.context.entity_info = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2440,6 +2524,8 @@ impl WatchRuntime {
             .sprites
             .extend(vm.display_list.sprites);
         self.frame_scheduled_effects.extend(vm.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(vm.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(vm.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2472,6 +2558,10 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
+        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_fast_temp_memory(true);
+        let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
+        vm.set_temp_scratch(temp_buf, temp_hw);
         vm.set_profiling(self.profiling);
         vm.set_accounting(self.collect_vm_accounting);
         vm.set_sono_gcc_program(self.sono_gcc_program.clone());
@@ -2480,8 +2570,15 @@ impl WatchRuntime {
         }
         vm.set_evaluation_limit(self.callback_evaluation_limit());
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.context = self.context.clone();
-        vm.context.callback_name = Some(format!("{stage:?}"));
+        std::mem::swap(&mut vm.context, &mut self.context);
+        let stage_str = stage_name(stage);
+        match &mut vm.context.callback_name {
+            Some(existing) => {
+                existing.clear();
+                existing.push_str(stage_str);
+            }
+            None => vm.context.callback_name = Some(stage_str.to_owned()),
+        }
         vm.context.callback_node = Some(node);
         vm.set_draw_tracing(self.trace_draws);
         if let Some(start) = phase_start {
@@ -2495,6 +2592,9 @@ impl WatchRuntime {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        std::mem::swap(&mut vm.context, &mut self.context);
+        self.context.callback_node = None;
+        self.temp_scratch = vm.take_temp_scratch();
         self.report_compatibility_warnings(vm.take_compatibility_warnings());
         if self.profiling {
             self.frame_profile.memory_entries_copied += vm.memory.copied_entries();
@@ -2536,6 +2636,8 @@ impl WatchRuntime {
             .sprites
             .extend(vm.display_list.sprites);
         self.frame_scheduled_effects.extend(vm.scheduled_effects);
+        self.scheduled_life_changes
+            .extend(vm.scheduled_life_changes);
         self.frame_scheduled_looped_effects
             .extend(vm.scheduled_looped_effects);
         self.frame_scheduled_looped_effect_stops
@@ -2746,16 +2848,31 @@ fn map_imports(
         }
         if let Some(value) = values.get(name) {
             result[index] = match value {
-                ImportedValue::Number(value) => *value,
-                ImportedValue::Reference(reference) => *names.get(*reference).ok_or_else(|| {
-                    anyhow!("entity {entity_index} imported reference {name:?} -> {reference:?} does not resolve")
-                })? as f64,
+                ImportedValue::Number(value) => crate::watch_numeric::watch_single(*value),
+                ImportedValue::Reference(reference) => crate::watch_numeric::watch_single(
+                    *names.get(*reference).ok_or_else(|| {
+                        anyhow!("entity {entity_index} imported reference {name:?} -> {reference:?} does not resolve")
+                    })? as f64,
+                ),
             };
         } else if let Some(default) = import.get("def").and_then(Value::as_f64) {
-            result[index] = default;
+            result[index] = crate::watch_numeric::watch_single(default);
         }
     }
     Ok(result)
+}
+
+fn stage_name(stage: LifecycleStage) -> &'static str {
+    match stage {
+        LifecycleStage::Preprocess => "Preprocess",
+        LifecycleStage::SpawnTime => "SpawnTime",
+        LifecycleStage::DespawnTime => "DespawnTime",
+        LifecycleStage::UpdateSpawn => "UpdateSpawn",
+        LifecycleStage::Initialize => "Initialize",
+        LifecycleStage::UpdateSequential => "UpdateSequential",
+        LifecycleStage::UpdateParallel => "UpdateParallel",
+        LifecycleStage::Terminate => "Terminate",
+    }
 }
 
 fn callback_ref(archetype: &WatchArchetype, stage: LifecycleStage) -> Option<&Value> {
@@ -2779,11 +2896,53 @@ fn callback_index(value: &Value) -> Result<usize> {
         .context("callback has no valid node index")
 }
 
-fn callback_order(callback: Option<&Value>) -> i64 {
-    callback
-        .and_then(|v| v.get("order"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0)
+#[derive(Clone, Copy, Debug)]
+struct CallbackOrder(f32);
+
+impl PartialEq for CallbackOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+
+impl Eq for CallbackOrder {}
+
+impl PartialOrd for CallbackOrder {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for CallbackOrder {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Match .NET System.Single.CompareTo used by Sonolus v1.1.5 Watch
+        // callback comparers (Archetype.Callback.Order is Single).
+        if self.0 < other.0 {
+            std::cmp::Ordering::Less
+        } else if self.0 > other.0 {
+            std::cmp::Ordering::Greater
+        } else if self.0 == other.0 {
+            std::cmp::Ordering::Equal
+        } else if self.0.is_nan() {
+            if other.0.is_nan() {
+                std::cmp::Ordering::Equal
+            } else {
+                std::cmp::Ordering::Less
+            }
+        } else {
+            std::cmp::Ordering::Greater
+        }
+    }
+}
+
+fn callback_order(callback: Option<&Value>) -> CallbackOrder {
+    CallbackOrder(
+        callback
+            .and_then(|v| v.get("order"))
+            .and_then(Value::as_f64)
+            .map(|value| value as f32)
+            .unwrap_or(0.0),
+    )
 }
 
 fn in_spawn_range(entity: &WatchEntity, timeline: f64) -> bool {
@@ -2825,6 +2984,142 @@ fn record_sono_gcc_callback_profile(
 #[cfg(test)]
 mod ui_configuration_tests {
     use super::*;
+
+    #[test]
+    fn callback_order_uses_single_precision_float_ordering_and_entity_id_ties() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [
+                { "name": "Half", "updateSequential": { "index": 0, "order": 0.5 } },
+                { "name": "NegQuarter", "updateSequential": { "index": 0, "order": -0.25 } },
+                { "name": "NegZero", "updateSequential": { "index": 0, "order": -0.0 } },
+                { "name": "PosZero", "updateSequential": { "index": 0, "order": 0.0 } },
+                { "name": "Quarter", "updateSequential": { "index": 0, "order": 0.25 } },
+                { "name": "IntOne", "updateSequential": { "index": 0, "order": 1 } }
+            ],
+            "nodes": [{ "value": 0 }]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "bgmOffset": 0,
+            "entities": [
+                { "archetype": "IntOne", "data": [] },
+                { "archetype": "Half", "data": [] },
+                { "archetype": "PosZero", "data": [] },
+                { "archetype": "NegQuarter", "data": [] },
+                { "archetype": "Quarter", "data": [] },
+                { "archetype": "NegZero", "data": [] }
+            ]
+        }))
+        .unwrap();
+
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        let report = runtime.frame(0.0).unwrap();
+        let update_order: Vec<usize> = report
+            .callbacks
+            .iter()
+            .filter(|entry| entry.stage == LifecycleStage::UpdateSequential)
+            .filter_map(|entry| entry.entity_id)
+            .collect();
+        // NegQuarter (-0.25), PosZero (id 2, 0.0), NegZero (id 5, -0.0),
+        // Quarter (0.25), Half (0.5), IntOne (1.0).
+        assert_eq!(update_order, vec![3, 2, 5, 4, 1, 0]);
+        assert!(CallbackOrder(f32::NAN) < CallbackOrder(f32::NEG_INFINITY));
+        assert_eq!(CallbackOrder(f32::NAN), CallbackOrder(f32::NAN));
+        assert_eq!(CallbackOrder(-0.0), CallbackOrder(0.0));
+    }
+
+    #[test]
+    fn active_update_orders_track_entity_spawn_and_despawn_boundaries() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes":[
+                {
+                    "name":"Early",
+                    "spawnTime":{"index":0},
+                    "despawnTime":{"index":1},
+                    "updateSequential":{"index":2,"order":5},
+                    "updateParallel":{"index":2,"order":5}
+                },
+                {
+                    "name":"Later",
+                    "spawnTime":{"index":3},
+                    "despawnTime":{"index":4},
+                    "updateSequential":{"index":2,"order":-1},
+                    "updateParallel":{"index":2,"order":-1}
+                }
+            ],
+            "nodes":[{"value":0.0},{"value":2.0},{"value":0.0},{"value":1.0},{"value":3.0}]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities":[
+                {"archetype":"Early","data":[]},
+                {"archetype":"Later","data":[]},
+                {"archetype":"Early","data":[]}
+            ]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        for (time, expected_active, expected_order) in [
+            (0.0, vec![0, 2], vec![0, 2]),
+            (1.0, vec![0, 1, 2], vec![1, 0, 2]),
+            (2.0, vec![1], vec![1]),
+            (1.0, vec![0, 1, 2], vec![1, 0, 2]),
+        ] {
+            let report = runtime.frame(time).unwrap();
+            assert_eq!(report.active_entity_count, expected_active.len());
+            assert_eq!(
+                runtime
+                    .active_entity_ids
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>(),
+                expected_active
+            );
+            assert_eq!(runtime.active_update_sequential, expected_order);
+            assert_eq!(runtime.active_update_parallel, expected_order);
+            assert_eq!(
+                runtime
+                    .callback_log
+                    .iter()
+                    .filter(|record| record.stage == LifecycleStage::UpdateSequential)
+                    .filter_map(|record| record.entity_id)
+                    .collect::<Vec<_>>(),
+                expected_order
+            );
+        }
+    }
+
+    #[test]
+    fn scheduled_life_changes_survive_frames_and_backward_seeks() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes":[{"name":"Worker","preprocess":{"index":2}}],
+            "nodes":[
+                {"value":25.0}, {"value":4.0},
+                {"func":"AddLifeScheduled","args":[0,1]}
+            ]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities":[{"archetype":"Worker","data":[]}]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        let first = runtime.frame(0.0).unwrap();
+        assert_eq!(first.scheduled_life_changes.len(), 1);
+        assert_eq!(first.scheduled_life_changes[0].value, 25.0);
+        assert_eq!(first.scheduled_life_changes[0].time, 4.0);
+        assert_eq!(first.scheduled_life_changes[0].requested_at, 0.0);
+
+        let later = runtime.frame(8.0).unwrap();
+        let seek_back = runtime.frame(1.0).unwrap();
+        assert_eq!(later.scheduled_life_changes, first.scheduled_life_changes);
+        assert_eq!(
+            seek_back.scheduled_life_changes,
+            first.scheduled_life_changes
+        );
+    }
 
     fn replay_gzip(json: &serde_json::Value) -> Vec<u8> {
         use std::io::Write;
@@ -3231,11 +3526,12 @@ mod ui_configuration_tests {
         runtime.set_export_control(control.clone());
         runtime.preprocess().unwrap();
         let messages = messages.lock().unwrap();
-        assert_eq!(messages.len(), 3);
+        // StreamSet is a proven no-op in Sonolus v1.1.5 Watch mode
+        // (LevelWatchContext.txt:8577) and emits no approximation warning.
+        assert_eq!(messages.len(), 2);
         assert!(messages
             .iter()
             .any(|message| message.contains("Random/RandomInteger")));
-        assert!(messages.iter().any(|message| message.contains("StreamSet")));
         assert!(messages
             .iter()
             .any(|message| message.contains("stack operations")));
@@ -3385,7 +3681,18 @@ mod ui_configuration_tests {
             (0..10)
                 .map(|i| runtime.global_memory.get(RUNTIME_UI_CONFIGURATION, i))
                 .collect::<Vec<_>>(),
-            [0.5, 0.2, 0.6, 0.3, 0.7, 0.4, 0.8, 0.5, 0.9, 0.6]
+            [
+                f64::from(0.5f32),
+                f64::from(0.2f32),
+                f64::from(0.6f32),
+                f64::from(0.3f32),
+                f64::from(0.7f32),
+                f64::from(0.4f32),
+                f64::from(0.8f32),
+                f64::from(0.5f32),
+                f64::from(0.9f32),
+                f64::from(0.6f32),
+            ]
         );
         assert!(runtime
             .bind_engine_ui_configuration(
@@ -3453,8 +3760,10 @@ mod ui_configuration_tests {
         let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
         runtime.set_parallel_updates(true, Some(3)).unwrap();
 
-        let error = runtime.frame(0.0).unwrap_err();
-        assert!(format!("{error:#}").contains("Level Memory"));
+        // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8)
+        // and LevelWatchContext.GetBlockWritableRange (0x253ab70): a denied write
+        // skips BlockWrite without throwing and leaves Level Memory untouched.
+        assert!(runtime.frame(0.0).is_ok());
         assert_eq!(runtime.global_memory.get(2000, 0), 0.0);
     }
 
@@ -3482,5 +3791,211 @@ mod ui_configuration_tests {
         assert_eq!(ids, vec![0, 1, 2, 3, 4]);
         assert_eq!(report.runtime_profile.parallel_batches, 0);
         assert!(runtime.parallel_workers.is_none());
+    }
+}
+
+#[cfg(test)]
+mod watch_single_precision_import_tests {
+    use super::{map_imports, LevelData, WatchArchetype, WatchData, WatchRuntime};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn entity_imports_defaults_and_runtime_background_use_binary32_values() {
+        let archetype: WatchArchetype = serde_json::from_value(serde_json::json!({
+            "name": "Worker",
+            "imports": [
+                {"name": "observed", "index": 0},
+                {"name": "defaulted", "index": 1, "def": 1.0000000596046448}
+            ]
+        }))
+        .unwrap();
+        let imports = map_imports(
+            &archetype,
+            &serde_json::json!([{"name": "observed", "value": 16_777_217.0}]),
+            &BTreeMap::new(),
+            0,
+            2,
+        )
+        .unwrap();
+        assert_eq!(imports, [16_777_216.0, f64::from(1.0f32)]);
+
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({"entities": []})).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        runtime
+            .set_runtime_background_quad([
+                [1.0000000596046448, 0.0],
+                [0.0, 1.0],
+                [1.0, 1.0],
+                [1.0, 0.0],
+            ])
+            .unwrap();
+        assert_eq!(
+            runtime.context.runtime_background.read().unwrap()[0],
+            f64::from(1.0f32)
+        );
+    }
+}
+
+#[cfg(test)]
+mod engine_rom_binding_tests {
+    use super::*;
+
+    #[test]
+    fn engine_rom_binding_decodes_little_endian_f32_values_and_rejects_partial_values() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({"entities": []})).unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        let values = [
+            f32::from_bits(0x3f80_0001),
+            -0.0f32,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ];
+        let bytes = values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>();
+
+        runtime.bind_engine_rom(&bytes).unwrap();
+        let bound = runtime.context.engine_rom.clone();
+        assert_eq!(bound[0], f64::from(values[0]));
+        assert_eq!(bound[1].to_bits(), (-0.0f64).to_bits());
+        assert!(bound[2].is_infinite() && bound[2].is_sign_positive());
+        assert!(bound[3].is_infinite() && bound[3].is_sign_negative());
+        assert!(bound[4].is_nan());
+
+        assert!(runtime.bind_engine_rom(&[1, 2, 3]).is_err());
+        assert_eq!(runtime.context.engine_rom.len(), bound.len());
+        assert!(
+            runtime
+                .context
+                .engine_rom
+                .iter()
+                .zip(bound.iter())
+                .all(|(actual, expected)| actual == expected
+                    || (actual.is_nan() && expected.is_nan()))
+        );
+    }
+}
+
+#[cfg(test)]
+mod standard_timescale_level_entity_tests {
+    use super::*;
+
+    fn level() -> LevelData {
+        serde_json::from_value(serde_json::json!({
+            "entities": [
+                {"archetype":"#BPM_CHANGE","data":[
+                    {"name":"#BEAT","value":0.0},
+                    {"name":"#BPM","value":120.0}
+                ]},
+                {"archetype":"#BPM_CHANGE","data":[
+                    {"name":"#BEAT","value":4.0},
+                    {"name":"#BPM","value":60.0}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":-4.0},
+                    {"name":"#TIMESCALE","value":0.5}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":2.0},
+                    {"name":"#TIMESCALE","value":2.0}
+                ]},
+                {"archetype":"#TIMESCALE_CHANGE","data":[
+                    {"name":"#BEAT","value":6.0},
+                    {"name":"#TIMESCALE","value":0.25}
+                ]}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn assert_standard_maps(watch: &WatchData) {
+        let level = level();
+        let runtime = WatchRuntime::new(watch, &level).unwrap();
+        assert_eq!(runtime.context.bpm_map, vec![(0.0, 120.0), (4.0, 60.0)]);
+        assert_eq!(
+            runtime.context.timescale_map,
+            vec![(-2.0, 0.5), (1.0, 2.0), (4.0, 0.25)]
+        );
+        assert_eq!(
+            runtime.context.time_map,
+            vec![(-2.0, -1.0), (0.0, 0.0), (1.0, 0.5), (4.0, 6.5)]
+        );
+        assert_eq!(runtime.context.scaled_time(3.0).unwrap(), 4.5);
+        assert_eq!(runtime.context.time_to_timescale(1.0).unwrap(), 2.0);
+        assert_eq!(runtime.context.time_to_timescale(4.0).unwrap(), 0.25);
+    }
+
+    #[test]
+    fn standard_level_entities_build_maps_without_watch_archetype_declarations() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        assert_standard_maps(&watch);
+    }
+
+    #[test]
+    fn standard_level_entities_resolve_reordered_watch_imports_by_name() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name":"#TIMESCALE_CHANGE",
+                "imports":[
+                    {"name":"#TIMESCALE","index":1},
+                    {"name":"#BEAT","index":0}
+                ]
+            }],
+            "nodes": []
+        }))
+        .unwrap();
+        assert_standard_maps(&watch);
+    }
+
+    #[test]
+    fn standard_timing_entities_reject_missing_or_nonnumeric_required_fields() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": []
+        }))
+        .unwrap();
+        for (archetype, data, expected) in [
+            (
+                "#BPM_CHANGE",
+                serde_json::json!([{"name":"#BPM","value":120.0}]),
+                "#BEAT",
+            ),
+            (
+                "#TIMESCALE_CHANGE",
+                serde_json::json!([{"name":"#BEAT","value":2.0}]),
+                "#TIMESCALE",
+            ),
+            (
+                "#TIMESCALE_CHANGE",
+                serde_json::json!([
+                    {"name":"#BEAT","value":2.0},
+                    {"name":"#TIMESCALE","ref":"Target"}
+                ]),
+                "numeric data field #TIMESCALE",
+            ),
+        ] {
+            let level: LevelData = serde_json::from_value(serde_json::json!({
+                "entities":[{"archetype":archetype,"data":data}]
+            }))
+            .unwrap();
+            let error = WatchRuntime::new(&watch, &level).err().unwrap().to_string();
+            assert!(error.contains(expected), "{archetype}: {error}");
+        }
     }
 }

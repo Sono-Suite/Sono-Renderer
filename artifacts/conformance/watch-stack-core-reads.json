@@ -1,0 +1,101 @@
+{
+    "schema_version":  1,
+    "checked_date":  "2026-12-13",
+    "status":  "PARTIAL",
+    "requirement":  "Audit StackInit, StackGetPointer, StackGet, and StackGetFrame documented argument/return contracts and verify current shared native/browser behavior.",
+    "official_sources":  [
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-init",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackInit takes no arguments and returns 0.",
+                                 "version_scope":  "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-get-pointer",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackGetPointer takes no arguments and returns the Stack pointer.",
+                                 "version_scope":  "Live versionless Engine Specs page; Watch and historical release applicability are undetermined."
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-get",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackGet takes one offset argument and returns a Value.",
+                                 "version_scope":  "Live versionless Engine Specs page; it does not specify the offset base or establish Watch/historical applicability."
+                             },
+                             {
+                                 "url":  "https://wiki.sonolus.com/engine-specs/functions/stack-get-frame",
+                                 "accessed_at":  "2026-12-06",
+                                 "statement":  "StackGetFrame takes one offset argument and returns a Value.",
+                                 "version_scope":  "Live versionless Engine Specs page; it does not specify the offset base or establish Watch/historical applicability."
+                             }
+                         ],
+    "implementation":  {
+                           "shared_source":  "src/runtime.rs::WatchVm::eval_function",
+                           "browser_source":  "web/crates/renderer-core compiles the shared src/runtime.rs evaluator.",
+                           "stack_init":  "Stores -1 in Temporary Memory slots 4095 and 4094 and returns 0.",
+                           "stack_get_pointer":  "Reads the signed pointer from Temporary Memory slot 4095.",
+                           "stack_get":  "Reads slot 4093 - stackPointer - signedOffset.",
+                           "stack_get_frame":  "Reads slot 4093 - framePointer - signedOffset.",
+                           "test":  "runtime::approximate_watch_operation_tests::stack_init_get_and_pointer_contracts_are_checked_in_shared_runtime",
+                           "selected_tests":  1,
+                           "passed_tests":  1,
+                           "failed_tests":  0,
+                           "coverage":  [
+                                            "StackInit returns 0, establishes the initial pointer, and resets state after pushes.",
+                                            "StackGetPointer returns the initial, post-push, and reset pointer values.",
+                                            "StackGet reads the top and next pushed values.",
+                                            "StackGetFrame reads a value written at a frame-relative offset.",
+                                            "Side-effecting read/write operands are evaluated exactly once.",
+                                            "StackInit, StackGetPointer, StackGet, and StackGetFrame reject tested wrong arities before nested operand effects."
+                                        ]
+                       },
+    "limitations":  [
+                        "Static Watch-context and instruction evidence is specific to Sonolus Android 1.1.4; versionless public pages do not establish historical applicability.",
+                        "No live official-client differential trace is available.",
+                        "Renderer bounds against the static Temporary Memory floor are defensive policy; official invalid pointer, size, overflow, and underflow behavior is not established."
+                    ],
+    "historical_runs":  [
+                            {
+                                "environment":  "Windows x86-64",
+                                "implementation":  "Native Watch VM",
+                                "command":  "cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_init_get_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Windows x86-64",
+                                "implementation":  "Browser renderer-core Watch VM",
+                                "command":  "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_init_get_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                "implementation":  "Native Watch VM",
+                                "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-native-20261206 cargo test --locked --lib runtime::approximate_watch_operation_tests::stack_init_get_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            },
+                            {
+                                "environment":  "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+                                "implementation":  "Browser renderer-core Watch VM",
+                                "command":  "CARGO_TARGET_DIR=/tmp/sono-stack-push-pop-core-20261206 cargo test --locked --manifest-path web/Cargo.toml -p renderer-core runtime::approximate_watch_operation_tests::stack_init_get_ -- --nocapture",
+                                "passed":  1,
+                                "failed":  0,
+                                "result":  "PASS"
+                            }
+                        ],
+    "current_verification":  {
+                                 "evidence":  "watch-stack-abi-reconciliation-20261213.json",
+                                 "command":  "cargo test --locked --lib stack_ -- --nocapture",
+                                 "windows_native":  "6 passed, 0 failed",
+                                 "windows_renderer_core":  "6 passed, 0 failed",
+                                 "ubuntu_24_04_wsl2_native":  "6 passed, 0 failed",
+                                 "ubuntu_24_04_wsl2_renderer_core":  "6 passed, 0 failed",
+                                 "runtime_sha256":  "9b433f8079deaf65e49c6d5781f4db5f93936f92fa1b18d75f838127fb33da75"
+                             },
+    "historical_runs_note":  "The original runs predate the 2026-12-13 ABI reconciliation and are retained as historical evidence; use current_verification and the linked reconciliation record for current behavior."
+}

@@ -1,2 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep pinned upstream reference bytes stable across platforms for hash checks.
+/third_party/sono-overlay/LICENSE -text
+/third_party/sono-overlay/sekai.obj2 -text
+/web/static/renderer-wasm/** -text
+/PROSEKA_FAITHFUL_ASSET_TERMS.md text eol=lf
+/assets/PROSEKA_FAITHFUL_ASSET_TERMS.md text eol=lf
+/web/static/presentation/PROSEKA_FAITHFUL_ASSET_TERMS.md text eol=lf

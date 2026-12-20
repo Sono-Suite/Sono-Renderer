@@ -34,6 +34,10 @@ impl RendererSession {
         self.renderer.load_engine(bytes).map_err(js_error)
     }
 
+    pub fn load_next_sekai_skin(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_next_sekai_skin(bytes).map_err(js_error)
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.renderer.load_level(bytes).map_err(js_error)
     }
@@ -177,7 +181,7 @@ impl RendererSession {
         let packet = self
             .renderer
             .evaluate_frame(frame_index, fps, width, height)
-            .map_err(js_error)?;
+            .map_err(js_error_chain)?;
         self.width = width;
         self.height = height;
         self.last_packet = Some(packet);
@@ -206,6 +210,14 @@ impl RendererSession {
         serde_json::to_string(self.renderer.last_audio_events()).map_err(js_error)
     }
 
+    pub fn frame_scheduled_life_changes_json(&self) -> Result<String, JsValue> {
+        let packet = self
+            .last_packet
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
+        serde_json::to_string(&packet.report.scheduled_life_changes).map_err(js_error)
+    }
+
     pub fn effect_clip_bindings_json(&self) -> Result<String, JsValue> {
         let bindings = self.renderer.effect_clip_bindings().map_err(js_error)?;
         serde_json::to_string(&bindings).map_err(js_error)
@@ -228,4 +240,8 @@ impl Default for RendererSession {
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
+}
+
+fn js_error_chain(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&format!("{error:#}"))
 }

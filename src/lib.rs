@@ -29,6 +29,7 @@ pub mod job_manager;
 pub mod localization;
 pub mod media_acquisition;
 pub mod notifications;
+pub mod nse_updater;
 pub mod offline;
 mod onboarding;
 pub mod particles;
@@ -56,5 +57,6 @@ pub(crate) mod watch_numeric;
 pub mod watch_runtime;
 pub mod watermark;
 pub mod workspace;
+mod zip_member;
 
 pub mod export_control;

@@ -6,31 +6,84 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { createFrontendServer } from '../server.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = path.join(root, 'artifacts');
+const artifactRoot = path.join(root, 'artifacts');
+const output = path.resolve(process.env.SONO_BROWSER_TEST_OUTPUT_DIR ?? artifactRoot);
 mkdirSync(output, { recursive: true });
 mkdirSync(path.join(root, 'target'), { recursive: true });
 await build({ entryPoints: [path.join(root, 'tests/browser-renderer.ts')], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', outfile: path.join(output, 'browser-verification.js') });
-const referenceRoot = path.join(output, 'desktop-horizon');
+const referenceRoot = path.join(artifactRoot, 'desktop-horizon');
 const reference = JSON.parse(readFileSync(path.join(referenceRoot, 'reference.json'), 'utf8'));
-const hudRoot = path.join(output, 'desktop-horizon-hud');
+const hudRoot = path.join(artifactRoot, 'desktop-horizon-hud');
 const hudReference = JSON.parse(readFileSync(path.join(hudRoot, 'reference.json'), 'utf8'));
-const endRoot = path.join(output, 'desktop-horizon-end');
+const endRoot = path.join(artifactRoot, 'desktop-horizon-end');
 const endReferences = JSON.parse(readFileSync(path.join(endRoot, 'reference.json'), 'utf8')).modes[0].frames;
 const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('renderer.worker-'));
 if (!worker) throw new Error('Build the production frontend before browser verification.');
 const app = createFrontendServer();
 const handler = app.listeners('request')[0];
 const fixtureRoot = path.resolve(root, '../TestingSuite/Horizon');
+const mvFixturePath = process.env.SONO_BROWSER_MV_FIXTURE
+  ? path.resolve(root, process.env.SONO_BROWSER_MV_FIXTURE)
+  : undefined;
+if (mvFixturePath && !existsSync(mvFixturePath)) throw new Error(`MV browser fixture does not exist: ${mvFixturePath}`);
+const packageProbeName = process.env.SONO_BROWSER_PACKAGE_PROBE;
+const packageProbeFiles = new Map();
+let packageProbeConfig;
+if (packageProbeName) {
+  if (packageProbeName !== 'arrow-next-sekai') throw new Error(`Unknown browser package probe: ${packageProbeName}`);
+  const repositoryRoot = path.resolve(root, '..');
+  const packageRoot = path.join(repositoryRoot, 'TestingSuite/Next Sekai Engine');
+  const resourceDirectory = path.join(repositoryRoot, 'target/arrow-investigation');
+  const referenceDirectory = path.join(repositoryRoot, 'target/arrow-browser-parity-20261213-timeline-advance');
+  const files = {
+    'engine.zip': path.join(packageRoot, 'engine/Next Sekai Engine.zip'),
+    'level.json.gz': path.join(packageRoot, 'levels/larp 64x/larp 64x.json.gz'),
+    'resources.scp': path.join(resourceDirectory, 'next-sekai-arrow-resources.scp')
+  };
+  for (const [name, file] of Object.entries(files)) packageProbeFiles.set(name, file);
+  const frames = [0, 600, 3600].map((frameIndex) => {
+    const seconds = frameIndex / 60;
+    const references = {};
+    for (const skin of ['default', 'arrow']) {
+      const file = `reference-${skin}-${seconds}.ppm`;
+      const fullPath = path.join(referenceDirectory, file);
+      const bytes = readFileSync(fullPath);
+      const header = Buffer.from(`P6\n1280 720\n255\n`);
+      if (bytes.length !== header.length + 1280 * 720 * 3 || !bytes.subarray(0, header.length).equals(header)) {
+        throw new Error(`Native reference is not a 1280x720 PPM: ${fullPath}`);
+      }
+      references[skin] = file;
+      packageProbeFiles.set(file, fullPath);
+    }
+    return { frameIndex, references };
+  });
+  packageProbeConfig = {
+    package: 'Arrow skin with the local Next Sekai Engine / Larp 64x candidate',
+    files: { engine: 'engine.zip', level: 'level.json.gz', resources: 'resources.scp' },
+    width: 1280,
+    height: 720,
+    skins: [{ key: 'default', name: null }, { key: 'arrow', name: 'coconut-next-sekai-1' }],
+    samples: frames
+  };
+}
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); response.end(bytes); };
   if (pathname === '/__test__/index.html') return send('text/html', '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script type="module" src="/__test__/browser-verification.js"></script></body></html>');
   if (pathname === '/__test__/browser-verification.js') return send('text/javascript', readFileSync(path.join(output, 'browser-verification.js')));
-  if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(output, 'horizon-presentation.zip')));
-  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences }));
+  if (pathname === '/__test__/presentation.zip') return send('application/zip', readFileSync(path.join(artifactRoot, 'horizon-presentation.zip')));
+  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, references: reference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), hudReferences: hudReference.modes[0].frames.map(({ frame_index, png_file }) => ({ frame_index, png_file })), endReferences, packageProbe: packageProbeConfig, ...(mvFixturePath ? { mvVideo: '/__test__/mv' } : {}) }));
+  if (pathname === '/__test__/mv' && mvFixturePath) return send('video/mp4', readFileSync(mvFixturePath));
+  if (pathname.startsWith('/__test__/package/')) {
+    const name = pathname.slice('/__test__/package/'.length);
+    const file = packageProbeFiles.get(name);
+    if (!file || !existsSync(file)) { response.writeHead(404); return response.end(); }
+    return send(name.endsWith('.ppm') ? 'image/x-portable-pixmap' : 'application/octet-stream', readFileSync(file));
+  }
   for (const [prefix, directory] of [['/__test__/fixture/', fixtureRoot], ['/__test__/reference/', referenceRoot], ['/__test__/hud-reference/', hudRoot], ['/__test__/end-reference/', endRoot]]) {
     if (pathname.startsWith(prefix)) {
       const file = path.resolve(directory, pathname.slice(prefix.length));
@@ -44,15 +97,21 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 const profile = mkdtempSync(path.join(root, 'target/edge-verify-'));
 const binary = process.env.SONO_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const browser = spawn(binary, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/__test__/index.html`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
+const verificationUrl = `http://127.0.0.1:${port}/__test__/index.html`;
+const browser = spawn(binary, ['--headless=new', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, verificationUrl], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
 let websocket;
 try {
   const activePort = path.join(profile, 'DevToolsActivePort');
   for (let attempt = 0; attempt < 120 && !existsSync(activePort); attempt++) await delay(250);
   if (!existsSync(activePort)) throw new Error('Browser did not expose DevTools.');
   const debugPort = readFileSync(activePort, 'utf8').split('\n')[0];
-  const targets = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
-  const page = targets.find((target) => target.type === 'page');
+  let page;
+  for (let attempt = 0; attempt < 120 && !page; attempt++) {
+    const targets = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+    page = targets.find((target) => target.type === 'page' && target.url === verificationUrl);
+    if (!page) await delay(250);
+  }
+  if (!page) throw new Error(`Browser did not open its renderer verification page: ${verificationUrl}`);
   websocket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
   let id = 1;
@@ -75,8 +134,59 @@ try {
   }
   if (!initialized) throw new Error('Browser verification module did not start.');
   const result = await send('Runtime.evaluate', { expression: 'globalThis.rendererVerification', awaitPromise: true, returnByValue: true });
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  if (result.exceptionDetails) {
+    const partial = await send('Runtime.evaluate', { expression: 'globalThis.rendererPartialFailure ?? null', returnByValue: true });
+    if (partial.result.value) {
+      const report = {
+        status: 'FAIL',
+        error: result.exceptionDetails.exception?.description ?? result.exceptionDetails.text,
+        environment: { browser: await send('Runtime.evaluate', { expression: 'navigator.userAgent', returnByValue: true }).then(value => value.result.value), platform: os.platform(), architecture: os.arch() },
+        ...partial.result.value
+      };
+      writeFileSync(path.join(output, 'browser-partial-verification.json'), JSON.stringify(report, null, 2));
+      console.error(JSON.stringify(report, null, 2));
+    }
+    throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  }
   const report = result.result.value;
+  if (report.packageProbe) {
+    const particleComponentFields = [
+      'particleDrawCornersSha1',
+      'particleDrawAlphaSha1',
+      'particleDrawSpriteColorSha1',
+      'particleDrawOrderSha1'
+    ];
+    const validParticleComponentSamples = report.packageProbe.samples.filter((sample) =>
+      particleComponentFields.every((field) => /^[0-9a-f]{40}$/i.test(sample[field] ?? ''))
+    ).length;
+    report.packageProbe.particleComponentFingerprints = {
+      status: validParticleComponentSamples === report.packageProbe.samples.length ? 'PASS' : 'FAIL',
+      checkedSamples: validParticleComponentSamples,
+      totalSamples: report.packageProbe.samples.length,
+      fields: particleComponentFields
+    };
+    const wasmDirectory = path.join(root, 'build/renderer-wasm');
+    const manifestPath = path.join(wasmDirectory, 'sono_renderer_renderer.manifest.json');
+    const wasmPath = path.join(wasmDirectory, 'sono_renderer_renderer_bg.wasm');
+    const workerPath = path.join(root, 'build/_app/immutable/workers', worker);
+    report.environment = { browser: report.browser, platform: os.platform(), architecture: os.arch() };
+    report.productionAssets = {
+      worker: path.relative(root, workerPath).replaceAll(path.sep, '/'),
+      workerSha256: createHash('sha256').update(readFileSync(workerPath)).digest('hex'),
+      manifestSha256: createHash('sha256').update(readFileSync(manifestPath)).digest('hex'),
+      wasmSha256: createHash('sha256').update(readFileSync(wasmPath)).digest('hex')
+    };
+    for (const diagnostic of report.packageProbe.diagnosticPngs) {
+      writeFileSync(path.join(output, `browser-${diagnostic.name}.png`), Buffer.from(diagnostic.data, 'base64'));
+    }
+    delete report.packageProbe.diagnosticPngs;
+    writeFileSync(path.join(output, 'browser-verification.json'), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+    if (report.packageProbe.status !== 'PASS'
+      || report.packageProbe.particleComponentFingerprints.status !== 'PASS'
+      || report.packageProbe.samples.some((sample) => !sample.pixelExactNativeParity)) process.exitCode = 1;
+    await send('Browser.close').catch(() => undefined);
+  } else {
   report.environment = { platform:os.platform(), architecture:os.arch(), cpu:os.cpus()[0]?.model, logicalCpuCount:os.cpus().length, totalMemoryBytes:os.totalmem() };
   writeFileSync(path.join(output, 'horizon-offline.webm'), Buffer.from(report.encoded, 'base64'));
   delete report.encoded;
@@ -101,11 +211,29 @@ try {
   await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: output });
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
-  await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 5'), 'renderer route hydration');
-  const { root: documentRoot } = await send('DOM.getDocument');
-  const inputNodes = await send('DOM.querySelectorAll', { nodeId: documentRoot.nodeId, selector: 'input[type=file]' });
-  for (const [index,name] of ['Horizon.zip','dreamer.json.gz','project(1).scp','dreamer.mp3'].entries()) await send('DOM.setFileInputFiles', { nodeId: inputNodes.nodeIds[index], files: [path.join(fixtureRoot,name)] });
-  await send('DOM.setFileInputFiles', { nodeId: inputNodes.nodeIds[4], files: [path.join(output,'horizon-presentation.zip')] });
+  await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
+  await evaluate(`(async () => {
+    const fixtures = [
+      ['Engine package', '/__test__/fixture/Horizon.zip', 'Horizon.zip'],
+      ['Level data', '/__test__/fixture/dreamer.json.gz', 'dreamer.json.gz'],
+      ['Resource archive', '/__test__/fixture/project(1).scp', 'project(1).scp'],
+      ['Background music (optional)', '/__test__/fixture/dreamer.mp3', 'dreamer.mp3'],
+      ['Local presentation ZIP', '/__test__/presentation.zip', 'horizon-presentation.zip']
+    ];
+    for (const [labelText, url, name] of fixtures) {
+      const label = [...document.querySelectorAll('label')].find(item => item.querySelector('span')?.textContent.trim() === labelText);
+      const input = label?.querySelector('input[type=file]');
+      if (!input) throw new Error('Missing file input: ' + labelText);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Fixture request failed (' + response.status + '): ' + url);
+      const file = new File([await response.arrayBuffer()], name);
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
   const setControl = async (label,value) => evaluate(`(() => {
     const label = [...document.querySelectorAll('label')].find((label) => label.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)});
     const control = label?.querySelector('input,select');
@@ -115,6 +243,7 @@ try {
     control.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   for(const [label,value] of [['Width',320],['Height',180],['Rendering backend','cpu'],['Presentation timeline length (seconds)',12],['Start (seconds)',0],['End (seconds)',1]]) await setControl(label,value);
+  await waitFor(async()=>await evaluate('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Render frame"&&!button.disabled)'), 'renderer file selection');
   const click = async (label) => evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find((button)=>button.textContent.trim()===${JSON.stringify(label)});
     if(!button || button.disabled) throw new Error('Unavailable button: '+${JSON.stringify(label)});
@@ -122,6 +251,37 @@ try {
   })()`);
   await click('Render frame');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 0 at")'), 'UI Watch + HUD rendering');
+  const defaultSkinPreview = await evaluate(`(() => ({ skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
+  if (defaultSkinPreview.skinDraws <= 0) throw new Error(`Default engine skin did not draw during UI preview: ${JSON.stringify(defaultSkinPreview)}`);
+  await setControl('Skin resource name (optional)', 'coconut-horizon-1');
+  await evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Render frame');
+    if (!button) throw new Error('Missing Render frame button.');
+    let started = false;
+    let observer;
+    window.__renderCycle = new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        observer.disconnect();
+        resolve('Timed out waiting for the explicit skin-name render cycle.');
+      }, 120000);
+      const inspect = () => {
+        if (button.disabled) started = true;
+        if (started && !button.disabled) {
+          clearTimeout(timeout);
+          observer.disconnect();
+          resolve(document.body.innerText);
+        }
+      };
+      observer = new MutationObserver(inspect);
+      observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+      inspect();
+    });
+  })()`);
+  await click('Render frame');
+  const customSkinRenderText = await evaluate('window.__renderCycle');
+  if (!customSkinRenderText.includes('Rendered frame 0 at') || customSkinRenderText.includes('Rendering stopped.')) throw new Error(`Explicit skin-name override failed: ${customSkinRenderText}`);
+  const customSkinPreview = await evaluate(`(() => ({ skinName: [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent.trim() === 'Skin resource name (optional)')?.querySelector('input')?.value, skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
+  if (customSkinPreview.skinName !== 'coconut-horizon-1' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
   await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);return original.apply(this,args);}; })()`);
   await setControl('Playback speed',2);
   await click('Play');
@@ -135,7 +295,7 @@ try {
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Saved offline WebM:")'), 'UI offline export');
   const isNewDownload=(file)=>!beforeDownloads.has(file)&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(file);
   await waitFor(async()=>readdirSync(output).some(isNewDownload), 'browser video download');
-  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
+  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], defaultSkinPreview:${JSON.stringify(defaultSkinPreview)}, customSkinPreview:${JSON.stringify(customSkinPreview)}, status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
   const downloaded = readdirSync(output).find(isNewDownload);
   const sourceFile=path.resolve(output,downloaded), targetFile=path.resolve(output,`ui-offline-${downloaded}.webm`);
   if(!sourceFile.startsWith(output+path.sep)||!targetFile.startsWith(output+path.sep)||existsSync(targetFile))throw new Error('Download artifact path is unsafe or already exists.');
@@ -161,6 +321,7 @@ try {
   if (report.gpu.comparisons.some((comparison) => comparison.pixelsOverTwo !== 0) || report.hudComparisons.some((comparison) => comparison.gpu?.pixelsOverTwo > 0)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);
+  }
 } finally {
   websocket?.close();
   browser.kill();

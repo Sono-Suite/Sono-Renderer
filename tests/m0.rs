@@ -1687,7 +1687,7 @@ fn level_option_override_is_visible_during_preprocess_and_empty_override_preserv
     }
 
     assert_eq!(run(&[]), 6.0);
-    assert_eq!(run(&[(0, 10.8)]), 10.8);
+    assert_eq!(run(&[(0, 10.8)]), f64::from(10.8_f32));
 }
 
 #[test]
@@ -2166,9 +2166,13 @@ fn runtime_background_block_reads_initialized_quad_and_allows_documented_writes(
     vm.execute(4).unwrap();
     assert_eq!(vm.execute(5).unwrap(), 0.25);
 
+    vm.context.runtime_background.write().unwrap()[0] = -0.5;
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateParallel as u8);
-    assert!(vm.execute(4).is_err());
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8):
+    // denied writes are silently skipped and still return the assigned value.
+    assert_eq!(vm.execute(4).unwrap(), 0.25);
+    assert_eq!(vm.execute(5).unwrap(), -0.5);
 }
 
 #[test]
@@ -2238,18 +2242,257 @@ fn background_renders_first_and_applies_data_color_and_configuration_mask() {
 #[test]
 fn supplied_horizon_background_resource_resolves_and_decodes() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let engine =
-        renderer::formats::load_engine(&repo.join("TestingSuite/Horizon/Horizon.zip")).unwrap();
+    let engine_path = repo.join("TestingSuite/Horizon/Horizon.zip");
+    let scp_path = repo.join("TestingSuite/Horizon/project(1).scp");
+    if !engine_path.is_file() || !scp_path.is_file() {
+        eprintln!(
+            "skipping supplied_horizon_background_resource_resolves_and_decodes: local TestingSuite/Horizon fixtures are unavailable"
+        );
+        return;
+    }
+    let engine = renderer::formats::load_engine(&engine_path).unwrap();
     let name = engine.metadata.background_name.as_deref().unwrap();
-    let background = renderer::formats::load_background_assets(
-        &repo.join("TestingSuite/Horizon/project(1).scp"),
-        name,
-    )
-    .unwrap();
+    let background = renderer::formats::load_background_assets(&scp_path, name).unwrap();
     assert!(background.width > 0 && background.height > 0);
     assert_eq!(background.data.fit, "cover");
     assert_eq!(background.data.color, "#23043c");
     assert_eq!(background.configuration.blur, 0.0);
+}
+
+#[test]
+fn supplied_arrow_skin_loads_and_renders_with_next_sekai_engine() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let arrow_scp = repo.join("TestingSuite/Broken/Arrow.scp");
+    let engine_path = repo.join("assets/nse/next-sekai-engine.zip");
+    let level_path = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
+        eprintln!(
+            "skipping supplied_arrow_skin_loads_and_renders_with_next_sekai_engine: local Arrow.scp/NSE fixtures are unavailable"
+        );
+        return;
+    }
+
+    let engine = renderer::formats::load_engine(&engine_path).unwrap();
+    let skin_name = engine
+        .metadata
+        .skin_name
+        .as_deref()
+        .unwrap_or(renderer::formats::NEXT_SEKAI_SKIN_NAME);
+    let skin = renderer::formats::load_skin_assets(&arrow_scp, skin_name).unwrap();
+    assert_eq!(skin.width, 4096);
+    assert_eq!(skin.height, 4096);
+    assert_eq!(skin.sprites.len(), 1362);
+    // Arrow.scp intentionally removes the normal stage sprite while keeping all other sprites.
+    assert!(!skin.sprites.contains_key("Sekai Stage"));
+    assert!(skin.sprites.contains_key("#JUDGMENT_LINE"));
+
+    let level = renderer::formats::load_level(&level_path).unwrap();
+    let mut ui = renderer::render_ui::RendererUiConfig::default();
+    ui.mode = renderer::render_ui::GameplayUiMode::Off;
+    ui.enabled = false;
+    let mut session = renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Cpu,
+        false,
+        false,
+    )
+    .unwrap();
+
+    let mut non_empty_frames = 0usize;
+    let mut saw_draws = false;
+    let mut saw_missing_stage_check = false;
+    for frame_index in [30_u64, 150, 450, 900] {
+        let rendered = session.render_global_frame(frame_index).unwrap();
+        if rendered
+            .report
+            .skin_checks
+            .iter()
+            .any(|&(id, exists)| id == 0 && !exists)
+        {
+            saw_missing_stage_check = true;
+        }
+        if !rendered.report.display_list.sprites.is_empty() {
+            saw_draws = true;
+            assert_eq!(rendered.rgb.len(), 320 * 180 * 3);
+            if rendered.rgb.iter().any(|&channel| channel != 0) {
+                non_empty_frames += 1;
+            }
+        }
+    }
+    assert!(
+        saw_draws,
+        "Arrow.scp + NSE produced zero draw calls across sampled frames"
+    );
+    assert!(
+        non_empty_frames > 0,
+        "Arrow.scp + NSE produced only blank frames across sampled frames"
+    );
+    let _ = saw_missing_stage_check;
+}
+
+#[test]
+fn supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference() {
+    use sha1::{Digest, Sha1};
+
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let arrow_scp = repo.join("TestingSuite/Broken/Arrow.scp");
+    let engine_path = repo.join("assets/nse/next-sekai-engine.zip");
+    let level_path = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
+        eprintln!(
+            "skipping supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference: local Arrow.scp/NSE fixtures are unavailable"
+        );
+        return;
+    }
+
+    let engine = renderer::formats::load_engine(&engine_path).unwrap();
+    let skin_name = engine
+        .metadata
+        .skin_name
+        .as_deref()
+        .unwrap_or(renderer::formats::NEXT_SEKAI_SKIN_NAME);
+    let level = renderer::formats::load_level(&level_path).unwrap();
+
+    let mut ui_cpu = renderer::render_ui::RendererUiConfig::default();
+    ui_cpu.mode = renderer::render_ui::GameplayUiMode::Off;
+    ui_cpu.enabled = false;
+    let ui_gpu = ui_cpu.clone();
+
+    let mut gpu_session = match renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui_gpu,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Wgpu,
+        true,
+        false,
+    ) {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!(
+                "No hardware GPU adapter available for supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference: {error:#}"
+            );
+            return;
+        }
+    };
+
+    let mut cpu_session = renderer::offline::FrameSession::new_configured(
+        &engine.watch,
+        &engine.rom,
+        &engine.configuration,
+        &level,
+        &arrow_scp,
+        skin_name,
+        None,
+        None,
+        None,
+        320,
+        180,
+        30,
+        &[],
+        false,
+        ui_cpu,
+        0.0,
+        60.0,
+        renderer::render::RenderBackend::Cpu,
+        true,
+        false,
+    )
+    .unwrap();
+
+    let mut adapter_printed = false;
+    let mut non_empty_frames = 0usize;
+    let mut worst_max_err = 0_u8;
+    let mut worst_mae = 0.0_f64;
+
+    for frame_index in [30_u64, 150, 450, 900] {
+        let gpu_frame = gpu_session.render_global_frame(frame_index).unwrap();
+        let cpu_frame = cpu_session.render_global_frame(frame_index).unwrap();
+
+        let adapter = gpu_frame
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.adapter.as_deref())
+            .expect("wgpu frame profile must record hardware adapter info");
+        if !adapter_printed {
+            eprintln!("Arrow.scp WGPU adapter: {adapter}");
+            adapter_printed = true;
+        }
+
+        assert_eq!(gpu_frame.rgb.len(), 320 * 180 * 3);
+        assert_eq!(cpu_frame.rgb.len(), 320 * 180 * 3);
+        assert_eq!(
+            gpu_frame.report.display_list.sprites.len(),
+            cpu_frame.report.display_list.sprites.len(),
+            "frame {frame_index}: draw count mismatch between WGPU and CPU"
+        );
+
+        let mut max_err = 0_u8;
+        let mut sum_err = 0_u64;
+        for (&gpu_ch, &cpu_ch) in gpu_frame.rgb.iter().zip(cpu_frame.rgb.iter()) {
+            let diff = gpu_ch.abs_diff(cpu_ch);
+            if diff > max_err {
+                max_err = diff;
+            }
+            sum_err += u64::from(diff);
+        }
+        let mae = sum_err as f64 / gpu_frame.rgb.len() as f64;
+        let gpu_hash = hex::encode(Sha1::digest(&gpu_frame.rgb));
+        let cpu_hash = hex::encode(Sha1::digest(&cpu_frame.rgb));
+
+        eprintln!(
+            "Arrow.scp frame {frame_index}: draws={} max_err={max_err} mae={mae:.6} gpu_sha1={gpu_hash} cpu_sha1={cpu_hash}",
+            gpu_frame.report.display_list.sprites.len()
+        );
+
+        worst_max_err = worst_max_err.max(max_err);
+        worst_mae = worst_mae.max(mae);
+        if gpu_frame.rgb.iter().any(|&channel| channel != 0) {
+            non_empty_frames += 1;
+        }
+    }
+
+    assert!(
+        non_empty_frames > 0,
+        "Arrow.scp + NSE produced only blank WGPU frames across sampled frames"
+    );
+    assert!(
+        worst_max_err <= 2,
+        "Arrow.scp WGPU vs CPU max channel error {worst_max_err} exceeded tolerance 2 (worst_mae={worst_mae:.6})"
+    );
 }
 
 #[test]
@@ -2276,7 +2519,7 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
     let samples = [
         (0.0, 0.0),
         (0.25, 0.125),
-        (0.49, 0.4802),
+        (0.49, 0.48020002245903015),
         (0.5, 0.5),
         (0.75, 0.875),
         (1.0, 1.0),
@@ -2291,10 +2534,7 @@ fn watch_vm_ease_in_out_quad_matches_sonolus_piecewise_curve_without_clamping() 
         .unwrap();
         let mut vm = renderer::runtime::WatchVm::new(&nodes);
         let actual = vm.execute(1).unwrap();
-        assert!(
-            (actual - expected).abs() < 1e-12,
-            "EaseInOutQuad({input}) = {actual}, expected {expected}"
-        );
+        assert_eq!(actual, f64::from(expected as f32), "EaseInOutQuad({input})");
     }
 }
 
@@ -2329,8 +2569,8 @@ fn watch_vm_implements_all_documented_sonolus_easing_curves() {
         ("EaseInOutQuint", 0.015625, 0.984375),
         ("EaseInOutExpo", 0.015625, 0.984375),
         ("EaseInOutCirc", 0.0669872981077807, 0.9330127018922193),
-        ("EaseInOutBack", -0.04384875000000002, 1.04384875),
-        ("EaseInOutElastic", -0.007812500000000023, 1.0078125),
+        ("EaseInOutBack", -0.09968184375, 1.09968184375),
+        ("EaseInOutElastic", 0.011969444423734044, 0.988030555576266),
         ("EaseOutInSine", 0.3535533905932737, 0.6464466094067263),
         ("EaseOutInQuad", 0.375, 0.625),
         ("EaseOutInCubic", 0.4375, 0.5625),
@@ -2357,7 +2597,7 @@ fn watch_vm_implements_all_documented_sonolus_easing_curves() {
             let mut vm = renderer::runtime::WatchVm::new(&nodes);
             let actual = vm.execute(1).unwrap();
             assert!(
-                (actual - expected).abs() < 1e-12,
+                (actual - f64::from(expected as f32)).abs() < 1e-12,
                 "{name}({input}) = {actual}, expected {expected}"
             );
         }
@@ -2899,7 +3139,7 @@ fn watch_host_includes_immediate_audio_commands_in_frame_report() {
         report.audio_events,
         vec![renderer::runtime::AudioEffectEvent::Play {
             clip_id: 7,
-            minimum_distance: 0.1,
+            minimum_distance: f64::from(0.1_f32),
             requested_at: 0.0,
         }]
     );
@@ -3008,8 +3248,10 @@ fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_p
     assert_eq!(vm.execute(7).unwrap(), -1.0);
     assert_eq!(vm.execute(10).unwrap(), 2.0);
     assert_eq!(vm.execute(11).unwrap(), -1.0);
-    // This catches loss of the dividend when adding a much larger modulus.
-    assert_eq!(vm.execute(14).unwrap(), 1.0);
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Mod.Execute (0x25ad1a4):
+    // Mod computes binary32 fmodf(fmodf(lhs, rhs) + rhs, rhs).
+    // 1e308 overflows to +inf in binary32, so fmodf(fmodf(1.0, inf) + inf, inf) is NaN.
+    assert!(vm.execute(14).unwrap().is_nan());
     // The official pages specify folding each value from first to last.
     assert_eq!(vm.execute(16).unwrap(), 0.0);
     assert_eq!(vm.execute(17).unwrap(), -1.0);
@@ -3716,7 +3958,7 @@ fn watch_jump_loop_repeats_until_final_branch_and_returns_final_value() {
 }
 
 #[test]
-fn watch_while_legacy_condition_body_is_pretest_and_returns_last_body_value() {
+fn watch_while_two_argument_form_returns_zero_after_false_condition() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
         {"value":2000},{"value":0},{"value":1},{"value":3},
@@ -3725,7 +3967,7 @@ fn watch_while_legacy_condition_body_is_pretest_and_returns_last_body_value() {
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
-    assert_eq!(vm.execute(7).unwrap(), 3.0);
+    assert_eq!(vm.execute(7).unwrap(), 0.0);
     assert_eq!(vm.memory.get(2000, 0), 3.0);
 
     vm.memory.set(2000, 0, 3.0);
@@ -3939,14 +4181,14 @@ fn watch_vm_rejects_writes_to_read_only_watch_memory() {
     vm.memory.set(1001, 0, 7.0);
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateSequential as u8);
-    let runtime_update_error = vm.execute(3).unwrap_err();
-    assert!(format!("{runtime_update_error:#}").contains("Runtime Update"));
+    // Verified against Sonolus v1.1.5 ARM64 Instructions.Set.Execute (0x2d8a5b8):
+    // denied writes are silently skipped and still return the assigned value.
+    assert_eq!(vm.execute(3).unwrap(), 88.0);
     assert_eq!(vm.memory.get(1001, 0), 7.0);
 
     vm.memory.set(4000, 0, 11.0);
     vm.context.lifecycle_stage = Some(renderer::watch_runtime::LifecycleStage::UpdateSpawn as u8);
-    let entity_memory_error = vm.execute(7).unwrap_err();
-    assert!(format!("{entity_memory_error:#}").contains("Entity Memory"));
+    assert_eq!(vm.execute(7).unwrap(), 99.0);
     assert_eq!(vm.memory.get(4000, 0), 11.0);
 }
 

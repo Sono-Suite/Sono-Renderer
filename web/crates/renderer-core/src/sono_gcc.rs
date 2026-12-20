@@ -21,6 +21,7 @@ pub enum WatchExecutionMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum CacheHit {
     None,
     Process,
@@ -107,10 +108,12 @@ pub(crate) fn native_function_name(_index: usize) -> &'static str {
     ""
 }
 
+#[allow(dead_code)]
 pub fn inspect_operation_coverage(nodes: &[EngineNode]) -> Vec<bool> {
     vec![false; nodes.len()]
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn precompile_with_progress<F>(_nodes: &[EngineNode], _on_compile_start: F) -> Result<()>
 where
     F: FnOnce() + Send,

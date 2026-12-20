@@ -1242,14 +1242,17 @@ fn stream_frames(
         bail!("determinism validation returned an unexpected number of frames");
     }
     let mut actual_frames = Vec::with_capacity(range.frame_count as usize);
+    let mut rgb_buf = Vec::new();
     let mut profile = profile;
-    for segment_index in 0..range.frame_count as usize {
-        if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
-            bail!("stream rendering cancelled after concurrent SFX prepass failure");
-        }
-        let frame_wall = profile.as_ref().map(|_| Instant::now());
-        let global_index = range.index(segment_index as u64)?;
-        let frame = session.render_global_frame(global_index)?;
+    let overlap_gpu = session.render_resources().backend() == crate::render::RenderBackend::Wgpu;
+    let finish_and_emit = |segment_index: usize,
+                           global_index: u64,
+                           frame_wall_start: Option<Instant>,
+                           frame: RenderedFrame,
+                           stdin: &mut dyn Write,
+                           profile: &mut Option<&mut crate::profiling::ProfileCollector>,
+                           actual_frames: &mut Vec<FrameDiagnostic>|
+     -> Result<Vec<u8>> {
         let frame_profile = frame.profile.clone();
         let diagnostic_start = profile.as_ref().map(|_| Instant::now());
         let diagnostic = frame_diagnostic(
@@ -1272,10 +1275,13 @@ fn stream_frames(
             .with_context(|| format!("writing raw RGB frame {global_index} to export output"))?;
         let handoff_time = handoff_start.map_or(Duration::ZERO, |start| start.elapsed());
         actual_frames.push(diagnostic);
-        if let (Some(start), Some(p), Some(frame_profile)) =
-            (frame_wall, profile.as_deref_mut(), frame_profile.as_ref())
-        {
+        if let (Some(start), Some(p), Some(frame_profile)) = (
+            frame_wall_start,
+            profile.as_deref_mut(),
+            frame_profile.as_ref(),
+        ) {
             let bookkeeping_start = Instant::now();
+            let wall = start.elapsed();
             p.record_frame(
                 "stream",
                 global_index,
@@ -1283,17 +1289,77 @@ fn stream_frames(
                 frame_profile,
                 diagnostic_time,
                 handoff_time,
-                start.elapsed(),
+                wall,
                 handoff_label,
             );
             let bookkeeping = bookkeeping_start.elapsed();
             p.finish_stream_frame_profile(
-                start.elapsed(),
+                wall,
                 bookkeeping,
                 frame_profile.total,
                 diagnostic_time,
                 handoff_time,
             );
+        }
+        Ok(frame.rgb)
+    };
+    if overlap_gpu {
+        let mut pending: Option<(usize, u64, crate::offline::PendingGpuPreparedFrame<'static>)> =
+            None;
+        let mut interval_start = profile.as_ref().map(|_| Instant::now());
+        for segment_index in 0..range.frame_count as usize {
+            if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
+                bail!("stream rendering cancelled after concurrent SFX prepass failure");
+            }
+            let global_index = range.index(segment_index as u64)?;
+            let next = session.submit_global_gpu_frame(global_index)?;
+            if let Some((prev_seg, prev_global, prev_pending)) =
+                pending.replace((segment_index, global_index, next))
+            {
+                let frame = prev_pending.finish_into(std::mem::take(&mut rgb_buf))?;
+                rgb_buf = finish_and_emit(
+                    prev_seg,
+                    prev_global,
+                    interval_start,
+                    frame,
+                    &mut stdin,
+                    &mut profile,
+                    &mut actual_frames,
+                )?;
+                interval_start = profile.as_ref().map(|_| Instant::now());
+            }
+        }
+        if let Some((prev_seg, prev_global, prev_pending)) = pending.take() {
+            let frame = prev_pending.finish_into(std::mem::take(&mut rgb_buf))?;
+            rgb_buf = finish_and_emit(
+                prev_seg,
+                prev_global,
+                interval_start,
+                frame,
+                &mut stdin,
+                &mut profile,
+                &mut actual_frames,
+            )?;
+        }
+        let _ = rgb_buf;
+    } else {
+        for segment_index in 0..range.frame_count as usize {
+            if cancellation.is_some_and(|token| token.load(Ordering::Acquire) != 0) {
+                bail!("stream rendering cancelled after concurrent SFX prepass failure");
+            }
+            let frame_wall = profile.as_ref().map(|_| Instant::now());
+            let global_index = range.index(segment_index as u64)?;
+            let frame =
+                session.render_global_frame_into(global_index, std::mem::take(&mut rgb_buf))?;
+            rgb_buf = finish_and_emit(
+                segment_index,
+                global_index,
+                frame_wall,
+                frame,
+                &mut stdin,
+                &mut profile,
+                &mut actual_frames,
+            )?;
         }
     }
     let flush_start = profile.as_ref().map(|_| Instant::now());
@@ -1448,7 +1514,7 @@ fn stream_frames_pipelined(
                                     render_started: Instant,
                                     render_time: Duration,
                                     result: Result<RenderedFrame>|
-                     -> Result<()> {
+                     -> Result<Vec<u8>> {
                         let mut rendered = result?;
                         render_total += render_time;
                         queue_residence += render_started.duration_since(job.ready_at);
@@ -1496,41 +1562,92 @@ fn stream_frames_pipelined(
                             wall: job.ready_at.elapsed(),
                         });
                         diagnostics.push(diagnostic);
-                        Ok(())
+                        Ok(rendered.rgb)
                     };
                     if render_workers == 1 {
-                        loop {
-                            let wait_start = Instant::now();
-                            let job = match receiver.recv() {
-                                Ok(job) => job,
-                                Err(_) => {
-                                    consumer_waiting += wait_start.elapsed();
+                        let mut rgb_buf = Vec::new();
+                        if resources.backend() == crate::render::RenderBackend::Wgpu {
+                            let mut pending: Option<(
+                                PendingRenderJob,
+                                Instant,
+                                crate::offline::PendingGpuPreparedFrame<'static>,
+                            )> = None;
+                            loop {
+                                let wait_start = Instant::now();
+                                let job = match receiver.recv() {
+                                    Ok(job) => job,
+                                    Err(_) => {
+                                        consumer_waiting += wait_start.elapsed();
+                                        break;
+                                    }
+                                };
+                                consumer_waiting += wait_start.elapsed();
+                                worker_outstanding.fetch_sub(1, Ordering::AcqRel);
+                                if worker_cancelled.load(Ordering::Acquire) {
                                     break;
                                 }
-                            };
-                            consumer_waiting += wait_start.elapsed();
-                            worker_outstanding.fetch_sub(1, Ordering::AcqRel);
-                            if worker_cancelled.load(Ordering::Acquire) {
-                                break;
-                            }
-                            let render_started = Instant::now();
-                            let result = crate::offline::render_prepared_frame(
-                                resources.clone(),
-                                profile_enabled,
-                                job.frame,
-                            );
-                            let render_time = render_started.elapsed();
-                            emit(
-                                PendingRenderJob {
+                                let render_started = Instant::now();
+                                let next = crate::offline::submit_prepared_gpu_frame(
+                                    resources.clone(),
+                                    profile_enabled,
+                                    job.frame,
+                                )?;
+                                let meta = PendingRenderJob {
                                     local_index: job.local_index,
                                     global_index: job.global_index,
                                     timeline: job.timeline,
                                     ready_at: job.ready_at,
-                                },
-                                render_started,
-                                render_time,
-                                result,
-                            )?;
+                                };
+                                if let Some((prev_meta, prev_started, prev_pending)) =
+                                    pending.replace((meta, render_started, next))
+                                {
+                                    let result =
+                                        prev_pending.finish_into(std::mem::take(&mut rgb_buf));
+                                    let render_time = prev_started.elapsed();
+                                    rgb_buf = emit(prev_meta, prev_started, render_time, result)?;
+                                }
+                            }
+                            if let Some((prev_meta, prev_started, prev_pending)) = pending.take() {
+                                let result = prev_pending.finish_into(std::mem::take(&mut rgb_buf));
+                                let render_time = prev_started.elapsed();
+                                rgb_buf = emit(prev_meta, prev_started, render_time, result)?;
+                            }
+                            let _ = rgb_buf;
+                        } else {
+                            loop {
+                                let wait_start = Instant::now();
+                                let job = match receiver.recv() {
+                                    Ok(job) => job,
+                                    Err(_) => {
+                                        consumer_waiting += wait_start.elapsed();
+                                        break;
+                                    }
+                                };
+                                consumer_waiting += wait_start.elapsed();
+                                worker_outstanding.fetch_sub(1, Ordering::AcqRel);
+                                if worker_cancelled.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                let render_started = Instant::now();
+                                let result = crate::offline::render_prepared_frame_into(
+                                    resources.clone(),
+                                    profile_enabled,
+                                    job.frame,
+                                    std::mem::take(&mut rgb_buf),
+                                );
+                                let render_time = render_started.elapsed();
+                                rgb_buf = emit(
+                                    PendingRenderJob {
+                                        local_index: job.local_index,
+                                        global_index: job.global_index,
+                                        timeline: job.timeline,
+                                        ready_at: job.ready_at,
+                                    },
+                                    render_started,
+                                    render_time,
+                                    result,
+                                )?;
+                            }
                         }
                     } else {
                         let (result_sender, result_receiver) =
@@ -2092,16 +2209,23 @@ mod tests {
     }
 
     fn real_ap_chart_export(animate_score_count: bool) {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources =
+            repository.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level = repository.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine.is_file() || !resources.is_file() || !level.is_file() {
+            eprintln!("skipping real_ap_chart_export: local TestingSuite fixtures unavailable");
+            return;
+        }
         let tools = crate::export_mv::tests::tools()
             .expect("checked-in FFmpeg 8.1 pair for real export validation");
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
         let output_directory = repository.join("target/acceptance-output");
         std::fs::create_dir_all(&output_directory).unwrap();
         let mut config = RenderConfig::default();
-        config.engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
-        config.resources =
-            repository.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
-        config.level = repository.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        config.engine = engine;
+        config.resources = resources;
+        config.level = level;
         config.output = Some(output_directory.join(format!(
             "sono-overlay-scoring-{}.mp4",
             crate::performance::unix_time_ms()
@@ -2344,10 +2468,15 @@ mod tests {
             return;
         };
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
+        if !engine_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping single_watch_export_audio_pipeline_offsets_and_failure_cleanup: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -2376,7 +2505,8 @@ mod tests {
             crate::audio::wav_header(44100, 1, &[10000_i16.to_le_bytes(); 44100].concat()),
         )
         .unwrap();
-        let ui = crate::render_ui::RendererUiConfig::default();
+        let mut ui = crate::render_ui::RendererUiConfig::default();
+        ui.intentionally_empty = true;
         // All calls are valid signatures. Immediate Play runs in initialize,
         // per-frame Play exercises post-preprocess events, and scheduled events
         // straddle nonzero export starts and the output end.
@@ -2657,6 +2787,8 @@ mod tests {
             config.fps = 12;
             config.width = 64;
             config.height = 36;
+            config.ui = crate::render_ui::RendererUiConfig::default();
+            config.ui.intentionally_empty = true;
             config.backend = crate::render::RenderBackend::Cpu;
             config.job_manager.max_concurrent_jobs = 2;
             config.layers.particles = false;
@@ -3239,11 +3371,17 @@ mod tests {
     #[test]
     fn streaming_without_preflight_matches_sequential_baumkuchen_frame() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping streaming_without_preflight_matches_sequential_baumkuchen_frame: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let make_session = || {
@@ -3302,17 +3440,23 @@ mod tests {
 
     #[test]
     fn mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let Some(tools) = crate::export_mv::tests::tools() else {
             return;
         };
         let fixture = crate::export_mv::tests::fixture(&tools, false);
         let mv = fixture.path().join("timestamped.mkv");
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
-        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let range = FrameRange::new(0.0, 1.5, 8).unwrap();
@@ -3457,11 +3601,17 @@ mod tests {
     #[test]
     fn wgpu_pipeline_matches_sequential_rgb_with_determinism_validation() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping wgpu_pipeline_matches_sequential_rgb_with_determinism_validation: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let make_session = || {
@@ -3534,11 +3684,17 @@ mod tests {
     #[test]
     fn bounded_pipeline_matches_sequential_hashes_and_preserves_fifo() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping bounded_pipeline_matches_sequential_hashes_and_preserves_fifo: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -3689,11 +3845,17 @@ mod tests {
     #[test]
     fn baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -3775,15 +3937,16 @@ mod tests {
                 .sum::<u64>(),
             10_890
         );
-        // Evaluating all children of variadic arithmetic adds seven reached
-        // nodes in this fixture; both sequential and pipelined traversals agree.
+        // The earlier 12,871,006 pin predates the shared binary32 Watch
+        // semantics. Keep the current interpreter count pinned and compare it
+        // with the independently constructed event-only session below.
         assert_eq!(
             output
                 .diagnostics
                 .iter()
                 .map(|frame| frame.vm_evaluations)
                 .sum::<u64>(),
-            12_871_006
+            12_871_108
         );
 
         let event_session = EventSession::new_configured(
@@ -3807,9 +3970,13 @@ mod tests {
         .unwrap();
         let events =
             collect_event_only_requests(event_session, range, true, &AtomicU8::new(0)).unwrap();
+        // The pre-binary32 event hash (2d8c…) is retained in the conformance
+        // evidence; binary32 Watch arithmetic changes derived event times.
+        // This current hash is checked against the independently produced
+        // frame-session audio requests below.
         assert_eq!(
             hash_audio_requests(&events.requests).unwrap(),
-            "2d8c261fbba9a28a77842a05665720e655d73f0f"
+            "f4249ef11d7daa67f0b96213d09f81c847f4b14a"
         );
         assert_eq!(
             count_audio_requests(&events.requests),
@@ -3831,9 +3998,7 @@ mod tests {
         );
         assert_eq!(events.runtime_frames, 120);
         assert_eq!(events.callbacks, 10_890);
-        // Variadic arithmetic now evaluates all operands, reaching seven
-        // additional child nodes in this Watch interval.
-        assert_eq!(events.evaluations, 12_871_006);
+        assert_eq!(events.evaluations, 12_871_108);
         assert_eq!(events.checkpoints.len(), 1);
         let checkpoint = &events.checkpoints[0];
         assert_eq!((checkpoint.watch_start, checkpoint.watch_end), (0.0, 2.0));
@@ -3852,11 +4017,17 @@ mod tests {
     #[test]
     fn authoritative_pipeline_baumkuchen_events_match_reference_and_sequential_frames() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            crate::formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = crate::formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping authoritative_pipeline_baumkuchen_events_match_reference_and_sequential_frames: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = crate::formats::load_engine(&engine_path).unwrap();
+        let level = crate::formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();

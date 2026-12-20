@@ -65,14 +65,19 @@ Sonolus 1.1.5 is released. Sono-Renderer was initially built and tested against
 
 Start at the [documentation index](docs/README.md). It links the current
 architecture, build and test guides, conformance sources, compatibility
-matrices, feature guides, and preserved historical reports. The code is
-licensed under the [AGPL-3.0-or-later](LICENSE); repository artwork and media may
-have separate distribution terms.
+matrices, feature guides, and preserved historical reports. Original
+Sono-Renderer software is licensed under the [AGPL-3.0-or-later](LICENSE). Bundled
+presentation resources and third-party source retain their separate terms;
+see [ASSET_LICENSES.md](ASSET_LICENSES.md) before reusing or redistributing
+them.
 
 ## AI disclosure and attribution
 
 
 I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much much quicker.
+
+
+Please do not ask me what you are allowed to do with this license :P
 
 Acknowledgements:
 

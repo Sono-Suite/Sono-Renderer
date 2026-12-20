@@ -1,0 +1,215 @@
+{
+  "date": "2026-12-12",
+  "status": "VERIFIED",
+  "finding": {
+    "rootCause": "Native and browser ZIP loaders selected the first case-insensitive basename match encountered. When multiple archive entries matched a requested engine member, the result depended on ZIP entry order and could silently load the wrong ROM or metadata.",
+    "repair": "Added shared src/zip_member.rs selection logic used by native and browser loaders. Candidate-list priority is deterministic regardless of archive order, and multiple case-insensitive basename matches for the selected candidate now return an ambiguity error.",
+    "scopeLimit": "This verifies deterministic package-member selection and duplicate rejection. It does not establish that HoloDreams+ has a compatible chart in the available fixtures or prove official-client rendering parity; package compatibility remains PARTIAL."
+  },
+  "syntheticReproduction": {
+    "fixture": "target/zip-member-ambiguity-20261212/ambiguous-engine.zip",
+    "fixtureSha256": "7e4fce0a3bdbc8b999e63335bb56c961eb7e097e5125bee56e44a2c3d8b30738",
+    "matchingMembers": [
+      "ROM",
+      "nested/rom"
+    ],
+    "before": {
+      "binary": "target/release/renderer.exe",
+      "binarySha256": "49d096dc9c2ff3af165837afc85e37c4d2696b3ecbf898b2a905659eb54794a2",
+      "command": "target/release/renderer.exe inspect-engine target/zip-member-ambiguity-20261212/ambiguous-engine.zip",
+      "exitCode": 0,
+      "observation": "Archive was accepted without an ambiguity diagnostic; the selected ROM depended on archive member order."
+    },
+    "after": {
+      "binary": "target/debug/renderer.exe",
+      "binarySha256": "7dfded3ea1e4a26e8417556ce95724d2849667b2ce840aea7737d62b68c66589",
+      "command": "target/debug/renderer.exe inspect-engine target/zip-member-ambiguity-20261212/ambiguous-engine.zip",
+      "exitCode": 1,
+      "diagnostic": "engine package member is ambiguous: multiple ZIP members match \"rom\": \"ROM\", \"nested/rom\""
+    }
+  },
+  "regressionTests": {
+    "platforms": [
+      "Windows 11 x86-64",
+      "Ubuntu 24.04.5 LTS x86-64 under WSL2"
+    ],
+    "commands": [
+      "cargo test --locked --lib zip_member::tests -- --nocapture",
+      "cargo test --locked --lib formats::engine_archive_case_tests::zip_engine_loader_rejects_duplicate_case_insensitive_member_basenames -- --exact --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core browser_formats::package_compatibility_tests::engine_loader_rejects_duplicate_case_insensitive_member_basenames -- --exact --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core zip_member::tests -- --nocapture",
+      "cargo test --locked --lib formats:: -- --nocapture",
+      "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core browser_formats:: -- --nocapture"
+    ],
+    "resultsPerPlatform": {
+      "nativeSharedSelector": "2 passed",
+      "nativeEngineLoader": "1 passed",
+      "browserEngineLoader": "1 passed",
+      "browserSharedSelector": "2 passed",
+      "nativePackageFormatSuite": "7 passed, 0 failed",
+      "browserPackageFormatSuite": "6 passed, 0 failed"
+    }
+  },
+  "realPackageProbes": {
+    "holoDreamsPlus": {
+      "path": "TestingSuite/Broken/HoloDreams+.zip",
+      "sha256": "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be",
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "binary": "target/debug/renderer",
+      "binarySha256": "16ebe86897a7f920c59660f7a4e4a0cc408f413eadb035b2e25c775c1ae27900",
+      "command": "cargo run --locked --quiet --bin renderer -- inspect-engine TestingSuite/Broken/HoloDreams+.zip",
+      "result": "Passed; format version 13, 99 archetypes, 110 functions/operators, 25 memory blocks, and resources holodori, holodori-next-rush, next-sekai were reported.",
+      "capturedOutput": "target/zip-member-ambiguity-20261212/holodreams-engine.json",
+      "capturedOutputSha256": "b03a9f49873bd6b3694f529ae352c2f9da659d174c36038eaf8107a2135e01c7"
+    },
+    "hololive": {
+      "path": "TestingSuite/Broken/Hololive.scp",
+      "sha256": "f69b46481ea9f077303631be54c9400ace4da104f6d3afdcdf1811bdbdcf0f19",
+      "platform": "Ubuntu 24.04.5 LTS x86-64 under WSL2",
+      "binary": "target/debug/renderer",
+      "binarySha256": "16ebe86897a7f920c59660f7a4e4a0cc408f413eadb035b2e25c775c1ae27900",
+      "command": "cargo run --locked --quiet --bin renderer -- inspect-resources TestingSuite/Broken/Hololive.scp",
+      "result": "Passed; skin v4, background v2, effect v5, and particle v3 resources were identified.",
+      "capturedOutput": "target/zip-member-ambiguity-20261212/hololive-resources.json",
+      "capturedOutputSha256": "fc2c19684c0b653b02848b686253c579c94cd0797dd8d11c67243d9ea5330d6b"
+    }
+  },
+  "sourceDependencies": {
+    "src/zip_member.rs": "020c5eb401234b9d4cb7063443f8d20d2809a1afcaa86b508f5db4db93075a19",
+    "src/formats.rs": "589500506734d73053ccfdf3e7ab69a6dd9b1ecfcb45257ecfe628a7750791d1",
+    "src/lib.rs": "f431dd1975fe2f56e671152a5afe24914969f8a32bf0383e8b53a5ee3d1be045",
+    "web/crates/renderer-core/src/browser_formats.rs": "46c7a3a5663cb2c1c8f27ed3e3e075cb52677ed15da55c518b0ecfd4f2e9dd96",
+    "web/crates/renderer-core/src/lib.rs": "83ef83fa0c859846674f659d456e3e83f3b19e39afadf4d776040e381f40801a"
+  },
+  "wasmAndProductionBrowser": {
+    "manifest": "web/static/renderer-wasm/sono_renderer_renderer.manifest.json",
+    "buildSourceDigest": "1d37de232e93ab4c5575c125dfdf19c8fd512b3684c23d5463498a99be75410c",
+    "wasmBindgenVersion": "0.2.129",
+    "rendererSessionInterfaceDigest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "generatedArtifactSha256": {
+      "sono_renderer_renderer.js": "96709abe10937e67429873d4ec3f2a830ddeac2b5842df6a2351311c4a9cecb4",
+      "sono_renderer_renderer.d.ts": "f01291400addfebdcdf776edab0f2f917bfe68d9a903b527985d6dd8623e8f4a",
+      "sono_renderer_renderer_bg.wasm": "c416ec68dd93c9738106ce0879c95ed624fa0ed2ba58f3e8abfcce00b2bb423e",
+      "sono_renderer_renderer_bg.wasm.d.ts": "d41b816572eb5f3743ba0c10c50304d18f3874963532c84831e7f42aaef02e34"
+    },
+    "commands": [
+      "npm.cmd run renderer:wasm",
+      "npm.cmd run build",
+      "npm.cmd run test:standalone-build",
+      "npm.cmd run renderer:browser-test"
+    ],
+    "browserTestScript": "web/scripts/browser-check.mjs",
+    "browserTestWorkingDirectory": "web",
+    "browserReferenceInputs": [
+      "web/artifacts/desktop-horizon/reference.json and frames",
+      "web/artifacts/desktop-horizon-hud/reference.json and frames",
+      "web/artifacts/desktop-horizon-end/reference.json and frames",
+      "web/artifacts/horizon-presentation.zip",
+      "TestingSuite/Horizon/"
+    ],
+    "validation": "WASM generation, production npm build, and standalone web-only build passed. Generated declarations, JavaScript methods, WASM exports, pinned wasm-bindgen version, and artifact hashes passed interface/integrity checks.",
+    "browser": "Headless Edge 159 production browser regression passed. Ten CPU frame comparisons and four HUD comparisons were pixel-exact; five NVIDIA Ampere WebGPU comparisons had maximum channel error 1 and zero pixels above 2. Default/custom skin preview, 120-frame video with audio, trimmed 60-frame video with audio, cancellation recovery, and UI export after SPA unmount passed.",
+    "browserReport": "artifacts/conformance/renderer-wasm-production-browser-run-20261212-zip-member-resolution/browser-verification.json",
+    "browserReportSha256": "579389d777040440ce40e7c846ad02fa4c14bce91e12391d1a35c9f424deb8b2"
+  },
+  "invalidationDependencies": {
+    "nativeAndBrowserSelectorTests": [
+      "src/zip_member.rs",
+      "src/formats.rs",
+      "src/lib.rs",
+      "web/crates/renderer-core/src/browser_formats.rs",
+      "web/crates/renderer-core/src/lib.rs",
+      "Cargo.lock",
+      "web/Cargo.lock",
+      "locked zip crate version"
+    ],
+    "syntheticBeforeAfterReproduction": [
+      "target/zip-member-ambiguity-20261212/ambiguous-engine.zip (SHA-256 recorded above)",
+      "pre-fix target/release/renderer.exe (SHA-256 recorded above)",
+      "post-fix target/debug/renderer.exe (SHA-256 recorded above)"
+    ],
+    "packageInspection": [
+      "TestingSuite/Broken/HoloDreams+.zip (SHA-256 recorded above)",
+      "TestingSuite/Broken/Hololive.scp (SHA-256 recorded above)",
+      "Ubuntu 24.04.5 WSL2 target/debug/renderer (SHA-256 recorded above)"
+    ],
+    "wasmAndFrontendBuild": [
+      "src/**",
+      "web/crates/**",
+      "web/Cargo.toml",
+      "web/Cargo.lock",
+      ".cargo/**",
+      "rust-toolchain.toml",
+      "web/scripts/build-renderer-wasm.mjs",
+      "web/scripts/renderer-source-fingerprint.mjs",
+      "web/scripts/renderer-artifact-integrity.mjs",
+      "web/scripts/browser-check.mjs",
+      "web/package.json",
+      "web/package-lock.json"
+    ],
+    "browserProductionArtifacts": [
+      "web/static/renderer-wasm/sono_renderer_renderer.manifest.json and four payload artifacts (SHA-256 recorded above)",
+      "web/build/",
+      "web/artifacts/desktop-horizon/",
+      "web/artifacts/desktop-horizon-hud/",
+      "web/artifacts/desktop-horizon-end/",
+      "web/artifacts/horizon-presentation.zip",
+      "TestingSuite/Horizon/",
+      "Headless Edge 159 runtime"
+    ]
+  },
+  "remainingWork": [
+    "A confirmed chart compatible with this exact HoloDreams+ engine revision and official/reference output are not available; HoloDreams+ compatibility remains PARTIAL.",
+    "The broad official Sonolus semantic audit, platform parity, CI execution, and repository-wide documentation consolidation remain in progress."
+  ],
+  "localCompatibilitySearch": {
+    "checkedDate": "2026-12-13",
+    "scope": "TestingSuite compressed level JSON fixtures and the available HoloDreams+, Next RUSH engine, and Hololive resource packages.",
+    "command": "Run reproducibleScan from the repository root with Python 3 standard library.",
+    "reproducibleScan": [
+      "from pathlib import Path",
+      "import gzip",
+      "terms = ('holodreams', 'holodori', 'next-rush-engine')",
+      "paths = [p for p in Path('TestingSuite').rglob('*.json.gz') if not any(part.lower().startswith(('android', 'avd')) for part in p.parts)]",
+      "matches = [(str(p), [term for term in terms if term in gzip.decompress(p.read_bytes()).decode('utf-8', 'ignore').lower()]) for p in paths]",
+      "print(len(paths), [match for match in matches if match[1]])"
+    ],
+    "compressedLevelJsonFilesScanned": 55,
+    "contentTerms": [
+      "holodreams",
+      "holodori",
+      "next-rush-engine"
+    ],
+    "matchingLevelFiles": [],
+    "packageEvidence": {
+      "holoDreamsPlus": {
+        "path": "TestingSuite/Broken/HoloDreams+.zip",
+        "sha256": "cd09d04c0e3cd550323e976b8d99c28b73a0af0481671fed6f067da7d1a7e7be",
+        "entries": [
+          "EngineConfiguration",
+          "EnginePlayData",
+          "EnginePreviewData",
+          "EngineWatchData",
+          "ROM",
+          "engine.json",
+          "thumbnail.png"
+        ],
+        "containsLevel": false
+      },
+      "nextRushOfficial": {
+        "path": "TestingSuite/Next RUSH Official (2).zip",
+        "sha256": "7598d8f0d6b3878809cba4f52ff6b4da1ef37bf1986263378a08f4d0108a4689",
+        "containsEngineConfigurationAndWatchData": true,
+        "containsLevel": false,
+        "engineDescription": "sonolus-next-rush-engine v2.4.0"
+      },
+      "hololiveResources": {
+        "path": "TestingSuite/Broken/Hololive.scp",
+        "sha256": "f69b46481ea9f077303631be54c9400ace4da104f6d3afdcdf1811bdbdcf0f19",
+        "containsLevel": false
+      }
+    },
+    "finding": "No locally available chart metadata identifies HoloDreams+ or its advertised Next RUSH engine revision. This engine-only archive is not a renderable chart fixture; do not pair it with unrelated Next Sekai levels and claim compatibility.",
+    "acceptanceStatus": "PARTIAL"
+  }
+}

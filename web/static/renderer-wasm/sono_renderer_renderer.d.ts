@@ -1,0 +1,100 @@
+/* tslint:disable */
+/* eslint-disable */
+
+export class RendererSession {
+    free(): void;
+    [Symbol.dispose](): void;
+    bgm_offset_seconds(): number;
+    chart_end_evidence_json(width: number, height: number): string;
+    clear_mv_frame(): void;
+    composite_presentation(pixels: Uint8Array): Uint8Array;
+    effect_clip_bindings_json(): string;
+    effect_clip_bytes(name: string): Uint8Array;
+    engine_configuration_json(): string;
+    evaluate_frame(frame_index: number, fps: number, width: number, height: number): void;
+    frame_audio_events_json(): string;
+    frame_scheduled_life_changes_json(): string;
+    frame_summary_json(): string;
+    gpu_frame_json(): string;
+    load_engine(bytes: Uint8Array): void;
+    load_level(bytes: Uint8Array): void;
+    load_next_sekai_skin(bytes: Uint8Array): void;
+    load_presentation(bytes: Uint8Array): void;
+    load_resources(bytes: Uint8Array): void;
+    load_resources_with_skin_name(bytes: Uint8Array, skin_name: string): void;
+    constructor();
+    presentation_state_json(): string;
+    rasterize_last_frame(): Uint8Array;
+    render_frame(frame_index: number, fps: number, width: number, height: number): Uint8Array;
+    reset(): void;
+    set_engine_option_overrides_json(overrides_json: string): void;
+    set_mv_follow_runtime_background(enabled: boolean): void;
+    set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightness_percent: number): void;
+    set_presentation_options(enabled: boolean, animate_score: boolean, duration: number): void;
+    texture_bytes(id: number): Uint8Array;
+    texture_info_json(): string;
+}
+
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+    readonly memory: WebAssembly.Memory;
+    readonly __wbg_renderersession_free: (a: number, b: number) => void;
+    readonly renderersession_bgm_offset_seconds: (a: number) => number;
+    readonly renderersession_chart_end_evidence_json: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly renderersession_clear_mv_frame: (a: number) => void;
+    readonly renderersession_composite_presentation: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly renderersession_effect_clip_bindings_json: (a: number) => [number, number, number, number];
+    readonly renderersession_effect_clip_bytes: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly renderersession_engine_configuration_json: (a: number) => [number, number, number, number];
+    readonly renderersession_evaluate_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly renderersession_frame_audio_events_json: (a: number) => [number, number, number, number];
+    readonly renderersession_frame_scheduled_life_changes_json: (a: number) => [number, number, number, number];
+    readonly renderersession_frame_summary_json: (a: number) => [number, number, number, number];
+    readonly renderersession_gpu_frame_json: (a: number) => [number, number, number, number];
+    readonly renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_level: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_resources: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_resources_with_skin_name: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly renderersession_new: () => number;
+    readonly renderersession_presentation_state_json: (a: number) => [number, number, number, number];
+    readonly renderersession_rasterize_last_frame: (a: number) => [number, number, number, number];
+    readonly renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly renderersession_reset: (a: number) => void;
+    readonly renderersession_set_engine_option_overrides_json: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];
+    readonly renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly renderersession_texture_bytes: (a: number, b: number) => [number, number, number, number];
+    readonly renderersession_texture_info_json: (a: number) => [number, number, number, number];
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

@@ -182,6 +182,8 @@ pub struct ResourceOverrides {
     pub effects: Option<PathBuf>,
     pub background: Option<PathBuf>,
     pub particle_name: Option<String>,
+    pub effect_name: Option<String>,
+    pub background_name: Option<String>,
 }
 
 pub(crate) fn validate_mv_background(value: f64) -> Result<()> {
@@ -393,6 +395,77 @@ impl RenderConfig {
         Ok(())
     }
 
+    /// Compute the default MP4 output path beside a level file (`<level_dir>/<level_stem>.mp4`).
+    /// Strips compound `.json.gz` suffixes so `song.json.gz` becomes `song.mp4`.
+    pub fn auto_output_path_for_level(level: &std::path::Path) -> Option<PathBuf> {
+        if level.as_os_str().is_empty() {
+            return None;
+        }
+        let file_name = level.file_name()?.to_str()?;
+        let stem = file_name
+            .strip_suffix(".json.gz")
+            .or_else(|| file_name.strip_suffix(".data.gz"))
+            .or_else(|| level.file_stem().and_then(|s| s.to_str()))?;
+        if stem.is_empty() {
+            return None;
+        }
+        let parent = level
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        Some(parent.join(format!("{stem}.mp4")))
+    }
+
+    /// Fill empty `engine`, `resources` (when `engine` was left empty),
+    /// `resource_overrides.{effects,particles,background}` (when using the
+    /// active Next SEKAI skin archive and overrides were not supplied), and
+    /// `output` (when `level` is set) using the active Next SEKAI Engine, Skin,
+    /// and Defaults fallback and `<level_dir>/<level_stem>.mp4`. Explicit user
+    /// overrides always win.
+    pub fn apply_zero_setup_defaults(&mut self) -> Result<()> {
+        let engine_was_empty = self.engine.as_os_str().is_empty();
+        if engine_was_empty {
+            if let Some(engine) = crate::nse_updater::resolve_active_nse_engine_path() {
+                self.engine = engine;
+            }
+        }
+        if self.resources.as_os_str().is_empty() && engine_was_empty {
+            if let Some(skin) = crate::nse_updater::resolve_active_nse_skin_path() {
+                self.resources = skin;
+            }
+        }
+        let using_active_nse_skin = !self.resources.as_os_str().is_empty()
+            && crate::nse_updater::is_active_nse_skin_path(&self.resources);
+        if using_active_nse_skin {
+            let needs_defaults = self.resource_overrides.effects.is_none()
+                || self.resource_overrides.particles.is_none()
+                || self.resource_overrides.background.is_none();
+            if needs_defaults {
+                if let Some(defaults) = crate::nse_updater::resolve_active_nse_defaults_path() {
+                    if self.resource_overrides.effects.is_none() {
+                        self.resource_overrides.effects = Some(defaults.clone());
+                    }
+                    if self.resource_overrides.particles.is_none() {
+                        self.resource_overrides.particles = Some(defaults.clone());
+                    }
+                    if self.resource_overrides.background.is_none() {
+                        self.resource_overrides.background = Some(defaults);
+                    }
+                }
+            }
+        }
+        if self
+            .output
+            .as_ref()
+            .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            if let Some(output) = Self::auto_output_path_for_level(&self.level) {
+                self.output = Some(output);
+            }
+        }
+        Ok(())
+    }
+
     /// Validate the filesystem and media requirements for an MP4 export.
     /// This is intended for config-file preflight before loading an engine or
     /// starting other expensive render work.
@@ -441,15 +514,7 @@ impl RenderConfig {
 
     fn materialized_config(&self) -> Result<Self> {
         let mut config = self.clone();
-        match config.ui.mode {
-            crate::render_ui::GameplayUiMode::Custom => {
-                config.ui.prepare_external_data()?;
-            }
-            crate::render_ui::GameplayUiMode::Legacy => {}
-            crate::render_ui::GameplayUiMode::Off => {
-                config.ui.enabled = false;
-            }
-        }
+        config.ui.prepare_for_render()?;
         if config.watermark.enabled
             && config.watermark.loaded_assets.is_empty()
             && !config.watermark.assets.is_empty()
@@ -501,12 +566,22 @@ impl RenderConfig {
         let level = formats::load_level(&config.level)?;
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
-        let skin = config
-            .skin
-            .as_deref()
+        let selected_skin_override = config.skin.as_deref().filter(|name| !name.is_empty());
+        let skin = selected_skin_override
             .or_else(|| defaults.get("skins").map(String::as_str))
             .or(package.metadata.skin_name.as_deref())
             .context("engine has no skin selection")?;
+        let bundled_skin_path = if package.metadata.is_next_sekai()
+            && selected_skin_override.is_none()
+            && skin == formats::NEXT_SEKAI_SKIN_NAME
+        {
+            Some(
+                formats::bundled_next_sekai_skin_path(&config.engine)
+                    .context("the pinned official Next SEKAI skin bundle is missing")?,
+            )
+        } else {
+            None
+        };
         let background = defaults
             .get("backgrounds")
             .map(String::as_str)
@@ -531,8 +606,12 @@ impl RenderConfig {
             &level,
             &config.resources,
             skin,
-            background,
-            effects,
+            config
+                .resource_overrides
+                .background_name
+                .as_deref()
+                .or(background),
+            config.resource_overrides.effect_name.as_deref().or(effects),
             config
                 .resource_overrides
                 .particle_name
@@ -551,6 +630,7 @@ impl RenderConfig {
             config.trace_entity_id.is_some(),
             &config.resource_overrides,
             config.watermark.clone(),
+            bundled_skin_path.as_deref(),
         )?;
         session.set_apply_engine_background_rotation(config.apply_engine_background_rotation);
         session.set_execution_mode_with_compile_policy(
@@ -1205,15 +1285,14 @@ mod tests {
 
         let file = directory.path().join("invalid-assets.json");
         config.level = "level.json.gz".into();
+        config.ui = crate::render_ui::RendererUiConfig::default();
         config
             .ui
             .assets
             .insert("missing".into(), "missing.png".into());
         config.save_config(&file).unwrap();
-        assert!(RenderConfig::load_config(&file)
-            .unwrap_err()
-            .to_string()
-            .contains("gameplay UI asset"));
+        let error = RenderConfig::load_config(&file).unwrap_err();
+        assert!(error.to_string().contains("gameplay UI asset"), "{error:#}");
     }
 
     #[test]
@@ -1258,8 +1337,16 @@ mod tests {
     #[test]
     fn shared_config_loads_next_rush_engine_zip_through_standard_loader() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        if !engine_path.is_file() {
+            eprintln!(
+                "skipping shared_config_loads_next_rush_engine_zip_through_standard_loader: missing {}",
+                engine_path.display()
+            );
+            return;
+        }
         let config: RenderConfig = serde_json::from_value(serde_json::json!({
-            "engine": repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"),
+            "engine": engine_path,
             "resources": "resources.scp",
             "level": "level.zip"
         }))
@@ -1273,10 +1360,16 @@ mod tests {
     #[test]
     fn next_rush_shared_preview_initializes_baumkuchen_at_cli_options() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine_path.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping next_rush_shared_preview_initializes_baumkuchen_at_cli_options: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = formats::load_engine(&engine_path).unwrap();
+        let level = formats::load_level(&level_path).unwrap();
         let options = [(1, 10.8), (22, 1.0)];
         let mut stepper = crate::offline::WatchFrameStepper::new_with_engine_options(
             &package.watch,
@@ -1295,18 +1388,27 @@ mod tests {
             callback.archetype == "Initialization"
                 && callback.stage == crate::watch_runtime::LifecycleStage::Preprocess
         }));
-        assert_eq!(stepper.runtime_mut().global_memory.get(2002, 1), 10.8);
+        assert_eq!(
+            stepper.runtime_mut().global_memory.get(2002, 1),
+            f64::from(10.8_f32)
+        );
         assert_eq!(stepper.runtime_mut().global_memory.get(2002, 22), 1.0);
     }
 
     #[test]
     fn next_rush_event_only_prepass_matches_render_session_events_and_runtime() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let package =
-            formats::load_engine(&repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"))
-                .unwrap();
-        let level = formats::load_level(&repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz")).unwrap();
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
         let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
+            eprintln!(
+                "skipping next_rush_event_only_prepass_matches_render_session_events_and_runtime: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
+        let package = formats::load_engine(&engine_path).unwrap();
+        let level = formats::load_level(&level_path).unwrap();
         let defaults: std::collections::BTreeMap<_, _> =
             package.metadata.resource_defaults().into_iter().collect();
         let skin = defaults.get("skins").unwrap();
@@ -1401,10 +1503,19 @@ mod tests {
     #[test]
     fn next_rush_baumkuchen_shared_preview_matches_cpu_reference_on_wgpu() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping next_rush_baumkuchen_shared_preview_matches_cpu_reference_on_wgpu: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let config: RenderConfig = serde_json::from_value(serde_json::json!({
-            "engine": repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"),
-            "resources": repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp"),
-            "level": repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz"),
+            "engine": engine_path,
+            "resources": resources,
+            "level": level_path,
             "start_time": 0.0,
             "duration": 0.25,
             "fps": 12,
@@ -1428,7 +1539,8 @@ mod tests {
                 }
             },
             "backend": "wgpu"
-        })).unwrap();
+        }))
+        .unwrap();
 
         let cpu = {
             let mut cpu_config = config.clone();
@@ -1464,7 +1576,15 @@ mod tests {
     #[test]
     fn real_chart_scoring_is_applied_by_the_shared_preview_frame_pipeline() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
         let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/bike/bike.json.gz");
+        if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping real_chart_scoring_is_applied_by_the_shared_preview_frame_pipeline: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let level = formats::load_level(&level_path).unwrap();
         let forecast = crate::sono_overlay_scoring::simulate(
             &level,
@@ -1534,10 +1654,20 @@ mod tests {
     #[test]
     fn next_rush_armageddon_shared_preview_initialization_succeeds() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level_path = repo
+            .join("TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz");
+        if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping next_rush_armageddon_shared_preview_initialization_succeeds: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let config: RenderConfig = serde_json::from_value(serde_json::json!({
-            "engine": repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"),
-            "resources": repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp"),
-            "level": repo.join("TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz"),
+            "engine": engine_path,
+            "resources": resources,
+            "level": level_path,
             "start_time": 14.0,
             "duration": 2.0,
             "fps": 12,
@@ -1545,7 +1675,8 @@ mod tests {
             "height": 72,
             "level_options": [{"index": 1, "value": 10.8}, {"index": 22, "value": 1.0}],
             "layers": {"particles": false, "sfx": false, "bgm": false}
-        })).unwrap();
+        }))
+        .unwrap();
 
         // Build the expensive Watch snapshot once. The previous test rendered
         // the complete 14-second ARMAGEDDON traversal independently on CPU
@@ -1627,10 +1758,19 @@ mod tests {
     fn gameplay_ui_event_state_is_composited_by_real_preview_pipeline() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let fixture = repo.join("TestingSuite/Next Sekai Engine/levels/larp 64x");
+        let engine_path = fixture.join("Next RUSH.zip");
+        let resources = fixture.join("ProSeka Faithful 0.8.4.scp");
+        let level_path = fixture.join("larp 64x.json.gz");
+        if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping gameplay_ui_event_state_is_composited_by_real_preview_pipeline: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let mut config: RenderConfig = serde_json::from_value(serde_json::json!({
-            "engine": fixture.join("Next RUSH.zip"),
-            "resources": fixture.join("ProSeka Faithful 0.8.4.scp"),
-            "level": fixture.join("larp 64x.json.gz"),
+            "engine": engine_path,
+            "resources": resources,
+            "level": level_path,
             "start_time": 0.0,
             "duration": 3.0,
             "fps": 12,
@@ -1841,13 +1981,24 @@ mod tests {
     #[test]
     fn next_rush_lapis_shared_preview_matches_cpu_reference_on_wgpu() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level_path =
+            repo.join("TestingSuite/Next Sekai Engine/levels/DIAMOND Lapis/DIAMOND Lapis.json.gz");
+        if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() {
+            eprintln!(
+                "skipping next_rush_lapis_shared_preview_matches_cpu_reference_on_wgpu: local TestingSuite fixtures unavailable"
+            );
+            return;
+        }
         let config: RenderConfig = serde_json::from_value(serde_json::json!({
-            "engine": repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip"),
-            "resources": repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp"),
-            "level": repo.join("TestingSuite/Next Sekai Engine/levels/DIAMOND Lapis/DIAMOND Lapis.json.gz"),
+            "engine": engine_path,
+            "resources": resources,
+            "level": level_path,
             "start_time": 0.0, "duration": 1.0, "fps": 12, "width": 160, "height": 90,
             "layers": {"particles": false, "sfx": false, "bgm": false}
-        })).unwrap();
+        }))
+        .unwrap();
         let cpu = config.render_frame(0.0).unwrap();
         let mut gpu_config = config;
         gpu_config.backend = RenderBackend::Wgpu;
@@ -1895,8 +2046,12 @@ mod tests {
             level,
             &config.resources,
             skin,
-            background,
-            effects,
+            config
+                .resource_overrides
+                .background_name
+                .as_deref()
+                .or(background),
+            config.resource_overrides.effect_name.as_deref().or(effects),
             config
                 .resource_overrides
                 .particle_name
@@ -1915,6 +2070,7 @@ mod tests {
             config.trace_entity_id.is_some(),
             &config.resource_overrides,
             config.watermark.clone(),
+            None,
         )
         .unwrap();
         session.set_execution_mode_with_compile_policy(
@@ -1944,5 +2100,54 @@ mod tests {
             "{outliers}/{} RGB samples exceed {max_delta}: {fraction:.6}",
             cpu.len()
         );
+    }
+
+    #[test]
+    fn zero_setup_defaults_fills_nse_bundle_and_preserves_explicit_overrides() {
+        let mut config = RenderConfig::default();
+        config.engine = PathBuf::new();
+        config.resources = PathBuf::new();
+        config.resource_overrides = ResourceOverrides::default();
+        config.apply_zero_setup_defaults().unwrap();
+
+        assert!(config
+            .engine
+            .file_name()
+            .is_some_and(|n| n == crate::nse_updater::NSE_ENGINE_ZIP_FILENAME));
+        assert!(crate::nse_updater::is_active_nse_skin_path(
+            &config.resources
+        ));
+        assert!(config.resource_overrides.effects.as_ref().is_some_and(|p| p
+            .file_name()
+            .is_some_and(|n| n == crate::nse_updater::NSE_DEFAULTS_SCP_FILENAME)));
+        assert_eq!(
+            config.resource_overrides.effects,
+            config.resource_overrides.particles
+        );
+        assert_eq!(
+            config.resource_overrides.effects,
+            config.resource_overrides.background
+        );
+
+        let custom_particles = PathBuf::from("custom-particles.scp");
+        let mut partial = RenderConfig::default();
+        partial.engine = PathBuf::new();
+        partial.resources = PathBuf::new();
+        partial.resource_overrides.particles = Some(custom_particles.clone());
+        partial.apply_zero_setup_defaults().unwrap();
+        assert_eq!(partial.resource_overrides.particles, Some(custom_particles));
+        assert!(partial.resource_overrides.effects.is_some());
+        assert!(partial.resource_overrides.background.is_some());
+
+        let custom_engine = PathBuf::from("custom-engine.zip");
+        let custom_skin = PathBuf::from("custom-resources.scp");
+        let mut explicit = RenderConfig::default();
+        explicit.engine = custom_engine.clone();
+        explicit.resources = custom_skin.clone();
+        explicit.resource_overrides = ResourceOverrides::default();
+        explicit.apply_zero_setup_defaults().unwrap();
+        assert_eq!(explicit.engine, custom_engine);
+        assert_eq!(explicit.resources, custom_skin);
+        assert_eq!(explicit.resource_overrides, ResourceOverrides::default());
     }
 }

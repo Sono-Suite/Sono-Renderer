@@ -18,24 +18,27 @@ type MediaThumbnailMessage = (String, String, std::result::Result<Vec<u8>, Strin
 
 fn gameplay_ui_asset_texture(
     ctx: &egui::Context,
-    cache: &mut HashMap<String, egui::TextureHandle>,
+    cache: &mut HashMap<String, Option<egui::TextureHandle>>,
     asset_id: &str,
     path: &Path,
 ) -> Option<egui::TextureId> {
     if !cache.contains_key(asset_id) {
-        let image = image::open(path).ok()?.thumbnail(72, 72).to_rgba8();
-        let size = [image.width() as usize, image.height() as usize];
-        let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-        cache.insert(
-            asset_id.to_owned(),
+        let texture = image::open(path).ok().map(|opened| {
+            let image = opened.thumbnail(72, 72).to_rgba8();
+            let size = [image.width() as usize, image.height() as usize];
+            let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
             ctx.load_texture(
                 format!("gameplay-ui-asset-{asset_id}"),
                 color_image,
                 egui::TextureOptions::LINEAR,
-            ),
-        );
+            )
+        });
+        cache.insert(asset_id.to_owned(), texture);
     }
-    cache.get(asset_id).map(egui::TextureHandle::id)
+    cache
+        .get(asset_id)
+        .and_then(Option::as_ref)
+        .map(egui::TextureHandle::id)
 }
 
 // The hook captures the origin before unwinding. A catch-site backtrace would
@@ -122,6 +125,7 @@ pub fn launch() -> Result<()> {
     )
     .map_err(|error| anyhow::anyhow!("Native GUI startup failed: {error}"));
     if let Err(error) = &result {
+        eprintln!("Native GUI startup failed: {error:#}");
         rfd::MessageDialog::new()
             .set_title("Sono-Renderer")
             .set_description(error.to_string())
@@ -250,6 +254,11 @@ struct QuickValidationReport {
     summary: String,
     details: String,
     ffmpeg_status: String,
+    resolved_config: RenderConfig,
+}
+struct NseUpdateJob {
+    result: mpsc::Receiver<std::result::Result<String, String>>,
+    worker: JoinHandle<()>,
 }
 
 enum PresentationJobOutcome {
@@ -1399,26 +1408,48 @@ fn presentation_thumbnail_key(source: &crate::composition::MediaSource) -> Optio
     if source.solid_color.is_some() || !source.has_video {
         return None;
     }
-    let metadata = std::fs::metadata(&source.path).ok()?;
-    if !metadata.is_file() {
-        return None;
+    const THUMBNAIL_KEY_TTL: Duration = Duration::from_secs(2);
+    static CACHE: std::sync::OnceLock<
+        Mutex<HashMap<(String, PathBuf), (Instant, Option<String>)>>,
+    > = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache_key = (source.id.clone(), source.path.clone());
+    if let Ok(guard) = cache.lock() {
+        if let Some((cached_at, value)) = guard.get(&cache_key) {
+            if cached_at.elapsed() < THUMBNAIL_KEY_TTL {
+                return value.clone();
+            }
+        }
     }
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |duration| duration.as_nanos());
-    let path = source
-        .path
-        .canonicalize()
-        .unwrap_or_else(|_| source.path.clone());
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    source.id.hash(&mut hasher);
-    path.hash(&mut hasher);
-    metadata.len().hash(&mut hasher);
-    modified.hash(&mut hasher);
-    Some(format!("{}:{:016x}", source.id, hasher.finish()))
+    let computed = (|| {
+        let metadata = std::fs::metadata(&source.path).ok()?;
+        if !metadata.is_file() {
+            return None;
+        }
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_nanos());
+        let path = source
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| source.path.clone());
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        source.id.hash(&mut hasher);
+        path.hash(&mut hasher);
+        metadata.len().hash(&mut hasher);
+        modified.hash(&mut hasher);
+        Some(format!("{}:{:016x}", source.id, hasher.finish()))
+    })();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 256 {
+            guard.retain(|_, (cached_at, _)| cached_at.elapsed() < THUMBNAIL_KEY_TTL);
+        }
+        guard.insert(cache_key, (Instant::now(), computed.clone()));
+    }
+    computed
 }
 
 fn save_composition_preview_png(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -1820,7 +1851,10 @@ struct Desktop {
     gameplay_ui_import_report: Option<crate::render_ui::AssetPackImportReport>,
     gameplay_ui_selected_element: Option<String>,
     gameplay_ui_preview_texture: Option<egui::TextureHandle>,
-    gameplay_ui_asset_thumbnail_cache: HashMap<String, egui::TextureHandle>,
+    gameplay_ui_preview_dirty_key: Option<(u32, u32, crate::render_ui::RendererUiConfig)>,
+    gameplay_ui_preview_asset_error: Option<String>,
+    gameplay_ui_preview_error: Option<String>,
+    gameplay_ui_asset_thumbnail_cache: HashMap<String, Option<egui::TextureHandle>>,
     gameplay_ui_new_glyph_character: String,
     gameplay_ui_new_glyph_asset: Option<String>,
     cache_inventory: Option<crate::cache_manager::CacheInventory>,
@@ -1860,6 +1894,7 @@ struct Desktop {
     history_error: Option<String>,
     history_entries: Vec<crate::render_history::RenderHistoryRecord>,
     history_search: String,
+    history_filter_dirty_since: Option<Instant>,
     history_status: Option<crate::render_history::HistoryStatus>,
     history_engine_filter: String,
     history_project_filter: String,
@@ -1906,6 +1941,8 @@ struct Desktop {
     quick_validation_job: Option<QuickValidationJob>,
     quick_validation_result: Option<std::result::Result<QuickValidationReport, String>>,
     quick_validation_config: Option<RenderConfig>,
+    nse_update_job: Option<NseUpdateJob>,
+    nse_update_status: Option<std::result::Result<String, String>>,
     help_open: bool,
     help_search: String,
     presentation_tour_open: bool,
@@ -2142,6 +2179,9 @@ impl Default for Desktop {
             gameplay_ui_import_report: None,
             gameplay_ui_selected_element: None,
             gameplay_ui_preview_texture: None,
+            gameplay_ui_preview_dirty_key: None,
+            gameplay_ui_preview_asset_error: None,
+            gameplay_ui_preview_error: None,
             gameplay_ui_asset_thumbnail_cache: HashMap::new(),
             gameplay_ui_new_glyph_character: String::new(),
             gameplay_ui_new_glyph_asset: None,
@@ -2185,6 +2225,7 @@ impl Default for Desktop {
             history_error,
             history_entries,
             history_search: String::new(),
+            history_filter_dirty_since: None,
             history_status: None,
             history_engine_filter: String::new(),
             history_project_filter: String::new(),
@@ -2233,6 +2274,8 @@ impl Default for Desktop {
             quick_validation_job: None,
             quick_validation_result: None,
             quick_validation_config: None,
+            nse_update_job: None,
+            nse_update_status: None,
             help_open: false,
             help_search: String::new(),
             presentation_tour_open: false,
@@ -2395,7 +2438,9 @@ impl Desktop {
         if self.job.is_some() {
             return;
         }
-        if let Err(error) = obvious_validation(&self.config) {
+        let mut config = Self::gui_export_config(&self.config);
+        let _ = config.apply_zero_setup_defaults();
+        if let Err(error) = obvious_validation(&config) {
             self.summary = error.to_string();
             self.error = true;
             self.live.lock().unwrap().log(format!("{error:#}"));
@@ -2410,7 +2455,6 @@ impl Desktop {
         });
         let token = control.clone();
         let live = self.live.clone();
-        let config = Self::gui_export_config(&self.config);
         let config_snapshot = config.clone();
         let wake = ctx.clone();
         let (tx, rx) = mpsc::sync_channel(1);
@@ -4999,60 +5043,75 @@ impl Desktop {
         ui.label("Sample values: score 123456, combo 789, life 880, judgment PERFECT. These values are for layout only and never enter Watch or an export.");
         let preview_width = 480u32;
         let preview_height = 270u32;
-        let mut rgb = vec![24u8; preview_width as usize * preview_height as usize * 3];
-        for pixel in rgb.chunks_exact_mut(3) {
-            pixel.copy_from_slice(&[20, 25, 36]);
-        }
-        let mut preview_config = self.config.ui.clone();
-        preview_config.enabled = true;
-        preview_config.mode = crate::render_ui::GameplayUiMode::Custom;
-        if let Err(error) = preview_config.prepare_external_data() {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                format!("Preview assets could not be loaded: {error:#}"),
-            );
-        }
-        let sample = crate::render_ui::UiFrameState {
-            gameplay: Some(crate::render_ui::UiGameplayState {
-                score: 123456.0,
-                combo: 789,
-                life: 880.0,
-                judgment: Some("PERFECT".into()),
+        let preview_is_current =
+            self.gameplay_ui_preview_dirty_key
+                .as_ref()
+                .is_some_and(|(w, h, cfg)| {
+                    *w == preview_width && *h == preview_height && *cfg == self.config.ui
+                })
+                && (self.gameplay_ui_preview_texture.is_some()
+                    || self.gameplay_ui_preview_error.is_some());
+        if !preview_is_current {
+            let mut rgb = vec![24u8; preview_width as usize * preview_height as usize * 3];
+            for pixel in rgb.chunks_exact_mut(3) {
+                pixel.copy_from_slice(&[20, 25, 36]);
+            }
+            let mut preview_config = self.config.ui.clone();
+            preview_config.enabled = true;
+            preview_config.mode = crate::render_ui::GameplayUiMode::Custom;
+            self.gameplay_ui_preview_asset_error = preview_config
+                .prepare_external_data()
+                .err()
+                .map(|error| format!("Preview assets could not be loaded: {error:#}"));
+            let sample = crate::render_ui::UiFrameState {
+                gameplay: Some(crate::render_ui::UiGameplayState {
+                    score: 123456.0,
+                    combo: 789,
+                    life: 880.0,
+                    judgment: Some("PERFECT".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        };
-        match crate::render_ui::render_gameplay_ui(
-            &mut rgb,
-            preview_width,
-            preview_height,
-            &preview_config,
-            &sample,
-        ) {
-            Ok(()) => {
-                let image = egui::ColorImage::from_rgb(
-                    [preview_width as usize, preview_height as usize],
-                    &rgb,
-                );
-                if let Some(texture) = &mut self.gameplay_ui_preview_texture {
-                    texture.set(image, egui::TextureOptions::LINEAR);
-                } else {
-                    self.gameplay_ui_preview_texture = Some(ui.ctx().load_texture(
-                        "gameplay-ui-design-preview",
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    ));
+            };
+            match crate::render_ui::render_gameplay_ui(
+                &mut rgb,
+                preview_width,
+                preview_height,
+                &preview_config,
+                &sample,
+            ) {
+                Ok(()) => {
+                    let image = egui::ColorImage::from_rgb(
+                        [preview_width as usize, preview_height as usize],
+                        &rgb,
+                    );
+                    if let Some(texture) = &mut self.gameplay_ui_preview_texture {
+                        texture.set(image, egui::TextureOptions::LINEAR);
+                    } else {
+                        self.gameplay_ui_preview_texture = Some(ui.ctx().load_texture(
+                            "gameplay-ui-design-preview",
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                    self.gameplay_ui_preview_error = None;
                 }
-                if let Some(texture) = &self.gameplay_ui_preview_texture {
-                    ui.add(egui::Image::new((texture.id(), egui::vec2(480.0, 270.0))));
+                Err(error) => {
+                    self.gameplay_ui_preview_texture = None;
+                    self.gameplay_ui_preview_error =
+                        Some(format!("Preview unavailable: {error:#}"));
                 }
             }
-            Err(error) => {
-                ui.colored_label(
-                    egui::Color32::LIGHT_RED,
-                    format!("Preview unavailable: {error:#}"),
-                );
-            }
+            self.gameplay_ui_preview_dirty_key =
+                Some((preview_width, preview_height, self.config.ui.clone()));
+        }
+        if let Some(error) = &self.gameplay_ui_preview_asset_error {
+            ui.colored_label(egui::Color32::LIGHT_RED, error);
+        }
+        if let Some(texture) = &self.gameplay_ui_preview_texture {
+            ui.add(egui::Image::new((texture.id(), egui::vec2(480.0, 270.0))));
+        } else if let Some(error) = &self.gameplay_ui_preview_error {
+            ui.colored_label(egui::Color32::LIGHT_RED, error);
         }
         ui.label(format!(
             "{} elements · {} registered image assets · {} mapped glyph fonts",
@@ -12450,40 +12509,16 @@ impl Desktop {
 
     fn inputs(&mut self, ui: &mut egui::Ui) {
         ui.heading("Render inputs");
-        ui.label("Engine, level, and the engine resource package are required. Music is required only while BGM is enabled. Separate resource packages and MV are optional.");
+        ui.label("Drop or pick a Level and Music / BGM (+ optional MV). Output defaults next to the level file, and the built-in Next SEKAI Engine, Skin, and HUD are used automatically.");
         ui.add_space(12.0);
         egui::Grid::new("inputs")
             .spacing([12.0, 14.0])
             .show(ui, |ui| {
                 path_row(
                     ui,
-                    "Engine ZIP",
-                    &mut self.config.engine,
-                    &["zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                path_row(
-                    ui,
                     "Level",
                     &mut self.config.level,
                     &["gz", "data", "json", "zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                path_row(
-                    ui,
-                    "Skin / SCP",
-                    &mut self.config.resources,
-                    &["scp", "zip"],
-                    false,
-                    self.parent.as_deref(),
-                );
-                optional_path_row(
-                    ui,
-                    "Particle SCP (optional)",
-                    &mut self.config.resource_overrides.particles,
-                    &["scp", "zip"],
                     false,
                     self.parent.as_deref(),
                 );
@@ -12505,13 +12540,26 @@ impl Desktop {
                 );
                 optional_path_row(
                     ui,
-                    "Output MP4",
+                    "Output MP4 (auto)",
                     &mut self.config.output,
                     &["mp4"],
                     true,
                     self.parent.as_deref(),
                 );
             });
+        if self
+            .config
+            .output
+            .as_ref()
+            .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            if let Some(auto_output) = RenderConfig::auto_output_path_for_level(&self.config.level)
+            {
+                ui.weak(format!("Auto output: {}", auto_output.display()));
+            } else {
+                ui.weak("Leave Output MP4 blank to save <level_stem>.mp4 beside the level file.");
+            }
+        }
         self.media_acquisition_ui(ui);
         if self.project.is_some() {
             ui.add_space(8.0);
@@ -12535,14 +12583,90 @@ impl Desktop {
             }
         }
         ui.add_space(12.0);
-        ui.collapsing("Resource names / separate audio and background packages", |ui| {
-            ui.label("Defaults come from the engine. Resource names are SCP entry names, not filenames.");
-            egui::Grid::new("resources").show(ui, |ui| {
-                optional_path_row(ui,"SFX SCP (optional)",&mut self.config.resource_overrides.effects,&["scp","zip"],false, self.parent.as_deref());
-                optional_path_row(ui,"Background SCP (optional)",&mut self.config.resource_overrides.background,&["scp","zip"],false, self.parent.as_deref());
+        let has_custom_overrides = !self.config.engine.as_os_str().is_empty()
+            || !self.config.resources.as_os_str().is_empty()
+            || self.config.resource_overrides.particles.is_some()
+            || self.config.resource_overrides.effects.is_some()
+            || self.config.resource_overrides.background.is_some()
+            || self.config.skin.is_some()
+            || self.config.resource_overrides.particle_name.is_some();
+        egui::CollapsingHeader::new("Custom engine / skin overrides (optional)")
+            .default_open(has_custom_overrides)
+            .show(ui, |ui| {
+                ui.label("Leave blank to use the active built-in/updated Next SEKAI Engine & Skin. Any custom file you choose here always overrides the default.");
+                egui::Grid::new("custom-overrides")
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        path_row(
+                            ui,
+                            "Engine ZIP",
+                            &mut self.config.engine,
+                            &["zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        path_row(
+                            ui,
+                            "Skin / SCP",
+                            &mut self.config.resources,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "Particle SCP (optional)",
+                            &mut self.config.resource_overrides.particles,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "SFX SCP (optional)",
+                            &mut self.config.resource_overrides.effects,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                        optional_path_row(
+                            ui,
+                            "Background SCP (optional)",
+                            &mut self.config.resource_overrides.background,
+                            &["scp", "zip"],
+                            false,
+                            self.parent.as_deref(),
+                        );
+                    });
+                for (label, value) in [
+                    ("Skin resource name", &mut self.config.skin),
+                    (
+                        "Particle resource name",
+                        &mut self.config.resource_overrides.particle_name,
+                    ),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(label);
+                        let mut text = value.clone().unwrap_or_default();
+                        if ui.text_edit_singleline(&mut text).changed() {
+                            *value = (!text.is_empty()).then_some(text);
+                        }
+                    });
+                }
+                if has_custom_overrides
+                    && ui.button("Clear overrides (use built-in NSE & Skin)").clicked()
+                {
+                    self.config.engine.clear();
+                    self.config.resources.clear();
+                    self.config.resource_overrides.particles = None;
+                    self.config.resource_overrides.effects = None;
+                    self.config.resource_overrides.background = None;
+                    self.config.skin = None;
+                    self.config.resource_overrides.particle_name = None;
+                    self.quick_validation_config = None;
+                    self.quick_validation_result = None;
+                }
             });
-            for (label,value) in [("Skin resource name",&mut self.config.skin),("Particle resource name",&mut self.config.resource_overrides.particle_name)] { ui.horizontal(|ui| {ui.label(label); let mut text=value.clone().unwrap_or_default(); if ui.text_edit_singleline(&mut text).changed() {*value=(!text.is_empty()).then_some(text);} }); }
-        });
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Render range");
@@ -13670,34 +13794,39 @@ impl Desktop {
         if let Some(store) = &self.history_store {
             ui.small(format!("History: {}", store.root().display()));
         }
-        let old_search = self.history_search.clone();
         let old_status = self.history_status;
-        let old_filters = (
-            self.history_engine_filter.clone(),
-            self.history_project_filter.clone(),
-            self.history_backend_filter.clone(),
-        );
+        let mut text_filter_changed = false;
+        let mut refresh_now = false;
         ui.horizontal(|ui| {
             ui.label("Search");
-            ui.add_sized(
-                [260.0, 24.0],
-                egui::TextEdit::singleline(&mut self.history_search)
-                    .hint_text("job, profile, engine, output"),
-            );
-            ui.add_sized(
-                [130.0, 24.0],
-                egui::TextEdit::singleline(&mut self.history_engine_filter)
-                    .hint_text("engine path"),
-            );
-            ui.add_sized(
-                [130.0, 24.0],
-                egui::TextEdit::singleline(&mut self.history_project_filter)
-                    .hint_text("project path"),
-            );
-            ui.add_sized(
-                [100.0, 24.0],
-                egui::TextEdit::singleline(&mut self.history_backend_filter).hint_text("backend"),
-            );
+            text_filter_changed |= ui
+                .add_sized(
+                    [260.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.history_search)
+                        .hint_text("job, profile, engine, output"),
+                )
+                .changed();
+            text_filter_changed |= ui
+                .add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.history_engine_filter)
+                        .hint_text("engine path"),
+                )
+                .changed();
+            text_filter_changed |= ui
+                .add_sized(
+                    [130.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.history_project_filter)
+                        .hint_text("project path"),
+                )
+                .changed();
+            text_filter_changed |= ui
+                .add_sized(
+                    [100.0, 24.0],
+                    egui::TextEdit::singleline(&mut self.history_backend_filter)
+                        .hint_text("backend"),
+                )
+                .changed();
             egui::ComboBox::from_id_salt("history-status-filter")
                 .selected_text(
                     self.history_status
@@ -13726,33 +13855,82 @@ impl Desktop {
                     );
                 });
             if ui.button("Refresh").clicked() {
-                self.refresh_render_history();
+                refresh_now = true;
             }
         });
-        if old_search != self.history_search
-            || old_status != self.history_status
-            || old_filters
-                != (
-                    self.history_engine_filter.clone(),
-                    self.history_project_filter.clone(),
-                    self.history_backend_filter.clone(),
-                )
-        {
+        if old_status != self.history_status || refresh_now {
+            self.history_filter_dirty_since = None;
             self.refresh_render_history();
+        } else if text_filter_changed {
+            self.history_filter_dirty_since = Some(Instant::now());
+        } else if self
+            .history_filter_dirty_since
+            .is_some_and(|dirty_since| dirty_since.elapsed() >= Duration::from_millis(250))
+        {
+            self.history_filter_dirty_since = None;
+            self.refresh_render_history();
+        } else if self.history_filter_dirty_since.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
         if let Some(error) = &self.history_error {
             ui.colored_label(egui::Color32::LIGHT_RED, format!("History note: {error}"));
         }
-        let store = self.history_store.clone();
-        let entries = self.history_entries.clone();
+        let search_needle = self.history_search.trim().to_ascii_lowercase();
+        let engine_needle = self.history_engine_filter.trim().to_ascii_lowercase();
+        let project_needle = self.history_project_filter.trim().to_ascii_lowercase();
+        let backend_needle = self.history_backend_filter.trim().to_ascii_lowercase();
+        let filter_in_memory = self.history_filter_dirty_since.is_some();
+        let matches_filter = |entry: &crate::render_history::RenderHistoryRecord| -> bool {
+            if !filter_in_memory {
+                return true;
+            }
+            let text_ok = search_needle.is_empty()
+                || entry.id.to_ascii_lowercase().contains(&search_needle)
+                || entry.job_id.to_ascii_lowercase().contains(&search_needle)
+                || entry
+                    .profile_name
+                    .as_deref()
+                    .is_some_and(|name| name.to_ascii_lowercase().contains(&search_needle))
+                || entry
+                    .execution_backend
+                    .to_ascii_lowercase()
+                    .contains(&search_needle)
+                || entry.output.path.as_deref().is_some_and(|path| {
+                    path.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .contains(&search_needle)
+                });
+            let engine_ok = engine_needle.is_empty()
+                || entry
+                    .config_snapshot
+                    .engine
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains(&engine_needle);
+            let project_ok = project_needle.is_empty()
+                || entry.project_path.as_deref().is_some_and(|path| {
+                    path.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .contains(&project_needle)
+                });
+            let backend_ok = backend_needle.is_empty()
+                || entry
+                    .execution_backend
+                    .to_ascii_lowercase()
+                    .contains(&backend_needle);
+            text_ok && engine_ok && project_ok && backend_ok
+        };
         let mut selected = self.selected_history_id.clone();
         egui::ScrollArea::vertical()
             .max_height(220.0)
             .show(ui, |ui| {
-                if entries.is_empty() {
-                    ui.label("No matching render attempts.");
-                }
-                for entry in &entries {
+                let mut any_matched = false;
+                for entry in self
+                    .history_entries
+                    .iter()
+                    .filter(|entry| matches_filter(entry))
+                {
+                    any_matched = true;
                     let output = entry
                         .output
                         .path
@@ -13775,12 +13953,15 @@ impl Desktop {
                         }
                     });
                 }
+                if !any_matched {
+                    ui.label("No matching render attempts.");
+                }
             });
         self.selected_history_id = selected;
         let selected_entry = self
             .selected_history_id
             .as_deref()
-            .and_then(|id| entries.iter().find(|entry| entry.id == id))
+            .and_then(|id| self.history_entries.iter().find(|entry| entry.id == id))
             .cloned();
         if let Some(entry) = selected_entry {
             ui.separator();
@@ -13852,7 +14033,7 @@ impl Desktop {
                         open_file(parent);
                     }
                 }
-                if let Some(store) = &store {
+                if let Some(store) = self.history_store.clone() {
                     if ui
                         .button(if entry.pinned { "Unpin" } else { "Pin" })
                         .clicked()
@@ -13954,7 +14135,7 @@ impl Desktop {
                                 stage.name, stage.duration_ms, stage.semantics
                             ));
                         }
-                        if let Some(other_entry) = entries.iter().find(|other| {
+                        if let Some(other_entry) = self.history_entries.iter().find(|other| {
                             other.id != entry.id && other.performance_record_id.is_some()
                         }) {
                             if let (Some(other_id), Some(performance_store)) = (
@@ -14099,7 +14280,10 @@ impl Desktop {
                     )
                     .clicked()
                 {
-                    if let Some(entry) = store.as_ref().and_then(|store| store.get(&source_id).ok())
+                    if let Some(entry) = self
+                        .history_store
+                        .as_ref()
+                        .and_then(|store| store.get(&source_id).ok())
                     {
                         self.submit_history_rerender(entry, config.clone());
                     } else {
@@ -14126,7 +14310,7 @@ impl Desktop {
                 ui.add(egui::DragValue::new(&mut self.history_retention_age_days).range(1..=3650));
             }
             if ui.button("Save retention / prune").clicked() {
-                if let Some(store) = &store {
+                if let Some(store) = self.history_store.clone() {
                     let mut policy = store.retention().unwrap_or_default();
                     policy.max_entries = self.history_retention_max;
                     policy.max_age_days = self
@@ -14150,7 +14334,7 @@ impl Desktop {
                 }
             }
             if ui.button("Clear unprotected history").clicked() {
-                if let Some(store) = &store {
+                if let Some(store) = self.history_store.clone() {
                     match store.clear(true) {
                         Ok(removed) => {
                             self.refresh_render_history();
@@ -15446,6 +15630,7 @@ impl eframe::App for Desktop {
         self.poll_chart_jobs();
         self.poll_presentation_job(ctx);
         self.poll_quick_validation();
+        self.poll_nse_update();
         self.record_quick_render_success();
         let capture_failed = self
             .presentation_studio
@@ -15490,19 +15675,23 @@ impl eframe::App for Desktop {
             self.last_dropped_files = Some(dropped.clone());
             self.process_dropped_files(dropped);
         }
-        let queue_active = self.job_manager.as_ref().is_some_and(|manager| {
-            manager
-                .jobs()
-                .is_ok_and(|jobs| jobs.iter().any(|job| job.state.is_active()))
-        });
-        if ctx.input(|input| input.viewport().close_requested())
-            && self.presentation_studio.audio_capture.is_some()
-        {
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        let queue_jobs = if close_requested || self.close_pending {
+            self.job_manager
+                .as_ref()
+                .and_then(|manager| manager.jobs().ok())
+        } else {
+            None
+        };
+        let queue_active = queue_jobs
+            .as_ref()
+            .is_some_and(|jobs| jobs.iter().any(|job| job.state.is_active()));
+        if close_requested && self.presentation_studio.audio_capture.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.presentation_stop_audio();
             self.summary = "Voiceover capture stopped and finalized. Review/save the Presentation Studio project, then close again.".into();
         }
-        if ctx.input(|i| i.viewport().close_requested())
+        if close_requested
             && (self.job.is_some()
                 || self.performance_job.is_some()
                 || self.regression_job.is_some()
@@ -15533,23 +15722,19 @@ impl eframe::App for Desktop {
             if let Some(job) = &self.presentation_studio.job {
                 job.control.cancel();
             }
-            if let Some(manager) = &self.job_manager {
-                if let Ok(jobs) = manager.jobs() {
-                    for job in jobs.iter().filter(|job| job.state.is_active()) {
-                        let _ = manager.cancel(&job.id);
-                    }
+            if let (Some(manager), Some(jobs)) = (&self.job_manager, &queue_jobs) {
+                for job in jobs.iter().filter(|job| job.state.is_active()) {
+                    let _ = manager.cancel(&job.id);
                 }
             }
             self.summary = "Cancelling before closing...".into();
         }
-        if ctx.input(|input| input.viewport().close_requested())
-            && self.chart_studio.document.is_dirty()
-        {
+        if close_requested && self.chart_studio.document.is_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.chart_close_prompt = true;
         }
         if should_prompt_presentation_close(
-            ctx.input(|input| input.viewport().close_requested()),
+            close_requested,
             self.close_pending,
             self.chart_studio.document.is_dirty(),
             self.presentation_studio.dirty,
@@ -15558,11 +15743,7 @@ impl eframe::App for Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.presentation_close_prompt = true;
         }
-        let queue_still_active = self.job_manager.as_ref().is_some_and(|manager| {
-            manager
-                .jobs()
-                .is_ok_and(|jobs| jobs.iter().any(|job| job.state.is_active()))
-        });
+        let queue_still_active = queue_active;
         if self.close_pending
             && self.job.is_none()
             && self.performance_job.is_none()
@@ -15617,7 +15798,6 @@ impl eframe::App for Desktop {
             let _ = crate::localization::install_system_ui_font_fallbacks(root.ctx(), &font_locale);
             self.ui_font_locale = font_locale;
         }
-        self.collect_notification_diagnostics();
         if self.admin_server.is_some() && self.last_profile_sync.elapsed() >= Duration::from_secs(1)
         {
             self.last_profile_sync = Instant::now();
@@ -15791,18 +15971,94 @@ impl Desktop {
         self.save_onboarding_preferences();
     }
 
+    fn start_nse_update(&mut self, ctx: &egui::Context) {
+        if self.nse_update_job.is_some() {
+            return;
+        }
+        let wake = ctx.clone();
+        let (sender, result) = mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("sono-nse-updater".into())
+            .spawn(move || {
+                let outcome = (|| -> Result<String> {
+                    let check = crate::nse_updater::check_nse_updates()
+                        .context("checking for Next SEKAI Engine and Skin updates")?;
+                    let mut messages = Vec::new();
+                    if check.engine.update_available {
+                        let updated = crate::nse_updater::update_nse_engine()
+                            .context("updating Next SEKAI Engine")?;
+                        messages.push(format!("Engine updated to v{}", updated.version));
+                    } else {
+                        messages.push(format!(
+                            "Engine up to date (v{})",
+                            check.engine.remote_version
+                        ));
+                    }
+                    if check.skin.update_available {
+                        let updated = crate::nse_updater::update_nse_skin()
+                            .context("updating Next SEKAI Skin")?;
+                        messages.push(format!("Skin updated to v{}", updated.version));
+                    } else {
+                        messages.push(format!("Skin up to date (v{})", check.skin.remote_version));
+                    }
+                    Ok(messages.join(" · "))
+                })()
+                .map_err(|error| format!("{error:#}"));
+                let _ = sender.send(outcome);
+                wake.request_repaint();
+            });
+        match worker {
+            Ok(worker) => {
+                self.nse_update_status = None;
+                self.nse_update_job = Some(NseUpdateJob { result, worker });
+            }
+            Err(error) => {
+                self.nse_update_status = Some(Err(format!("Could not start NSE updater: {error}")));
+            }
+        }
+    }
+
+    fn poll_nse_update(&mut self) {
+        let completion = self
+            .nse_update_job
+            .as_ref()
+            .and_then(|job| match job.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                    "NSE update check stopped before returning a result".into(),
+                )),
+            });
+        let Some(completion) = completion else {
+            return;
+        };
+        let Some(job) = self.nse_update_job.take() else {
+            return;
+        };
+        let _ = job.worker.join();
+        if completion.is_ok() {
+            // Invalidate prior quick-check snapshot so next render picks up updated cache.
+            self.quick_validation_config = None;
+        }
+        self.nse_update_status = Some(completion);
+    }
+
     fn start_quick_validation(&mut self, ctx: &egui::Context) {
         if self.quick_validation_job.is_some() {
             return;
         }
         let config = self.config.clone();
-        let worker_config = config.clone();
+        let mut worker_config = config.clone();
         let wake = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
             .name("sono-quick-render-preflight".into())
             .spawn(move || {
                 let outcome = (|| -> Result<QuickValidationReport> {
+                    worker_config
+                        .apply_zero_setup_defaults()
+                        .context("Resolving default Next SEKAI Engine and Skin")?;
+                    obvious_validation(&worker_config)?;
                     worker_config
                         .validate_export_inputs()
                         .context("Some required inputs or output settings need attention")?;
@@ -15850,6 +16106,7 @@ impl Desktop {
                         summary: "Required files are readable. Compatibility analysis is complete; review any findings below before rendering.".into(),
                         details: crate::compatibility::render_human_readable(&report),
                         ffmpeg_status,
+                        resolved_config: worker_config,
                     })
                 })()
                 .map_err(|error| format!("{error:#}"));
@@ -15911,6 +16168,11 @@ impl Desktop {
             ));
             return;
         }
+        let mut resolved_config = match self.quick_validation_result.as_ref() {
+            Some(Ok(report)) => report.resolved_config.clone(),
+            _ => self.config.clone(),
+        };
+        let _ = resolved_config.apply_zero_setup_defaults();
         let result = (|| -> Result<String> {
             let manager = self
                 .job_manager
@@ -15921,7 +16183,7 @@ impl Desktop {
                 .as_deref()
                 .and_then(|id| self.profile_manager.as_ref()?.get(id).ok());
             manager.enqueue_with_metadata(
-                self.config.clone(),
+                resolved_config,
                 None,
                 profile.map(|profile| (profile.id, profile.name)),
                 crate::job_manager::RenderJobMetadata {
@@ -16047,10 +16309,35 @@ impl Desktop {
             }
         });
         ui.label(self.app_text("quick.description"));
-        ui.label("Engine, level, and resources are required. Music is required while Include music is on. MV and separate particle/effect/background packages are optional.");
-        if ui.button("Open an existing project...").clicked() {
-            self.pick_open_project();
-        }
+        ui.label("Ready out of the box with the built-in Next SEKAI Engine, Skin, and Sekai UI HUD. Just pick a Level and Music / BGM (+ optional MV).");
+        ui.horizontal_wrapped(|ui| {
+            let updating = self.nse_update_job.is_some();
+            if ui
+                .add_enabled(!updating, egui::Button::new("Check / Update NSE & Skin"))
+                .clicked()
+            {
+                self.start_nse_update(ui.ctx());
+            }
+            if updating {
+                ui.spinner();
+                ui.label("Checking Next SEKAI Engine & Skin updates...");
+            } else if let Some(status) = &self.nse_update_status {
+                match status {
+                    Ok(message) => {
+                        ui.colored_label(egui::Color32::LIGHT_GREEN, message);
+                    }
+                    Err(error) => {
+                        ui.colored_label(
+                            egui::Color32::LIGHT_RED,
+                            format!("Update check failed: {error}"),
+                        );
+                    }
+                }
+            }
+            if ui.button("Open an existing project...").clicked() {
+                self.pick_open_project();
+            }
+        });
         ui.collapsing("Project and reusable profiles", |ui| {
             self.project_controls(ui);
             self.project_workflow_ui(ui);
@@ -16076,27 +16363,55 @@ impl Desktop {
             ));
         });
         ui.collapsing("Render summary", |ui| {
+            let engine_label = if self.config.engine.as_os_str().is_empty() {
+                "Next SEKAI Engine (built-in / updated)".into()
+            } else {
+                self.config.engine.display().to_string()
+            };
+            let resources_label = if self.config.resources.as_os_str().is_empty()
+                && self.config.engine.as_os_str().is_empty()
+            {
+                "Next SEKAI Skin (built-in / updated)".into()
+            } else if self.config.resources.as_os_str().is_empty() {
+                "Not selected".into()
+            } else {
+                self.config.resources.display().to_string()
+            };
+            let output_label = match self.config.output.as_ref() {
+                Some(path) if !path.as_os_str().is_empty() => path.display().to_string(),
+                _ => RenderConfig::auto_output_path_for_level(&self.config.level)
+                    .map(|p| format!("Auto: {}", p.display()))
+                    .unwrap_or_else(|| "Auto beside level file".into()),
+            };
             egui::Grid::new("quick-render-summary")
                 .num_columns(2)
                 .show(ui, |ui| {
-                    for (label, path) in [
-                        ("Engine", Some(&self.config.engine)),
-                        ("Level", Some(&self.config.level)),
-                        ("Resources", Some(&self.config.resources)),
+                    for (label, value) in [
+                        ("Engine", engine_label),
+                        (
+                            "Level",
+                            if self.config.level.as_os_str().is_empty() {
+                                "Not selected".into()
+                            } else {
+                                self.config.level.display().to_string()
+                            },
+                        ),
+                        ("Resources", resources_label),
                         (
                             "Music",
                             self.config
                                 .music
                                 .as_ref()
-                                .filter(|_| self.config.layers.bgm),
+                                .filter(|_| self.config.layers.bgm)
+                                .map_or_else(
+                                    || "Not selected".into(),
+                                    |path| path.display().to_string(),
+                                ),
                         ),
-                        ("Output", self.config.output.as_ref()),
+                        ("Output", output_label),
                     ] {
                         ui.label(label);
-                        ui.label(path.map_or_else(
-                            || "Not selected".into(),
-                            |path| path.display().to_string(),
-                        ));
+                        ui.label(value);
                         ui.end_row();
                     }
                     ui.label("Resolution / FPS");
@@ -16107,6 +16422,7 @@ impl Desktop {
                     ui.end_row();
                 });
         });
+        let validation_current = self.quick_validation_config.as_ref() == Some(&self.config);
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -16117,7 +16433,6 @@ impl Desktop {
             {
                 self.start_quick_validation(ui.ctx());
             }
-            let validation_current = self.quick_validation_config.as_ref() == Some(&self.config);
             if ui
                 .add_enabled(
                     validation_current && self.quick_validation_job.is_none(),
@@ -16134,7 +16449,7 @@ impl Desktop {
         });
         if let Some(result) = &self.quick_validation_result {
             match result {
-                Ok(report) if self.quick_validation_config.as_ref() == Some(&self.config) => {
+                Ok(report) if validation_current => {
                     ui.colored_label(egui::Color32::LIGHT_GREEN, &report.summary);
                     ui.label(&report.ffmpeg_status);
                     egui::CollapsingHeader::new("Compatibility findings")
@@ -16383,7 +16698,7 @@ impl Desktop {
                             "This executable was built from a modified source tree.",
                         );
                     }
-                    ui.label("Sono-Renderer is MIT licensed. Third-party notices are included with release packages.");
+                    ui.label("Sono-Renderer is licensed under AGPL-3.0-or-later. Third-party notices are included with release packages.");
                     ui.label("MP4 export downloads the pinned FFmpeg distribution on first use when it is not already installed.");
                 });
                 if let Some(error) = &self.onboarding_error {
@@ -16401,7 +16716,7 @@ impl Desktop {
             return;
         }
         const STEPS: [(crate::workspace::WorkflowId, usize, &str, &str); 5] = [
-            (crate::workspace::WorkflowId::QuickRender, 0, "Quick Render", "Choose the engine ZIP, level, resources, music, and output. Input discovery offers choices when dropped files are ambiguous."),
+            (crate::workspace::WorkflowId::QuickRender, 0, "Quick Render", "Drop or pick a Level and Music / BGM (+ optional MV). Built-in Next SEKAI Engine, Skin, and HUD are ready automatically, and custom overrides remain optional."),
             (crate::workspace::WorkflowId::Settings, 3, "Gameplay UI settings", "Load a gameplay UI profile and choose custom, legacy, or off mode. This affects rendered gameplay, not the desktop interface."),
             (crate::workspace::WorkflowId::Tools, 13, "Program Preview", "Render selected Watch times through the actual renderer. This is a still-frame monitor, not continuous playback."),
             (crate::workspace::WorkflowId::Settings, 2, "Render settings", "Set range, resolution, FPS, backend, and optional Sono-GCC execution. The default remains the Sono VM interpreter."),

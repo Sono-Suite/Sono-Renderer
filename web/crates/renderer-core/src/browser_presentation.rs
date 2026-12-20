@@ -4,7 +4,7 @@ use crate::{formats::LevelData, presentation_assets::*, render_ui::*};
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{Cursor, Read},
+    io::{Cursor, Read, Seek},
     sync::Arc,
 };
 use zip::ZipArchive;
@@ -12,10 +12,12 @@ use zip::ZipArchive;
 pub(crate) struct BrowserPresentation {
     pub config: RendererUiConfig,
     pack: PresentationAssetPack,
-    archive: Vec<u8>,
+    archive: ZipArchive<Cursor<Vec<u8>>>,
     manifest_root: String,
     profile_root: String,
     last_aspect: Option<String>,
+    decoded_assets: BTreeMap<(String, u32), Arc<UiBitmap>>,
+    decoded_asset_bytes: usize,
     pub duration: f64,
 }
 
@@ -36,7 +38,7 @@ fn directory(value: &str) -> String {
         .rsplit_once('/')
         .map_or(String::new(), |(parent, _)| format!("{parent}/"))
 }
-fn member(archive: &mut ZipArchive<Cursor<&[u8]>>, path: &str) -> Result<Vec<u8>> {
+fn member<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str) -> Result<Vec<u8>> {
     let file = archive
         .by_name(path)
         .with_context(|| format!("presentation package is missing {path:?}"))?;
@@ -66,8 +68,8 @@ impl BrowserPresentation {
             bytes.len() <= 128 * 1024 * 1024,
             "presentation ZIP exceeds 128 MiB"
         );
-        let mut archive =
-            ZipArchive::new(Cursor::new(bytes)).context("presentation package must be ZIP")?;
+        let mut archive = ZipArchive::new(Cursor::new(bytes.to_vec()))
+            .context("presentation package must be ZIP")?;
         ensure!(
             archive.len() <= 10_000,
             "too many presentation archive entries"
@@ -119,7 +121,16 @@ impl BrowserPresentation {
                 safe_source(&variant.source.to_string_lossy())?;
             }
         }
-        let mut config = if let Some(profile) = profiles.first() {
+        // The supplied presentation archive stores its default profile as
+        // assets/default.json beside presentation-pack.json. Treat only that
+        // sibling as a profile; an unrelated archive-wide default.json must
+        // not change the renderer's HUD configuration.
+        let sibling_default = format!("{}default.json", directory(&manifests[0]));
+        let profile = profiles
+            .first()
+            .cloned()
+            .or_else(|| paths.contains(&sibling_default).then_some(sibling_default));
+        let mut config = if let Some(profile) = &profile {
             serde_json::from_slice::<RendererUiConfig>(&member(&mut archive, profile)?)?
         } else {
             RendererUiConfig::reference_default()
@@ -128,7 +139,7 @@ impl BrowserPresentation {
         if let Some(events) = &config.events_file {
             let path = format!(
                 "{}{}",
-                profiles.first().map_or(String::new(), |p| directory(p)),
+                profile.as_deref().map_or(String::new(), directory),
                 safe_source(&events.to_string_lossy())?
             );
             let events: Vec<UiGameplayEvent> =
@@ -139,10 +150,12 @@ impl BrowserPresentation {
         Ok(Self {
             config,
             pack,
-            archive: bytes.to_vec(),
+            archive,
             manifest_root: directory(&manifests[0]),
-            profile_root: profiles.first().map_or(String::new(), |p| directory(p)),
+            profile_root: profile.as_deref().map_or(String::new(), directory),
             last_aspect: None,
+            decoded_assets: BTreeMap::new(),
+            decoded_asset_bytes: 0,
             duration: 180.0,
         })
     }
@@ -174,10 +187,7 @@ impl BrowserPresentation {
                     .or_insert(font.glyph_max_dimension.unwrap_or(128));
             }
         }
-        let mut archive = ZipArchive::new(Cursor::new(self.archive.as_slice()))?;
-        let mut decoded = BTreeMap::<(String, u32), Arc<UiBitmap>>::new();
         let mut loaded = BTreeMap::new();
-        let mut retained = 0usize;
         for alias in required {
             let reference = self
                 .config
@@ -216,10 +226,10 @@ impl BrowserPresentation {
             };
             let maximum = maximums.get(&alias).copied().unwrap_or(1024);
             let key = (source.clone(), maximum);
-            let bitmap = if let Some(bitmap) = decoded.get(&key) {
+            let bitmap = if let Some(bitmap) = self.decoded_assets.get(&key) {
                 bitmap.clone()
             } else {
-                let bytes = member(&mut archive, &source)?;
+                let bytes = member(&mut self.archive, &source)?;
                 let reader =
                     image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Png);
                 let (w, h) = reader
@@ -241,17 +251,18 @@ impl BrowserPresentation {
                         image::imageops::FilterType::Triangle,
                     );
                 }
-                retained += image.len();
+                let decoded_len = image.len();
                 ensure!(
-                    retained <= 128 * 1024 * 1024,
-                    "decoded presentation images exceed 128 MiB"
+                    self.decoded_asset_bytes.saturating_add(decoded_len) <= 128 * 1024 * 1024,
+                    "cached decoded presentation images exceed 128 MiB"
                 );
                 let bitmap = Arc::new(UiBitmap {
                     width: image.width(),
                     height: image.height(),
                     rgba: Arc::new(image.into_raw()),
                 });
-                decoded.insert(key, bitmap.clone());
+                self.decoded_asset_bytes += decoded_len;
+                self.decoded_assets.insert(key, bitmap.clone());
                 bitmap
             };
             loaded.insert(alias, bitmap);
@@ -295,11 +306,43 @@ impl BrowserPresentation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, path::PathBuf};
+
     #[test]
     fn browser_paths_reject_traversal_and_absolute_paths() {
         for path in ["../a.png", "/a.png", "C:\\a.png", "a/./b", "a//b"] {
             assert!(safe_source(path).is_err(), "{path}");
         }
         assert_eq!(safe_source("glyphs/0.png").unwrap(), "glyphs/0.png");
+    }
+
+    #[test]
+    fn pinned_presentation_pack_loads_its_sibling_default_profile_and_assets() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let manifest: serde_json::Value = serde_json::from_slice(
+            &fs::read(repository.join("web/static/presentation/manifest.json"))
+                .expect("pinned presentation manifest must be available in the source tree"),
+        )
+        .unwrap();
+        let archive = manifest["archive"]
+            .as_str()
+            .expect("presentation manifest must identify its archive");
+        let bytes = fs::read(repository.join("web/static/presentation").join(archive))
+            .expect("pinned presentation pack must be available in the source tree");
+        let level: LevelData = serde_json::from_str("{}").unwrap();
+        let mut presentation = BrowserPresentation::load(&bytes, &level).unwrap();
+        assert_eq!(presentation.pack.id, "sono-reference");
+        assert_eq!(
+            presentation.config.profile_name,
+            "Asset-backed Gameplay HUD"
+        );
+        assert!(presentation.config.enabled);
+        presentation.prepare(1920, 1080).unwrap();
+        assert!(!presentation.config.loaded_assets.is_empty());
+        assert_eq!(presentation.last_aspect.as_deref(), Some("16:9"));
+        let decoded_count = presentation.decoded_assets.len();
+        presentation.prepare(1440, 1080).unwrap();
+        assert_eq!(presentation.decoded_assets.len(), decoded_count);
+        assert_eq!(presentation.last_aspect.as_deref(), Some("4:3"));
     }
 }

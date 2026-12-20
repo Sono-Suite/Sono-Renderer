@@ -12,11 +12,11 @@ The rendering/reference results below remain separate from encoded-file fidelity
 | Feature | Behavior | Evidence and limits |
 |---|---|---|
 | Watch / CPU | Real interpreter, entity lifecycle, spawning, serial updates, replay | Genuine desktop CPU frames 0, 1, 30, 60, 120 plus 123/124/126-second tail checkpoints are compared at 320x180/60 FPS. Other engines and automatic endpoint inference remain unverified. |
-| Skin / particles | Existing CPU compositor; desktop-derived GPU draws and shader | Real Horizon sprites and particles are compared. Broader thin-quad, filtering, lightweight-mode and clipping coverage is needed. Nonzero background blur is rejected by current native and browser paths. |
+| Skin / particles | Shared particle equations and geometry compiled for browser/WASM; CPU compositor and desktop-derived GPU draws/shader | Current production Edge 159 package comparison covers Next Sekai default and Arrow skins at 0/10/60 seconds: six native-reference frames are pixel-exact, and particle corner/alpha/sprite-color/order fingerprints match. Native Windows/Ubuntu traces are exact across 76 events using pinned libm 0.2.16. Thin-quad, filtering, lightweight-mode, clipping, broad-engine, and official-client semantic coverage remain open. Nonzero background blur is rejected by native and browser paths. See [current particle evidence](../../artifacts/conformance/renderer-particle-platform-parity-20261213/particle-platform-parity.json) and [production browser report](../../artifacts/conformance/renderer-wasm-production-browser-run-20261213-zip-member-selector/browser-verification.json). |
 | HUD | Copied desktop layouts, fonts, gauges, life, combo, judgment effects, timeline and scoring | Genuine desktop frames at 0, 0.5, 2, 10 seconds match exactly on browser CPU. At 10 seconds score=25042, animated display=25039, combo=7, life=1000. Values use the native All Perfect forecast, not player replay. |
 | Animated score | Native cubic count-up over 30 output frames; authoritative score separate | Source-formula tests at 30/60 FPS, replay tests and an active-transition reference frame pass. |
 | Presentation packs | Local ZIP, version 1 manifest, optional profile/events, relative PNG files, `pack://id@aspect` | Real package with 90 images loads. Traversal/duplicate/schema validation is tested. Referenced video/audio/font/composition entries fail explicitly; unreferenced catalog media need not load. |
-| WebGPU | Actual shader rasterization of skin/background/particles, cached textures, async readback, Auto/CPU/GPU | Edge uses AMD gcn-5. Tested Watch frames differ from CPU by at most 1 channel value; tested HUD composites by at most 2. Device loss falls back to CPU visibly. HUD rasterization remains CPU after GPU readback. |
+| WebGPU | Actual shader rasterization of skin/background/particles, cached textures, async readback, Auto/CPU/GPU | Earlier Edge testing used AMD gcn-5; the latest Headless Edge 159 production run used NVIDIA Ampere. Five NVIDIA Watch frames had maximum channel error 1 and zero pixels above 2. Prior HUD composites differed by at most 2. Device loss falls back to CPU visibly. HUD rasterization remains CPU after GPU readback. |
 | Audio preview | BGM offset, independent gains, immediate/scheduled effects, loops/stops, rates | Browser playback and live 2x→0.5x change pass. Decode-clock anchoring and source-time offsets avoid drift/double scaling. Watch events provide no positions, so spatial audio is absent. |
 | Offline export | Dedicated worker, WebCodecs H.264/AAC direct MP4 or VP9/VP8/Opus WebM; optional lazy FFmpeg compatibility | Short and full-chart artifacts, exact frame clocks, audio presentation counts and measured lifecycle tests are recorded in the newer export report. Opus decoding has exact sample length; AAC coding padding is reported separately from selected presentation length. |
 | Entire chart / lifecycle | Conservative actual Watch schedule/clock proof plus decoded BGM/SFX durations and configurable tails; manual end when indeterminate | Horizon full exports use 7636 frames / 127.267 seconds including 0.5 s lead-in and 2 s tail. Hiding a tab no longer intentionally cancels offline work. Browser closing, discard and OS suspension remain limitations. |
@@ -45,6 +45,100 @@ retained; no tested pixel exceeds 2. Wider geometry/mode coverage is unverified.
 
 ## Browser, video and performance evidence
 
+- Commits `4f51a67f9829eb1ce5d0a766568a57d75bc127ac` (`v1.0.3-preview.6`) and
+  `903e7818579a1a299da05366ed780416998c618b` (`v1.0.3-preview.7`, 2026-12-19):
+  Live GitHub prerelease
+  [`v1.0.3-preview.7`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.7)
+  passed `ci.yml` run
+  [`50535796625`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50535796625)
+  (`6/6` `success`) and `release.yml` run
+  [`50537831840`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50537831840)
+  (`7/7` `success`, publishing `Sono-Renderer-1.0.3-web-node.zip` `77,361,746`
+  B, SHA-256
+  `a64d9da774c15ab545668bf119b11f76e042b94aaee8c03ecb28cf2dde224e77`); prior
+  [`v1.0.3-preview.6`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.6)
+  passed `ci.yml` (`50522970485`, `6/6`) and `release.yml` (`50524911327`,
+  `7/7`). `web/` is wired with `next-sekai-defaults.scp` (`effects@v5`,
+  `particles@v3`, `backgrounds@v2`, `6,653,575` B, SHA-256
+  `0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac`); current
+  WASM manifest records `buildSourceDigest`
+  `3a7847feb04b1f89bb3082e0b7ed0cd6dcf3949673a5e83afe602e68e35fd820`,
+  `sono_renderer_renderer_bg.wasm` `3,012,773` B (SHA-256
+  `936798bcbfb7b6899cfb34c295bb676135b9c809e4fb17b102e36b3177eaf0a3`); local
+  `web/` checks pass: `npm test` `43/43`, `npm run check` `0 errors, 0
+  warnings`, `tsc --noEmit` `0` errors, and `npm run build` PASS. Also included
+  are `render_ui.rs` + `upstream/render_ui.rs` + `renderer.rs` cached
+  validation & O(N) isolation groups (UI `-34%` to `-37%`, `0.110 -> 0.073 ms`),
+  `webgpu.ts` reusable `rgbBuffer` (`-6.22 MiB/frame` at 1080p),
+  `Navbar.svelte` (`0 errors, 0 warnings`), `src/runtime.rs` `QuadInverse` CPU
+  rasterizer (`364.35 -> 146.91 ms`, 2.48x, `12/12` identical SHA-1),
+  `CompiledWatchGraph` `Const`/`GetConst`/`SetConst` (`2.638 -> 1.466 ms`,
+  1.80x / 4.46x cumulative), 7 `src/gui.rs` + `src/job_manager.rs` UI-thread
+  fixes, and the real 1,200-frame 1080p60 E2E video export benchmark (`Runtime
+  UI` `81.696 s -> 9.586 s`, 8.52×; total E2E `95.25 s -> 21.246 s`, 4.48×;
+  Render FPS `13.37 -> 67.1 FPS`, 5.02×; `0` CPU pixel diffs vs `HEAD`).
+  External deployment-origin HTTP cache checks and ARM64 Android runtime
+  differential remain open.
+- Commit `5d14c16651f8b25594083c64f176dc10c02a696c` on `dev` (2026-12-19):
+  GitHub Actions CI run
+  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)
+  succeeded across all 6 jobs (`nse-engine-bundle` `155744783904` 29s,
+  `windows-x86_64` `155744935909` **10m56s** down from 32m48s,
+  `browser-renderer-wasm` `155744935913` 1m37s, `linux-x86_64` `155744936010`
+  4m15s, `browser-renderer-production (ubuntu-24.04)` `155745419186` 1m24s,
+  `browser-renderer-production (windows-2022)` `155745419275` 2m24s) and
+  uploaded all 5 artifacts. Prerelease `v1.0.3-preview.1` run
+  [`50476550178`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50476550178)
+  **failed** (`release not found`): `release-metadata` (18s),
+  `pinned-resources` (23s), `linux-x86_64` (9m41s), `renderer-wasm` (3m9s), and
+  `web-node` (2m13s) succeeded, while `windows-x86_64` (`155749369076`, 9m34s)
+  failed in `cargo clippy --locked --all-targets`
+  (`examples/watermark_validation.rs:165:5` `error[E0061]`: missing argument
+  #23 `Option<&Path>`), skipping `publish` (`155752068494`).
+  WASM for `5d14c16` had `buildSourceDigest`
+  `92a309eecdb84316036a5fa6cd8ad3ed18a7b378ea6cc8623fbed7bfe684ccdb`,
+  `sono_renderer_renderer_bg.wasm` SHA-256
+  `58233410c075f2ed7f6db8ef875f024fc1c290a87230d7b1c7123c9ee4fd7dca` (28/28
+  frontend methods matched), mirrored `particles.rs` (byte-identical to
+  `src/particles.rs`, SHA-256
+  `255E0A91187CCD6E805637F2D1181A3B2A5A5901025A0B0D99C4B3B50C540A4D`), mirrored
+  `watch_runtime.rs` (flat `CompiledWatchGraph` / zero-clone `VmContext` /
+  linear `pending` partition), WebGPU instanced same-atlas draw batching
+  (`web/src/lib/renderer/sprites.wgsl`, `web/src/lib/renderer/webgpu.ts`,
+  `stepMode: 'instance'`, `arrayStride: 144`), and
+  `web/src/lib/renderer/bundled-assets.ts` opt-in NSE/Skin update check, SHA-1
+  verified `fflate` `.scp` Cache API override, `Reset to bundled`, and
+  pre-bundled helper banner. Local checks passed: `renderer-core` `293/0`,
+  `web/` `npm test` `42/42`, `npm run check` `0` errors, `tsc --noEmit` `0`
+  errors, `npm run build` PASS, and Edge 159 (`amd / gcn-5`) MV parity PASS
+  (`maximumChannelError: 1`, `pixelsOverTwo: 0`,
+  `meanAbsoluteError: 0.0021064814814814813`).
+- Commit `b7a024692cf01c8dadbc8e6dd44f2831c7819436` (2026-12-19): WASM manifest
+  `web/static/renderer-wasm/sono_renderer_renderer.manifest.json` records
+  `formatVersion` `2`, `bindgenVersion` `0.2.129`, `buildSourceDigest`
+  `4370d6175dea5e18ff0c92d7083b2d137aee2f1a93ca581be6f5c6c2df175ec1`, and
+  `rendererSessionInterfaceDigest`
+  `053249036258c7a63eb9957f1bf9d16756201db2419e41317255aa654ed26ff7`. GitHub
+  Actions CI run
+  [`50453538593`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50453538593)
+  succeeded across all 6 jobs (`browser-renderer-wasm` `155677046533`,
+  `browser-renderer-production (ubuntu-24.04)` `155677548839`,
+  `browser-renderer-production (windows-2022)` `155677548852`, plus desktop and
+  NSE jobs) and uploaded all 5 artifacts. After fixing
+  `web/tests/browser-renderer.ts` (reset MV brightness to `100` before capturing
+  the WebGPU parity frame), headless Edge 159 (`amd / gcn-5`)
+  `node scripts/browser-edge-mv-parity.mjs` passed (`pixelMismatchCount: 328`,
+  `maximumChannelError: 1`, `pixelsOverTwo: 0`,
+  `meanAbsoluteError: 0.0021064814814814813`). Web asset loading also uses
+  parallel/cached `web/src/lib/renderer/bundled-assets.ts`, incremental
+  `ensureFilesLoaded()`, and passes `nextSekaiSkin` to the export worker.
+- Headless Edge 159 production build (2026-12-12): ten CPU references and four
+  HUD references matched pixel-exactly; five NVIDIA Ampere WebGPU comparisons
+  had maximum channel error 1 and zero pixels over 2. The default and custom
+  `coconut-horizon-1` skin previews each drew 40 sprites. Offline, trimmed,
+  synchronized, and UI exports completed, including audio-bearing exports and
+  an export surviving SPA unmount; cancellation recovery passed. Full report:
+  [`browser-verification.json`](../../artifacts/conformance/renderer-wasm-production-browser-run-20261212-linux-whisper/browser-verification.json).
 - Edge 155 headless: real local files, production worker/WASM, CPU/AMD WebGPU,
   HUD/pack, live rate changes, device loss, seek/export cancellation, offline
   download and emulated mobile layout exercised. No unsafe WebGPU flag needed.
@@ -179,15 +273,25 @@ as desktop. A return seek to frame zero/one also matches exactly afterward.
 The desktop reports a separate transformed timeline; these test times describe
 the output frame clock, not a newly inferred engine completion signal.
 
-The current Node suite passes 26/26 tests. The isolated production-artifact smoke test
-passes without source, node_modules or a rendering backend. Targeted native
-presentation, Watch fixture, workspace check, WASM release compilation and
-binding generation also ran; no root Cargo build or full desktop suite ran.
+The earlier browser-specific Node suite passed 26/26 tests. On `b7a0246`
+(Node v26.8.2), the web `npm test` suite passes 39/39, `renderer-core` passes
+`294 passed; 0 failed; 0 ignored` (including `TestingSuite/Broken/HoloDreams+.zip`
+and `Hololive.scp`), `npm run build` passes, and `npm run test:standalone-build`
+passes with only `web/` and precompiled bindings, without Rust tools or parent
+sources. On `5d14c16`, `web/` `npm test` passed `42/42` and `renderer-core`
+passed `293/0`. On `4f51a67` (`v1.0.3-preview.6`) and `903e781`
+(`v1.0.3-preview.7`), `web/` `npm test` passes `43/43`, `npm run check` reports
+`0 errors, 0 warnings`, `tsc --noEmit` reports `0` errors, `npm run build`
+passes, and `release.yml` job `web-node` (`155939635157`) verified the
+standalone build and Edge smoke test against the generated WASM and
+presentation archive. Current Edge 159 checks cover CPU/GPU, MV parity (max
+channel error 1, zero pixels over 2), default/custom skin previews,
+audio-bearing exports, cancellation recovery, and SPA unmount.
 
-Full project TypeScript still reports the pre-existing implicit-any binding in
-`src/routes/(site)/_site/levels/+page.ts:4`. Focused renderer TypeScript passes.
-Svelte checking reports zero errors and the existing Navbar image-alt warning;
-Vite also reports the existing unused `qrcode` import. Those files were not changed.
+`npx tsc --noEmit` reports zero errors (the earlier implicit-any binding in
+`src/routes/(site)/_site/levels/+page.ts` is resolved). `Navbar.svelte` now
+reports zero errors and zero warnings (the pre-existing image-alt warning is
+resolved).
 
 ## Acceptance scope
 
@@ -200,10 +304,7 @@ as universally desktop parity complete.
 
 ## Filesystem audit
 
-Final Git status/diff inspection shows intentional project changes only under
-`web/`; the existing untracked root `assets/default.json` is preserved. No staging,
-commit, deployment or desktop source edit was performed. Browser profiles,
-references, video files and build outputs are under this project.
+The browser-only filesystem note from the earlier audit snapshot does not describe the active repository-wide conformance work: shared and desktop Rust sources are also in scope, and current changes are tracked in [the consolidated progress record](../../docs/PROGRESS.md). No staging, commit, or deployment was performed during the current validation. Browser profiles, references, video files, and build outputs remain under this project.
 
 Boundary exception discovered during verification: inherited Node server tests
 initially created and cleaned up fixtures in the OS temporary directory. Their

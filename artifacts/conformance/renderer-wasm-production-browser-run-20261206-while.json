@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PASS",
+  "requirement": "Verify the generated production WASM/bindings in a real browser after refreshing the shared Watch runtime, including package loading, default/custom skin selection, preview rendering, and video export.",
+  "command": "npm.cmd run renderer:browser-test",
+  "working_directory": "web/",
+  "production_directory": "web/build/",
+  "browser": "Headless Microsoft Edge 158 on Windows x86-64",
+  "output": "web/target/renderer-prod-after-while-20261206/browser-verification.json",
+  "renderer_artifacts": {
+    "wasm_bindgen_version": "0.2.129",
+    "build_source_digest": "51afd6e1a6004660a5932bad98eaa416aae951e95d83d97296a62d6dd6b5bfa5",
+    "renderer_session_interface_digest": "2e3eafd5a4fa53dfc9dd395e3218a8000dce64250af755ffa19b19cbb4156ce9",
+    "wasm_sha256": "526eceffef1f90d1a653690977c24ed00c86845c05f75ef924f883c1609628a2"
+  },
+  "package_loading": {
+    "engine_package": true,
+    "level_data": true,
+    "resource_archive": true,
+    "background_music": true,
+    "presentation_zip": true
+  },
+  "skin_and_preview": {
+    "default_skin_preview_draws": 40,
+    "custom_skin": "coconut-horizon-1",
+    "custom_skin_preview_draws": 40,
+    "skin_name_method_invoked_through_production_ui_and_worker": true
+  },
+  "rendering": {
+    "cpu_reference_frames": 10,
+    "cpu_pixel_exact_frames": 10,
+    "webgpu_adapter": "nvidia / ampere",
+    "webgpu_reference_frames": 5,
+    "webgpu_maximum_channel_error": 2,
+    "webgpu_pixels_over_two": 0,
+    "simulated_device_loss_fell_back_to_cpu": true
+  },
+  "video_export": {
+    "offline_export_frames": 120,
+    "offline_export_duration_seconds": 2,
+    "offline_export_has_audio": true,
+    "trimmed_export_frames": 60,
+    "trimmed_export_has_audio": true,
+    "synchronized_export_frames": 60,
+    "synchronized_export_has_audio": true,
+    "ui_export_frames": 60,
+    "ui_export_has_audio": true,
+    "export_survived_spa_navigation": true,
+    "cancellation_and_recovery": true
+  },
+  "limitations": [
+    "This is production browser evidence for the named Horizon fixture and Windows Edge environment; it does not establish Linux browser parity or broad Sonolus client conformance.",
+    "CPU and GPU image comparisons validate the test fixture and configured tolerance, not universal renderer correctness."
+  ]
+}

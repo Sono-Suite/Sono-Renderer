@@ -4,7 +4,21 @@ export type RendererSummary = {
   entities: number;
   active_entities: number;
   skin_draws: number;
+  draw_sha1: string;
+  skin_rgba_sha1: string;
+  background_rgba_sha1: string | null;
+  runtime_skin_transform: number[];
+  runtime_background_quad: number[];
+  particle_instances: number;
+  particle_instance_sha1: string;
   particle_draws: number;
+  particle_draw_sha1: string;
+  particle_draw_corners_sha1: string;
+  particle_draw_alpha_sha1: string;
+  particle_draw_sprite_color_sha1: string;
+  particle_draw_order_sha1: string;
+  particle_rgba_sha1: string | null;
+  runtime_particle_transform: number[];
   audio_effect_events: number;
   vm_evaluations: number;
   unsupported: string[];
@@ -35,6 +49,11 @@ export type ScheduledLoopStop = {
   requested_at: number;
   has_required_lead_time: boolean;
 };
+export type ScheduledLifeChange = {
+  value: number;
+  time: number;
+  requested_at: number;
+};
 export type FrameAudioEvents = {
   frame_index: number;
   time_seconds: number;
@@ -51,6 +70,7 @@ export type RenderedPixels = {
   bitmap?: ImageBitmap;
   summary: RendererSummary;
   audioEvents: FrameAudioEvents[];
+  scheduledLifeChanges: ScheduledLifeChange[];
   backend: 'cpu' | 'webgpu';
   backendReason?: string;
   adapterInfo?: string;
@@ -100,6 +120,10 @@ export class RendererWorkerClient {
 
   async loadEngine(file: File): Promise<void> {
     return this.loadFile('load_engine', file);
+  }
+
+  async loadNextSekaiSkin(file: File): Promise<void> {
+    return this.loadFile('load_next_sekai_skin', file);
   }
 
   async loadLevel(file: File): Promise<void> {

@@ -26,8 +26,8 @@ pub enum WatchExecutionMode {
 const MAX_REGION_EVALUATIONS: usize = 16_384;
 const MAX_REGION_DEPTH: usize = 256;
 const MAX_NATIVE_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v6";
-const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-scalar-cut-abi-v2";
+const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v9-watch-single";
+const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-scalar-cut-abi-v4-single";
 const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;strict-fp-defaults";
 
 pub fn compiler_identity() -> (&'static str, &'static str) {
@@ -36,7 +36,7 @@ pub fn compiler_identity() -> (&'static str, &'static str) {
 
 type NativeRun = unsafe extern "C" fn(*const f64, usize) -> f64;
 
-pub(crate) const NATIVE_FUNCTION_COUNT: usize = 41;
+pub(crate) const NATIVE_FUNCTION_COUNT: usize = 40;
 pub(crate) const INLINE_REGION_INPUTS: usize = 8;
 pub(crate) const REGION_SIZE_BUCKET_COUNT: usize = 8;
 /// Avoid the FFI/input-marshalling path for singleton scalar regions. Such a
@@ -68,7 +68,6 @@ const NATIVE_FUNCTION_NAMES: [&str; NATIVE_FUNCTION_COUNT] = [
     "Arctan",
     "Arctan2",
     "Ceil",
-    "Clamp",
     "Cos",
     "Cosh",
     "Degree",
@@ -421,7 +420,7 @@ fn child_indices(node: &EngineNode, owner: usize) -> Result<Vec<usize>> {
 
 fn used_children(name: &str, children: &[usize]) -> Result<Vec<usize>> {
     let count = match name {
-        "Add" | "Multiply" | "Min" | "Max" | "Rem" | "Subtract" | "Divide" | "Power" => {
+        "Add" | "Multiply" | "Rem" | "Subtract" | "Divide" | "Power" => {
             if children.is_empty() {
                 bail!("{name} requires at least one argument");
             }
@@ -433,9 +432,9 @@ fn used_children(name: &str, children: &[usize]) -> Result<Vec<usize>> {
             }
             2
         }
-        "Arctan2" => {
+        "Arctan2" | "Min" | "Max" => {
             if children.len() != 2 {
-                bail!("Arctan2 requires exactly two arguments");
+                bail!("{name} requires exactly two arguments");
             }
             2
         }
@@ -488,6 +487,7 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
     "BeatToTime",
     "Block",
     "Break",
+    "Clamp",
     "Copy",
     "DebugLog",
     "DebugPause",
@@ -505,6 +505,7 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
     "EaseOutElastic",
     "EaseOutInElastic",
     "Execute",
+    "Execute0",
     "Get",
     "GetPointed",
     "GetShifted",
@@ -746,7 +747,10 @@ impl<'a> Codegen<'a> {
             .with_context(|| format!("Watch node index {index} is out of bounds"))?;
         if let Some(value) = node.value.as_ref().and_then(serde_json::Value::as_f64) {
             self.compiled_evaluations += 1;
-            return Ok(format!("f64::from_bits(0x{:016x})", value.to_bits()));
+            return Ok(format!(
+                "watch_single(f64::from_bits(0x{:016x}))",
+                value.to_bits()
+            ));
         }
         if is_vm_cut(self.nodes, index, node) {
             // The operation, including any effect or lazy control behavior,
@@ -768,7 +772,7 @@ impl<'a> Codegen<'a> {
             let slot = self.cut_nodes.len();
             self.cut_nodes.push(index);
             self.cut_depths.push(function_depth);
-            return Ok(format!("inputs[{slot}]"));
+            return Ok(format!("watch_single(inputs[{slot}])"));
         }
         if !self.active.insert(index) {
             bail!("cyclic Watch graph at node {index}");
@@ -792,6 +796,7 @@ impl<'a> Codegen<'a> {
                 .map(|child| self.expression(*child, function_depth + 1))
                 .collect::<Result<Vec<_>>>()?;
             self.apply(name, &values)
+                .map(|expression| format!("watch_single({expression})"))
                 .with_context(|| format!("compiling Watch function {name} at node {index}"))
         })();
         self.active.remove(&index);
@@ -807,25 +812,32 @@ impl<'a> Codegen<'a> {
                 initial.map_or_else(|| first.clone(), |start| format!("({start} + {first})"));
             for value in &args[1..] {
                 result = match operator {
-                    "+" | "*" | "-" | "/" | "%" => format!("({result} {operator} {value})"),
-                    "powf" => format!("({result}).powf({value})"),
-                    "min" | "max" => format!("({result}).{operator}({value})"),
+                    "+" | "*" | "-" | "/" | "%" => {
+                        format!("watch_single({result} {operator} {value})")
+                    }
+                    "powf" => format!("watch_single(({result}).powf({value}))"),
+                    "min" | "max" => {
+                        format!("watch_single(({result}).{operator}({value}))")
+                    }
                     _ => unreachable!(),
                 };
             }
             Ok(result)
         };
         match name {
-            "Add" => fold(Some("0.0_f64"), "+"),
+            "Add" => fold(None, "+"),
             "Multiply" => {
-                let mut result = format!("(1.0_f64 * {})", args[0]);
+                let mut result = args
+                    .first()
+                    .context("variadic operation requires an argument")?
+                    .clone();
                 for value in &args[1..] {
-                    result = format!("({result} * {value})");
+                    result = format!("watch_single({result} * {value})");
                 }
                 Ok(result)
             }
-            "Min" => fold(None, "min"),
-            "Max" => fold(None, "max"),
+            "Min" => Ok(format!("({}).min({})", args[0], args[1])),
+            "Max" => Ok(format!("({}).max({})", args[0], args[1])),
             "Rem" => fold(None, "%"),
             "Subtract" => fold(None, "-"),
             "Divide" => fold(None, "/"),
@@ -889,7 +901,7 @@ impl<'a> Codegen<'a> {
                 },
             )),
             "Unlerp" | "UnlerpClamped" => Ok(format!(
-                "{{ let min = {}; let max = {}; let value = {}; let t = (value - min) / (max - min); {} }}",
+                "{{ let min = {}; let max = {}; let value = {}; let numerator = watch_single(value - min); let denominator = watch_single(max - min); let t = watch_single(numerator / denominator); {} }}",
                 args[0],
                 args[1],
                 args[2],
@@ -900,7 +912,7 @@ impl<'a> Codegen<'a> {
                 }
             )),
             "Remap" | "RemapClamped" => Ok(format!(
-                "{{ let from_min = {}; let from_max = {}; let to_min = {}; let to_max = {}; let value = {}; let t = (value - from_min) / (from_max - from_min); let t = {}; to_min + (to_max - to_min) * t }}",
+                "{{ let from_min = {}; let from_max = {}; let to_min = {}; let to_max = {}; let value = {}; let numerator = watch_single(value - from_min); let denominator = watch_single(from_max - from_min); let t = watch_single(numerator / denominator); let t = {}; let delta = watch_single(to_max - to_min); watch_single(to_min + watch_single(delta * t)) }}",
                 args[0],
                 args[1],
                 args[2],
@@ -1124,7 +1136,9 @@ fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
     if units.is_empty() {
         bail!("no compilable Watch regions were found");
     }
-    let mut source = String::from("#![allow(unused_variables, unused_parens)]\n");
+    let mut source = String::from(
+        "#![allow(unused_variables, unused_parens)]\nfn watch_single(value: f64) -> f64 { f64::from(value as f32) }\n",
+    );
     for (function_index, unit) in units.iter().enumerate() {
         source.push_str(&format!(
             "#[no_mangle]\npub unsafe extern \"C\" fn sono_run_{function_index}(input_ptr: *const f64, input_len: usize) -> f64 {{\n\
@@ -2595,6 +2609,22 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn min_max_native_compilation_requires_exactly_two_operands() {
+        for name in ["Min", "Max"] {
+            assert_eq!(used_children(name, &[1, 2]).unwrap(), [1, 2]);
+            for children in [&[][..], &[1][..], &[1, 2, 3][..]] {
+                let error = used_children(name, children).unwrap_err();
+                assert!(
+                    format!("{error:#}")
+                        .contains(&format!("{name} requires exactly two arguments")),
+                    "{name} must reject {} operands",
+                    children.len()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn region_size_buckets_cover_boundaries_without_overlap() {
         let cases = [
             (1, 0),
@@ -2670,7 +2700,7 @@ mod tests {
     #[test]
     fn vm_cut_inventory_covers_runtime_operations_and_all_easings() {
         let names = VM_CUT_FUNCTIONS.iter().copied().collect::<HashSet<_>>();
-        assert_eq!(VM_CUT_FUNCTIONS.len(), 88);
+        assert_eq!(VM_CUT_FUNCTIONS.len(), 90);
         assert_eq!(names.len(), VM_CUT_FUNCTIONS.len());
         let easing_names = ["In", "Out", "InOut", "OutIn"]
             .into_iter()
@@ -2689,9 +2719,10 @@ mod tests {
             .filter(|name| !names.contains(name.as_str()))
             .count();
         assert_eq!(additional_easings, 32);
+        assert!(is_vm_cut_function("Execute0"));
         assert_eq!(
             NATIVE_FUNCTION_COUNT + names.len() + additional_easings,
-            161
+            162
         );
         assert!(NATIVE_FUNCTION_NAMES
             .iter()
@@ -2708,6 +2739,12 @@ mod tests {
             "SetPointed",
             "SetShifted",
             "SetAdd",
+            "SetDivide",
+            "SetMultiply",
+            "SetPower",
+            "SetRem",
+            "SetMod",
+            "SetSubtract",
             "SetAddPointed",
             "SetAddShifted",
         ] {
@@ -3159,10 +3196,10 @@ mod tests {
                 operations.push(format!("Ease{direction}{family}"));
             }
         }
-        let variadic = [
-            "Add", "Multiply", "Min", "Max", "Rem", "Subtract", "Divide", "Power",
-        ];
+        let variadic = ["Add", "Multiply", "Rem", "Subtract", "Divide", "Power"];
         let binary = [
+            "Min",
+            "Max",
             "Equal",
             "NotEqual",
             "Greater",
@@ -3267,35 +3304,43 @@ mod tests {
             for (operation, _, root) in &roots {
                 let mut vm = crate::runtime::WatchVm::new(&nodes);
                 vm.memory = memory.clone();
-                let expected = vm.execute(*root).unwrap();
+                let expected = vm.execute(*root);
                 let expected_evaluations = vm.evaluation_count();
                 let expected_counts = vm.function_counts.clone();
 
                 let mut gcc = crate::runtime::WatchVm::new(&nodes);
                 gcc.memory = memory.clone();
                 gcc.set_sono_gcc_program(Some(program.clone()));
-                let actual = gcc.execute(*root).unwrap();
+                let actual = gcc.execute(*root);
                 // Sonolus exposes numeric behavior, not NaN payload encodings.
                 // Different native math libraries may retain or canonicalize
                 // a NaN's payload/sign, so compare NaNs by class while keeping
                 // exact-bit checks for every other result (including signed 0).
-                let values_match = (actual.is_nan() && expected.is_nan())
-                    || actual.to_bits() == expected.to_bits();
+                let values_match = match (&expected, &actual) {
+                    (Ok(actual), Ok(expected)) => {
+                        (actual.is_nan() && expected.is_nan())
+                            || actual.to_bits() == expected.to_bits()
+                    }
+                    (Err(expected), Err(actual)) => {
+                        expected.root_cause().to_string() == actual.root_cause().to_string()
+                    }
+                    _ => false,
+                };
                 assert!(
                     values_match,
-                    "{operation} mismatch for inputs {case:?}: VM={expected:?} ({:#018x}), GCC={actual:?} ({:#018x})",
-                    expected.to_bits(),
-                    actual.to_bits()
+                    "{operation} mismatch for inputs {case:?}: VM={expected:?}, GCC={actual:?}"
                 );
-                assert_eq!(
-                    gcc.evaluation_count(),
-                    expected_evaluations,
-                    "{operation} evaluation accounting"
-                );
-                assert_eq!(
-                    gcc.function_counts, expected_counts,
-                    "{operation} function accounting"
-                );
+                if expected.is_ok() {
+                    assert_eq!(
+                        gcc.evaluation_count(),
+                        expected_evaluations,
+                        "{operation} evaluation accounting for {case:?}"
+                    );
+                    assert_eq!(
+                        gcc.function_counts, expected_counts,
+                        "{operation} function accounting for {case:?}"
+                    );
+                }
                 for slot in 0..5 {
                     assert_eq!(
                         gcc.memory.get(7777, slot).to_bits(),

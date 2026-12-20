@@ -14,14 +14,19 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
     match block {
         // Read-only for every callback.
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
-        // Preprocess-only blocks.
+        // Preprocess-only blocks in Sonolus v1.1.5 Watch mode.
+        // `4004` (Entity Input, `IsEntityInputWritable` at LevelWatchContext+885)
+        // is set only by `PreparationSystem+PreprocessJob..ctor` (0x254d81c);
+        // InitializeJob, UpdateSequentialJob, UpdateParallelJob, TerminateJob,
+        // and EarlyUpdateJob leave it false, and GetBlockWritableRange (0x253ab70)
+        // returns 0 when false.
         1000
         | 1005
         | 1007
         | 2001
         | 2003..=2005
         | 4001
-        | 4005..=4006
+        | 4004..=4006
         | 4101
         | 4104..=4105
         | 5000..=5001 => stage.map(|stage| stage == preprocess),
@@ -29,9 +34,9 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         1002..=1004 | 2000 | 4002 | 4102 => {
             stage.map(|stage| stage == preprocess || stage == update_sequential)
         }
-        // Per-entity data can be changed in entity callbacks, but not by the
-        // global updateSpawn callback.
-        4000 | 4004 => stage.map(|stage| stage != update_spawn),
+        // Entity Memory is writable whenever the active entity index is >= 0
+        // (i.e. all entity callbacks, but not the global updateSpawn callback).
+        4000 => stage.map(|stage| stage != update_spawn),
         // Temporary Memory is writable throughout the complete Watch
         // lifecycle, including updateSpawn.
         10000 => Some(true),
@@ -39,6 +44,7 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn watch_block_name(block: i64) -> Option<&'static str> {
     Some(match block {
         1000 => "Runtime Environment",
@@ -115,18 +121,11 @@ mod tests {
             (4001, &[Preprocess as u8]),
             (4002, &[Preprocess as u8, UpdateSequential as u8]),
             (4003, &[]),
-            (
-                4004,
-                &[
-                    Preprocess as u8,
-                    SpawnTime as u8,
-                    DespawnTime as u8,
-                    Initialize as u8,
-                    UpdateSequential as u8,
-                    UpdateParallel as u8,
-                    Terminate as u8,
-                ],
-            ),
+            // Sonolus v1.1.5 Watch mode sets IsEntityInputWritable (ctx+885)
+            // only in PreparationSystem+PreprocessJob..ctor (0x254d81c);
+            // InitializeJob, UpdateSequentialJob, UpdateParallelJob,
+            // TerminateJob, and EarlyUpdateJob leave it false.
+            (4004, &[Preprocess as u8]),
             (4005, &[Preprocess as u8]),
             (4006, &[Preprocess as u8]),
             (4101, &[Preprocess as u8]),

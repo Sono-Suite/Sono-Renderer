@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-06",
+  "status": "PARTIAL",
+  "scope": [
+    "Draw",
+    "DrawCurvedB",
+    "DrawCurvedBT",
+    "DrawCurvedL",
+    "DrawCurvedLR",
+    "DrawCurvedR",
+    "DrawCurvedT"
+  ],
+  "official_sources": [
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw",
+      "accessed": "2026-12-06",
+      "evidence": "Draw documents id, four corners in bottom-left/top-left/top-right/bottom-right order, z1, alpha, optional z2-z4, and return 0."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/essentials/graphics",
+      "accessed": "2026-12-06",
+      "evidence": "Graphics specifies centered cardinal coordinates, z ordering, the same quad corner order, and bilinear interpolation for Draw skin sprites."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-b",
+      "accessed": "2026-12-06",
+      "evidence": "DrawCurvedB documents the shared corner order, segment count, bilinearly positioned control point, Bezier edge, and return 0."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-bt",
+      "accessed": "2026-12-06",
+      "evidence": "DrawCurvedBT documents two edge control points and return 0."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-l",
+      "accessed": "2026-12-06",
+      "evidence": "DrawCurvedL documents the left-edge control point, segments, and return 0."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-lr",
+      "accessed": "2026-12-06",
+      "evidence": "DrawCurvedLR documents two edge control points and return 0."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-r",
+      "accessed": "2026-12-06",
+      "evidence": "The currently served page lists one z value and does not show optional z2-z4."
+    },
+    {
+      "url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-t",
+      "accessed": "2026-12-06",
+      "evidence": "The currently served page lists one z value and does not show optional z2-z4."
+    },
+    {
+      "url": "https://github.com/Sonolus/feedback/issues/35",
+      "accessed": "2026-12-06",
+      "version": "1.1.2",
+      "evidence": "Official release preparation notes say optional multiple z values were added to Draw* functions."
+    },
+    {
+      "url": "https://wiki.sonolus.com/release-notes/versions/0.7.0",
+      "accessed": "2026-12-06",
+      "version": "0.7.0",
+      "evidence": "The official changelog says control point calculation in DrawCurved functions changed; it does not state the prior formula or an EngineItem.version compatibility boundary."
+    }
+  ],
+  "versioned_behavior": {
+    "current_documentation": "Current DrawCurved pages define the control point by bilinear interpolation of p/q over the quad, then define a quadratic Bezier between the edge endpoints and that control point.",
+    "historical_change": "Official Sonolus 0.7.0 release notes state that DrawCurved control point calculation changed.",
+    "implementation_scope": "Current documented geometry is implemented without a version gate.",
+    "unresolved": "The pre-0.7.0 formula and mapping from app release to EngineItem.version are not established. Existing compatibility analysis reports no explicit supported engine version range."
+  },
+  "official_client_evidence": {
+    "version": "1.1.4",
+    "type": "local IL2CPP disassembly of the official client",
+    "source_root": "TestingSuite/Sonolus Inspection/1.1.4/cpp2il-particle-isil/IsilDump/Assembly-CSharp/Sonolus/Runtimes",
+    "function_compile_arity": {
+      "Draw": [11, 14],
+      "DrawCurvedB": [14, 17],
+      "DrawCurvedBT": [16, 19],
+      "DrawCurvedL": [14, 17],
+      "DrawCurvedLR": [16, 19],
+      "DrawCurvedR": [14, 17],
+      "DrawCurvedT": [14, 17]
+    },
+    "arity_order": "Each official Functions.*.Compile disassembly calls the argument-count validator with its minimum and maximum before calling Instructions.*.Write to emit the operation. The runtime dispatch therefore rejects invalid arity before evaluating Draw operands.",
+    "draw_lookup": "Instructions/Draw.txt shows sprite-map TryGetValue and a branch past EngineTutorialContext.Draw on lookup failure.",
+    "sha256": {
+      "Instructions/Draw.txt": "1f35ceb4ddd7ae83b6682217718dab5d5b9a403444fd0a5ab96f0e60a14ee049",
+      "Functions/Draw.txt": "b2285674a416acf01ad9e7a9496cf5ef12977ad29375f840e386a93b704a0a61",
+      "Functions/DrawCurvedB.txt": "1538d6e4f0ba567c4cb1d1f5d665f19226a8eb2786d3dd7172c0a5b60a1060c7",
+      "Functions/DrawCurvedBT.txt": "67fcf14f3c8d73f488e5c6748d0d821193b3cf9e2bc355aa6fa261c7fe76f8ca",
+      "Functions/DrawCurvedL.txt": "a0032f668c376d51c610c61bcbb9022e221ebbf76b8ae2e78c14dfeab87fd1259",
+      "Functions/DrawCurvedLR.txt": "c9d15b6ba085e6e2caa2ca5280f097935fbdf746835a82462fe5357d0dab84f5",
+      "Functions/DrawCurvedR.txt": "7815ce17ba64805336fd09ccfa173f9215bc2670d403bc7f5ac5965ad01312a8",
+      "Functions/DrawCurvedT.txt": "e4a72c7268d2c3d458f5747e5f8511e4a1f73db6d23febb3a15440e4ff27e310b",
+      "Engine/Tutorial/EngineTutorialContext.txt": "1be5263a8406750794fabf83c39e1620cab5b5ed07711b9b135583faac50448a"
+    }
+  },
+  "implementation": {
+    "shared_native_browser": "src/runtime.rs::WatchVm::eval_function",
+    "resolver": "src/runtime.rs::resolve_skin_draws, used by native and renderer-core CPU/GPU paths",
+    "tests": "src/runtime.rs::watch_draw_function_tests"
+  },
+  "regressions": {
+    "pre_fix": {
+      "command": "cargo test --locked --lib watch_draw_function_tests -- --nocapture",
+      "result": "FAIL",
+      "observed_failure": "malformed_draw_arities_are_rejected_before_operand_evaluation failed: Draw evaluated operands before rejecting 10 arguments"
+    },
+    "repair": "Draw and DrawCurved* now check serialized argument count before calling all_args().",
+    "post_fix": [
+      {
+        "environment": "Windows native",
+        "command": "cargo test --locked --lib watch_draw_function_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 3
+      },
+      {
+        "environment": "Windows browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_draw_function_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 3
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
+        "command": "cargo test --locked --lib watch_draw_function_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 3
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib watch_draw_function_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 3
+      }
+    ],
+    "coverage": [
+      "Draw produces the documented BL/TL/TR/BR corner order, returns 0, forwards alpha, and records z1 as all four corner depths when optional depths are absent.",
+      "Draw forwards explicit z2, z3, and z4 to their corresponding corners and preserves full-sprite source UVs.",
+      "Valid Draw operands evaluate once from left to right.",
+      "Invalid lower-bound, optional-arity-gap, and upper-bound arities reject before operand side effects for Draw and all six DrawCurved variants."
+    ]
+  },
+  "outstanding": [
+    "Official-client visual differential for Draw and each curved edge function.",
+    "Official-client visual confirmation of curved tessellation boundaries and control-point geometry in all orientations; the math-based regression is not a client oracle.",
+    "Determine the pre-0.7.0 DrawCurved control-point formula and the compatibility-version boundary, then add version-specific behavior if supported fixtures require it.",
+    "Depth sorting/interpolation and alpha behavior across CPU, GPU, and browser rendering.",
+    "Numeric edge cases and exact sprite-ID conversion behavior.",
+    "Reconcile the currently served DrawCurvedR/DrawCurvedT pages, which omit optional z2-z4, with the 1.1.2 release note and the 1.1.4 client/compiler evidence that accepts the three optional depth values."
+  ],
+  "curved_geometry_validation": {
+    "test": "runtime::curved_draw_tests::every_curved_variant_matches_documented_bilinear_control_and_bezier_sampling",
+    "fixture": "A skew quadrilateral and two distinct p/q control points, with four equal parameter segments.",
+    "independent_reference": "Weighted four-corner bilinear formula and quadratic Bezier formula, calculated independently in test helpers.",
+    "assertions": [
+      "All six variants map p/q from normalized [-1, 1] coordinates to the corresponding bilinear point.",
+      "Curved and straight opposing edges use the documented corner orientation and expected endpoints at every segment boundary.",
+      "Each tessellated patch covers the matching horizontal or vertical source UV interval."
+    ],
+    "environments": [
+      {
+        "environment": "Windows native",
+        "command": "cargo test --locked --lib curved_draw_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 5
+      },
+      {
+        "environment": "Windows browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib curved_draw_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 5
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, native",
+        "command": "cargo test --locked --lib curved_draw_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 5
+      },
+      {
+        "environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2, browser renderer-core",
+        "command": "cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib curved_draw_tests -- --nocapture",
+        "result": "PASS",
+        "tests": 5
+      }
+    ],
+    "scope_limit": "This verifies current documented geometry mathematically; it is not an official-client pixel differential and does not resolve pre-0.7.0 semantics."
+  }
+}

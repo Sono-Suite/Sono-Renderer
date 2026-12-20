@@ -12,20 +12,44 @@ workflow, or packaged build has been validated.
 - Sono-Renderer renders through `EngineWatchData`; it does not implement the
   Sonolus client's interactive Play or Preview modes. The desktop **Program
   Preview** is a still-frame Watch render.
-- Sonolus 1.1.5 has been released. The three Watch memory-length fields
-  associated with that version are
-  implemented: `entityMemoryLength` defaults to 64, `entityDataLength` to 32,
-  and `entitySharedMemoryLength` to 32. This is targeted field support, not
-  full Sonolus 1.1.5 compatibility. Out-of-range reads and writes, along with
-  other runtime semantics, still require verification against the official
-  specification and reference behavior; see the [conformance matrix](CONFORMANCE.md).
-  The renderer also applies its own 256 MiB allocation safeguard, which is not
-  a Sonolus limit.
+- Sono-Renderer accepts the optional Watch memory-length fields
+  `entityMemoryLength`, `entityDataLength`, and `entitySharedMemoryLength`, with
+  defaults 64/32/32. The live Engine Watch Data schema omits these fields, but
+  static inspection of the official v1.1.5 APK's `EngineWatchData` type shows
+  all three properties and matching constructor defaults; the v1.1.4 type dump
+  has none of them. The renderer parser defaults therefore match the v1.1.5
+  data-model metadata. JSON serialization and allocation semantics remain
+  unverified. The legacy APK named
+  `TestingSuite/Sonolus_1.1.5.apk` (also researched under
+  `TestingSuite/Sonolus Latest APK Research 2026-12-19/Sonolus_1.1.5.apk`) is
+  actually version 1.1.4/build 16. Static comparison of the official
+  1.1.5/build 17 APK found changes in Watch block range/read/write and context
+  methods relative to 1.1.4, so v1.1.5 out-of-range read/write behavior remains
+  `PARTIAL` pending versioned semantics and runtime comparison. Commit
+  `b7a024692cf01c8dadbc8e6dd44f2831c7819436` landed four Cpp2IL-guided fixes
+  (`ExportValue` in `src/runtime.rs`, float `CallbackOrder(f32)` matching .NET
+  `Single.CompareTo`, audio `last_play` loop guard `if !looping`, and
+  `f64::from(10.8_f32)` `LevelOption` assertion). Commit
+  `5d14c16651f8b25594083c64f176dc10c02a696c` on `dev` (CI run
+  [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936),
+  `6/6` `success`) landed all 5 remaining official Sonolus v1.1.5
+  (`versionCode 17`) ARM64 `libil2cpp.so` Watch VM fixes: `EntityInput`
+  (`4004`, `LevelWatchContext+885`) preprocess-only (`0x254d81c`, `0x253ab70`),
+  `Instructions.Set.Execute` denied-write (`0x2d8a5b8`) silent skip returning
+  `value`, `LevelWatchContext.StreamSet` (`LevelWatchContext.txt:8577`) no-op
+  returning `0.0`, `Instructions.Mod.Execute` (`0x25ad1a4`) exact binary32
+  `fmodf(fmodf(lhs, rhs) + rhs, rhs)`, and `RandomInteger`/`Random`
+  (`0x252ff70`, `0x253a234`, `0x253a194`, `0x2d4cfd0`) Unity.Mathematics
+  xorshift32 PRNG + ARM64 `FCVTZS`/`+Inf -> i32::MIN`. Static pseudo-IL is not
+  an ARM64 Android runtime differential. See the [v1.1.5 APK audit](../artifacts/conformance/sonolus-v115-apk-static-review-20261213.json)
+  and [conformance matrix](CONFORMANCE.md). The renderer's 256 MiB allocation
+  safeguard is a project limit, not a Sonolus limit.
 - Watch semantics remain incomplete for some engines. Stack operations,
-  `Random`/`RandomInteger`, and mutable `StreamSet` use documented
-  compatibility approximations; their official-client pointer/frame ABI,
-  random sequence/state lifecycle, and mutable-stream lifecycle remain
-  unverified. Set Watch Compatibility to Strict to reject these operations,
+  `Random`/`RandomInteger`, and mutable `StreamSet` now align with the
+  inspected static v1.1.5 ARM64 `libil2cpp.so` paths on `5d14c16`,
+  but lack an ARM64 Android runtime differential; seeding/state lifecycle
+  and historical version applicability remain unverified. Set Watch
+  Compatibility to Strict to reject compatibility-approximated operations,
   or use the default Permissive policy to run them with one warning per family
   per render job. Replay stream data can be attached through the Watch/offline
   frame APIs. Curved Draw operations use a tessellated CPU/GPU path but have
@@ -45,6 +69,15 @@ workflow, or packaged build has been validated.
   Windows toolchains. It requires `rustc` for native compilation and can fall
   back to the Watch VM. The VM remains the semantic reference. GCC is not
   guaranteed to make a complete render faster.
+- AMD Radeon DCC color-target corruption: **fixed on Vulkan** (`0/900` flips,
+  `10/10` E2E deterministic) by dropping unused `TEXTURE_BINDING`/`COPY_DST`;
+  **AMD hardware DX12** still shows `1/200`–`3/200` driver/silicon flips even
+  on fresh textures (WARP software DX12 is `40/40` deterministic).
+  `WGPU_BACKEND=vulkan|dx12|gl` is now honored.
+- `coconut-next-sekai-1@v3` particle `start > 1.0`: official Sonolus v1.1.5
+  `ParticleSystem` copies `Start`/`Duration` verbatim with no `[0, 1]` check;
+  our `src/formats.rs` still warns and skips 18 effects in `Compat` / rejects
+  in `Strict` pending test-expectation update.
 
 ## Presentation Studio
 
@@ -72,9 +105,12 @@ implementation, not a standard desktop workflow.
   capture were not verified in this review. Speaker monitoring is not
   implemented. Captures stay local and begin only after an explicit action.
 - Automatic subtitles use an optional local Whisper-compatible runtime and
-  model. No model is bundled by default; real-speech accuracy, multilingual
-  behavior, and packaged inference were not verified here. No cloud upload is
-  performed by this local transcription path.
+  model. Pinned runtime installation is implemented for Windows and Linux
+  x86-64; the Linux Ubuntu 24.04.5 WSL2 install path has passed its live
+  download/extraction/version check. No model is bundled by default. Linux
+  model installation, real-speech accuracy, multilingual behavior, and
+  packaged inference remain unverified. No cloud upload is performed by this
+  local transcription path.
 - Tempo analysis is available, but it has not been validated against a labeled
   real-song corpus and does not claim reliable variable-tempo mapping for all
   music.
@@ -97,12 +133,41 @@ implementation, not a standard desktop workflow.
 
 ## Installation and validation
 
-- The native Linux x86-64 release build and archive were produced in Ubuntu
-  24.04.5 LTS under WSL2, and Windows/Linux CI plus release packaging are
-  configured. Linux runtime feature parity and GitHub workflow execution are
-  still incomplete; Ubuntu 24.04 LTS is the acceptance baseline. macOS is
-  outside the current support target. Windows installers are unsigned, and
-  packaged assets still require a documented redistribution-rights review.
+- Live GitHub prereleases
+  [`v1.0.3-preview.6`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.6)
+  (`4f51a67f9829eb1ce5d0a766568a57d75bc127ac`; `ci.yml`
+  [`50522970485`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50522970485)
+  `6/6`, `release.yml`
+  [`50524911327`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50524911327)
+  `7/7`) and
+  [`v1.0.3-preview.7`](https://github.com/Sono-Suite/Sono-Renderer/releases/tag/v1.0.3-preview.7)
+  (`903e7818579a1a299da05366ed780416998c618b`; `isPrerelease: true`,
+  `isDraft: false`, 12 attested assets; `ci.yml`
+  [`50535796625`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50535796625)
+  `6/6`, `release.yml`
+  [`50537831840`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50537831840)
+  `7/7` incl. `publish` `155950593159`) are published with full Windows
+  installer (`126,706,283` B), Windows portable ZIP (`130,574,104` B), Linux
+  tarball (`131,673,232` B), standalone `web-node.zip` (`77,361,746` B),
+  checksums, and manifests. True single-`.exe` zero-setup now embeds
+  `next-sekai-engine.zip` (`2.19.0`), `next-sekai-skin.scp` (`v4`),
+  `next-sekai-defaults.scp` (`effects@v5`, `particles@v3`, `backgrounds@v2`,
+  `6,653,575` B, SHA-256
+  `0734dc5cf5ad522fd2d7a36c10a0b5492f5b0708e30c2c71b27d45392bd363ac`), and the
+  Presentation Pack (`6da6e312f308`), and the silent graceful-disable fallback
+  has been removed (`src/offline.rs`, `src/compatibility.rs`). Real
+  1,200-frame 1080p60 E2E video export (`Baumkuchen x Retry Now`, full stack:
+  UI + particles + SFX + BGM + FFmpeg `ultrafast`, `AMD Radeon(TM) Graphics /
+  Vulkan`) measured `Runtime UI` `81.696 s -> 9.586 s` (8.52×), total E2E
+  `95.25 s -> 21.246 s` (4.48×), Render FPS `13.37 -> 67.1 FPS` (5.02×), with
+  `0` CPU pixel diffs vs `HEAD`. Linux application feature parity (physical
+  display/audio, UI-enabled export, bare-metal GPU), ARM64 Android runtime
+  differential, intermittent AMD Vulkan alternate-hash investigation, and
+  external deployment-origin HTTP cache checks remain open; Ubuntu 24.04 LTS is
+  the acceptance baseline. macOS is outside the current support target. Windows
+  installers are unsigned, and packaged assets still require a documented
+  redistribution-rights review. (The earlier `v1.0.3-preview.1` workflow
+  failure on `examples/watermark_validation.rs:165:5` `E0061` is resolved.)
 - FFmpeg/FFprobe are not bundled. A Windows first MP4 export may need network
   access to obtain the pinned FFmpeg build. This review used the shared local
   add-on pair, so it does not certify first-run download or offline clean

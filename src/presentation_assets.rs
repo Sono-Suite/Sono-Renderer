@@ -10,9 +10,19 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::{Cursor, Read, Write},
     path::{Component, Path, PathBuf},
     process::Command,
+    sync::Mutex,
 };
+use zip::ZipArchive;
+
+const EMBEDDED_PRESENTATION_PACK_ZIP: &[u8] =
+    include_bytes!("../web/static/presentation/next-sekai-ui-pack-70b82a9900b2.zip");
+const EMBEDDED_PRESENTATION_MANIFEST: &[u8] =
+    include_bytes!("../web/static/presentation/manifest.json");
+const MAX_EMBEDDED_PRESENTATION_UNCOMPRESSED_BYTES: u64 = 128 * 1024 * 1024;
+static EMBEDDED_PRESENTATION_LOCK: Mutex<()> = Mutex::new(());
 
 pub const ASSET_PACK_FORMAT: &str = "sono-renderer-presentation-asset-pack";
 pub const ASSET_PACK_SCHEMA_VERSION: u32 = 1;
@@ -149,9 +159,268 @@ pub struct VideoAssetMetadata {
     pub duration_seconds: f64,
 }
 
+/// Target path for the lazily extracted embedded Sekai UI Presentation Pack.
+pub fn embedded_presentation_pack_path() -> PathBuf {
+    crate::store_paths::user_data_root()
+        .join("presentation")
+        .join("assets")
+        .join("presentation-pack.json")
+}
+
+/// Resolve the default presentation asset pack manifest path without performing
+/// extraction I/O. Uses on-disk `assets/presentation-pack.json` when present
+/// alongside the application, otherwise points to the embedded extraction path
+/// under `user_data_root()/presentation/assets/`.
+pub fn default_presentation_pack_path() -> PathBuf {
+    let on_disk = crate::store_paths::application_resource_root()
+        .join("assets")
+        .join("presentation-pack.json");
+    if on_disk.is_file() {
+        on_disk
+    } else {
+        embedded_presentation_pack_path()
+    }
+}
+
+/// Extract the pinned embedded presentation pack into
+/// `user_data_root()/presentation/` using the same layout as
+/// `scripts/install-presentation-pack.py` if not already installed there.
+pub fn ensure_embedded_presentation_pack() -> Result<PathBuf> {
+    let dest = crate::store_paths::user_data_root().join("presentation");
+    ensure_embedded_presentation_pack_in(&dest)
+}
+
+fn normalize_eol(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            out.push(b'\n');
+            i += 2;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn ensure_embedded_presentation_pack_in(destination: &Path) -> Result<PathBuf> {
+    let _guard = EMBEDDED_PRESENTATION_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let assets_root = destination.join("assets");
+    let pack_path = assets_root.join("presentation-pack.json");
+    let default_profile_path = assets_root.join("presentation-default.json");
+    let source_manifest_path = assets_root.join("presentation-source-manifest.json");
+
+    if pack_path.is_file() && default_profile_path.is_file() && source_manifest_path.is_file() {
+        if let Ok(existing) = fs::read(&source_manifest_path) {
+            if normalize_eol(&existing) == normalize_eol(EMBEDDED_PRESENTATION_MANIFEST) {
+                return Ok(pack_path);
+            }
+        }
+    }
+
+    let manifest: Value = serde_json::from_slice(EMBEDDED_PRESENTATION_MANIFEST)
+        .context("parsing embedded presentation pack manifest.json")?;
+    let expected_bytes = manifest
+        .get("archive_bytes")
+        .and_then(Value::as_u64)
+        .context("embedded presentation manifest is missing archive_bytes")?;
+    let expected_sha256 = manifest
+        .get("archive_sha256")
+        .and_then(Value::as_str)
+        .context("embedded presentation manifest is missing archive_sha256")?;
+    if EMBEDDED_PRESENTATION_PACK_ZIP.len() as u64 != expected_bytes {
+        bail!(
+            "embedded presentation pack byte length mismatch: expected {expected_bytes}, got {}",
+            EMBEDDED_PRESENTATION_PACK_ZIP.len()
+        );
+    }
+    let actual_sha256 = crate::content_hash::sha256_hex(EMBEDDED_PRESENTATION_PACK_ZIP);
+    if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
+        bail!(
+            "embedded presentation pack SHA-256 mismatch: expected {expected_sha256}, got {actual_sha256}"
+        );
+    }
+    let expected_entries = manifest
+        .get("contents")
+        .and_then(|c| c.get("archive_entries"))
+        .and_then(Value::as_u64)
+        .context("embedded presentation manifest is missing contents.archive_entries")?;
+    let asset_terms_entry = manifest
+        .get("asset_terms_entry")
+        .and_then(Value::as_str)
+        .context("embedded presentation manifest is missing asset_terms_entry")?;
+    let asset_terms_sha256 = manifest
+        .get("asset_terms_sha256")
+        .and_then(Value::as_str)
+        .context("embedded presentation manifest is missing asset_terms_sha256")?;
+
+    fs::create_dir_all(&assets_root).with_context(|| {
+        format!(
+            "creating embedded presentation assets directory {}",
+            assets_root.display()
+        )
+    })?;
+    let canonical_root = assets_root.canonicalize().with_context(|| {
+        format!(
+            "canonicalizing presentation assets directory {}",
+            assets_root.display()
+        )
+    })?;
+
+    let mut archive = ZipArchive::new(Cursor::new(EMBEDDED_PRESENTATION_PACK_ZIP))
+        .context("opening embedded presentation pack ZIP")?;
+    if archive.len() as u64 != expected_entries {
+        bail!(
+            "embedded presentation archive entry count mismatch: expected {expected_entries}, got {}",
+            archive.len()
+        );
+    }
+
+    let mut total_uncompressed = 0u64;
+    let mut saw_pack_manifest = false;
+    let mut saw_default_profile = false;
+    let mut saw_asset_terms = false;
+    let mut payload_buf = Vec::new();
+
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .with_context(|| format!("reading embedded presentation archive entry {index}"))?;
+        let name = entry.name().to_owned();
+        if name.contains('\\') || name.contains('\0') {
+            bail!("unsafe embedded presentation archive path: {name:?}");
+        }
+        let path = Path::new(&name);
+        if path.is_absolute() {
+            bail!("absolute embedded presentation archive path: {name:?}");
+        }
+        let mut parts = Vec::new();
+        for component in path.components() {
+            match component {
+                Component::Normal(part) => parts.push(part),
+                Component::CurDir
+                | Component::ParentDir
+                | Component::RootDir
+                | Component::Prefix(_) => {
+                    bail!("unsafe embedded presentation archive path component: {name:?}");
+                }
+            }
+        }
+        if parts.is_empty() || parts[0].to_str() != Some("assets") {
+            bail!("unexpected embedded presentation archive root: {name:?}");
+        }
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| (mode & 0o170000) == 0o120000)
+        {
+            bail!("embedded presentation archive contains a symlink: {name:?}");
+        }
+        if entry.is_dir() {
+            continue;
+        }
+        total_uncompressed = total_uncompressed.saturating_add(entry.size());
+        if total_uncompressed > MAX_EMBEDDED_PRESENTATION_UNCOMPRESSED_BYTES {
+            bail!("embedded presentation archive expands beyond 128 MiB");
+        }
+        payload_buf.clear();
+        entry
+            .read_to_end(&mut payload_buf)
+            .with_context(|| format!("extracting embedded presentation asset {name:?}"))?;
+
+        if name == "assets/presentation-pack.json" {
+            let _: Value = serde_json::from_slice(&payload_buf)
+                .context("validating embedded assets/presentation-pack.json")?;
+            saw_pack_manifest = true;
+        } else if name == "assets/default.json" {
+            let _: Value = serde_json::from_slice(&payload_buf)
+                .context("validating embedded assets/default.json")?;
+            saw_default_profile = true;
+        } else if name == asset_terms_entry {
+            let terms_digest = crate::content_hash::sha256_hex(&payload_buf);
+            if !terms_digest.eq_ignore_ascii_case(asset_terms_sha256) {
+                bail!(
+                    "embedded presentation asset terms SHA-256 mismatch: expected {asset_terms_sha256}, got {terms_digest}"
+                );
+            }
+            saw_asset_terms = true;
+        }
+
+        let relative: PathBuf = if name == "assets/default.json" {
+            PathBuf::from("presentation-default.json")
+        } else {
+            parts[1..].iter().collect()
+        };
+        let target = assets_root.join(&relative);
+        let parent = target
+            .parent()
+            .context("presentation asset target has no parent directory")?;
+        fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "creating presentation asset parent directory {}",
+                parent.display()
+            )
+        })?;
+        let canonical_parent = parent.canonicalize().with_context(|| {
+            format!(
+                "canonicalizing presentation asset directory {}",
+                parent.display()
+            )
+        })?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            bail!("embedded presentation path escaped assets directory: {name:?}");
+        }
+        let target_path = canonical_parent.join(
+            target
+                .file_name()
+                .context("presentation asset target has no file name")?,
+        );
+        let needs_write = !target_path.is_file()
+            || fs::metadata(&target_path)
+                .ok()
+                .is_none_or(|meta| meta.len() != payload_buf.len() as u64);
+        if needs_write {
+            let mut temp = tempfile::NamedTempFile::new_in(&canonical_parent)
+                .with_context(|| format!("creating temp file in {}", canonical_parent.display()))?;
+            temp.write_all(&payload_buf)?;
+            temp.flush()?;
+            temp.persist(&target_path)
+                .map_err(|err| err.error)
+                .with_context(|| {
+                    format!("installing presentation asset {}", target_path.display())
+                })?;
+        }
+    }
+
+    if !saw_pack_manifest || !saw_default_profile || !saw_asset_terms {
+        bail!(
+            "embedded presentation archive lacks its manifest, default profile, or separate asset terms"
+        );
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(&canonical_root)
+        .with_context(|| format!("creating temp file in {}", canonical_root.display()))?;
+    temp.write_all(EMBEDDED_PRESENTATION_MANIFEST)?;
+    temp.flush()?;
+    temp.persist(&source_manifest_path)
+        .map_err(|err| err.error)
+        .with_context(|| {
+            format!(
+                "writing presentation source manifest {}",
+                source_manifest_path.display()
+            )
+        })?;
+    Ok(pack_path)
+}
+
 impl PresentationAssetPack {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
+        if path == embedded_presentation_pack_path() {
+            ensure_embedded_presentation_pack()?;
+        }
         let metadata = fs::metadata(path)
             .with_context(|| format!("accessing presentation asset pack {}", path.display()))?;
         if !metadata.is_file() || metadata.len() > MAX_ASSET_PACK_BYTES {
@@ -610,5 +879,27 @@ mod tests {
         assert!(document
             .resolve_source_with_root(&manifest, Path::new("../outside.png"), Some(&asset_root))
             .is_err());
+    }
+
+    #[test]
+    fn embedded_presentation_pack_extracts_verified_layout() {
+        let dir = tempdir().unwrap();
+        let pack_path = ensure_embedded_presentation_pack_in(dir.path()).unwrap();
+        assert!(pack_path.is_file());
+        assert!(dir
+            .path()
+            .join("assets/presentation-default.json")
+            .is_file());
+        assert!(dir
+            .path()
+            .join("assets/presentation-source-manifest.json")
+            .is_file());
+        assert!(dir
+            .path()
+            .join("assets/PROSEKA_FAITHFUL_ASSET_TERMS.md")
+            .is_file());
+        let pack = PresentationAssetPack::load(&pack_path).unwrap();
+        assert_eq!(pack.id, "sono-reference");
+        assert_eq!(pack.assets.len(), 197);
     }
 }

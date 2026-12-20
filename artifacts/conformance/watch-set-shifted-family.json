@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "recorded_at": "2026-11-29",
-  "requirement": "Each documented shifted read-modify-write function uses the linear index x + y * s, applies its documented operation to the current value, writes the result, and returns the result.",
+  "recorded_at": "2026-12-05",
+  "requirement": "Each documented shifted read-modify-write function uses the linear index x + y * s, reads the original target before evaluating the value expression, applies its documented operation, writes the result, and returns the result.",
   "official_source": {
     "repository": "Sonolus/wiki-engine-specs",
     "commit": "f36988cfdbbd0c6fd5396a3e3c967025022ecb52",
@@ -18,7 +18,7 @@
       "operand": 3,
       "result": 12,
       "native_test": "watch_set_add_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_add_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_add_shifted_matches_documented_expansion"
     },
     {
       "name": "SetSubtractShifted",
@@ -29,7 +29,7 @@
       "operand": 3,
       "result": 6,
       "native_test": "watch_set_subtract_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_subtract_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_subtract_shifted_matches_documented_expansion"
     },
     {
       "name": "SetMultiplyShifted",
@@ -40,7 +40,7 @@
       "operand": 3,
       "result": 27,
       "native_test": "watch_set_multiply_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_multiply_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_multiply_shifted_matches_documented_expansion"
     },
     {
       "name": "SetDivideShifted",
@@ -51,7 +51,7 @@
       "operand": 3,
       "result": 4,
       "native_test": "watch_set_divide_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_divide_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_divide_shifted_matches_documented_expansion"
     },
     {
       "name": "SetModShifted",
@@ -62,7 +62,7 @@
       "operand": 4,
       "result": 3,
       "native_test": "watch_set_mod_shifted_matches_documented_expansion_for_positive_values",
-      "browser_test": "runtime::watch_set_tests::set_mod_shifted_matches_documented_expansion_for_positive_values"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_mod_shifted_matches_documented_expansion_for_positive_values"
     },
     {
       "name": "SetRemShifted",
@@ -73,7 +73,7 @@
       "operand": 4,
       "result": 3,
       "native_test": "watch_set_rem_shifted_matches_documented_expansion_for_positive_values",
-      "browser_test": "runtime::watch_set_tests::set_rem_shifted_matches_documented_expansion_for_positive_values"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_rem_shifted_matches_documented_expansion_for_positive_values"
     },
     {
       "name": "SetPowerShifted",
@@ -84,7 +84,7 @@
       "operand": 2,
       "result": 9,
       "native_test": "watch_set_power_shifted_matches_documented_expansion",
-      "browser_test": "runtime::watch_set_tests::set_power_shifted_matches_documented_expansion"
+      "browser_test": "runtime_browser_tests::watch_set_tests::set_power_shifted_matches_documented_expansion"
     }
   ],
   "shared_fixture": {
@@ -132,9 +132,23 @@
       "result": "PASS"
     }
   ],
+  "mutation_order_regression": {
+    "shared_test": "runtime::watch_set_arithmetic_tests::shifted_set_read_modify_write_matches_expansion_with_mutating_operand",
+    "covered_operations": ["SetAddShifted", "SetDivideShifted", "SetModShifted", "SetMultiplyShifted", "SetPowerShifted", "SetRemShifted", "SetSubtractShifted"],
+    "test_first_failure": "SetAddShifted returned 28 directly versus 23 through its documented expansion when the value expression changed the target from 9 to 14.",
+    "after_fix": "The test compares direct and expanded return values and final memory for all seven functions.",
+    "runs": [
+      {"environment": "Windows x86-64", "implementation": "Native Watch VM", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Windows x86-64", "implementation": "Browser renderer-core host tests", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Native Watch VM", "passed": 5, "failed": 0, "result": "PASS"},
+      {"environment": "Ubuntu 24.04.5 LTS x86-64 under WSL2", "implementation": "Browser renderer-core host tests", "passed": 5, "failed": 0, "result": "PASS"}
+    ],
+    "evidence": "artifacts/conformance/watch-set-direct-arithmetic.json"
+  },
   "operation_specific_limitations": [
     "SetModShifted and SetRemShifted use positive operands only; negative operand conventions and zero divisors are not established by these regressions.",
-    "These tests do not establish invalid-address write effects, argument side-effect order, fractional/non-finite address conversion, or lifecycle write permissions.",
+    "The mutation-order regression verifies old-value reads before a target-mutating value expression; side-effect order/frequency within block, x, y, and stride expressions remains unverified.",
+    "Invalid-address write effects, fractional/non-finite address conversion, and lifecycle write permissions remain unverified.",
     "The tests do not compare results against an official Sonolus client.",
     "Version applicability is unresolved."
   ],
