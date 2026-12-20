@@ -71,7 +71,10 @@ measurement target, not proof of redundancy or a defect.
 - **Locations:** root and embedded third-party asset terms, `ASSET_LICENSES.md`,
   `assets/presentation-source-manifest.json`, `web/static/presentation/`,
   `web/static/ASSET_LICENSES.md`, packaging/CI scripts, and
-  `third_party/sono-overlay/` with its separate license and README.
+  `third_party/sono-overlay/` with its separate license and README. Also
+  review `src/sono_overlay_scoring.rs` independently; its name and technical
+  relationship to the separately vendored fixture do not establish its
+  licensing provenance.
 - **Evidence:** baseline `ASSET_LICENSES.md` identifies the vendored source
   fixture as AGPL-3.0, test-only, and excluded from release packages. Its README
   pins the upstream v1.2.4 commit `7b71f95d0786e6ad55be4aa1fb98e51a02614f99`,
@@ -85,8 +88,9 @@ measurement target, not proof of redundancy or a defect.
 - **Risk:** changing or removing legal text, hashes, manifests, assets, or
   package checks could violate permissions or invalidate distributions.
 - **Acceptance/validation:** before reusing or redistributing additional
-  fixture code, obtain a licensing review of the precise source and its
-  relationship to the root AGPL-3.0-or-later code. Do not infer compatibility from AI
+  fixture code or changing/distributing `src/sono_overlay_scoring.rs`, obtain
+  a licensing review of the precise source and its relationship to the root
+  AGPL-3.0-or-later code. Do not infer compatibility from AI
   assistance, attribution, or successful builds. Preserve fixture attribution
   and separate resource terms. Any media replacement requires written rights
   review, new provenance/digest checks, package validation, and owner
