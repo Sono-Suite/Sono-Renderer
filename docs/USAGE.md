@@ -1,4 +1,4 @@
-# User guide
+﻿# User guide
 
 ## Open and configure a chart
 
@@ -14,7 +14,7 @@ and skin packages can be loaded through the UI's resource selection/import
 flows. Background, effect, particle, and presentation resources can be
 selected independently when supported by the active engine. Resource caches
 and pinned bundled defaults are managed separately from chart data; see
-[cache management](CACHE_MANAGEMENT.md).
+[cache management](INSTALLATION.md).
 
 ## Profiles and advanced settings
 
@@ -23,12 +23,12 @@ the profile controls to select, save, or restore a configuration. The
 profile-backed gameplay UI can customize element visibility, placement,
 scaling, clipping, style, and animation according to the supported profile
 schema. Existing profile files should be backed up before manual edits.
-Reference the [configuration profile guide](CONFIGURATION_PROFILES.md) and
-[workspace commands](WORKSPACE_COMMANDS.md) for available details.
+Reference the [configuration profile guide](USAGE.md) and
+[workspace commands](DEVELOPMENT.md) for available details.
 
 Presentation Studio and related presentation controls support resource
 selection and subtitle/audio configuration where available. Platform and
-engine capabilities can differ; see [known limitations](KNOWN_LIMITATIONS.md).
+engine capabilities can differ; see [known limitations](CONFORMANCE.md).
 
 ## Preview and export
 
@@ -48,5 +48,7 @@ application open until the job reports completion.
   [installation requirements](INSTALLATION.md) for optional media tools.
 - If settings appear reset, check the active saved profile and per-user data
   location before clearing caches.
-- Consult [troubleshooting](TROUBLESHOOTING.md) for diagnostic steps and
-  [compatibility](COMPATIBILITY.md) for platform differences.
+- Consult [troubleshooting](INSTALLATION.md) for diagnostic steps and
+  [compatibility](CONFORMANCE.md) for platform differences.
+
+
