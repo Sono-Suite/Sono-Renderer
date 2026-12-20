@@ -16,12 +16,12 @@ export type FFmpegInitializationEvent = { stage: string; elapsedMs: number; url?
 export type ExportDiagnostics = {
   rendererWasmBytes?: number; ffmpegWasmBytes?: number; jsHeapBytes?: number;
   ffmpegEstimatedWorkingSetBytes?: number;
-  videoQueueSize?: number; audioQueueSize?: number; pendingMuxWrites?: number;
+  videoQueueSize?: number; maxVideoQueueSize?: number; audioQueueSize?: number; pendingMuxWrites?: number;
   ffmpegStatus?: string; ffmpegProgressSeconds?: number; ffmpegInputBytes?: number; ffmpegOutputBytes?: number;
   ffmpegInitializationStage?: string; ffmpegInitializationElapsedMs?: number; ffmpegWorkerUrl?: string; ffmpegCoreUrl?: string; ffmpegWasmUrl?: string;
   ffmpegInitializationError?: string; ffmpegInitializationTrace?: FFmpegInitializationEvent[];
   deliveryStatus?: string; deliveredBytes?: number; watchdogWarnings: number;
-  mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number;
+  mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number; mvFramesUpdated?: number; mvFrameBytesTotal?: number;
 };
 export type ExportStageUpdate = {
   phase: ExportPhase; message?: string; phaseProgress?: number | null;

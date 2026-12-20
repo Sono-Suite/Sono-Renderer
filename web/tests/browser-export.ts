@@ -5,7 +5,10 @@ const globals = globalThis as unknown as { exportTest: unknown };
 async function setup() {
   const files: Record<string, File> = {};
   for (const [key, name] of Object.entries({ engine: 'Horizon.zip', level: 'dreamer.json.gz', resources: 'project(1).scp', bgm: 'dreamer.mp3' })) files[key] = new File([await fetch(`/__export__/fixture/${encodeURIComponent(name)}`).then((response) => response.arrayBuffer())], name);
-  const settings: ExportSettings = { container: 'mp4', videoCodec: 'avc', pipeline: 'direct', width: 320, height: 180, fps: 60, bitrate: 2000000, audioBitrate: 128000, hardwareAcceleration: 'no-preference', audio: true, hud: false, animateScore: true, presentationDuration: 180, start: 0, end: 2, entireChart: false, leadIn: 0, tail: 2, mvEnabled: false, mvBrightness: 100, mvFollowRuntimeBackground: false, bgmVolume: 0.5, sfxVolume: 0.5, crf: 18, backend: 'cpu', options: [] };
+  const config = (globalThis as unknown as { __exportBenchmarkConfig?: { width?: number; height?: number; fps?: number; mv?: boolean; mvName?: string } }).__exportBenchmarkConfig ?? {};
+  if (config.mv) files.mv = new File([await fetch('/__export__/mv').then((response) => { if (!response.ok) throw new Error('Benchmark MV could not be loaded.'); return response.arrayBuffer(); })], config.mvName ?? 'benchmark-mv.mp4', { type: 'video/mp4' });
+  const width = config.width ?? 320, height = config.height ?? 180, fps = config.fps ?? 60;
+  const settings: ExportSettings = { container: 'mp4', videoCodec: 'avc', pipeline: 'direct', width, height, fps, bitrate: Math.max(2000000, width * height * fps / 60), audioBitrate: 128000, hardwareAcceleration: 'no-preference', audio: true, hud: false, animateScore: true, presentationDuration: 180, start: 0, end: 2, entireChart: false, leadIn: 0, tail: 2, mvEnabled: config.mv === true, mvBrightness: 100, mvFollowRuntimeBackground: false, bgmVolume: 0.5, sfxVolume: 0.5, crf: 18, backend: 'cpu', options: [] };
   const history: unknown[] = [], visibility: unknown[] = [];
   let result: unknown, error: string | undefined, done = false;
   let action: 'cancel' | 'lose' | undefined;
@@ -27,10 +30,12 @@ async function setup() {
         if (overrides.hud) selected.presentation = new File([await fetch('/__export__/presentation.zip').then((response) => response.arrayBuffer())], 'presentation.zip');
         const directory = overrides.fileSave ? await navigator.storage.getDirectory() : undefined;
         const handle = directory ? await directory.getFileHandle(`export-test.${overrides.container ?? settings.container}`, { create: true }) : undefined;
+        const requestStarted = performance.now();
         const value = await exportManager.start(selected as unknown as Parameters<typeof exportManager.start>[0], { ...settings, ...overrides }, '', handle);
+        const requestToBlobMs = performance.now() - requestStarted;
         const content = handle ? await handle.getFile() : value.blob;
         const encoded = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(content); });
-        const { blob, ...metadata } = value; result = { ...metadata, bytes: content.size, encoded };
+        const { blob, ...metadata } = value; result = { ...metadata, bytes: content.size, requestToBlobMs, encoded };
         let browserDecode: { width: number; height: number; duration: number; checkpointMae?: number; checkpointSeconds: number; earlyRoundedSeek: boolean } | undefined;
         if (!overrides.skipBrowserDecode) {
         const video = document.createElement('video'); video.muted = true; video.preload = 'auto'; document.body.append(video); const url = URL.createObjectURL(content); video.src = url;
@@ -53,7 +58,7 @@ async function setup() {
         video.removeAttribute('src'); video.load(); video.remove(); URL.revokeObjectURL(url);
         }
         if (handle) await directory!.removeEntry(handle.name);
-        result = { ...metadata, bytes: content.size, browserDecode, encoded }; done = true;
+        result = { ...metadata, bytes: content.size, requestToBlobMs, browserDecode, encoded }; done = true;
       };
       void start().catch((reason) => { error = String(reason); done = true; });
     },

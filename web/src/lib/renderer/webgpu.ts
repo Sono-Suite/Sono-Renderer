@@ -51,7 +51,10 @@ export type PreparedGpuUi = {
   texture_ids: number[];
   plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
 };
-export type GpuFrame = { width: number; height: number; base: number[]; draws: { texture: number; params: number[] }[]; ui?: PreparedGpuUi };
+export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; ui?: PreparedGpuUi };
+export type ReadbackTicket = { slot: number; width: number; height: number; padded: number; generation: number };
+export type MvGpuUpload = { canvas: OffscreenCanvas; brightnessPercent: number };
+type ReadbackSlot = { buffer: GPUBuffer; busy: boolean; generation: number; mapped?: Promise<void> };
 type TextureInfo = { id: number; width: number; height: number; revision?: number };
 type TextureSource = { texture_info_json(): string; texture_bytes(id: number): Uint8Array };
 type CachedTexture = { texture: GPUTexture; view: GPUTextureView; bindGroup: GPUBindGroup; uiBindGroup: GPUBindGroup; width: number; height: number; revision: number };
@@ -103,13 +106,19 @@ export class WebGpuRenderer {
   private uiInstanceCapacity = 0;
   private uiInstanceData?: Float32Array<ArrayBuffer>;
   private target?: GPUTexture;
-  private readback?: GPUBuffer;
-  private rgbBuffer?: Uint8Array<ArrayBuffer>;
+  private directCanvas?: OffscreenCanvas;
+  private directContext?: GPUCanvasContext;
+  private readbacks: ReadbackSlot[] = [];
+  private observedMaxReadbackSlots = 0;
   private instanceBuffer?: GPUBuffer;
   private instanceCapacity = 0;
   private instanceData?: Float32Array<ArrayBuffer>;
   private size = '';
   private lost?: string;
+  private debugValidation = false;
+  private experimentalPairedBlur = false;
+  private experimentalHalfResolutionBlur = false;
+  private uiEffectSampler?: GPUSampler;
   readonly adapterInfo: string;
   private constructor(
     private device: GPUDevice,
@@ -126,6 +135,8 @@ export class WebGpuRenderer {
     adapter: GPUAdapter
   ) {
     this.adapterInfo = [adapter.info.vendor, adapter.info.architecture, adapter.info.device, adapter.info.description].filter(Boolean).join(' / ');
+    this.uiEffectSampler = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
+    device.onuncapturederror = (event) => { this.lost = `Uncaptured WebGPU error: ${event.error.message}`; };
     void device.lost.then((info) => { this.lost = info.message || info.reason; this.clearTextures(); });
   }
 
@@ -171,9 +182,10 @@ export class WebGpuRenderer {
 
       const uiEffectModule = device.createShaderModule({ code: uiEffectShader, label: 'Sono Runtime UI effect shader' });
       const uiEffectLayout = device.createBindGroupLayout({ entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } }
       ] });
       const uiEffectPipeline = await device.createRenderPipelineAsync({
         layout: device.createPipelineLayout({ bindGroupLayouts: [uiEffectLayout] }),
@@ -227,7 +239,7 @@ export class WebGpuRenderer {
     return this.uiLayers[idx];
   }
 
-  private writeEffectUniform(idx: number, dims: [number, number, number, number], scalar: number, sigma?: number, radius?: number): void {
+  private writeEffectUniform(idx: number, dims: [number, number, number, number], scalar: number, sigma?: number, radius?: number, sampleScale = 1): void {
     while (this.uiEffectUniforms.length <= idx) {
       this.uiEffectUniforms.push(this.device.createBuffer({ size: UI_EFFECT_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
     }
@@ -235,7 +247,7 @@ export class WebGpuRenderer {
     const u32 = new Uint32Array(buf);
     const f32 = new Float32Array(buf);
     u32[0] = dims[0]; u32[1] = dims[1]; u32[2] = dims[2]; u32[3] = dims[3];
-    f32[4] = scalar; f32[5] = 0; f32[6] = 0; f32[7] = 0;
+    f32[4] = scalar; f32[5] = this.experimentalPairedBlur ? 1 : 0; f32[6] = sampleScale; f32[7] = 0;
     if (sigma !== undefined && radius !== undefined) fillGaussianWeights(f32, 8, sigma, radius);
     this.device.queue.writeBuffer(this.uiEffectUniforms[idx], 0, buf);
   }
@@ -276,13 +288,27 @@ export class WebGpuRenderer {
     this.uiInstanceBuffer?.destroy(); this.uiInstanceBuffer = undefined;
     this.uiInstanceCapacity = 0; this.uiInstanceData = undefined;
     this.target?.destroy(); this.target = undefined;
-    this.readback?.destroy(); this.readback = undefined;
-    this.rgbBuffer = undefined;
+    this.directCanvas = undefined; this.directContext = undefined;
+    for (const slot of this.readbacks) slot.buffer.destroy();
+    this.readbacks = [];
+    this.observedMaxReadbackSlots = 0;
     this.instanceBuffer?.destroy(); this.instanceBuffer = undefined;
     this.instanceCapacity = 0;
     this.instanceData = undefined;
     this.size = '';
   }
+
+  setDebugValidation(enabled: boolean): void {
+    this.debugValidation = enabled;
+  }
+
+  setExperimentalBlurMode(mode: 'baseline' | 'paired' | 'half-resolution'): void {
+    if (!this.debugValidation && mode !== 'baseline') throw new Error('Experimental blur modes require debug validation.');
+    this.experimentalPairedBlur = mode !== 'baseline';
+    this.experimentalHalfResolutionBlur = mode === 'half-resolution';
+  }
+
+  get observedReadbackSlotHighWater(): number { return this.observedMaxReadbackSlots; }
 
   destroy(): void {
     this.lost = 'WebGPU device was explicitly destroyed.';
@@ -291,7 +317,7 @@ export class WebGpuRenderer {
     this.device.destroy();
   }
 
-  async render(frame: GpuFrame, source: TextureSource): Promise<Uint8Array<ArrayBuffer>> {
+  async render(frame: GpuFrame, source: TextureSource, direct = false, deferReadback = false, mvGpu?: MvGpuUpload): Promise<Uint8Array<ArrayBuffer> | ImageBitmap | ReadbackTicket> {
     if (this.lost) throw new Error(`WebGPU device lost: ${this.lost}`);
     const { width, height } = frame;
     const max = this.device.limits.maxTextureDimension2D;
@@ -308,6 +334,18 @@ export class WebGpuRenderer {
       if (bytes > 256 * 1024 * 1024) throw new Error('GPU texture cache exceeds 256 MiB.');
       const revision = info.revision ?? 0;
       const cached = this.textures.get(info.id);
+      if (mvGpu && info.id === 1) {
+        const mvWidth = mvGpu.canvas.width, mvHeight = mvGpu.canvas.height;
+        const reusableMv = cached && cached.width === mvWidth && cached.height === mvHeight;
+        const texture = reusableMv ? cached.texture : this.device.createTexture({ size: [mvWidth, mvHeight], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+        if (cached && !reusableMv) cached.texture.destroy();
+        const view = reusableMv ? cached.view : texture.createView();
+        const bindGroup = reusableMv ? cached.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
+        const uiBindGroup = reusableMv ? cached.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
+        this.device.queue.copyExternalImageToTexture({ source: mvGpu.canvas }, { texture }, [mvWidth, mvHeight]);
+        this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: mvWidth, height: mvHeight, revision });
+        continue;
+      }
       if (cached && cached.width === info.width && cached.height === info.height && cached.revision === revision) continue;
       const pixels = source.texture_bytes(info.id);
       if (pixels.byteLength !== info.width * info.height * 4) throw new Error('GPU texture length does not match its dimensions.');
@@ -323,14 +361,42 @@ export class WebGpuRenderer {
       this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: info.width, height: info.height, revision });
     }
     const padded = Math.ceil(width * 4 / 256) * 256;
-    if (this.size !== `${width}x${height}`) {
-      this.target?.destroy(); this.readback?.destroy();
-      this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-      this.readback = this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      this.rgbBuffer = new Uint8Array(new ArrayBuffer(width * height * 3));
+    const resized = this.size !== `${width}x${height}`;
+    if (resized && this.readbacks.some((slot) => slot.busy)) throw new Error('Cannot resize WebGPU targets while readback tickets are outstanding.');
+    const validateFrame = resized || this.debugValidation;
+    if (validateFrame) this.device.pushErrorScope('validation');
+    let slotIndex = -1;
+    if (resized) {
+      this.target?.destroy(); this.target = undefined;
+      for (const slot of this.readbacks) slot.buffer.destroy();
+      this.readbacks = [];
       this.size = `${width}x${height}`;
     }
-    const byteLength = INSTANCE_STRIDE * frame.draws.length;
+    if (direct) {
+      if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is unavailable.');
+      if (!this.directCanvas || this.directCanvas.width !== width || this.directCanvas.height !== height) {
+        this.directCanvas = new OffscreenCanvas(width, height);
+        const context = this.directCanvas.getContext('webgpu') as GPUCanvasContext | null;
+        if (!context) throw new Error('OffscreenCanvas WebGPU context is unavailable.');
+        this.directContext = context;
+        context.configure({ device: this.device, format: 'rgba8unorm', alphaMode: 'opaque' });
+      }
+    } else {
+      if (!this.target) this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      slotIndex = this.readbacks.findIndex((slot) => !slot.busy);
+      if (slotIndex < 0 && this.readbacks.length < (deferReadback ? 2 : 1)) {
+        slotIndex = this.readbacks.length;
+        this.readbacks.push({ buffer: this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false, generation: 0 });
+      }
+      if (slotIndex < 0) throw new Error('Both WebGPU readback slots are busy; resolve one before submitting another.');
+      const slot = this.readbacks[slotIndex];
+      if (slot.buffer.size < padded * height) { slot.buffer.destroy(); slot.buffer = this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
+      slot.busy = true; slot.generation++;
+      this.observedMaxReadbackSlots = Math.max(this.observedMaxReadbackSlots, this.readbacks.filter((candidate) => candidate.busy).length);
+    }
+    const drawCount = frame.instance_data ? frame.instance_data.length / INSTANCE_FLOATS : (frame.draws?.length ?? 0);
+    if (!Number.isInteger(drawCount)) throw new Error('Invalid binary GPU draw buffer length.');
+    const byteLength = INSTANCE_STRIDE * drawCount;
     if (byteLength > this.device.limits.maxBufferSize) throw new Error('Draw parameters exceed GPU buffer limits.');
     const batches: { texture: number; first: number; count: number }[] = [];
     if (byteLength > 0) {
@@ -344,15 +410,17 @@ export class WebGpuRenderer {
         this.instanceData = new Float32Array(new ArrayBuffer(nextCap));
       }
       const parameters = this.instanceData!;
-      for (let index = 0; index < frame.draws.length; index++) {
-        const draw = frame.draws[index];
-        if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
-        parameters.set(draw.params, index * INSTANCE_FLOATS);
-        const last = batches[batches.length - 1];
-        if (last && last.texture === draw.texture) {
-          last.count++;
-        } else {
-          batches.push({ texture: draw.texture, first: index, count: 1 });
+      if (frame.instance_data) {
+        if (!frame.batches) throw new Error('Binary GPU draws are missing their batch table.');
+        for (const [texture, first, count] of frame.batches) batches.push({ texture, first, count });
+      } else {
+        for (let index = 0; index < (frame.draws?.length ?? 0); index++) {
+          const draw = frame.draws![index];
+          if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
+          parameters.set(draw.params, index * INSTANCE_FLOATS);
+          const last = batches[batches.length - 1];
+          if (last && last.texture === draw.texture) last.count++;
+          else batches.push({ texture: draw.texture, first: index, count: 1 });
         }
       }
     }
@@ -436,15 +504,19 @@ export class WebGpuRenderer {
             let curTexIdx = myIdx;
             for (const eff of cmd.effects) {
               if (eff.kind === 'glow' || eff.kind === 'backlight') {
-                const r = Math.min(256, Math.max(1, eff.radius | 0));
-                this.ensureUiLayer(0, cmd.width, cmd.height);
-                this.ensureUiLayer(1, cmd.width, cmd.height);
+                const halfRes = this.experimentalHalfResolutionBlur && (eff.radius | 0) >= 32 && cmd.width >= 2 && cmd.height >= 2 && cmd.width % 2 === 0 && cmd.height % 2 === 0;
+                const stageWidth = halfRes ? cmd.width / 2 : cmd.width;
+                const stageHeight = halfRes ? cmd.height / 2 : cmd.height;
+                const r = Math.min(256, Math.max(1, halfRes ? Math.ceil((eff.radius | 0) / 2) : (eff.radius | 0)));
+                const sigma = halfRes ? eff.sigma / 2 : eff.sigma;
+                this.ensureUiLayer(0, stageWidth, stageHeight);
+                this.ensureUiLayer(1, stageWidth, stageHeight);
                 const dstIdx = curTexIdx === 1 ? myIdx : 1;
                 const uH = nextUniform++;
-                this.writeEffectUniform(uH, [cmd.width, cmd.height, r, 0], 0, eff.sigma, r);
-                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx: 0, width: cmd.width, height: cmd.height, uniformIdx: uH });
+                this.writeEffectUniform(uH, [stageWidth, stageHeight, r, 0], 0, sigma, r, halfRes ? 2 : 1);
+                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx: 0, width: stageWidth, height: stageHeight, uniformIdx: uH });
                 const uV = nextUniform++;
-                this.writeEffectUniform(uV, [cmd.width, cmd.height, r, eff.kind === 'glow' ? 1 : 2], eff.amount, eff.sigma, r);
+                this.writeEffectUniform(uV, [cmd.width, cmd.height, r, eff.kind === 'glow' ? 1 : 2], eff.amount, sigma, r, halfRes ? 2 : 1);
                 uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: 0, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: uV });
                 curTexIdx = dstIdx;
               } else {
@@ -475,9 +547,20 @@ export class WebGpuRenderer {
       uiMainItems = walk(undefined, width, height);
     }
 
-    this.device.pushErrorScope('validation');
     if (byteLength > 0) {
-      this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, frame.draws.length * INSTANCE_FLOATS);
+      if (frame.instance_data && mvGpu) {
+        this.instanceData!.set(frame.instance_data);
+        const brightness = mvGpu.brightnessPercent / 100;
+        for (const batch of batches) if (batch.texture === 1) for (let index = batch.first; index < batch.first + batch.count; index++) {
+          const base = index * INSTANCE_FLOATS + 24;
+          this.instanceData![base - 8] = 0; this.instanceData![base - 7] = 0;
+          this.instanceData![base - 6] = mvGpu.canvas.width; this.instanceData![base - 5] = mvGpu.canvas.height;
+          this.instanceData![base + 3] = brightness;
+        }
+        this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, drawCount * INSTANCE_FLOATS);
+      }
+      else if (frame.instance_data) this.device.queue.writeBuffer(this.instanceBuffer!, 0, frame.instance_data);
+      else this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, drawCount * INSTANCE_FLOATS);
     }
     if (uiInstanceCount > 0) {
       this.device.queue.writeBuffer(this.uiInstanceBuffer!, 0, this.uiInstanceData!, 0, uiInstanceCount * UI_INSTANCE_FLOATS);
@@ -501,7 +584,8 @@ export class WebGpuRenderer {
         const ebg = this.device.createBindGroup({ layout: this.uiEffectLayout, entries: [
           { binding: 0, resource: src.view },
           { binding: 1, resource: aux.view },
-          { binding: 2, resource: { buffer: this.uiEffectUniforms[step.uniformIdx] } }
+          { binding: 2, resource: { buffer: this.uiEffectUniforms[step.uniformIdx] } },
+          { binding: 3, resource: this.uiEffectSampler! }
         ] });
         const epass = encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
         epass.setViewport(0, 0, step.width, step.height, 0, 1);
@@ -512,7 +596,8 @@ export class WebGpuRenderer {
         epass.end();
       }
     }
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: this.target!.createView(), clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+    const outputView = direct ? this.directContext!.getCurrentTexture().createView() : this.target!.createView();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
     if (batches.length > 0) {
       pass.setPipeline(this.pipeline);
       pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
@@ -532,18 +617,38 @@ export class WebGpuRenderer {
       this.drawUiItems(pass, this.uiQuadRgba8, uiMainItems);
     }
     pass.end();
-    encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readback!, bytesPerRow: padded }, [width, height]);
+    if (!direct) encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readbacks[slotIndex].buffer, bytesPerRow: padded }, [width, height]);
     this.device.queue.submit([encoder.finish()]);
-    const validation = await this.device.popErrorScope();
-    if (validation) throw new Error(validation.message);
-    await this.readback!.mapAsync(GPUMapMode.READ);
+    const submittedSlot = direct ? undefined : this.readbacks[slotIndex];
+    const submittedGeneration = submittedSlot?.generation;
+    if (submittedSlot) submittedSlot.mapped = submittedSlot.buffer.mapAsync(GPUMapMode.READ);
+    if (validateFrame) {
+      const validation = await this.device.popErrorScope();
+      if (validation) {
+        if (submittedSlot && submittedSlot.generation === submittedGeneration) {
+          try { await submittedSlot.mapped; if (submittedSlot.buffer.mapState === 'mapped') submittedSlot.buffer.unmap(); } catch { /* validation error takes precedence */ }
+          submittedSlot.busy = false; submittedSlot.mapped = undefined;
+        }
+        throw new Error(validation.message);
+      }
+    }
+    if (direct) return this.directCanvas!.transferToImageBitmap();
+    const ticket: ReadbackTicket = { slot: slotIndex, width, height, padded, generation: this.readbacks[slotIndex].generation };
+    if (deferReadback) return ticket;
+    return this.resolveReadback(ticket);
+  }
+
+  async resolveReadback(ticket: ReadbackTicket): Promise<Uint8Array<ArrayBuffer>> {
+    const slot = this.readbacks[ticket.slot];
+    if (!slot || !slot.busy || slot.generation !== ticket.generation) throw new Error('Invalid or stale WebGPU readback ticket.');
+    await slot.mapped;
     try {
-      const mapped = new Uint8Array(this.readback!.getMappedRange());
-      const rgb = this.rgbBuffer!;
-      for (let y = 0; y < height; y++) {
-        let offset = y * padded;
-        let target = y * width * 3;
-        for (let x = 0; x < width; x++) {
+      const mapped = new Uint8Array(slot.buffer.getMappedRange());
+      const rgb = new Uint8Array(new ArrayBuffer(ticket.width * ticket.height * 3));
+      for (let y = 0; y < ticket.height; y++) {
+        let offset = y * ticket.padded;
+        let target = y * ticket.width * 3;
+        for (let x = 0; x < ticket.width; x++) {
           rgb[target++] = mapped[offset];
           rgb[target++] = mapped[offset + 1];
           rgb[target++] = mapped[offset + 2];
@@ -551,6 +656,48 @@ export class WebGpuRenderer {
         }
       }
       return rgb;
-    } finally { this.readback!.unmap(); }
+    } finally { if (slot.buffer.mapState === 'mapped') slot.buffer.unmap(); slot.busy = false; slot.mapped = undefined; }
+  }
+
+  async renderReadbackBatch(frames: Array<{ frame: GpuFrame; source: TextureSource }>): Promise<Uint8Array<ArrayBuffer>[]> {
+    if (frames.length > 2) throw new Error('Readback batches are limited to the two-slot ring capacity.');
+    if (frames.some(({ frame }) => frame.width !== frames[0]?.frame.width || frame.height !== frames[0]?.frame.height)) throw new Error('Readback batches must use one output resolution.');
+    const batchTextureCache = new Map<number, { signature: string; pixels: Uint8Array<ArrayBuffer> }>();
+    const stableFrames = frames.map(({ frame, source }) => {
+      const infoJson = source.texture_info_json();
+      const infos = JSON.parse(infoJson) as TextureInfo[];
+      const textureBytes = new Map<number, Uint8Array<ArrayBuffer>>();
+      for (const info of infos) {
+        const signature = info.revision === undefined ? undefined : `${info.width}x${info.height}@${info.revision}`;
+        const cached = batchTextureCache.get(info.id);
+        if (signature !== undefined && cached?.signature === signature) textureBytes.set(info.id, cached.pixels);
+        else {
+          const pixels = new Uint8Array(source.texture_bytes(info.id)).slice();
+          textureBytes.set(info.id, pixels);
+          if (signature !== undefined) batchTextureCache.set(info.id, { signature, pixels });
+        }
+      }
+      return { frame: structuredClone(frame), source: { texture_info_json: () => infoJson, texture_bytes: (id: number) => { const pixels = textureBytes.get(id); if (!pixels) throw new Error(`Missing snapshotted texture ${id}.`); return pixels; } } };
+    });
+    const tickets: ReadbackTicket[] = [];
+    try {
+      for (const item of stableFrames) {
+        const ticket = await this.render(item.frame, item.source, false, true);
+        if (!('slot' in ticket)) throw new Error('Unexpected non-readback result in batch.');
+        tickets.push(ticket);
+      }
+      const result: Uint8Array<ArrayBuffer>[] = [];
+      for (const ticket of tickets) result.push(await this.resolveReadback(ticket));
+      return result;
+    } catch (error) {
+      for (const ticket of tickets) {
+        const slot = this.readbacks[ticket.slot];
+        if (slot?.busy && slot.generation === ticket.generation) {
+          try { await slot.mapped; if (slot.buffer.mapState === 'mapped') slot.buffer.unmap(); } catch { /* canceled or device lost */ }
+          slot.busy = false; slot.mapped = undefined;
+        }
+      }
+      throw error;
+    }
   }
 }

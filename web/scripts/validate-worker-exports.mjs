@@ -5,7 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 const root=fileURLToPath(new URL('../',import.meta.url)), artifacts=path.join(root,'artifacts');
-function run(name,args){const result=spawnSync(path.resolve(root,'../dependencies/ffmpeg/8.1',`${name}.exe`),args,{cwd:root,maxBuffer:128*1024*1024,windowsHide:true,env:{...process.env,TEMP:path.join(root,'target/test-tmp'),TMP:path.join(root,'target/test-tmp')}});if(result.error)throw result.error;if(result.status!==0)throw new Error(result.stderr.toString());return result.stdout;}
+function run(name,args){const tool=process.env.SONO_FFPROBE_PATH&&name==='ffprobe'?process.env.SONO_FFPROBE_PATH:process.env.SONO_FFMPEG_PATH&&name==='ffmpeg'?process.env.SONO_FFMPEG_PATH:path.resolve(root,'../dependencies/ffmpeg/8.1',`${name}.exe`);const result=spawnSync(tool,args,{cwd:root,maxBuffer:128*1024*1024,windowsHide:true,env:{...process.env,TEMP:path.join(root,'target/test-tmp'),TMP:path.join(root,'target/test-tmp')}});if(result.error)throw result.error;if(result.status!==0)throw new Error(result.stderr.toString());return result.stdout;}
 const checks=[];
 for(const group of process.argv.length>2?process.argv.slice(2):['short','pulse','full','full-webm','lifecycle','benchmark','rates','firefox']){
  const reportPath=path.join(artifacts,`${group}-export-verification.json`);assert.ok(existsSync(reportPath),`Missing ${group} browser run`);

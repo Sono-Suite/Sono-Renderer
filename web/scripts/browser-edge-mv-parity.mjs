@@ -11,12 +11,17 @@ import { createFrontendServer } from '../server.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'artifacts'), target = path.join(root, 'target');
-const fixtureRoot = path.resolve(root, '../TestingSuite/Horizon');
+const fixtureRoot = process.env.SONO_FIXTURE_ROOT ? path.resolve(process.env.SONO_FIXTURE_ROOT) : path.resolve(root, '../TestingSuite/Horizon');
+const testingSuiteRoot = path.resolve(root, '../TestingSuite');
 const mvReportPath = path.join(output, 'firefox-mv-export-report.json');
-const mvVideo = path.resolve(JSON.parse(readFileSync(mvReportPath, 'utf8')).mvFixture);
+const benchmarkWidth = Number(process.env.SONO_BENCH_WIDTH ?? 320), benchmarkHeight = Number(process.env.SONO_BENCH_HEIGHT ?? 180), benchmarkFps = Number(process.env.SONO_BENCH_FPS ?? 60);
+if (![benchmarkWidth, benchmarkHeight, benchmarkFps].every((value) => Number.isInteger(value) && value > 0)) throw new Error('Benchmark width, height, and FPS must be positive integers.');
+const configuredMv = process.env.SONO_BENCH_MV_PATH;
+const mvVideo = configuredMv ? path.resolve(root, '..', configuredMv) : path.resolve(JSON.parse(readFileSync(mvReportPath, 'utf8')).mvFixture);
+if (!mvVideo.startsWith(`${testingSuiteRoot}${path.sep}`) && !mvVideo.startsWith(`${output}${path.sep}`)) throw new Error('Benchmark MV must be inside TestingSuite or web/artifacts.');
 const edge = process.env.SONO_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 mkdirSync(output, { recursive: true }); mkdirSync(target, { recursive: true });
-if (!mvVideo.startsWith(`${output}${path.sep}`) || !existsSync(mvVideo)) throw new Error('MV browser fixture is missing or outside /web/artifacts.');
+if ((!mvVideo.startsWith(`${output}${path.sep}`) && !mvVideo.startsWith(`${testingSuiteRoot}${path.sep}`)) || !existsSync(mvVideo)) throw new Error('MV browser fixture is missing or outside TestingSuite/web/artifacts.');
 if (!existsSync(edge)) throw new Error(`Microsoft Edge not found at ${edge}. Set SONO_BROWSER to the installed Edge binary.`);
 
 const bundle = path.join(output, 'browser-mv-verification.js');
@@ -30,7 +35,7 @@ const server = createServer((request, response) => {
   if (pathname === '/__test__/index.html') return send('text/html; charset=utf-8', '<!doctype html><meta charset="utf-8"><script type="module" src="/__test__/browser-mv-verification.js"></script>');
   if (pathname === '/__test__/browser-mv-verification.js') return send('text/javascript', readFileSync(bundle));
   if (pathname === '/__test__/mv-video') return send('video/mp4', readFileSync(mvVideo));
-  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, mvVideo: '/__test__/mv-video' }));
+  if (pathname === '/__test__/config') return send('application/json', JSON.stringify({ worker: `/_app/immutable/workers/${worker}`, mvVideo: '/__test__/mv-video', mvName: path.basename(mvVideo), width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, expectBlue: !configuredMv }));
   if (pathname.startsWith('/__test__/fixture/')) {
     const file = path.resolve(fixtureRoot, pathname.slice('/__test__/fixture/'.length));
     if (!file.startsWith(`${fixtureRoot}${path.sep}`) || !existsSync(file)) { response.writeHead(404); response.end(); return; }
@@ -40,13 +45,13 @@ const server = createServer((request, response) => {
 });
 
 const profile = mkdtempSync(path.join(target, 'edge-mv-parity-'));
-const reportPath = path.join(output, 'edge-mv-backend-verification.json');
-const report = { browser: edge, fixture: mvVideo, started: new Date().toISOString() };
+const reportPath = benchmarkWidth === 320 && benchmarkHeight === 180 && benchmarkFps === 60 ? path.join(output, 'edge-mv-backend-verification.json') : path.join(output, `edge-mv-${benchmarkWidth}x${benchmarkHeight}-${benchmarkFps}.json`);
+const report = { browser: edge, fixture: mvVideo, width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, started: new Date().toISOString() };
 let browser, websocket;
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 try {
   const port = server.address().port;
-  browser = spawn(edge, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/__test__/index.html`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
+  browser = spawn(edge, ['--headless=new', '--enable-precise-memory-info', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/__test__/index.html`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
   const activePort = path.join(profile, 'DevToolsActivePort');
   for (let attempt = 0; attempt < 120 && !existsSync(activePort); attempt++) { if (browser.exitCode !== null) throw new Error(`Edge exited before DevTools started (${browser.exitCode}).`); await delay(250); }
   if (!existsSync(activePort)) throw new Error('Edge did not expose DevTools.');
@@ -56,8 +61,10 @@ try {
   websocket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
   let id = 1; const waiting = new Map();
+  const runtimeErrors = [];
   websocket.onmessage = ({ data }) => {
     const message = JSON.parse(data), pending = waiting.get(message.id);
+    if (message.method === 'Runtime.exceptionThrown') runtimeErrors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
     if (!pending) return;
     waiting.delete(message.id);
     if (message.error) pending.reject(new Error(message.error.message)); else pending.resolve(message.result);
@@ -70,7 +77,7 @@ try {
     if (result.result.value) { initialized = true; break; }
     await delay(250);
   }
-  if (!initialized) throw new Error('Browser MV verification module did not initialize.');
+  if (!initialized) throw new Error(`Browser MV verification module did not initialize. ${runtimeErrors.join('\n')}`);
   const result = await send('Runtime.evaluate', { expression: 'globalThis.mvVerification', awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
   report.result = result.result.value;

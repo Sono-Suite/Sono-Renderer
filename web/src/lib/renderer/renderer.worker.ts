@@ -1,4 +1,4 @@
-import { WebGpuRenderer, type GpuFrame } from './webgpu';
+import { WebGpuRenderer, type GpuFrame, type MvGpuUpload } from './webgpu';
 import { MvFrameSource } from './mv-frame-source';
 
 type RendererWorkerRequest = {
@@ -14,6 +14,10 @@ type RendererWorkerRequest = {
   name?: string;
   skinName?: string;
   backend?: 'auto' | 'cpu' | 'webgpu';
+  diagnostics?: boolean;
+  debugValidation?: boolean;
+  inspectGpuUiEffects?: boolean;
+  experimentalBlurMode?: 'baseline' | 'paired' | 'half-resolution';
   enabled?: boolean;
   animate?: boolean;
   duration?: number;
@@ -37,6 +41,9 @@ type RendererSession = {
   set_presentation_options(enabled: boolean, animate: boolean, duration: number): void;
   presentation_state_json(): string;
   gpu_frame_json(): string;
+  gpu_frame_binary_json(): string;
+  gpu_instance_data_ptr(): number;
+  gpu_instance_data_len(): number;
   texture_info_json(): string;
   texture_bytes(id: number): Uint8Array;
   composite_presentation(pixels: Uint8Array): Uint8Array;
@@ -52,10 +59,11 @@ type RendererSession = {
   set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightnessPercent: number): void;
   clear_mv_frame(): void;
   set_mv_follow_runtime_background(enabled: boolean): void;
+  set_diagnostics_enabled(enabled: boolean): void;
 };
 
 type RendererBindings = {
-  default: (input?: URL) => Promise<unknown>;
+  default: (input?: URL) => Promise<{ memory?: WebAssembly.Memory }>;
   RendererSession: new () => RendererSession;
 };
 
@@ -67,6 +75,8 @@ type WorkerScope = {
 
 const scope = self as unknown as WorkerScope;
 let session: RendererSession | undefined;
+let rendererMemory: WebAssembly.Memory | undefined;
+const gpuTextureSnapshotCache = new Map<number, { signature: string; pixels: Uint8Array }>();
 let initializePromise: Promise<void> | undefined;
 let pending = Promise.resolve();
 let epoch = 0;
@@ -95,6 +105,7 @@ scope.addEventListener('message', (event) => {
 });
 
 async function handleRequest(request: RendererWorkerRequest, requestedEpoch: number) {
+  let pendingBitmap: ImageBitmap | undefined;
   try {
     let result: unknown;
     let transfer: Transferable[] = [];
@@ -116,6 +127,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         gpu?.clearTextures();
         break;
       case 'load_next_sekai_skin':
+        gpuTextureSnapshotCache.clear();
         requireSession().load_next_sekai_skin(new Uint8Array(requireBytes(request)));
         result = true;
         gpu?.clearTextures();
@@ -126,6 +138,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         lastFrame = undefined;
         break;
       case 'load_resources':
+        gpuTextureSnapshotCache.clear();
         requireSession().load_resources_with_skin_name(new Uint8Array(requireBytes(request)), request.skinName ?? '');
         result = true;
         lastFrame = undefined;
@@ -208,16 +221,19 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         break;
       case 'render_frame': {
         const renderer = requireSession();
+        renderer.set_diagnostics_enabled(request.diagnostics === true);
         const width = request.width ?? 0;
         const height = request.height ?? 0;
         const started = performance.now();
         let mvDecodeMs = 0, mvCompositeMs = 0, mvFrameBytes = 0;
+        let mvGpu: MvGpuUpload | undefined;
         if (mvEnabled) {
           const mv = await mvSource.applyAt(
             (request.frameIndex ?? 0) / (request.fps ?? 60), width, height, mvBrightness, mvMediaOffsetSeconds, renderer,
-            () => requestedEpoch === epoch
+            () => requestedEpoch === epoch, request.backend === 'webgpu', request.debugValidation === true
           );
           mvDecodeMs = mv.decodeMs; mvCompositeMs = mv.compositeMs; mvFrameBytes = mv.frameBytes;
+          if (mv.gpuCanvas) mvGpu = { canvas: mv.gpuCanvas, brightnessPercent: mvBrightness };
           mvFrameActive = mv.present;
         } else if (mvFrameActive) {
           renderer.clear_mv_frame();
@@ -226,35 +242,92 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         const audioEvents = await advance(request, requestedEpoch);
         const evaluated = performance.now();
         let pixels: Uint8Array | undefined;
+        let directBitmap: ImageBitmap | undefined;
+        let readbackBatchParity: unknown;
+        let debugGpuEffects: unknown;
+        let legacyGpuParity: unknown;
         let backend: 'cpu' | 'webgpu' = 'cpu';
         let backendReason: string | undefined;
         if (request.backend && request.backend !== 'cpu') {
           try {
             if (gpuFailure) throw new Error(gpuFailure);
             gpu ??= await WebGpuRenderer.create();
-            const gpuFrame = JSON.parse(renderer.gpu_frame_json()) as GpuFrame;
-            pixels = await gpu.render(gpuFrame, renderer);
-            if (presentationEnabled && !gpuFrame.ui) pixels = renderer.composite_presentation(pixels);
+            gpu.setDebugValidation(request.debugValidation === true);
+            gpu.setExperimentalBlurMode(request.debugValidation ? (request.experimentalBlurMode ?? 'baseline') : 'baseline');
+            const prepared = prepareBinaryGpuFrame(renderer, request.debugValidation === true && request.experimentalBlurMode === undefined, Boolean(mvGpu) && !request.debugValidation);
+            const gpuFrame = prepared.frame;
+            const cpuReference = request.debugValidation ? renderer.rasterize_last_frame().slice() : undefined;
+            if (request.debugValidation || request.inspectGpuUiEffects) {
+              debugGpuEffects = (gpuFrame.ui?.plan.commands ?? []).flatMap((command) => command.kind === 'end-layer'
+                ? command.effects.filter((effect) => effect.kind === 'glow' || effect.kind === 'backlight').map((effect) => ({ kind: effect.kind, radius: effect.radius, sigma: effect.sigma }))
+                : []);
+            }
+            if (request.debugValidation && gpuFrame.ui) {
+              const legacyFrame = JSON.parse(renderer.gpu_frame_json()) as GpuFrame;
+              const legacyPixels = await gpu.render(legacyFrame, prepared.source) as Uint8Array;
+              legacyGpuParity = compareRgb(cpuReference!, legacyPixels);
+            }
+            if (request.debugValidation) {
+              const variantInfos = (JSON.parse(prepared.source.texture_info_json()) as Array<{ id: number; width: number; height: number; revision?: number }>).map((info) => ({ ...info, revision: (info.revision ?? 0) + 1 }));
+              const variantPixels = new Map<number, Uint8Array>();
+              for (const info of variantInfos) {
+                const pixels = prepared.source.texture_bytes(info.id).slice();
+                for (let offset = 0; offset + 3 < pixels.length; offset += 4) {
+                  pixels[offset] = 255 - pixels[offset]; pixels[offset + 1] = 255 - pixels[offset + 1]; pixels[offset + 2] = 255 - pixels[offset + 2];
+                }
+                variantPixels.set(info.id, pixels);
+              }
+              const variantSource = {
+                texture_info_json: () => JSON.stringify(variantInfos),
+                texture_bytes: (id: number) => { const pixels = variantPixels.get(id); if (!pixels) throw new Error(`Missing diagnostic texture ${id}.`); return pixels; }
+              };
+              const variantFrame = { ...gpuFrame, base: gpuFrame.base.map((value) => 255 - value) };
+              const readbacks = await gpu.renderReadbackBatch([{ frame: gpuFrame, source: prepared.source }, { frame: variantFrame, source: variantSource }]);
+              const cpuMetrics = compareRgb(cpuReference!, readbacks[0]);
+              const firstReference = gpuFrame.ui ? await gpu.render(gpuFrame, prepared.source) as Uint8Array : cpuReference!;
+              const firstMetrics = compareRgb(firstReference, readbacks[0]);
+              const orderedReference = await gpu.render(variantFrame, variantSource) as Uint8Array;
+              const secondMetrics = compareRgb(orderedReference, readbacks[1]);
+              let orderDistinctPixels = 0;
+              for (let i = 0; i < readbacks[0].length; i++) if (readbacks[0][i] !== readbacks[1][i]) orderDistinctPixels++;
+              const firstPass = gpuFrame.ui ? firstMetrics.maxErr === 0 && firstMetrics.gt1 === 0 : cpuMetrics.maxErr <= 2 && cpuMetrics.gt2 === 0;
+              if (!firstPass || secondMetrics.maxErr > 0 || secondMetrics.gt1 > 0 || orderDistinctPixels === 0) {
+                throw new Error(`Two-slot ordered readback parity failed: ${JSON.stringify({ firstMetrics, cpuMetrics, secondMetrics, orderDistinctPixels })}.`);
+              }
+              readbackBatchParity = { frames: readbacks.length, maxSlots: gpu.observedReadbackSlotHighWater, metrics: [firstMetrics, secondMetrics], cpuMetrics, cpuParityPass: cpuMetrics.maxErr <= 2 && cpuMetrics.gt2 === 0, orderDistinctPixels };
+            }
+            if (!presentationEnabled || gpuFrame.ui) directBitmap = await gpu.render(gpuFrame, prepared.source, true, false, mvGpu) as ImageBitmap;
+            else {
+              pixels = await gpu.render(gpuFrame, prepared.source, false, false, mvGpu) as Uint8Array;
+              pixels = renderer.composite_presentation(pixels);
+            }
             backend = 'webgpu';
+            if (directBitmap) pendingBitmap = directBitmap;
           } catch (error) {
             gpuFailure = error instanceof Error ? error.message : String(error);
             gpu?.destroy(); gpu = undefined;
             backendReason = `WebGPU fallback: ${gpuFailure}`;
+            if (mvGpu) {
+              await mvSource.applyAt((request.frameIndex ?? 0) / (request.fps ?? 60), width, height, mvBrightness, mvMediaOffsetSeconds, renderer, () => requestedEpoch === epoch, false);
+              mvGpu = undefined;
+            }
           }
         }
-        pixels ??= renderer.rasterize_last_frame();
+        if (!directBitmap) pixels ??= renderer.rasterize_last_frame();
         if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
         const summary = JSON.parse(renderer.frame_summary_json());
         const scheduledLifeChanges = JSON.parse(renderer.frame_scheduled_life_changes_json());
         if (backend === 'webgpu') summary.unsupported = summary.unsupported.filter((feature: string) => feature !== 'web_gpu');
-        const metadata = { backend, backendReason, adapterInfo: gpu?.adapterInfo, timings: { evaluationMs: evaluated - started - mvDecodeMs - mvCompositeMs, rasterMs: performance.now() - evaluated, mvDecodeMs, mvCompositeMs, mvFrameBytes }, presentationState: JSON.parse(renderer.presentation_state_json()) };
-        const bitmap = bitmapFromRgb(pixels, width, height);
+        const metadata = { backend, backendReason, adapterInfo: gpu?.adapterInfo, timings: { evaluationMs: evaluated - started - mvDecodeMs - mvCompositeMs, rasterMs: performance.now() - evaluated, mvDecodeMs, mvCompositeMs, mvFrameBytes }, presentationState: JSON.parse(renderer.presentation_state_json()), ...(readbackBatchParity ? { readbackBatchParity } : {}), ...(debugGpuEffects ? { debugGpuEffects } : {}), ...(legacyGpuParity ? { legacyGpuParity } : {}) };
+        const bitmap = directBitmap ?? bitmapFromRgb(pixels!, width, height);
+        if (!bitmap && !pixels) throw new Error('Renderer produced neither a bitmap nor RGB pixels.');
         if (bitmap) {
           result = { width, height, bitmap, summary, audioEvents, scheduledLifeChanges, ...metadata };
           transfer = [bitmap];
         } else {
-          const buffer = new ArrayBuffer(pixels.byteLength);
-          new Uint8Array(buffer).set(pixels);
+          const framePixels = pixels!;
+          const buffer = new ArrayBuffer(framePixels.byteLength);
+          new Uint8Array(buffer).set(framePixels);
           result = { width, height, rgb: buffer, summary, audioEvents, scheduledLifeChanges, ...metadata };
           transfer = [buffer];
         }
@@ -264,7 +337,9 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         throw new Error(`Unknown renderer worker operation: ${request.type}`);
     }
     scope.postMessage({ id: request.id, ok: true, result }, transfer);
+    pendingBitmap = undefined;
   } catch (error) {
+    pendingBitmap?.close();
     if (request.type === 'render_frame' || request.type === 'evaluate_frame') lastFrame = undefined;
     scope.postMessage({
       id: request.id,
@@ -316,6 +391,105 @@ function requireSession(): RendererSession {
   return session;
 }
 
+function prepareBinaryGpuFrame(renderer: RendererSession, verifyLegacyJson = false, omitMvTextureBytes = false): { frame: GpuFrame; source: { texture_info_json(): string; texture_bytes(id: number): Uint8Array } } {
+  const metadata = JSON.parse(renderer.gpu_frame_binary_json()) as Omit<GpuFrame, 'instance_data'>;
+  const infoJson = renderer.texture_info_json();
+  const textureInfo = JSON.parse(infoJson) as Array<{ id: number; width: number; height: number; revision?: number }>;
+  const textureBytes = new Map<number, Uint8Array>();
+  for (const info of textureInfo) {
+    if (omitMvTextureBytes && info.id === 1) continue;
+    const signature = `${info.width}x${info.height}@${info.revision ?? 0}`;
+    const cached = gpuTextureSnapshotCache.get(info.id);
+    if (cached?.signature === signature) textureBytes.set(info.id, cached.pixels);
+    else {
+      const pixels = renderer.texture_bytes(info.id).slice();
+      gpuTextureSnapshotCache.set(info.id, { signature, pixels });
+      textureBytes.set(info.id, pixels);
+    }
+  }
+  const source = {
+    texture_info_json: () => infoJson,
+    texture_bytes: (id: number) => {
+      const pixels = textureBytes.get(id);
+      if (!pixels) throw new Error(`Missing snapshotted GPU texture ${id}.`);
+      return pixels;
+    }
+  };
+  if (!rendererMemory) throw new Error('Renderer WASM memory export is unavailable.');
+  const legacy = verifyLegacyJson ? JSON.parse(renderer.gpu_frame_json()) as GpuFrame : undefined;
+  const instance_data = new Float32Array(rendererMemory.buffer, renderer.gpu_instance_data_ptr(), renderer.gpu_instance_data_len());
+  if (verifyLegacyJson) {
+    const draws = legacy!.draws ?? [];
+    const metadataMismatches = {
+      width: metadata.width !== legacy!.width,
+      height: metadata.height !== legacy!.height,
+      base: JSON.stringify(metadata.base) !== JSON.stringify(legacy!.base),
+      ui: !jsonStructurallyEqual(metadata.ui ?? null, legacy!.ui ?? null),
+      uiDifference: findJsonDifference(metadata.ui ?? null, legacy!.ui ?? null),
+      instanceLength: instance_data.length !== draws.length * 36,
+      binaryInstanceLength: instance_data.length,
+      jsonInstanceLength: draws.length * 36
+    };
+    if (metadataMismatches.width || metadataMismatches.height || metadataMismatches.base || metadataMismatches.ui || metadataMismatches.instanceLength) {
+      throw new Error(`Binary GPU frame metadata differs from the JSON oracle: ${JSON.stringify(metadataMismatches)}.`);
+    }
+    const expectedBatches: [number, number, number][] = [];
+    for (let index = 0; index < draws.length; index++) {
+      const draw = draws[index];
+      const prior = expectedBatches[expectedBatches.length - 1];
+      if (prior && prior[0] === draw.texture) prior[2]++;
+      else expectedBatches.push([draw.texture, index, 1]);
+      for (let value = 0; value < 36; value++) {
+        const binary = instance_data[index * 36 + value], jsonF32 = Math.fround(draw.params[value]);
+        if (!Object.is(binary, jsonF32)) throw new Error(`Binary GPU draw differs from JSON at draw ${index}, float ${value}: WASM ${binary}, JSON f32 ${jsonF32}, ptr=${renderer.gpu_instance_data_ptr()}, len=${instance_data.length}.`);
+      }
+    }
+    if (JSON.stringify(metadata.batches) !== JSON.stringify(expectedBatches)) throw new Error('Binary GPU texture batches differ from the JSON oracle.');
+  }
+  return { frame: { ...metadata, instance_data }, source };
+}
+
+function findJsonDifference(a: unknown, b: unknown, path = '$'): { path: string; binary: unknown; json: unknown } | undefined {
+  if (Object.is(a, b)) return undefined;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return { path: `${path}.length`, binary: a.length, json: b.length };
+    for (let index = 0; index < a.length; index++) {
+      const difference = findJsonDifference(a[index], b[index], `${path}[${index}]`);
+      if (difference) return difference;
+    }
+    return undefined;
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const aKeys = Object.keys(a).sort(), bKeys = Object.keys(b).sort();
+    if (aKeys.length !== bKeys.length || aKeys.some((key, index) => key !== bKeys[index])) return { path: `${path}.__keys`, binary: aKeys, json: bKeys };
+    for (const key of aKeys) {
+      const difference = findJsonDifference((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${path}.${key}`);
+      if (difference) return difference;
+    }
+    return undefined;
+  }
+  return { path, binary: a, json: b };
+}
+
+function jsonStructurallyEqual(a: unknown, b: unknown, field?: string, parent?: Record<string, unknown>): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a === 'number' && typeof b === 'number') {
+    const gpuFloat = field === 'matrix' || field === 'rect' || field === 'color' || field === 'opacity' || field === 'radius' && parent?.kind === 'quad' || field === 'border' || field === 'sigma' || field === 'amount' || field === 'factor';
+    return gpuFloat ? Object.is(Math.fround(a), Math.fround(b)) : false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => jsonStructurallyEqual(value, b[index], field, parent));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const aKeys = Object.keys(a).sort(), bKeys = Object.keys(b).sort();
+  return aKeys.length === bKeys.length && aKeys.every((key, index) => key === bKeys[index] && jsonStructurallyEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], key, a as Record<string, unknown>));
+}
+
+function compareRgb(expected: Uint8Array, actual: Uint8Array) {
+  if (expected.length !== actual.length) throw new Error('Parity frame sizes differ.');
+  let maxErr = 0, sumErr = 0, gt1 = 0, gt2 = 0;
+  for (let i = 0; i < actual.length; i++) { const error = Math.abs(actual[i] - expected[i]); maxErr = Math.max(maxErr, error); sumErr += error; if (error > 1) gt1++; if (error > 2) gt2++; }
+  return { maxErr, mae: sumErr / actual.length, gt1, gt2 };
+}
+
 function requireBytes(request: RendererWorkerRequest): ArrayBuffer {
   if (!request.bytes) throw new Error('No input file bytes were received');
   return request.bytes;
@@ -357,8 +531,10 @@ function initialize(basePath: string): Promise<void> {
       } catch {
         throw new Error('Renderer WASM files are missing. From /web, run npm run renderer:wasm after installing the wasm32 target and wasm-bindgen CLI.');
       }
-      const wasm = await bindings.default(wasmUrl) as { memory?: WebAssembly.Memory };
+      const wasm = await bindings.default(wasmUrl);
       wasmMemory = wasm.memory;
+      rendererMemory = wasm.memory;
+      if (!rendererMemory) throw new Error('Renderer WebAssembly did not expose its memory export.');
       session = new bindings.RendererSession();
     })();
   }
