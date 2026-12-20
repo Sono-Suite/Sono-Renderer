@@ -188,7 +188,8 @@ pub fn render_instances_traced(
                         )?;
                         continue;
                     };
-                    let raw_randoms = randoms.get_or_insert_with(|| std::array::from_fn(|_| rng.next()));
+                    let raw_randoms =
+                        randoms.get_or_insert_with(|| std::array::from_fn(|_| rng.next()));
                     let vars = random_vars.get_or_insert_with(|| RandomVars::new(raw_randoms));
                     let progress = timing.progress;
                     let [x, y, width, height, rotation, alpha] = [

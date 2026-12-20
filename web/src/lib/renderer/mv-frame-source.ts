@@ -12,6 +12,7 @@ export type MvFrameResult = {
   decodeMs: number;
   compositeMs: number;
   frameBytes: number;
+  gpuCanvas?: OffscreenCanvas;
 };
 
 export function fitMvFrameSize(sourceWidth: number, sourceHeight: number, targetWidth: number, targetHeight: number) {
@@ -97,7 +98,9 @@ export class MvFrameSource {
     brightnessPercent: number,
     mediaOffsetSeconds: number,
     renderer: MvFrameRenderer,
-    isCurrent: () => boolean
+    isCurrent: () => boolean,
+    gpuUpload = false,
+    retainCpuReference = false
   ): Promise<MvFrameResult> {
     if (!this.input || !this.sink) throw new Error('Load an MV before rendering it.');
     if (!Number.isFinite(chartTime) || !Number.isFinite(mediaOffsetSeconds) || chartTime + mediaOffsetSeconds < 0) {
@@ -149,8 +152,9 @@ export class MvFrameSource {
     }
 
     const changed = sample !== this.current;
-    if (!changed && this.lastOutput === `${targetWidth}x${targetHeight}:${brightnessPercent}`) {
-      return { present: true, decodeMs, compositeMs: 0, frameBytes: this.currentFrameBytes };
+    const outputMode = gpuUpload ? (retainCpuReference ? 'gpu+cpu' : 'gpu') : 'cpu';
+    if (!changed && this.lastOutput === `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`) {
+      return { present: true, decodeMs, compositeMs: 0, frameBytes: this.currentFrameBytes, gpuCanvas: gpuUpload ? this.canvas : undefined };
     }
     if (changed) {
       this.closeCurrent();
@@ -171,9 +175,19 @@ export class MvFrameSource {
     this.context.fillStyle = '#000';
     this.context.fillRect(0, 0, size.width, size.height);
     sample.draw(this.context, 0, 0, size.width, size.height);
+    if (gpuUpload) {
+      const byteLength = size.width * size.height * 4;
+      if (retainCpuReference) {
+        const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
+        renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
+      }
+      this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`;
+      this.currentFrameBytes = byteLength;
+      return { present: true, decodeMs, compositeMs: performance.now() - compositeStarted, frameBytes: byteLength, gpuCanvas: this.canvas };
+    }
     const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
     renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
-    this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}`;
+    this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:cpu`;
     this.currentFrameBytes = pixels.byteLength;
     return { present: true, decodeMs, compositeMs: performance.now() - compositeStarted, frameBytes: pixels.byteLength };
   }

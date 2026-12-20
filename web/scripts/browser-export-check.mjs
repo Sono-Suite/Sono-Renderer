@@ -11,12 +11,17 @@ mkdirSync(output, { recursive: true });
 await build({ entryPoints: [path.join(root, 'tests/browser-export.ts')], bundle: true, platform: 'browser', format: 'esm', target: 'es2022', outfile: path.join(output, 'export-verification.js') });
 const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('export.worker-'));
 if (!worker) throw new Error('Build the production export worker first.');
-const app = createFrontendServer(), handler = app.listeners('request')[0], fixtures = path.resolve(root, '../TestingSuite/Horizon');
+const app = createFrontendServer(), handler = app.listeners('request')[0], fixtures = path.resolve(root, '../TestingSuite/Horizon'), testingSuite = path.resolve(root, '../TestingSuite');
+const benchmarkWidth = Number(process.env.SONO_BENCH_WIDTH ?? 320), benchmarkHeight = Number(process.env.SONO_BENCH_HEIGHT ?? 180), benchmarkFps = Number(process.env.SONO_BENCH_FPS ?? 60), configuredMv = process.env.SONO_BENCH_MV_PATH;
+if (![benchmarkWidth, benchmarkHeight, benchmarkFps].every((value) => Number.isInteger(value) && value > 0)) throw new Error('Benchmark width, height, and FPS must be positive integers.');
+const mvPath = configuredMv ? path.resolve(root, '..', configuredMv) : undefined;
+if (mvPath && (!mvPath.startsWith(`${testingSuite}${path.sep}`) || !existsSync(mvPath))) throw new Error('Benchmark MV must exist under TestingSuite.');
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type }); response.end(bytes); };
-  if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
+  if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>globalThis.__exportBenchmarkConfig=${JSON.stringify({ width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, mv: Boolean(mvPath), mvName: mvPath ? path.basename(mvPath) : undefined })};const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
   if (pathname === '/__export__/test.js') return send('text/javascript', readFileSync(path.join(output, 'export-verification.js')));
+  if (pathname === '/__export__/mv') { if (!mvPath) { response.writeHead(404); return response.end(); } return send('video/mp4', readFileSync(mvPath)); }
   if (pathname === '/__export__/presentation.zip') return send('application/zip',readFileSync(path.join(output,'horizon-presentation.zip')));
   if (pathname === '/__export__/reference.png') return send('image/png',readFileSync(path.join(output,'desktop-horizon/interpreter-320x180/checkpoint-02-frame-00000030.png')));
   if (pathname.startsWith('/__export__/fixture/')) { const file = path.resolve(fixtures, pathname.slice('/__export__/fixture/'.length)); if (file.startsWith(fixtures + path.sep) && existsSync(file)) return send('application/octet-stream', readFileSync(file)); response.writeHead(404); return response.end(); }
@@ -49,7 +54,14 @@ try {
   for (let i = 0; i < 120; i++) { if (await evaluate('typeof exportTest !== "undefined"')) break; await delay(250); }
   await evaluate('exportTest.then(value=>globalThis.exportTest=value)');
   const selected = process.env.SONO_EXPORT_CASE ?? 'short';
-  const cases = selected === 'rates' ? [{name:'worker-rate59',settings:{fps:59,end:2.01}}] : selected === 'benchmark' ? [0,1].flatMap(round=>[
+  const cases = selected === 'rates' ? [{name:'worker-rate59',settings:{fps:59,end:2.01}}] : selected === 'focused-1080' ? [
+    {name:'focused-cpu',settings:{}},{name:'focused-gpu',settings:{backend:'webgpu'}},
+    {name:'focused-webm',settings:{container:'webm',videoCodec:'vp9'}},
+    {name:'focused-remux',settings:{pipeline:'ffmpeg-remux'}},
+    {name:'focused-software',settings:{pipeline:'ffmpeg-software'}},
+    {name:'focused-ffmpeg-audio',settings:{pipeline:'ffmpeg-audio'}},
+    {name:'focused-gpu-ffmpeg-audio',settings:{backend:'webgpu',pipeline:'ffmpeg-audio'}}
+  ] : selected === 'benchmark' ? [0,1].flatMap(round=>[
     {name:`bench-cpu-${round}`,settings:{}},{name:`bench-gpu-${round}`,settings:{backend:'webgpu'}},
     {name:`bench-webm-${round}`,settings:{container:'webm',videoCodec:'vp9'}},
     {name:`bench-remux-${round}`,settings:{pipeline:'ffmpeg-remux'}},
@@ -72,7 +84,8 @@ try {
     const initialProcesses = (await browserSend('SystemInfo.getProcessInfo')).processInfo;
     const baseline = new Map(initialProcesses.map((item)=>[item.id,item.cpuTime])), observedCpu = new Map();
     let workingSetPeak = 0, privateBytesPeak = 0;
-    await evaluate(`exportTest.start(${JSON.stringify({...test.settings,skipBrowserDecode:!!test.background,testCancel:!!test.cancel,testLoseDevice:!!test.loseDevice})})`);
+    const benchmarkSettings = { width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, bitrate: Math.max(2000000, benchmarkWidth * benchmarkHeight * benchmarkFps / 60), mvEnabled: Boolean(mvPath), mvBrightness: 100, ...test.settings };
+    await evaluate(`exportTest.start(${JSON.stringify({...benchmarkSettings,skipBrowserDecode:!!test.background,testCancel:!!test.cancel,testLoseDevice:!!test.loseDevice})})`);
     let other;
     if (test.background) { other = await send('Target.createTarget', { url: 'about:blank' }); await send('Target.activateTarget', { targetId: other.targetId }); }
     const started = Date.now();
@@ -95,7 +108,11 @@ try {
     }
     if (!state?.done) { await evaluate('exportTest.cancel()'); throw new Error('Export timed out.'); }
     const result = await evaluate('exportTest.result()');
-    const report = { name: test.name, settings:test.settings,lifecycle,browser:version.Browser,state, result, wallMs: Date.now() - started, sampledBrowserCpuSeconds: [...observedCpu.values()].reduce((a,b)=>a+b,0), sampledWorkingSetPeak:workingSetPeak,sampledPrivateBytesPeak:privateBytesPeak };
+    if (result?.browserDecode && (result.browserDecode.width !== benchmarkWidth || result.browserDecode.height !== benchmarkHeight)) throw new Error(`Encoded output was ${result.browserDecode.width}x${result.browserDecode.height}, expected ${benchmarkWidth}x${benchmarkHeight}.`);
+    const mvWasRendered = (result?.telemetry?.diagnostics?.mvFramesUpdated ?? 0) > 0 || (result?.telemetry?.diagnostics?.mvFrameBytesTotal ?? 0) > 0 || (result?.telemetry?.diagnostics?.mvFrameBytes ?? 0) > 0 || (state.history ?? []).some((item) => (item.diagnostics?.mvFrameBytes ?? 0) > 0);
+    if (mvPath && !mvWasRendered) throw new Error(`${test.name} did not report a rendered MV frame.`);
+    const wallMs = Date.now() - started, requestToBlobMs = result?.requestToBlobMs;
+    const report = { name: test.name, settings:benchmarkSettings,mvPath,width:benchmarkWidth,height:benchmarkHeight,fps:benchmarkFps,lifecycle,browser:version.Browser,state,result,wallMs,requestToBlobMs,requestToBlobFps:requestToBlobMs > 0 ? result.frames * 1000 / requestToBlobMs : undefined,wallBeyondRequestToBlobMs:requestToBlobMs > 0 ? Math.max(0,wallMs-requestToBlobMs) : undefined,sampledBrowserCpuSeconds:[...observedCpu.values()].reduce((a,b)=>a+b,0),sampledWorkingSetPeak:workingSetPeak,sampledPrivateBytesPeak:privateBytesPeak };
     report.remainingSpools=await evaluate('exportTest.spools()');
     if(report.remainingSpools.length)throw new Error('Export temporary storage was not cleaned up.');
     if (result) { writeFileSync(path.join(output, `${test.name}.${result.extension}`), Buffer.from(result.encoded, 'base64')); delete result.encoded; }

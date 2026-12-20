@@ -83,14 +83,17 @@ fn invbilinear(coord: vec2<f32>, p00: vec2<f32>, p01: vec2<f32>, p11: vec2<f32>,
   if max(abs(point.x-coord.x),abs(point.y-coord.y))<1e-5 { return uv; }
   return vec2(-1000.0,-1000.0);
 }
-fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32) -> vec4<f32> {
+fn scale_mv(texel: vec4<f32>, brightness: f32) -> vec4<f32> {
+  return vec4(floor(clamp(texel.rgb * brightness, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + 0.5) / 255.0, texel.a);
+}
+fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32, brightness: f32) -> vec4<f32> {
   let xlo=i32(atlas.x); let ylo=i32(atlas.y);
   let xhi=xlo+i32(atlas.z)-1; let yhi=ylo+i32(atlas.w)-1;
-  let a=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0,ylo,yhi)),0);
+  let a=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0,ylo,yhi)),0),brightness);
   if interp < 0.5 { return a; }
-  let b=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0,ylo,yhi)),0);
-  let c=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
-  let d=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
+  let b=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0,ylo,yhi)),0),brightness);
+  let c=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0+1,ylo,yhi)),0),brightness);
+  let d=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0+1,ylo,yhi)),0),brightness);
   return floor(((a*(1.0-fx)+b*fx)*(1.0-fy)+(c*(1.0-fx)+d*fx)*fy)*255.0+0.5)/255.0;
 }
 fn triangle_uv(coord: vec2<f32>, corners: array<vec4<f32>, 4>, ids: vec3<u32>) -> vec2<f32> {
@@ -130,15 +133,17 @@ fn lightweight_uv(coord: vec2<f32>, corners: array<vec4<f32>, 4>) -> vec2<f32> {
     in.source_uv_rect.x + clamp(uv.x, 0.0, 1.0) * (in.source_uv_rect.z - in.source_uv_rect.x),
     in.source_uv_rect.y + clamp(uv.y, 0.0, 1.0) * (in.source_uv_rect.w - in.source_uv_rect.y));
   var texel: vec4<f32>;
+  let sampleBrightness = select(1.0, in.frame.w, in.sampling.y > 0.5);
   if in.sampling.y > 0.5 {
     let tx=in.atlas.x+clamp(uv.x,0.0,1.0)*(in.atlas.z-1.0);
     let ty=in.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*(in.atlas.w-1.0);
-    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
+    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty),sampleBrightness);
   } else {
     let tx=in.atlas.x+clamp(uv.x,0.0,1.0)*in.atlas.z-0.5;
     let ty=in.atlas.y+(1.0-clamp(uv.y,0.0,1.0))*in.atlas.w-0.5;
-    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty));
+    texel=sample_at(in.atlas,in.sampling.x,i32(floor(tx)),i32(floor(ty)),fract(tx),fract(ty),1.0);
   }
   let rgb=texel.rgb*in.tint.rgb;
-  return vec4(rgb, texel.a*in.frame.w*in.tint.a);
+  let outputAlpha = select(in.frame.w, 1.0, in.sampling.y > 0.5);
+  return vec4(rgb, texel.a*outputAlpha*in.tint.a);
 }

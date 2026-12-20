@@ -856,16 +856,30 @@ struct ReadbackSlot {
     ui_effect_uniforms: Vec<wgpu::Buffer>,
     readback: Option<(u32, u32, u32, wgpu::Buffer)>,
     packed_buf: Option<(u64, wgpu::Buffer)>,
-    in_flight: bool,
 }
+
+const MAX_IDLE_GPU_SLOTS: usize = 4;
 
 #[derive(Default)]
 struct FrameScratch {
-    slots: [ReadbackSlot; 2],
-    next_slot: usize,
+    idle_slots: Vec<ReadbackSlot>,
     instance_bytes: Vec<u8>,
     batches: Vec<(usize, std::ops::Range<u32>)>,
     ui_instance_bytes: Vec<u8>,
+}
+
+impl FrameScratch {
+    fn take_idle_slot(&mut self, width: u32, height: u32) -> ReadbackSlot {
+        if let Some(idx) = self.idle_slots.iter().position(|slot| {
+            slot.framebuffer
+                .as_ref()
+                .is_some_and(|(w, h, _, _)| *w == width && *h == height)
+        }) {
+            self.idle_slots.swap_remove(idx)
+        } else {
+            self.idle_slots.pop().unwrap_or_default()
+        }
+    }
 }
 
 const GPU_UI_TEXTURE_CACHE_MAX_ENTRIES: usize = 256;
@@ -874,16 +888,16 @@ const GPU_UI_TEXTURE_CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) struct GpuRenderer {
     gpu: Gpu,
     atlases: Mutex<HashMap<[u8; 20], CachedAtlas>>,
+    streaming_mv: Mutex<Option<StreamingMvAtlas>>,
     ui_textures: Mutex<HashMap<u64, CachedUiTexture>>,
     scratch: Mutex<FrameScratch>,
-    slot_free: std::sync::Condvar,
     atlas_clock: std::sync::atomic::AtomicU64,
     adapter: String,
 }
 
 pub(crate) struct PendingGpuFrame<'a> {
     renderer: &'a GpuRenderer,
-    slot: usize,
+    slot: Option<ReadbackSlot>,
     readback_buf: wgpu::Buffer,
     submission_index: wgpu::SubmissionIndex,
     rx: Option<mpsc::Receiver<std::result::Result<(), wgpu::BufferAsyncError>>>,
@@ -936,7 +950,9 @@ impl PendingGpuFrame<'_> {
                 self.readback_buf.unmap();
                 self.is_mapped = false;
                 self.finished = true;
-                self.renderer.release_slot(self.slot);
+                if let Some(slot) = self.slot.take() {
+                    self.renderer.release_slot(slot);
+                }
                 bail!(
                     "mapped packed RGB buffer length {} != expected {}",
                     mapped_len,
@@ -965,7 +981,9 @@ impl PendingGpuFrame<'_> {
         self.readback_buf.unmap();
         self.is_mapped = false;
         self.finished = true;
-        self.renderer.release_slot(self.slot);
+        if let Some(slot) = self.slot.take() {
+            self.renderer.release_slot(slot);
+        }
         let unpack = unpack_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
         if let Some(p) = profile {
             *p = std::mem::take(&mut self.profile);
@@ -993,7 +1011,9 @@ impl Drop for PendingGpuFrame<'_> {
                 self.is_mapped = false;
             }
             self.finished = true;
-            self.renderer.release_slot(self.slot);
+            if let Some(slot) = self.slot.take() {
+                self.renderer.release_slot(slot);
+            }
         }
     }
 }
@@ -1009,7 +1029,31 @@ struct CachedAtlas {
     last_used: u64,
 }
 
-pub(crate) type AtlasIdentity = [u8; 20];
+struct StreamingMvAtlas {
+    width: u32,
+    height: u32,
+    texture: Arc<wgpu::Texture>,
+    bind_group: Arc<wgpu::BindGroup>,
+    uploaded_generation: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum AtlasIdentity {
+    Content([u8; 20]),
+    Streaming(u64),
+}
+
+static STREAMING_ATLAS_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+/// Monotonic identity for streaming MV frames so decoders never SHA-1 hash
+/// decoded full-resolution video frames every tick and never churn the static
+/// atlas LRU cache.
+pub(crate) fn next_streaming_atlas_identity() -> AtlasIdentity {
+    AtlasIdentity::Streaming(
+        STREAMING_ATLAS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    )
+}
 
 /// Content identity is computed when immutable session assets are loaded, not
 /// once per rendered frame. Dimensions remain part of the key so differently
@@ -1020,7 +1064,7 @@ pub(crate) fn atlas_identity(rgba: &[u8], width: u32, height: u32) -> AtlasIdent
     digest.update(width.to_le_bytes());
     digest.update(height.to_le_bytes());
     digest.update(rgba);
-    digest.finalize().into()
+    AtlasIdentity::Content(digest.finalize().into())
 }
 
 #[derive(Default)]
@@ -1053,9 +1097,9 @@ impl GpuRenderer {
             ),
             gpu,
             atlases: Mutex::new(HashMap::new()),
+            streaming_mv: Mutex::new(None),
             ui_textures: Mutex::new(HashMap::new()),
             scratch: Mutex::new(FrameScratch::default()),
-            slot_free: std::sync::Condvar::new(),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
         })
     }
@@ -1178,13 +1222,20 @@ impl GpuRenderer {
         Ok((view, bind_group, true))
     }
 
-    fn release_slot(&self, slot: usize) {
-        let mut scratch = self
-            .scratch
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        scratch.slots[slot].in_flight = false;
-        self.slot_free.notify_one();
+    fn release_slot(&self, slot: ReadbackSlot) {
+        let dropped_slot = {
+            let mut scratch = self
+                .scratch
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if scratch.idle_slots.len() < MAX_IDLE_GPU_SLOTS {
+                scratch.idle_slots.push(slot);
+                None
+            } else {
+                Some(slot)
+            }
+        };
+        drop(dropped_slot);
     }
 
     pub(crate) fn shared() -> Result<&'static Self> {
@@ -1194,6 +1245,81 @@ impl GpuRenderer {
         }
     }
 
+    fn streaming_mv_texture(
+        &self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        generation: u64,
+    ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
+        let mut slot = self
+            .streaming_mv
+            .lock()
+            .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
+        let needs_recreate = slot
+            .as_ref()
+            .is_none_or(|mv| mv.width != width || mv.height != height);
+        if needs_recreate {
+            let texture = Arc::new(self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("streaming MV background atlas"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            }));
+            let view = texture.create_view(&Default::default());
+            let bind_group = Arc::new(self.gpu.device.create_bind_group(
+                &wgpu::BindGroupDescriptor {
+                    label: Some("streaming MV background binding"),
+                    layout: &self.gpu.layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    }],
+                },
+            ));
+            *slot = Some(StreamingMvAtlas {
+                width,
+                height,
+                texture,
+                bind_group,
+                uploaded_generation: None,
+            });
+        }
+        let mv = slot.as_mut().expect("streaming MV slot initialized");
+        if mv.uploaded_generation == Some(generation) {
+            return Ok((mv.texture.clone(), mv.bind_group.clone(), false));
+        }
+        self.gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &mv.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        mv.uploaded_generation = Some(generation);
+        Ok((mv.texture.clone(), mv.bind_group.clone(), true))
+    }
+
     fn atlas_texture(
         &self,
         rgba: &[u8],
@@ -1201,11 +1327,17 @@ impl GpuRenderer {
         height: u32,
         identity: AtlasIdentity,
     ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
+        let content_key = match identity {
+            AtlasIdentity::Streaming(generation) => {
+                return self.streaming_mv_texture(rgba, width, height, generation);
+            }
+            AtlasIdentity::Content(key) => key,
+        };
         let mut cache = self
             .atlases
             .lock()
             .map_err(|_| anyhow::anyhow!("wgpu atlas cache lock was poisoned"))?;
-        if let Some(cached) = cache.get_mut(&identity) {
+        if let Some(cached) = cache.get_mut(&content_key) {
             cached.last_used = self
                 .atlas_clock
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1281,7 +1413,7 @@ impl GpuRenderer {
         let texture = Arc::new(texture);
         if byte_len <= GPU_ATLAS_CACHE_MAX_BYTES {
             cache.insert(
-                identity,
+                content_key,
                 CachedAtlas {
                     texture: texture.clone(),
                     bind_group: bind_group.clone(),
@@ -1294,6 +1426,14 @@ impl GpuRenderer {
         }
         Ok((texture, bind_group, true))
     }
+}
+
+pub(crate) fn cpu_fallback_adapter_name() -> Option<&'static str> {
+    let Some(Ok(gpu)) = SHARED_GPU.get() else {
+        return None;
+    };
+    (gpu.gpu.adapter_info.device_type == wgpu::DeviceType::Cpu)
+        .then_some(gpu.gpu.adapter_info.name.as_str())
 }
 
 pub(crate) fn atlas_cache_info() -> (usize, u64, u64) {
@@ -2109,17 +2249,7 @@ fn submit_frame<'a>(
         .scratch
         .lock()
         .map_err(|_| anyhow::anyhow!("wgpu frame scratch lock was poisoned"))?;
-    while scratch.slots[0].in_flight && scratch.slots[1].in_flight {
-        scratch = renderer
-            .slot_free
-            .wait(scratch)
-            .map_err(|_| anyhow::anyhow!("wgpu frame scratch lock was poisoned"))?;
-    }
-    let slot = if !scratch.slots[scratch.next_slot].in_flight {
-        scratch.next_slot
-    } else {
-        1 - scratch.next_slot
-    };
+    let mut current_slot = scratch.take_idle_slot(width, height);
     let stride = width.checked_mul(4).context("frame row overflow")?;
     let padded =
         stride.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -2163,7 +2293,7 @@ fn submit_frame<'a>(
     if use_packed_readback {
         fb_usage |= wgpu::TextureUsages::TEXTURE_BINDING;
     }
-    let reuse_fb = scratch.slots[slot]
+    let reuse_fb = current_slot
         .framebuffer
         .as_ref()
         .is_some_and(|(w, h, tex, _)| *w == width && *h == height && tex.usage() == fb_usage);
@@ -2183,8 +2313,8 @@ fn submit_frame<'a>(
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
-        scratch.slots[slot].framebuffer = Some((width, height, tex, view));
-        scratch.slots[slot].packed_compute = None;
+        current_slot.framebuffer = Some((width, height, tex, view));
+        current_slot.packed_compute = None;
     }
     if let Some(start) = target_setup_start {
         frame_profile.render_target_setup = start.elapsed();
@@ -2193,7 +2323,7 @@ fn submit_frame<'a>(
         FrameBase::Clear(rgb) => wgpu::LoadOp::Clear(base_clear_color(rgb)),
         #[cfg(test)]
         FrameBase::UploadReference(rgb) => {
-            let (_, _, tex, _) = scratch.slots[slot].framebuffer.as_ref().unwrap();
+            let (_, _, tex, _) = current_slot.framebuffer.as_ref().unwrap();
             upload_reference_base(gpu, tex, width, height, rgb);
             wgpu::LoadOp::Load
         }
@@ -2212,7 +2342,7 @@ fn submit_frame<'a>(
     }
     let readback_setup_start = collect_profile.then(std::time::Instant::now);
     if use_packed_readback {
-        let reuse_compute = scratch.slots[slot]
+        let reuse_compute = current_slot
             .packed_compute
             .as_ref()
             .is_some_and(|p| p.width == width && p.height == height && p.rgb_bytes == rgb_bytes);
@@ -2223,7 +2353,7 @@ fn submit_frame<'a>(
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
-            let (_, _, _, view) = scratch.slots[slot].framebuffer.as_ref().unwrap();
+            let (_, _, _, view) = current_slot.framebuffer.as_ref().unwrap();
             let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("GPU RGBA-to-RGB pack bind group"),
                 layout: &gpu.pack_layout,
@@ -2238,7 +2368,7 @@ fn submit_frame<'a>(
                     },
                 ],
             });
-            scratch.slots[slot].packed_compute = Some(PackedCompute {
+            current_slot.packed_compute = Some(PackedCompute {
                 width,
                 height,
                 rgb_bytes,
@@ -2246,7 +2376,7 @@ fn submit_frame<'a>(
                 bind_group,
             });
         }
-        let reuse_buf = scratch.slots[slot]
+        let reuse_buf = current_slot
             .packed_buf
             .as_ref()
             .is_some_and(|(size, _)| *size == rgb_bytes);
@@ -2257,10 +2387,10 @@ fn submit_frame<'a>(
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
-            scratch.slots[slot].packed_buf = Some((rgb_bytes, readback_buf));
+            current_slot.packed_buf = Some((rgb_bytes, readback_buf));
         }
     } else {
-        let reuse_rb = scratch.slots[slot]
+        let reuse_rb = current_slot
             .readback
             .as_ref()
             .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
@@ -2271,7 +2401,7 @@ fn submit_frame<'a>(
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
-            scratch.slots[slot].readback = Some((width, height, padded, readback));
+            current_slot.readback = Some((width, height, padded, readback));
         }
     }
     if let Some(start) = readback_setup_start {
@@ -2285,13 +2415,11 @@ fn submit_frame<'a>(
     let instance_buffer_len = usize::try_from(instance_buffer_size)
         .context("draw instance buffer does not fit host address space")?;
     let FrameScratch {
-        slots,
-        next_slot,
+        idle_slots: _,
         instance_bytes,
         batches,
         ui_instance_bytes,
     } = &mut *scratch;
-    let current_slot = &mut slots[slot];
     instance_bytes.clear();
     instance_bytes.reserve(instance_buffer_len);
     batches.clear();
@@ -2621,8 +2749,6 @@ fn submit_frame<'a>(
         .map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-    current_slot.in_flight = true;
-    *next_slot = 1 - slot;
     if let Some(start) = encode_start {
         frame_profile.encode_submit = start.elapsed();
         frame_profile.readback_bytes = if use_packed_readback {
@@ -2633,7 +2759,7 @@ fn submit_frame<'a>(
     }
     Ok(PendingGpuFrame {
         renderer,
-        slot,
+        slot: Some(current_slot),
         readback_buf,
         submission_index,
         rx: Some(rx),
