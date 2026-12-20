@@ -89,6 +89,10 @@ pub struct BrowserRenderer {
     mv_background: Option<BackgroundAssets>,
     mv_background_revision: u64,
     mv_follow_runtime_background: bool,
+    diagnostics_enabled: bool,
+    skin_rgba_sha1: Option<String>,
+    background_rgba_sha1: Option<String>,
+    particle_rgba_sha1: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -177,6 +181,10 @@ impl BrowserRenderer {
             mv_background: None,
             mv_background_revision: 0,
             mv_follow_runtime_background: false,
+            diagnostics_enabled: false,
+            skin_rgba_sha1: None,
+            background_rgba_sha1: None,
+            particle_rgba_sha1: None,
         }
     }
 
@@ -300,12 +308,16 @@ impl BrowserRenderer {
             .engine
             .as_ref()
             .context("load an engine before its resources")?;
-        self.assets = Some(browser_formats::load_resources_with_nse_skin(
+        let assets = browser_formats::load_resources_with_nse_skin(
             engine,
             bytes,
             skin_name_override,
             self.bundled_nse_skin.as_ref(),
-        )?);
+        )?;
+        self.skin_rgba_sha1 = Some(sha1_hex(&assets.skin.rgba));
+        self.background_rgba_sha1 = assets.background.as_ref().map(|background| sha1_hex(&background.rgba));
+        self.particle_rgba_sha1 = assets.particles.as_ref().map(|particles| sha1_hex(&particles.rgba));
+        self.assets = Some(assets);
         self.reset_runtime();
         self.last_summary = None;
         Ok(())
@@ -313,6 +325,10 @@ impl BrowserRenderer {
 
     pub fn last_summary(&self) -> Option<&FrameSummary> {
         self.last_summary.as_ref()
+    }
+
+    pub fn set_diagnostics_enabled(&mut self, enabled: bool) {
+        self.diagnostics_enabled = enabled;
     }
 
     pub fn load_presentation(&mut self, bytes: &[u8]) -> Result<()> {
@@ -594,34 +610,27 @@ impl BrowserRenderer {
                     || self.presentation.is_none()
             })
             .collect::<Vec<_>>();
-        let particle_draw_components =
-            crate::particles::hash_particle_draw_components(&packet.particle_draws);
+        let particle_draw_components = self.diagnostics_enabled.then(|| crate::particles::hash_particle_draw_components(&packet.particle_draws));
         self.last_summary = Some(FrameSummary {
             frame_index,
             time_seconds: packet.time_seconds,
             entities: packet.report.runtime_entity_count,
             active_entities: packet.report.active_entity_count,
             skin_draws: packet.display_list.sprites.len(),
-            draw_sha1: packet.display_list.draw_sha1(),
-            skin_rgba_sha1: sha1_hex(&assets.skin.rgba),
-            background_rgba_sha1: assets
-                .background
-                .as_ref()
-                .map(|background| sha1_hex(&background.rgba)),
+            draw_sha1: self.diagnostics_enabled.then(|| packet.display_list.draw_sha1()).unwrap_or_default(),
+            skin_rgba_sha1: self.skin_rgba_sha1.clone().unwrap_or_default(),
+            background_rgba_sha1: self.background_rgba_sha1.clone(),
             runtime_skin_transform: packet.runtime_skin_transform,
             runtime_background_quad: packet.runtime_background_quad,
             particle_instances: particle_instances.len(),
-            particle_instance_sha1: crate::runtime::hash_particle_instances(&particle_instances),
+            particle_instance_sha1: if self.diagnostics_enabled { crate::runtime::hash_particle_instances(&particle_instances) } else { String::new() },
             particle_draws: packet.particle_draws.len(),
-            particle_draw_sha1: crate::particles::hash_particle_draws(&packet.particle_draws),
-            particle_draw_corners_sha1: particle_draw_components.corners_sha1,
-            particle_draw_alpha_sha1: particle_draw_components.alpha_sha1,
-            particle_draw_sprite_color_sha1: particle_draw_components.sprite_color_sha1,
-            particle_draw_order_sha1: particle_draw_components.order_sha1,
-            particle_rgba_sha1: assets
-                .particles
-                .as_ref()
-                .map(|particles| sha1_hex(&particles.rgba)),
+            particle_draw_sha1: if self.diagnostics_enabled { crate::particles::hash_particle_draws(&packet.particle_draws) } else { String::new() },
+            particle_draw_corners_sha1: particle_draw_components.as_ref().map(|hashes| hashes.corners_sha1.clone()).unwrap_or_default(),
+            particle_draw_alpha_sha1: particle_draw_components.as_ref().map(|hashes| hashes.alpha_sha1.clone()).unwrap_or_default(),
+            particle_draw_sprite_color_sha1: particle_draw_components.as_ref().map(|hashes| hashes.sprite_color_sha1.clone()).unwrap_or_default(),
+            particle_draw_order_sha1: particle_draw_components.as_ref().map(|hashes| hashes.order_sha1.clone()).unwrap_or_default(),
+            particle_rgba_sha1: self.particle_rgba_sha1.clone(),
             runtime_particle_transform: packet.runtime_particle_transform,
             audio_effect_events: packet.report.audio_events.len()
                 + packet.report.scheduled_effects.len()

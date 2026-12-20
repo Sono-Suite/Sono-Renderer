@@ -1490,8 +1490,13 @@ modify its memory overlay. A unit test checks all 29 listed blocks across all
 eight lifecycle stages in each crate that includes the module. The live,
 versionless [official `Set` page](https://wiki.sonolus.com/engine-specs/functions/set)
 says the function returns its `value`; it does not specify the side effects of
-a lifecycle-denied write. Sono-Renderer currently returns an error for that
-case, and this remains `PARTIAL` pending an official-client comparison. A
+a lifecycle-denied write. The Sonolus v1.1.5 ARM64 static implementation at
+`Instructions.Set.Execute` (`0x2d8a5b8`) requests `GetBlockWritableRange`, skips
+`BlockWrite` when the requested slot is outside that range, and returns the
+input value on that no-write path. Native and browser VMs follow this behavior;
+the all-block/all-stage regression checks the returned value and unchanged
+destination for denied writes. This remains `PARTIAL` because the evidence is
+static and has not been compared with a live official client. A
 relocation-applied inspection of the saved Sonolus Android 1.1.4 ARM64 binary
 traces Watch `Set.Interpret` at ELF VA `0x2d34fb8` through
 `LevelWatchContext.CanOptimizeBlockWrite` at `0x250105c`. The false guard

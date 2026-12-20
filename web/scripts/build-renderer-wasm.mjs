@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createRendererArtifactManifest } from './renderer-artifact-integrity.mjs';
@@ -44,6 +44,14 @@ run('wasm-bindgen', [
   'sono_renderer_renderer',
   wasmPath
 ]);
+
+// Optional local/CI experiment: set WASM_OPT_JS_PATH to a Binaryen wasm-opt
+// launcher. Normal standalone Node builds do not require Binaryen or Rust.
+if (process.env.WASM_OPT_JS_PATH) {
+  const optimizedWasm = path.join(targetDir, 'sono_renderer_renderer_bg.optimized.wasm');
+  run(process.execPath, [process.env.WASM_OPT_JS_PATH, path.join(outputDir, 'sono_renderer_renderer_bg.wasm'), '-O3', '-o', optimizedWasm]);
+  copyFileSync(optimizedWasm, path.join(outputDir, 'sono_renderer_renderer_bg.wasm'));
+}
 
 const version = spawnSync('wasm-bindgen', ['--version'], { cwd: webRoot, encoding: 'utf8' });
 if (version.error) throw version.error;
