@@ -45,6 +45,7 @@ jobs:
         env:
           INPUTS_COMPREHENSIVE: ${{ inputs.comprehensive }}
           INPUTS_INTEGRATION: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || github.base_ref == 'dev' || github.base_ref == 'main' }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_call || "${INPUTS_COMPREHENSIVE:-false}" == true || "${INPUTS_INTEGRATION:-false}" == true ]]; then
@@ -53,8 +54,8 @@ jobs:
             base="$GITHUB_BASE_REF"
             git fetch origin "$base" --depth=1
             changed="$(git diff --name-only "origin/$base...$GITHUB_SHA")"
-          elif [[ "$GITHUB_EVENT_NAME" == push && -n "${GITHUB_EVENT_BEFORE:-}" && "${GITHUB_EVENT_BEFORE:-}" != 0000000000000000000000000000000000000000 ]]; then
-            changed="$(git diff --name-only "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA")"
+          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            changed="$(git diff --name-only "$PUSH_BEFORE" "$GITHUB_SHA")"
           elif [[ "$GITHUB_EVENT_NAME" == workflow_call ]]; then
             changed="ALL"
           else
