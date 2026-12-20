@@ -1969,6 +1969,7 @@ impl Default for Desktop {
         config.height = 1080;
         config.fps = 60;
         config.duration = 20.0;
+        config.video_preset = crate::render::VideoPreset::Veryfast;
         // The GUI prepares Sono-GCC in the background when selected, so its
         // export worker does not synchronously compile on a cache miss.
         config.compile_sono_gcc_on_demand = false;
@@ -2461,9 +2462,30 @@ impl Desktop {
         let worker = std::thread::spawn(move || {
             let progress = live.clone();
             let paint = wake.clone();
+            let mut last_progress_emit: Option<(
+                std::time::Instant,
+                crate::export_progress::ExportPhase,
+            )> = None;
             let result = catch_export_panic(|| {
                 config.render_video_controlled(
                     Box::new(move |event| {
+                        let phase = event.phase;
+                        let is_boundary = event.completed_frames <= 1
+                            || event
+                                .total_frames
+                                .is_some_and(|total| event.completed_frames >= total)
+                            || phase == crate::export_progress::ExportPhase::Complete;
+                        let now = std::time::Instant::now();
+                        let due = last_progress_emit.is_none_or(|(last_at, last_phase)| {
+                            last_phase != phase
+                                || is_boundary
+                                || now.duration_since(last_at)
+                                    >= std::time::Duration::from_millis(100)
+                        });
+                        if !due {
+                            return;
+                        }
+                        last_progress_emit = Some((now, phase));
                         progress.lock().unwrap().progress(event);
                         paint.request_repaint();
                     }),
@@ -16310,6 +16332,27 @@ impl Desktop {
         });
         ui.label(self.app_text("quick.description"));
         ui.label("Ready out of the box with the built-in Next SEKAI Engine, Skin, and Sekai UI HUD. Just pick a Level and Music / BGM (+ optional MV).");
+        let warning_color = egui::Color32::from_rgb(245, 194, 66);
+        if self.config.backend == RenderBackend::Cpu {
+            ui.colored_label(
+                warning_color,
+                "Warning: CPU raster backend is selected; video exports will be significantly slower than WGPU.",
+            );
+        } else if let Some(adapter_name) = crate::gpu_render::cpu_fallback_adapter_name() {
+            ui.colored_label(
+                warning_color,
+                format!(
+                    "Warning: WGPU is using software/CPU adapter '{adapter_name}'; video exports may be slow."
+                ),
+            );
+        }
+        if self.config.ui.enabled && self.config.ui.mode == crate::render_ui::GameplayUiMode::Legacy
+        {
+            ui.colored_label(
+                warning_color,
+                "Note: Built-in legacy HUD mode is active; Custom profile uses the faster GPU HUD path.",
+            );
+        }
         ui.horizontal_wrapped(|ui| {
             let updating = self.nse_update_job.is_some();
             if ui

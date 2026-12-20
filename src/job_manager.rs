@@ -28,6 +28,7 @@ const STORE_VERSION: u32 = 1;
 const LOG_LIMIT: usize = 300;
 const TERMINAL_QUEUE_LIMIT: usize = 100;
 const PROGRESS_PERSIST_INTERVAL: Duration = Duration::from_secs(2);
+const PROGRESS_UPDATE_INTERVAL: Duration = Duration::from_millis(200);
 
 pub use crate::job_config::{JobManagerConfig, JobPriority};
 
@@ -351,6 +352,7 @@ struct Shared {
     started: AtomicBool,
     store_path: PathBuf,
     last_progress_persist: Mutex<HashMap<String, Instant>>,
+    last_progress_update: Mutex<HashMap<String, (Instant, ExportPhase)>>,
     progress_notification_state: Mutex<HashMap<String, (u8, Duration)>>,
     queued_monotonic: Mutex<HashMap<String, Instant>>,
     history_path: PathBuf,
@@ -445,6 +447,7 @@ impl RenderJobManager {
                 started: AtomicBool::new(false),
                 store_path,
                 last_progress_persist: Mutex::new(HashMap::new()),
+                last_progress_update: Mutex::new(HashMap::new()),
                 progress_notification_state: Mutex::new(HashMap::new()),
                 queued_monotonic: Mutex::new(HashMap::new()),
                 history_path,
@@ -1173,7 +1176,11 @@ fn execute_job(shared: Arc<Shared>, job: RenderJob) {
                     break;
                 }
                 if let Ok(mut state) = monitor_shared.state.lock() {
-                    let _ = refresh_queue_locked(&monitor_shared.store_path, &mut state);
+                    let _ = refresh_queue_locked_cached(
+                        &monitor_shared.store_path,
+                        &mut state,
+                        &monitor_shared.disk_stamp,
+                    );
                     if state.jobs.iter().any(|candidate| {
                         candidate.id == monitor_id && candidate.cancellation_requested
                     }) {
@@ -1383,6 +1390,9 @@ fn finish_job(
     if let Ok(mut times) = shared.last_progress_persist.lock() {
         times.remove(id);
     }
+    if let Ok(mut times) = shared.last_progress_update.lock() {
+        times.remove(id);
+    }
     if let Ok(mut times) = shared.progress_notification_state.lock() {
         times.remove(id);
     }
@@ -1465,10 +1475,28 @@ fn transition_phase(shared: &Shared, id: &str, phase: ExportPhase) {
 
 fn record_progress(shared: &Shared, id: &str, progress: ExportProgress) {
     let phase = progress.phase;
+    let is_boundary = progress.completed_frames <= 1
+        || progress
+            .total_frames
+            .is_some_and(|total| progress.completed_frames >= total)
+        || phase == ExportPhase::Complete;
+    if let Ok(mut updates) = shared.last_progress_update.lock() {
+        let now = Instant::now();
+        let due = updates.get(id).is_none_or(|(last_at, last_phase)| {
+            *last_phase != phase
+                || is_boundary
+                || now.duration_since(*last_at) >= PROGRESS_UPDATE_INTERVAL
+        });
+        if !due {
+            return;
+        }
+        updates.insert(id.to_owned(), (now, phase));
+    }
     let mut snapshot = None;
+    let mut notification_job = None;
+    let mut queue_to_save = None;
     if let Ok(mut state) = shared.state.lock() {
-        let _ = refresh_queue_locked(&shared.store_path, &mut state);
-        let mut job_copy = None;
+        let _ = refresh_queue_locked_cached(&shared.store_path, &mut state, &shared.disk_stamp);
         let mut state_changed = false;
         let mut should_persist = false;
         if let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) {
@@ -1501,50 +1529,57 @@ fn record_progress(shared: &Shared, id: &str, progress: ExportProgress) {
                     due
                 })
                 .unwrap_or(true);
-            job_copy = Some(job.clone());
+            let needs_progress_notification = phase == ExportPhase::Rendering
+                && progress.percentage.is_some()
+                && job
+                    .config
+                    .notifications
+                    .routes_event(crate::notifications::RendererEventKind::RenderProgress);
+            if state_changed {
+                let cloned = job.clone();
+                if needs_progress_notification {
+                    notification_job = Some(cloned.clone());
+                }
+                snapshot = Some(cloned);
+            } else if needs_progress_notification {
+                notification_job = Some(job.clone());
+            }
         }
         if should_persist || state_changed {
-            let _ = save_queue(&shared.store_path, &state);
+            queue_to_save = Some(state.clone());
         }
-        if state_changed {
-            snapshot = job_copy.clone();
-        }
-        drop(state);
-        if phase == ExportPhase::Rendering {
-            if let (Some(job), Some(percent)) = (job_copy, progress.percentage) {
+    }
+    if let Some(to_save) = queue_to_save {
+        let _ = save_queue(&shared.store_path, &to_save);
+    }
+    if phase == ExportPhase::Rendering {
+        if let (Some(job), Some(percent)) = (notification_job, progress.percentage) {
+            if let Ok(mut notification_state) = shared.progress_notification_state.lock() {
+                let elapsed = Duration::from_secs_f64(progress.elapsed_seconds.max(0.0));
+                let last = notification_state
+                    .entry(id.to_owned())
+                    .or_insert((0, Duration::ZERO));
+                let rounded = percent.round().clamp(0.0, 100.0) as u8;
                 if job
                     .config
                     .notifications
-                    .routes_event(crate::notifications::RendererEventKind::RenderProgress)
+                    .progress_due(rounded, elapsed, last.0, last.1)
                 {
-                    if let Ok(mut notification_state) = shared.progress_notification_state.lock() {
-                        let elapsed = Duration::from_secs_f64(progress.elapsed_seconds.max(0.0));
-                        let last = notification_state
-                            .entry(id.to_owned())
-                            .or_insert((0, Duration::ZERO));
-                        let rounded = percent.round().clamp(0.0, 100.0) as u8;
-                        if job
-                            .config
-                            .notifications
-                            .progress_due(rounded, elapsed, last.0, last.1)
-                        {
-                            *last = (rounded, elapsed);
-                            let event = job_event(
-                                &job,
-                                crate::notifications::RendererEventKind::RenderProgress,
-                                None,
-                            )
-                            .with("progress", format!("{percent:.0}"))
-                            .with("completed_frames", progress.completed_frames)
-                            .with(
-                                "frame_count",
-                                progress
-                                    .total_frames
-                                    .map_or_else(String::new, |n| n.to_string()),
-                            );
-                            crate::notifications::emit(&job.config.notifications, event);
-                        }
-                    }
+                    *last = (rounded, elapsed);
+                    let event = job_event(
+                        &job,
+                        crate::notifications::RendererEventKind::RenderProgress,
+                        None,
+                    )
+                    .with("progress", format!("{percent:.0}"))
+                    .with("completed_frames", progress.completed_frames)
+                    .with(
+                        "frame_count",
+                        progress
+                            .total_frames
+                            .map_or_else(String::new, |n| n.to_string()),
+                    );
+                    crate::notifications::emit(&job.config.notifications, event);
                 }
             }
         }
@@ -1568,12 +1603,16 @@ fn record_progress(shared: &Shared, id: &str, progress: ExportProgress) {
 }
 
 fn record_log(shared: &Shared, id: &str, message: String) {
+    let mut queue_to_save = None;
     if let Ok(mut state) = shared.state.lock() {
-        let _ = refresh_queue_locked(&shared.store_path, &mut state);
+        let _ = refresh_queue_locked_cached(&shared.store_path, &mut state, &shared.disk_stamp);
         if let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) {
             push_log(job, message);
-            let _ = save_queue(&shared.store_path, &state);
+            queue_to_save = Some(state.clone());
         }
+    }
+    if let Some(to_save) = queue_to_save {
+        let _ = save_queue(&shared.store_path, &to_save);
     }
     shared.changed.notify_all();
 }

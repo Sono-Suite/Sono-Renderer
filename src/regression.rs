@@ -637,6 +637,7 @@ fn capture_media(config: &crate::render::RenderConfig) -> Result<RegressionMedia
     let mut media_config = config.clone();
     media_config.output = Some(scratch.path().join("regression.mp4"));
     media_config.notifications = crate::notifications::NotificationConfig::default();
+    media_config.profile = true;
     let report = media_config.render_video_unrecorded()?;
     Ok(RegressionMediaCapture {
         submitted_frames: report.submitted_frames,

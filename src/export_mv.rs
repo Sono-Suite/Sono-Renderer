@@ -31,6 +31,7 @@ pub(crate) struct MvDecoder {
     stderr: Option<JoinHandle<String>>,
     current: Option<TimedFrame>,
     next: Option<TimedFrame>,
+    retired: Vec<Arc<MvFrame>>,
     eof: bool,
     width: u32,
     height: u32,
@@ -203,6 +204,7 @@ impl MvDecoder {
             stderr: Some(stderr),
             current: None,
             next: None,
+            retired: Vec::new(),
             eof: false,
             width,
             height,
@@ -214,8 +216,26 @@ impl MvDecoder {
         })
     }
 
+    fn take_rgba_buf(&mut self) -> Vec<u8> {
+        let expected_len = self.width as usize * self.height as usize * 4;
+        if let Some(idx) = self.retired.iter().position(|f| Arc::strong_count(f) == 1) {
+            if let Ok(mut frame) = Arc::try_unwrap(self.retired.swap_remove(idx)) {
+                if frame.assets.rgba.len() == expected_len {
+                    return std::mem::take(&mut frame.assets.rgba);
+                }
+            }
+        }
+        vec![0; expected_len]
+    }
+
+    fn retire_frame(&mut self, frame: Arc<MvFrame>) {
+        if self.retired.len() < 8 {
+            self.retired.push(frame);
+        }
+    }
+
     fn read_frame(&mut self) -> Result<Option<TimedFrame>> {
-        let mut rgba = vec![0; self.width as usize * self.height as usize * 4];
+        let mut rgba = self.take_rgba_buf();
         let stdout = self
             .stdout
             .as_mut()
@@ -247,7 +267,7 @@ impl MvDecoder {
             bail!("invalid MV timestamp");
         }
         scale_background(&mut rgba, self.background_percentage);
-        let identity = crate::gpu_render::atlas_identity(&rgba, self.width, self.height);
+        let identity = crate::gpu_render::next_streaming_atlas_identity();
         Ok(Some(TimedFrame {
             frame: Arc::new(MvFrame {
                 assets: formats::BackgroundAssets {
@@ -300,7 +320,9 @@ impl MvDecoder {
             {
                 bail!("MV presentation timestamps are not ordered");
             }
-            self.current = Some(next);
+            if let Some(old) = self.current.replace(next) {
+                self.retire_frame(old.frame);
+            }
             self.next = self.read_frame()?;
         }
         Ok(self
@@ -855,12 +877,18 @@ pub(crate) mod tests {
 /// Present video as an opaque RGB background, dimmed toward black.
 /// Decoded alpha is not a presentation opacity or a gameplay blend input.
 fn scale_background(rgba: &mut [u8], percent: f64) {
-    for pixel in rgba.chunks_exact_mut(4) {
-        if percent != 100.0 {
-            for channel in &mut pixel[..3] {
-                *channel = (f64::from(*channel) * percent / 100.0).round() as u8;
-            }
+    if percent == 100.0 {
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel[3] = 255;
         }
+        return;
+    }
+    let lut: [u8; 256] =
+        std::array::from_fn(|v| (f64::from(v as u8) * percent / 100.0).round() as u8);
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[0] = lut[pixel[0] as usize];
+        pixel[1] = lut[pixel[1] as usize];
+        pixel[2] = lut[pixel[2] as usize];
         pixel[3] = 255;
     }
 }
