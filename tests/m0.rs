@@ -2150,11 +2150,12 @@ fn background_fit_modes_produce_documented_centered_runtime_quads() {
 }
 
 #[test]
-fn runtime_background_block_reads_initialized_quad_and_allows_documented_writes() {
+fn runtime_background_block_reads_initialized_quad_and_skips_undocumented_writes() {
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value": 1004}, {"value": 0}, {"func": "Get", "args": [0, 1]},
         {"value": 0.25}, {"func": "Set", "args": [0, 1, 3]},
-        {"func": "Get", "args": [0, 1]}
+        {"func": "Get", "args": [0, 1]}, {"value": 0.5},
+        {"func": "Set", "args": [0, 1, 6]}, {"func": "Get", "args": [0, 1]}
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
@@ -2168,7 +2169,8 @@ fn runtime_background_block_reads_initialized_quad_and_allows_documented_writes(
 
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateParallel as u8);
-    assert!(vm.execute(4).is_err());
+    assert_eq!(vm.execute(7).unwrap(), 0.5);
+    assert_eq!(vm.execute(8).unwrap(), 0.25);
 }
 
 #[test]
@@ -3223,7 +3225,7 @@ fn watch_vm_divide_and_power_fold_every_operand_left_to_right() {
 }
 
 #[test]
-fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_precision() {
+fn watch_mod_and_rem_distinguish_negative_dividends_and_binary32_large_moduli() {
     use renderer::watch::EngineNode as N;
     let nodes: Vec<N> = serde_json::from_value(serde_json::json!([
         {"value":10000}, {"value":0}, {"value":3}, {"func":"SetMod","args":[0,1,2]},
@@ -3232,7 +3234,9 @@ fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_p
         {"func":"Rem","args":[8,9]},
         {"value":1}, {"value":1e308}, {"func":"Mod","args":[12,13]},
         {"value":2}, {"func":"Mod","args":[8,9,15]}, {"func":"Rem","args":[8,9,15]},
-        {"func":"Get","args":[0,1]}, {"func":"Get","args":[4,5]}
+        {"func":"Get","args":[0,1]}, {"func":"Get","args":[4,5]},
+        {"value":1}, {"value":1e30}, {"func":"Mod","args":[20,21]},
+        {"func":"Rem","args":[20,21]}
     ]))
     .unwrap();
     let mut vm = renderer::runtime::WatchVm::new(&nodes);
@@ -3244,13 +3248,18 @@ fn watch_mod_and_rem_distinguish_negative_dividends_and_preserve_large_modulus_p
     assert_eq!(vm.execute(7).unwrap(), -1.0);
     assert_eq!(vm.execute(10).unwrap(), 2.0);
     assert_eq!(vm.execute(11).unwrap(), -1.0);
-    // This catches loss of the dividend when adding a much larger modulus.
-    assert_eq!(vm.execute(14).unwrap(), 1.0);
+    // The Watch binary32 boundary converts this divisor to infinity. The
+    // v1.1.5 Mod instruction's fmodf(fmodf(lhs, rhs) + rhs, rhs) then yields NaN.
+    assert!(vm.execute(14).unwrap().is_nan());
     // The official pages specify folding each value from first to last.
     assert_eq!(vm.execute(16).unwrap(), 0.0);
     assert_eq!(vm.execute(17).unwrap(), -1.0);
     assert_eq!(vm.execute(18).unwrap(), 2.0);
     assert_eq!(vm.execute(19).unwrap(), -1.0);
+    // A large but finite f32 modulus rounds away the small dividend in the
+    // verified v1.1.5 Mod formula; Rem preserves it and distinguishes the ops.
+    assert_eq!(vm.execute(22).unwrap(), 0.0);
+    assert_eq!(vm.execute(23).unwrap(), 1.0);
 }
 
 #[test]
@@ -4164,7 +4173,7 @@ fn watch_host_applies_undeclared_sonolus_timing_archetypes() {
 }
 
 #[test]
-fn watch_vm_rejects_writes_to_read_only_watch_memory() {
+fn watch_vm_skips_writes_to_read_only_watch_memory() {
     let nodes: Vec<renderer::watch::EngineNode> = serde_json::from_value(serde_json::json!([
         {"value":1001},{"value":0},{"value":88},{"func":"Set","args":[0,1,2]},
         {"value":4000},{"value":0},{"value":99},{"func":"Set","args":[4,5,6]}
@@ -4175,14 +4184,12 @@ fn watch_vm_rejects_writes_to_read_only_watch_memory() {
     vm.memory.set(1001, 0, 7.0);
     vm.context.lifecycle_stage =
         Some(renderer::watch_runtime::LifecycleStage::UpdateSequential as u8);
-    let runtime_update_error = vm.execute(3).unwrap_err();
-    assert!(format!("{runtime_update_error:#}").contains("Runtime Update"));
+    assert_eq!(vm.execute(3).unwrap(), 88.0);
     assert_eq!(vm.memory.get(1001, 0), 7.0);
 
     vm.memory.set(4000, 0, 11.0);
     vm.context.lifecycle_stage = Some(renderer::watch_runtime::LifecycleStage::UpdateSpawn as u8);
-    let entity_memory_error = vm.execute(7).unwrap_err();
-    assert!(format!("{entity_memory_error:#}").contains("Entity Memory"));
+    assert_eq!(vm.execute(7).unwrap(), 99.0);
     assert_eq!(vm.memory.get(4000, 0), 11.0);
 }
 
