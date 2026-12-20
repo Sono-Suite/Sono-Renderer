@@ -10,7 +10,7 @@ assets.
 
 ## Prioritized backlog
 
-### P1 窶・Four-digit combo glow clipping (confirmed cosmetic issue)
+### P1 遯ｶ繝ｻFour-digit combo glow clipping (confirmed cosmetic issue)
 
 - **Location/behavior:** custom gameplay HUD composition in
   `src/render_ui.rs` and profile-controlled geometry under `ui-profiles/`;
@@ -26,7 +26,7 @@ assets.
   tolerance checks on native and browser renderer-core. Document intended
   visual difference.
 
-### P1 窶・Windows browser temporary-directory cleanup failure (confirmed infrastructure defect)
+### P1 遯ｶ繝ｻWindows browser temporary-directory cleanup failure (confirmed infrastructure defect)
 
 - **Location:** `web/scripts/browser-check.mjs`, invoked by
   `renderer:browser-presentation-test` in `.github/workflows/ci.yml` and
@@ -44,7 +44,7 @@ assets.
   blocking; successful test with cleanup-only EPERM is separately reported as
   warning on ephemeral runner; no state leaks across runs.
 
-### P1 窶・Four recurring slow audio tests (confirmed cost candidates)
+### P1 遯ｶ繝ｻFour recurring slow audio tests (confirmed cost candidates)
 
 The following exact Rust tests have recurring runs above 60 seconds:
 
@@ -66,10 +66,10 @@ measurement target, not proof of redundancy or a defect.
   demonstrate the fast filter excludes only the four named cases, and run all
   four in the complete release suite.
 
-### P2 窶・Presentation source has external attribution and permission coupling (confirmed legal/provenance constraint)
+### P2 遯ｶ繝ｻBundled presentation source has external permission and provenance coupling (confirmed legal constraint)
 
-- **Locations:** `embedded third-party asset terms`,
-  `assets/embedded asset terms`, `ASSET_LICENSES.md`,
+- **Locations:** root and embedded third-party asset terms,
+  `ASSET_LICENSES.md`,
   `assets/presentation-source-manifest.json`, `web/static/presentation/`,
   `web/static/ASSET_LICENSES.md`, and packaging/CI verification scripts.
 - **Evidence:** manifests carry an asset-terms path and maintainer-reported
@@ -86,7 +86,7 @@ measurement target, not proof of redundancy or a defect.
   and owner authorization. Do not edit protected legal or resource files in
   this documentation task.
 
-### P2 窶・Byte-identical tracked files (confirmed, purpose varies)
+### P2 遯ｶ繝ｻByte-identical tracked files (confirmed, purpose varies)
 
 - **Locations to compare:** `assets/`, `web/static/`, generated presentation
   archives, engine/skin bundles, and extracted `third_party/` inputs.
@@ -106,7 +106,7 @@ measurement target, not proof of redundancy or a defect.
   test desktop/browser loading and release packages, and confirm no manifest
   references removed paths.
 
-### P2 窶・Shared implementation mirrors (confirmed maintenance coupling)
+### P2 遯ｶ繝ｻShared implementation mirrors (confirmed maintenance coupling)
 
 - **Locations:** root Watch/render modules such as `src/watch.rs`,
   `src/watch_runtime.rs`, `src/formats.rs`, `src/particles.rs`,
@@ -122,7 +122,7 @@ measurement target, not proof of redundancy or a defect.
   native and browser renderer-core for shared changes, and compare outputs
   within established CPU/GPU tolerances.
 
-### P3 窶・Historical documentation archival candidates (retrieval-only)
+### P3 遯ｶ繝ｻHistorical documentation archival candidates (retrieval-only)
 
 The archive index maps 158 original document paths to the validated baseline
 commit. Current local archive copies are ignored and disposable. Additional
@@ -132,7 +132,7 @@ archived from active metrics when their purpose is documented, but fixtures,
 expected outputs, release validation records, manifests, and provenance inputs
 must remain available. No evidence files were deleted in the reset.
 
-### P3 窶・Official-client runtime verification blocker
+### P3 遯ｶ繝ｻOfficial-client runtime verification blocker
 
 Official-client instrumentation is unavailable to the project owner. This is
 a verification limitation rather than a confirmed implementation defect.
@@ -191,3 +191,5 @@ documentation. Generated build outputs and dated diagnostic captures are not
 active documentation or current validation results. Preserve their bytes and
 provenance where tracked; classify by purpose before considering any future
 archival. This reset adds no ignore patterns for diagnostics or evidence.
+
+Code provided as source reference for the maintained overlay subsystem also requires an AGPL-3.0 licensing review before further redistribution or source changes. Do not infer license compatibility with the root AGPL-3.0-or-later terms from AI assistance, attribution, or the absence of an automated build error. Legal text and affected attribution remain unchanged.

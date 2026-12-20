@@ -1,6 +1,12 @@
-# Sono-Renderer
+﻿# Sono-Renderer
 
 Sono-Renderer is an independent, general-purpose native desktop and browser renderer for Sonolus 1.1.5 Watch behavior. Windows, Linux, and modern browsers are the supported platforms. Generic engines, custom skins, backgrounds, effects, particles, and other resources are supported.
+
+Sono-Renderer is Sono-Suite's general-purpose renderer for Sonolus Watch,
+maintained with its own identity and release lifecycle.
+
+Web: https://sono.nexint.ca/renderer  
+Files: https://files.nexint.ca/share/mei2S15D
 
 Version 1.0.3 begins maintenance mode. Feature coverage and practical chart compatibility do not imply universal or formally verified Sonolus conformance. Official-client runtime instrumentation is unavailable. New work is limited to reproducible fixes, security and dependency maintenance, upstream compatibility, and separately authorized improvements. Optimization is not a standing objective.
 
@@ -54,3 +60,4 @@ Being mentioned here does not necessarily mean that they have endorsed this proj
 
 
 All developers whose code was provided to AI as a development reference were made explicitly aware and gave permission for my use case of their code. Again, this permission does not imply endorsement of Sono-Renderer.
+

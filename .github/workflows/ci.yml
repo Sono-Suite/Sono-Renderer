@@ -53,7 +53,7 @@ jobs:
             base="$GITHUB_BASE_REF"
             git fetch origin "$base" --depth=1
             changed="$(git diff --name-only "origin/$base...$GITHUB_SHA")"
-          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$GITHUB_EVENT_BEFORE" && "$GITHUB_EVENT_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" == push && -n "${GITHUB_EVENT_BEFORE:-}" && "${GITHUB_EVENT_BEFORE:-}" != 0000000000000000000000000000000000000000 ]]; then
             changed="$(git diff --name-only "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA")"
           elif [[ "$GITHUB_EVENT_NAME" == workflow_call ]]; then
             changed="ALL"
