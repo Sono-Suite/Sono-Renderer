@@ -70,7 +70,7 @@
   let frameTimings = $state<RenderedPixels['timings']>();
   let audioFile = $state<File | null>(null);
   let audioUrl = $state<string | null>(null);
-  let status = $state('Select an engine package, LevelData file, and SCP resource archive.');
+  let status = $state('Choose a Level to begin.');
   let error = $state('');
   let busy = $state(false);
   let playing = $state(false);
@@ -127,7 +127,7 @@
     void loadBundledNse(engineSelectionGeneration);
     client.onProgress = ({ frameIndex, target }) => { status = `Replaying Watch: frame ${frameIndex} of ${target}…`; };
     client.ready
-      .then(() => { if (!exportManager.state.running && !exportManager.state.result && !bundledEngineFile) status = 'WebAssembly renderer ready. Files stay in this browser.'; })
+      .then(() => { if (!exportManager.state.running && !exportManager.state.result && !bundledEngineFile) status = 'Ready. Files stay in your browser.'; })
       .catch((reason: unknown) => {
         error = messageOf(reason);
         status = 'Renderer initialization failed.';
@@ -909,27 +909,17 @@
 
 <main class="flex w-full justify-center p-[clamp(1rem,4vw,3rem)] text-slate-900 dark:text-slate-100">
   <section class="w-full max-w-6xl rounded-3xl border border-sky-900/15 bg-white/90 p-[clamp(1.25rem,3vw,2.5rem)] shadow-2xl backdrop-blur-md dark:border-sky-100/20 dark:bg-slate-950/90">
-    <p class="mb-2 text-xs font-bold uppercase tracking-widest text-cyan-800 dark:text-cyan-300">Sono-Renderer · local preview</p>
-    <h1 class="m-0 text-4xl font-bold sm:text-5xl">Browser Renderer</h1>
-    <p class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300">
-      Choose local Sonolus files to run the Watch interpreter and render locally in a Web Worker.
-      Rendering does not upload your files or call a renderer API.
+    <p class="mb-2 text-xs font-bold uppercase tracking-widest text-cyan-800 dark:text-cyan-300">Sono-Renderer</p>
+    <h1 class="m-0 text-4xl font-bold sm:text-5xl">Quick Render</h1>
+    <p class="max-w-3xl text-slate-600 dark:text-slate-300">
+      Choose a level to preview or export. The built-in engine, skin, resources, and HUD are ready; files stay in your browser.
     </p>
-    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
-    href="https://nexint.ca/charts">
-      Credit to Nexint is required when using this renderer.
-      Probably won't be enforced though :P
-    </a>
-    <a class="max-w-3xl leading-relaxed text-slate-600 dark:text-slate-300"
-    href="https://files.nexint.ca/share/mei2S15D">
-      Engine files and skin are here, if not already pre-bundled.
-    </a>
-
-    <p class="mt-3 max-w-3xl rounded-lg border border-cyan-900/20 bg-cyan-50/70 px-3 py-2 text-sm text-cyan-950 dark:border-cyan-200/20 dark:bg-cyan-950/30 dark:text-cyan-100">
-      <strong>Engine + Skin + SFX/Particles/Background + Presentation Pack are pre-bundled</strong> — you only need a <strong>Level</strong> file and <strong>MP3</strong> (plus an optional MV). Custom Engine, Skin, and Resource inputs below remain available if you want to override them.
-    </p>
+    <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">Engine by Nexint</a></p>
 
     <div class="my-8 grid gap-4">
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean((engineFile && engineFile !== bundledEngineFile) || updateStatus)}>
+        <summary class="cursor-pointer font-semibold">Engine and skin <span class="ml-2 text-sm font-normal text-slate-500">Built-in Next SEKAI ready</span></summary>
+        <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Use the bundled setup or choose custom engine files. <a class="underline" href="https://files.nexint.ca/share/mei2S15D">Get Next SEKAI files</a>.</p>
       <label class="grid gap-2 font-semibold">
         <span>Engine package</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".zip,.engine,application/zip" onchange={(event) => chooseFile(event, 'engine')} disabled={busy} />
@@ -959,11 +949,14 @@
       {#if updateStatus}
         <p class="m-0 text-sm text-slate-700 dark:text-slate-300" aria-live="polite">{updateStatus}</p>
       {/if}
+      </details>
       <label class="grid gap-2 font-semibold">
-        <span>Level data</span>
+        <span>Level</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
       </label>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean(resourcesFile || skinName.trim())}>
+        <summary class="cursor-pointer font-semibold">Custom resources and engine options</summary>
       <label class="grid gap-2 font-semibold">
         <span>Resource archive (optional override)</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
@@ -1034,13 +1027,15 @@
           </div>
         </details>
       {/if}
+      </details>
       <label class="grid gap-2 font-semibold">
-        <span>Background music (optional)</span>
+        <span>Music / BGM</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept="audio/*" onchange={chooseAudio} disabled={busy} />
-        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{audioFile?.name ?? 'Select the chart audio file stored on this device'}</small>
+        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{audioFile?.name ?? 'Optional'}</small>
       </label>
-      <section class="grid gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700" aria-label="Music video background">
-        <h2 class="m-0 text-lg font-semibold">Music video background</h2>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean(mvFile || mvUrl.trim() || mvEnabled)}>
+        <summary class="cursor-pointer font-semibold">Music video (optional)</summary>
+      <section class="mt-3 grid gap-3" aria-label="Music video background">
         <label class="grid gap-2 font-semibold">
           <span>Local MV video (optional)</span>
           <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept="video/*,.mp4,.webm,.mov,.mkv" onchange={chooseMv} disabled={busy} />
@@ -1058,10 +1053,11 @@
           <output>{Number(mvBrightness)}%</output>
         </label>
         <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={mvFollowRuntimeBackground} onchange={refreshMvPreview} disabled={busy || !mvEnabled} />Follow Watch Runtime Background rotation</label>
-        <p class="m-0 text-sm text-slate-600 dark:text-slate-300">MV frames follow chart timestamps. The video audio track is ignored. If the MV starts late or ends early, the Sonolus background is used outside its video timestamps.</p>
+        <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Follows chart time. The video’s audio is ignored.</p>
       </section>
+      </details>
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-        <summary class="cursor-pointer font-semibold">Presentation HUD and rendering backend</summary>
+        <summary class="cursor-pointer font-semibold">Presentation pack and rendering</summary>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <label class="grid gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
           <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
@@ -1071,6 +1067,8 @@
           <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>
         </div>
       </details>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">
+        <summary class="cursor-pointer font-semibold">Playback audio</summary>
       {#if audioUrl}
         <audio class="w-full" controls bind:this={audioPlayer} src={audioUrl}>
           Audio playback is not supported by this browser.
@@ -1086,6 +1084,7 @@
         <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={sfxVolume} aria-label="Watch sound effects volume" disabled={busy} />
         <output>{Math.round(sfxVolume * 100)}%</output>
       </label>
+      </details>
     </div>
 
     <div class="my-5 grid gap-4 sm:grid-cols-4">
@@ -1134,7 +1133,15 @@
       <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Level music offset: {bgmOffset.toFixed(3)} s</p>
     </div>
 
-    <div class="export-controls my-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700">
+    <div class="my-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700">
+      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()}>
+        {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
+      </button>
+      <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportStart}–{exportEnd} s</span>
+    </div>
+    <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={exporting || Boolean(exportTelemetry) || Boolean(lastExport)}>
+      <summary class="cursor-pointer font-semibold">Export options</summary>
+    <div class="export-controls mt-4 flex flex-wrap items-end gap-3">
       <label class="grid gap-2 font-semibold">
         <span>Export mode</span>
         <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportMode} disabled={busy}>
@@ -1171,9 +1178,6 @@
         <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.1" max="600" step="0.1" bind:value={exportSeconds} disabled={busy} />
       </label>
       {/if}
-      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()}>
-        {exporting ? 'Exporting...' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
-      </button>
       {#if exporting}
         <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>
           Cancel export
@@ -1181,7 +1185,7 @@
       {/if}
       {#if lastExport && lastExport.blob.size > 0 && !exporting}<button class="min-h-11 rounded-lg border px-4 py-2" onclick={() => lastExport && downloadBlob(lastExport.blob, `sono-renderer-offline.${lastExport.extension}`)}>Download last export</button>{/if}
       {#if width * height >= 8294400 && !streamToFile}<p class="text-sm text-amber-800 dark:text-amber-300">4K output can require substantial browser memory. Direct file saving avoids retaining the whole compressed download; reduce resolution or bitrate if resource limits are reached.</p>{/if}
-      <p class="m-0 text-sm text-slate-600 dark:text-slate-300">{exportMode === 'offline' ? 'A separate worker renders and encodes without the preview canvas or playback clock. Switching views does not cancel the job. Browsers can still freeze background work; closing or reloading the page stops it. Downloads are capped at 512 MiB; direct MP4 file streaming avoids retaining the whole output. FFmpeg compatibility uses more memory and may be slower.' : 'Records in real time. Capture may drop or repeat frames when rendering misses its deadline.'}</p>
+      <p class="m-0 text-sm text-slate-600 dark:text-slate-300">{exportMode === 'offline' ? 'Offline export keeps frame timing fixed. Reloading the page stops it.' : 'Real-time recording may drop or repeat frames under load.'}</p>
       {#if exportTelemetry}
         <div class="w-full text-sm" aria-live="polite" data-export-telemetry data-export-phase={exportTelemetry.phase}>
           <p class="font-semibold">Export phase: {exportTelemetry.phase} · workflow step {exportTelemetry.workflowStep}/{exportTelemetry.workflowSteps}</p>
@@ -1211,6 +1215,7 @@
         </div>
       {/if}
     </div>
+    </details>
 
     {#if busy && !exporting && !playing}
       <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 text-red-800 dark:text-red-300" onclick={cancelWork}>Cancel rendering</button>
@@ -1239,9 +1244,6 @@
         <span>{summary.unsupported.map((feature) => feature === 'web_gpu' ? 'GPU rasterization (this frame used CPU)' : feature === 'runtime_ui_composition' ? 'Presentation HUD (select a local presentation ZIP)' : feature).join(' · ')}</span>
       </div>
     {/if}
-    <p class="mt-4 text-xs text-slate-500 dark:text-slate-400">
-      Playback evaluates frames in the Watch worker. Audio uses the LevelData offset and local Watch effect clips. Offline export encodes every frame with fixed timestamps; the real-time recording fallback may drop or repeat frames under load.
-    </p>
   </section>
 </main>
 
