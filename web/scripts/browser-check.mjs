@@ -224,6 +224,9 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
   await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
+  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))`), 'bundled engine settings before preview');
+  const bundledSettingsBeforePreview = await evaluate(`(() => {const label=[...document.querySelectorAll('label')].find(item=>item.querySelector('span')?.textContent.trim()==='Note Speed (engine)');const input=label?.querySelector('input[type=range]');return {available:!!input,value:input?Number(input.value):null,rendered:document.body.innerText.includes('Rendered frame ')};})()`);
+  if (!bundledSettingsBeforePreview.available || bundledSettingsBeforePreview.value !== 6 || bundledSettingsBeforePreview.rendered) throw new Error(`Bundled engine settings were not available before preview: ${JSON.stringify(bundledSettingsBeforePreview)}`);
   const initialRendererShot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   writeFileSync(path.join(output, 'renderer-mobile-default.png'), Buffer.from(initialRendererShot.data, 'base64'));
   await evaluate(`(async () => {
@@ -260,12 +263,48 @@ try {
     if(!button || button.disabled) throw new Error('Unavailable button: '+${JSON.stringify(label)});
     button.click();
   })()`);
+  const renderUiFrame = async (frame, action) => {
+    await evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Render frame');
+      if (!button) throw new Error('Missing Render frame button.');
+      let started = false;
+      let observer;
+      window.__renderCycle = new Promise((resolve) => {
+        const timeout = setTimeout(() => { observer.disconnect(); resolve('Timed out waiting for ${action}.'); }, 120000);
+        const inspect = () => {
+          if (button.disabled) started = true;
+          if (started && !button.disabled) { clearTimeout(timeout); observer.disconnect(); resolve(document.body.innerText); }
+        };
+        observer = new MutationObserver(inspect);
+        observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+        inspect();
+      });
+    })()`);
+    await click('Render frame');
+    const text = await evaluate('window.__renderCycle');
+    if (!text.includes(`Rendered frame ${frame} at`) || text.includes('Rendering stopped.')) throw new Error(`${action} failed: ${text}`);
+    return text;
+  };
   await click('Render frame');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'UI Watch + HUD rendering');
   const defaultSkinPreview = await evaluate(`(() => ({ skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
   if (defaultSkinPreview.skinDraws <= 0) throw new Error(`Default engine skin did not draw during UI preview: ${JSON.stringify(defaultSkinPreview)}`);
+  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))`), 'bundled engine Note Speed controls');
+  const noteSpeedMetadata = await evaluate(`(() => {const label=[...document.querySelectorAll('label')].find(item=>item.querySelector('span')?.textContent.trim()==='Note Speed (engine)');const input=label?.querySelector('input[type=range]');return input?{value:Number(input.value),min:Number(input.min),max:Number(input.max),step:Number(input.step)}:null;})()`);
+  if (!noteSpeedMetadata || noteSpeedMetadata.value !== 6 || noteSpeedMetadata.min !== 1 || noteSpeedMetadata.max !== 12 || noteSpeedMetadata.step !== 0.01) throw new Error(`Unexpected bundled Note Speed metadata: ${JSON.stringify(noteSpeedMetadata)}`);
+  const noteSpeedDefaultPixels = await evaluate(`(() => {let hash=2166136261;for(const byte of document.querySelector('canvas').getContext('2d').getImageData(0,0,320,180).data)hash=Math.imul(hash^byte,16777619);return hash>>>0;})()`);
+  await setControl('Note Speed (engine)', 12);
+  await renderUiFrame(255, 'changed bundled Note Speed preview');
+  const noteSpeedChangedPixels = await evaluate(`(() => {let hash=2166136261;for(const byte of document.querySelector('canvas').getContext('2d').getImageData(0,0,320,180).data)hash=Math.imul(hash^byte,16777619);return hash>>>0;})()`);
+  if (noteSpeedChangedPixels === noteSpeedDefaultPixels) throw new Error('Changing bundled Note Speed did not alter the rendered preview pixels.');
+  const noteSpeedPreview = { ...noteSpeedMetadata, changedTo: 12, defaultPixels: noteSpeedDefaultPixels, changedPixels: noteSpeedChangedPixels };
+  await evaluate(`(() => {const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(message?.type==='start'&&Array.isArray(message.settings?.options))window.__sonoExportOptions=message.settings.options;return original.call(this,message,...rest);};})()`);
+  await click('Export offline WebM');
+  await waitFor(async()=>await evaluate('document.body.innerText.includes("Saved offline WebM:")'), 'bundled Note Speed export');
+  const exportedNoteSpeed = await evaluate('window.__sonoExportOptions?.find(([index])=>index===1)?.[1] ?? null');
+  if (exportedNoteSpeed !== 12) throw new Error(`Bundled Note Speed was not passed into export settings: ${exportedNoteSpeed}`);
   await evaluate(`(() => {
-    for (const name of ['Engine and skin', 'Custom resources and engine options', 'Music video (optional)', 'Presentation pack and rendering', 'Playback audio']) {
+    for (const name of ['Engine and skin', 'Engine settings', 'Custom resources and engine options', 'Music video (optional)', 'Presentation pack and rendering', 'Playback audio']) {
       const details = [...document.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent.includes(name));
       if (!details) throw new Error('Missing advanced group: ' + name);
       details.open = true;
@@ -291,38 +330,20 @@ try {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
   })()`);
+  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]'))&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'custom engine settings loaded before preview');
   for(const [label,value] of [['Rendering backend','cpu'],['Presentation timeline length (seconds)',12]]) await setControl(label,value);
   await click('Render frame');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Rendered frame 255 at")'), 'custom engine and presentation preview');
   await setControl('Skin resource name (optional)', 'ProSekaFaithful');
-  await evaluate(`(() => {
-    const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Render frame');
-    if (!button) throw new Error('Missing Render frame button.');
-    let started = false;
-    let observer;
-    window.__renderCycle = new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        observer.disconnect();
-        resolve('Timed out waiting for the explicit skin-name render cycle.');
-      }, 120000);
-      const inspect = () => {
-        if (button.disabled) started = true;
-        if (started && !button.disabled) {
-          clearTimeout(timeout);
-          observer.disconnect();
-          resolve(document.body.innerText);
-        }
-      };
-      observer = new MutationObserver(inspect);
-      observer.observe(document.body, { attributes: true, childList: true, subtree: true });
-      inspect();
-    });
-  })()`);
-  await click('Render frame');
-  const customSkinRenderText = await evaluate('window.__renderCycle');
-  if (!customSkinRenderText.includes('Rendered frame 255 at') || customSkinRenderText.includes('Rendering stopped.')) throw new Error(`Explicit skin-name override failed: ${customSkinRenderText}`);
+  await renderUiFrame(255, 'explicit skin-name render cycle');
   const customSkinPreview = await evaluate(`(() => ({ skinName: [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent.trim() === 'Skin resource name (optional)')?.querySelector('input')?.value, skinDraws: Number(document.body.innerText.match(/(\\d+) skin draws/)?.[1] ?? 0) }))()`);
   if (customSkinPreview.skinName !== 'ProSekaFaithful' || customSkinPreview.skinDraws <= 0) throw new Error(`Explicit skin-name override did not render: ${JSON.stringify(customSkinPreview)}`);
+  await click('Use bundled Next SEKAI engine');
+  await click('Use bundled / engine defaults');
+  await waitFor(async()=>await evaluate(`[...document.querySelectorAll('label')].some(label=>label.querySelector('span')?.textContent.trim()==='Note Speed (engine)'&&label.querySelector('input[type=range]')?.value==='6')&&![...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Render frame')?.disabled`), 'bundled engine options restored after custom override');
+  const restoredBundledSelection = await evaluate(`(() => ({resourceFile:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Resource archive (optional override)')?.querySelector('input[type=file]')?.value,skinName:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Skin resource name (optional)')?.querySelector('input')?.value}))()`);
+  if (restoredBundledSelection.resourceFile || restoredBundledSelection.skinName) throw new Error(`Custom resource overrides were not cleared: ${JSON.stringify(restoredBundledSelection)}`);
+  await renderUiFrame(255, 'bundled renderer after clearing custom overrides');
   await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);return original.apply(this,args);}; })()`);
   await setControl('Playback speed',2);
   await click('Play');
@@ -336,7 +357,7 @@ try {
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Saved offline WebM:")'), 'UI offline export');
   const isNewDownload=(file)=>!beforeDownloads.has(file)&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(file);
   await waitFor(async()=>readdirSync(output).some(isNewDownload), 'browser video download');
-  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], defaultSkinPreview:${JSON.stringify(defaultSkinPreview)}, customSkinPreview:${JSON.stringify(customSkinPreview)}, status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
+  report.ui = await evaluate(`({viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}, rates:[...new Set(window.__rates)], bundledSettingsBeforePreview:${JSON.stringify(bundledSettingsBeforePreview)}, defaultSkinPreview:${JSON.stringify(defaultSkinPreview)}, noteSpeedPreview:${JSON.stringify(noteSpeedPreview)}, customSkinPreview:${JSON.stringify(customSkinPreview)}, restoredBundledSelection:${JSON.stringify(restoredBundledSelection)}, status:document.body.innerText.match(/Saved offline[^\\n]+/)?.[0]})`);
   const downloaded = readdirSync(output).find(isNewDownload);
   const sourceFile=path.resolve(output,downloaded), targetFile=path.resolve(output,`ui-offline-${downloaded}.webm`);
   if(!sourceFile.startsWith(output+path.sep)||!targetFile.startsWith(output+path.sep)||existsSync(targetFile))throw new Error('Download artifact path is unsafe or already exists.');

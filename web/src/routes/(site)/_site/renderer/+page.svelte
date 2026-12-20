@@ -105,7 +105,9 @@
   let bgmOffset = $state(0);
   let engineOptions = $state<EngineOption[]>([]);
   let optionValues = $state<number[]>([]);
+  let engineOptionsLoading = $state(false);
   let configuredEngineFile = $state<File | null>(null);
+  let resourcesInput: HTMLInputElement | null = null;
   let summary = $state<RendererSummary | null>(null);
   let loadedFiles: LoadedFiles | null = null;
   let playbackRun = 0;
@@ -157,6 +159,10 @@
     if (kind === 'engine') {
       engineSelectionGeneration += 1;
       engineFile = file;
+      engineOptions = [];
+      optionValues = [];
+      configuredEngineFile = null;
+      if (file) void loadSelectedEngineOptions(file, engineSelectionGeneration);
     }
     if (kind === 'level') levelFile = file;
     if (kind === 'resources') resourcesFile = file;
@@ -189,6 +195,8 @@
       bundledSkinSource = assets.skinSource;
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         engineFile = assets.engineFile;
+        await loadSelectedEngineOptions(assets.engineFile, selectionGeneration);
+        if (selectionGeneration !== engineSelectionGeneration || engineFile !== assets.engineFile) return;
         error = '';
         const sourceLabel = assets.skinSource === 'updated-cache' ? 'cached update' : 'bundled';
         const defaultsLabel = assets.defaultsFile ? ', SFX/particles/background' : '';
@@ -198,6 +206,29 @@
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         error = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
       }
+    }
+  }
+
+  async function loadSelectedEngineOptions(file: File, selectionGeneration: number) {
+    if (!client) return;
+    engineOptionsLoading = true;
+    try {
+      await client.ready;
+      await client.loadEngine(file);
+      const options = parseEngineOptions(await client.engineConfiguration());
+      if (selectionGeneration !== engineSelectionGeneration || engineFile !== file) return;
+      engineOptions = options;
+      optionValues = options.map((option) => option.def);
+      configuredEngineFile = file;
+      await saveOptionValues();
+    } catch (reason) {
+      if (selectionGeneration === engineSelectionGeneration && engineFile === file) {
+        engineOptions = [];
+        configuredEngineFile = null;
+        error = `Could not load engine settings (${messageOf(reason)}).`;
+      }
+    } finally {
+      if (selectionGeneration === engineSelectionGeneration && engineFile === file) engineOptionsLoading = false;
     }
   }
 
@@ -310,6 +341,10 @@
     if (!bundledEngineFile || !bundledSkinFile) return;
     engineSelectionGeneration += 1;
     engineFile = bundledEngineFile;
+    engineOptions = [];
+    optionValues = [];
+    configuredEngineFile = null;
+    void loadSelectedEngineOptions(bundledEngineFile, engineSelectionGeneration);
     loadedFiles = null;
     error = '';
     summary = null;
@@ -320,6 +355,15 @@
     audioFile = input.files?.[0] ?? null;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = audioFile ? URL.createObjectURL(audioFile) : null;
+    error = '';
+  }
+
+  function clearResourceOverrides() {
+    resourcesFile = null;
+    if (resourcesInput) resourcesInput.value = '';
+    skinName = '';
+    loadedFiles = null;
+    summary = null;
     error = '';
   }
 
@@ -383,7 +427,7 @@
 
     if (engineChanged || levelChanged || resourcesChanged) {
       status = 'Loading selected files into the local renderer...';
-      if (engineChanged) {
+      if (engineChanged && configuredEngineFile !== engineFile) {
         await client.loadEngine(engineFile);
         if (configuredEngineFile !== engineFile) {
           engineOptions = parseEngineOptions(await client.engineConfiguration());
@@ -473,7 +517,7 @@
   }
 
   async function renderFrame() {
-    if (busy || playing) return;
+    if (busy || playing || engineOptionsLoading) return;
     busy = true;
     error = '';
     try {
@@ -513,7 +557,7 @@
       audioPlayer?.pause();
       return;
     }
-    if (busy) return;
+    if (busy || engineOptionsLoading) return;
     try {
       validateRenderSettings();
     } catch (reason) {
@@ -634,6 +678,7 @@
   }
 
   async function exportVideo() {
+    if (engineOptionsLoading) return;
     if (exportMode === 'recording') return recordVideo();
     const activeResources = effectiveResourcesFile();
     if (busy || !engineFile || !levelFile || !activeResources) return;
@@ -885,8 +930,16 @@
   }
 
   function engineOptionLabel(option: EngineOption, index: number): string {
+    if (isNoteSpeedOption(option)) return 'Note speed (engine)';
     const label = localizeOptionText(option.title) || localizeOptionText(option.name);
     return label ? label.replace(/^#(?!#)/, '').replaceAll('_', ' ') : `Engine option ${index + 1}`;
+  }
+
+  function isNoteSpeedOption(option: EngineOption): boolean {
+    return [option.title, option.name].some((value) => {
+      const label = localizeOptionText(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+      return label === 'notespeed';
+    });
   }
 
   function optionValueLabel(value: unknown): string {
@@ -914,7 +967,7 @@
     <p class="max-w-3xl text-slate-600 dark:text-slate-300">
       Choose a level to preview or export. The built-in engine, skin, resources, and HUD are ready; files stay in your browser.
     </p>
-    <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">Engine by Nexint</a></p>
+    <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">renderer by nexint, credit is appreciated</a></p>
 
     <div class="my-8 grid gap-4">
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean((engineFile && engineFile !== bundledEngineFile) || updateStatus)}>
@@ -955,78 +1008,74 @@
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
       </label>
+      <details class="rounded-xl border border-cyan-800/40 bg-cyan-50/40 p-4 dark:border-cyan-200/30 dark:bg-cyan-950/20" open={engineOptionsLoading || engineOptions.length > 0}>
+        <summary class="cursor-pointer font-semibold">Engine settings <span class="ml-2 text-sm font-normal text-slate-500">Note Speed and more</span></summary>
+        {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0}
+          {@const noteSpeedIndex = engineOptions.findIndex(isNoteSpeedOption)}
+          {#if noteSpeedIndex >= 0 && engineOptions[noteSpeedIndex].type === 'slider'}
+            {@const noteSpeedOption = engineOptions[noteSpeedIndex]}
+            <label class="mt-3 grid gap-2 rounded-lg border border-cyan-800/30 bg-white p-3 dark:border-cyan-200/20 dark:bg-slate-950">
+              <span class="font-semibold">Note Speed (engine)</span>
+              <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Controls chart note travel speed. Playback speed only changes preview timing and audio.</small>
+              <span class="flex items-center gap-3">
+                <input class="min-w-0 flex-1 accent-cyan-800" type="range" min={noteSpeedOption.min ?? 0} max={noteSpeedOption.max ?? 1} step={noteSpeedOption.step ?? 0.01} bind:value={optionValues[noteSpeedIndex]} onchange={saveOptionValues} disabled={busy} />
+                <output>{optionValues[noteSpeedIndex]}</output>
+              </span>
+              {#if noteSpeedOption.description}<small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(noteSpeedOption.description)}</small>{/if}
+            </label>
+          {/if}
+          <details class="mt-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
+            <summary class="cursor-pointer font-semibold">Other engine options ({engineOptions.length - (noteSpeedIndex >= 0 && engineOptions[noteSpeedIndex].type === 'slider' ? 1 : 0)})</summary>
+            <div class="mt-3 grid gap-4 sm:grid-cols-2">
+              {#each engineOptions as option, index (index)}
+                {#if index !== noteSpeedIndex || option.type !== 'slider'}
+                  <label class="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
+                    <span class="font-semibold">{engineOptionLabel(option, index)}</span>
+                    {#if option.type === 'toggle'}
+                      <span class="flex items-center gap-2">
+                        <input type="checkbox" checked={optionValues[index] !== 0} onchange={(event) => { optionValues[index] = event.currentTarget.checked ? 1 : 0; saveOptionValues(); }} disabled={busy} />
+                        <span>{optionValues[index] !== 0 ? 'On' : 'Off'}</span>
+                      </span>
+                    {:else if option.type === 'select' && option.values?.length}
+                      <select class="rounded-lg border border-slate-400 p-2 dark:bg-slate-950" bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy}>
+                        {#each option.values as value, valueIndex}<option value={valueIndex}>{optionValueLabel(value)}</option>{/each}
+                      </select>
+                    {:else if option.type === 'slider'}
+                      <span class="flex items-center gap-3">
+                        <input class="min-w-0 flex-1 accent-cyan-800" type="range" min={option.min ?? 0} max={option.max ?? 1} step={option.step ?? 0.01} bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy} />
+                        <output>{optionValues[index]}</output>
+                      </span>
+                    {:else}
+                      <input class="rounded-lg border border-slate-400 p-2 dark:bg-slate-950" type="number" min={option.min} max={option.max} step={option.step ?? 1} bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy} />
+                    {/if}
+                    {#if option.description}<small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(option.description)}</small>{/if}
+                  </label>
+                {/if}
+              {/each}
+            </div>
+          </details>
+          <p class="mb-0 mt-3 text-xs text-slate-600 dark:text-slate-300">Changes apply to the next preview render and to export.</p>
+        {:else if engineOptionsLoading}
+          <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300" role="status">Loading selected engine settings. They will be ready before preview or export.</p>
+        {:else if engineFile && configuredEngineFile === engineFile}
+          <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300">This engine has no named options.</p>
+        {:else}
+          <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300">The bundled engine is selected automatically; its settings load as soon as the engine is ready.</p>
+        {/if}
+      </details>
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean(resourcesFile || skinName.trim())}>
         <summary class="cursor-pointer font-semibold">Custom resources and engine options</summary>
       <label class="grid gap-2 font-semibold">
         <span>Resource archive (optional override)</span>
-        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
+        <input bind:this={resourcesInput} class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? (bundledDefaultsFile && engineFile === bundledEngineFile ? 'Using pre-bundled Next SEKAI SFX, particles, and background (choose an SCP to override)' : 'SCP archive with the selected engine skin and optional resources')}</small>
       </label>
+      {#if resourcesFile || skinName.trim()}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2 text-sm" onclick={clearResourceOverrides} disabled={busy}>Use bundled / engine defaults</button>{/if}
       <label class="grid gap-2 font-semibold">
         <span>Skin resource name (optional)</span>
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" type="text" bind:value={skinName} placeholder="Use the engine metadata default" disabled={busy} />
         <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Enter a skin name when it differs from the engine default.</small>
       </label>
-      {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0}
-        <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-          <summary class="cursor-pointer font-semibold">Engine options ({engineOptions.length})</summary>
-          <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            {#each engineOptions as option, index (index)}
-              <label class="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
-                <span class="font-semibold">{engineOptionLabel(option, index)}</span>
-                {#if option.type === 'toggle'}
-                  <span class="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={optionValues[index] !== 0}
-                      onchange={(event) => {
-                        optionValues[index] = event.currentTarget.checked ? 1 : 0;
-                        saveOptionValues();
-                      }}
-                      disabled={busy}
-                    />
-                    <span>{optionValues[index] !== 0 ? 'On' : 'Off'}</span>
-                  </span>
-                {:else if option.type === 'select' && option.values?.length}
-                  <select class="rounded-lg border border-slate-400 p-2 dark:bg-slate-950" bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy}>
-                    {#each option.values as value, valueIndex}
-                      <option value={valueIndex}>{optionValueLabel(value)}</option>
-                    {/each}
-                  </select>
-                {:else if option.type === 'slider'}
-                  <span class="flex items-center gap-3">
-                    <input
-                      class="min-w-0 flex-1 accent-cyan-800"
-                      type="range"
-                      min={option.min ?? 0}
-                      max={option.max ?? 1}
-                      step={option.step ?? 0.01}
-                      bind:value={optionValues[index]}
-                      onchange={saveOptionValues}
-                      disabled={busy}
-                    />
-                    <output>{optionValues[index]}</output>
-                  </span>
-                {:else}
-                  <input
-                    class="rounded-lg border border-slate-400 p-2 dark:bg-slate-950"
-                    type="number"
-                    min={option.min}
-                    max={option.max}
-                    step={option.step ?? 1}
-                    bind:value={optionValues[index]}
-                    onchange={saveOptionValues}
-                    disabled={busy}
-                  />
-                {/if}
-                {#if option.description}
-                  <small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(option.description)}</small>
-                {/if}
-              </label>
-            {/each}
-          </div>
-        </details>
-      {/if}
       </details>
       <label class="grid gap-2 font-semibold">
         <span>Music / BGM</span>
@@ -1123,10 +1172,10 @@
 
     <div class="flex flex-wrap items-end gap-3">
       <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1 frame</button>
-      <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={(busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
+      <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {busy && !playing ? 'Rendering...' : 'Render frame'}
       </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={busy && !playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || busy && !playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {playing ? 'Pause' : 'Play'}
       </button>
       <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1 frame</button>
@@ -1134,7 +1183,7 @@
     </div>
 
     <div class="my-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()}>
+      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || engineOptionsLoading || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
       </button>
       <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportStart}–{exportEnd} s</span>

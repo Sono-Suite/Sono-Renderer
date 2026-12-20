@@ -1824,6 +1824,7 @@ struct Desktop {
     options: Vec<serde_json::Value>,
     engine_job: Option<EngineJob>,
     options_engine: PathBuf,
+    options_engine_is_default: bool,
     loaded_watch: Option<(PathBuf, Arc<Vec<crate::watch::EngineNode>>)>,
     gcc_status: GccUiStatus,
     show_gcc_details: bool,
@@ -2153,6 +2154,7 @@ impl Default for Desktop {
             options: Vec::new(),
             engine_job: None,
             options_engine: PathBuf::new(),
+            options_engine_is_default: false,
             loaded_watch: None,
             gcc_status: GccUiStatus::Disabled,
             show_gcc_details: false,
@@ -6329,31 +6331,33 @@ impl Desktop {
         if let Some((engine, result)) = completed {
             let job = self.engine_job.take().unwrap();
             let _ = job.worker.join();
-            if engine == self.config.engine {
+            if engine == self.options_engine {
                 match result {
                     Ok(loaded) => {
                         if let Some(options) = loaded.options {
                             self.options = options;
                         }
                         self.loaded_watch = Some((engine.clone(), loaded.nodes));
-                        if self.config.execution_mode
-                            == crate::sono_gcc::WatchExecutionMode::SonoGcc
-                        {
-                            match loaded.gcc {
-                                Some(Ok(report)) => self.set_gcc_report(report),
-                                Some(Err(diagnostic)) => {
-                                    self.gcc_status = GccUiStatus::Failed {
-                                        graph_nodes: self
-                                            .loaded_watch
-                                            .as_ref()
-                                            .map_or(0, |(_, nodes)| nodes.len()),
-                                        diagnostic,
-                                    };
+                        if !self.options_engine_is_default {
+                            if self.config.execution_mode
+                                == crate::sono_gcc::WatchExecutionMode::SonoGcc
+                            {
+                                match loaded.gcc {
+                                    Some(Ok(report)) => self.set_gcc_report(report),
+                                    Some(Err(diagnostic)) => {
+                                        self.gcc_status = GccUiStatus::Failed {
+                                            graph_nodes: self
+                                                .loaded_watch
+                                                .as_ref()
+                                                .map_or(0, |(_, nodes)| nodes.len()),
+                                            diagnostic,
+                                        };
+                                    }
+                                    None => self.gcc_status = GccUiStatus::Loading,
                                 }
-                                None => self.gcc_status = GccUiStatus::Loading,
+                            } else {
+                                self.gcc_status = GccUiStatus::Disabled;
                             }
-                        } else {
-                            self.gcc_status = GccUiStatus::Disabled;
                         }
                     }
                     Err(diagnostic) => {
@@ -6375,8 +6379,19 @@ impl Desktop {
             }
         }
 
-        if self.config.engine != self.options_engine {
-            self.options_engine = self.config.engine.clone();
+        let (requested_options_engine, requested_options_engine_is_default) =
+            if !self.config.engine.as_os_str().is_empty() {
+                (self.config.engine.clone(), false)
+            } else if self.options_engine_is_default {
+                (self.options_engine.clone(), true)
+            } else {
+                (PathBuf::new(), false)
+            };
+        if requested_options_engine != self.options_engine
+            || requested_options_engine_is_default != self.options_engine_is_default
+        {
+            self.options_engine = requested_options_engine;
+            self.options_engine_is_default = requested_options_engine_is_default;
             self.options.clear();
             self.loaded_watch = None;
             self.gcc_status =
@@ -14832,96 +14847,156 @@ impl Desktop {
         }
     }
 
+    fn request_engine_options(&mut self) {
+        let (engine, is_default) = if self.config.engine.as_os_str().is_empty() {
+            if self.options_engine_is_default && self.options_engine.is_file() {
+                (self.options_engine.clone(), true)
+            } else {
+                let Some(engine) = crate::nse_updater::resolve_active_nse_engine_path() else {
+                    return;
+                };
+                (engine, true)
+            }
+        } else {
+            (self.config.engine.clone(), false)
+        };
+        if !engine.is_file() {
+            return;
+        }
+        if engine != self.options_engine || is_default != self.options_engine_is_default {
+            self.options_engine = engine.clone();
+            self.options_engine_is_default = is_default;
+            self.options.clear();
+            self.loaded_watch = None;
+        }
+        let engine_metadata_loaded = self
+            .loaded_watch
+            .as_ref()
+            .is_some_and(|(loaded_engine, _)| *loaded_engine == engine);
+        if self.engine_job.is_none() && !engine_metadata_loaded {
+            self.start_engine_job(engine, false);
+        }
+    }
+
+    fn engine_option_control(&mut self, ui: &mut egui::Ui, index: usize) {
+        let Some(option) = self.options.get(index).cloned() else {
+            return;
+        };
+        let def = option["def"].as_f64().unwrap_or(0.0);
+        let current = self
+            .config
+            .level_options
+            .iter()
+            .find(|value| value.index == index)
+            .map_or(def, |value| value.value);
+        let mut value = current;
+        ui.push_id(index, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [210.0, 24.0],
+                    egui::Label::new(option_label(
+                        option["name"].as_str().unwrap_or("Unnamed option"),
+                    )),
+                );
+                match option["type"].as_str().unwrap_or("") {
+                    "toggle" => {
+                        let mut on = value != 0.0;
+                        if ui.checkbox(&mut on, "").changed() {
+                            value = if on { 1.0 } else { 0.0 };
+                        }
+                    }
+                    "select" => {
+                        egui::ComboBox::from_id_salt("value")
+                            .width(180.0)
+                            .selected_text(option_label(
+                                option["values"]
+                                    .get(if value >= 0.0 && value.fract() == 0.0 {
+                                        value as usize
+                                    } else {
+                                        usize::MAX
+                                    })
+                                    .and_then(|value| value.as_str())
+                                    .unwrap_or("Custom"),
+                            ))
+                            .show_ui(ui, |ui| {
+                                if let Some(values) = option["values"].as_array() {
+                                    for (index, name) in values.iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut value,
+                                            index as f64,
+                                            option_label(name.as_str().unwrap_or("Unnamed")),
+                                        );
+                                    }
+                                }
+                            });
+                    }
+                    "slider" => {
+                        if let (Some(min), Some(max)) =
+                            (option["min"].as_f64(), option["max"].as_f64())
+                        {
+                            if min > max {
+                                ui.label("Invalid metadata range; use numeric input");
+                            } else {
+                                ui.add(
+                                    egui::Slider::new(&mut value, min..=max)
+                                        .clamping(egui::SliderClamping::Never)
+                                        .step_by(
+                                            option["step"]
+                                                .as_f64()
+                                                .filter(|value| *value > 0.0)
+                                                .unwrap_or(0.01),
+                                        ),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                ui.add(egui::DragValue::new(&mut value).speed(0.1));
+                if ui.small_button("Default").clicked() {
+                    value = def;
+                }
+            });
+        });
+        if value != current {
+            set_option(&mut self.config, index, value, def);
+        }
+    }
+
     fn options(&mut self, ui: &mut egui::Ui) {
+        self.request_engine_options();
         ui.heading("Engine options");
         if self.engine_job.is_some() && self.options.is_empty() {
             ui.spinner();
             ui.label("Reading engine metadata...");
         }
-        if self.options.is_empty() {
-            ui.label("Select an engine to discover named options.");
-        }
-        for (index, option) in self.options.iter().enumerate() {
-            let def = option["def"].as_f64().unwrap_or(0.0);
-            let current = self
-                .config
-                .level_options
-                .iter()
-                .find(|v| v.index == index)
-                .map_or(def, |v| v.value);
-            let mut value = current;
-            ui.push_id(index, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_sized(
-                        [210.0, 24.0],
-                        egui::Label::new(option_label(
-                            option["name"].as_str().unwrap_or("Unnamed option"),
-                        )),
-                    );
-                    match option["type"].as_str().unwrap_or("") {
-                        "toggle" => {
-                            let mut on = value != 0.0;
-                            if ui.checkbox(&mut on, "").changed() {
-                                value = if on { 1.0 } else { 0.0 };
-                            }
-                        }
-                        "select" => {
-                            egui::ComboBox::from_id_salt("value")
-                                .width(180.0)
-                                .selected_text(option_label(
-                                    option["values"]
-                                        .get(if value >= 0.0 && value.fract() == 0.0 {
-                                            value as usize
-                                        } else {
-                                            usize::MAX
-                                        })
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("Custom"),
-                                ))
-                                .show_ui(ui, |ui| {
-                                    if let Some(values) = option["values"].as_array() {
-                                        for (i, name) in values.iter().enumerate() {
-                                            ui.selectable_value(
-                                                &mut value,
-                                                i as f64,
-                                                option_label(name.as_str().unwrap_or("Unnamed")),
-                                            );
-                                        }
-                                    }
-                                });
-                        }
-                        "slider" => {
-                            if let (Some(min), Some(max)) =
-                                (option["min"].as_f64(), option["max"].as_f64())
-                            {
-                                if min > max {
-                                    ui.label("Invalid metadata range; use numeric input");
-                                } else {
-                                    ui.add(
-                                        egui::Slider::new(&mut value, min..=max)
-                                            .clamping(egui::SliderClamping::Never)
-                                            .step_by(
-                                                option["step"]
-                                                    .as_f64()
-                                                    .filter(|v| *v > 0.0)
-                                                    .unwrap_or(0.01),
-                                            ),
-                                    );
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                    ui.add(egui::DragValue::new(&mut value).speed(0.1));
-                    if ui.small_button("Default").clicked() {
-                        value = def;
-                    }
-                });
-            });
-            if value != current {
-                set_option(&mut self.config, index, value, def);
+        if self.options.is_empty() && self.engine_job.is_none() {
+            if self.config.engine.as_os_str().is_empty() && !self.options_engine_is_default {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "The bundled Next SEKAI Engine could not be resolved.",
+                );
+            } else {
+                ui.label("This engine has no named options available.");
             }
         }
+        let note_speed_index = self.options.iter().position(|option| {
+            option_label(option["name"].as_str().unwrap_or("")) == "Note Speed (engine)"
+        });
+        if let Some(index) = note_speed_index {
+            ui.group(|ui| {
+                ui.strong("Note Speed (engine)");
+                ui.label("Controls chart note travel speed; preview playback speed is separate.");
+                self.engine_option_control(ui, index);
+            });
+        }
+        ui.collapsing("Other engine options", |ui| {
+            for index in 0..self.options.len() {
+                if Some(index) != note_speed_index {
+                    self.engine_option_control(ui, index);
+                }
+            }
+        });
         ui.separator();
         ui.label("Arbitrary numeric override (values are not constrained by metadata)");
         ui.horizontal(|ui| {
@@ -15269,10 +15344,21 @@ fn gcc_report_details(
     )
 }
 fn option_label(text: &str) -> String {
-    text.strip_prefix("##LOCALIZE:")
+    let label = text
+        .strip_prefix("##LOCALIZE:")
         .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
         .and_then(|value| value["en"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| text.to_owned())
+        .unwrap_or_else(|| text.to_owned());
+    if label
+        .trim_start_matches('#')
+        .replace('_', " ")
+        .trim()
+        .eq_ignore_ascii_case("note speed")
+    {
+        "Note Speed (engine)".into()
+    } else {
+        label
+    }
 }
 
 fn set_option(config: &mut RenderConfig, index: usize, value: f64, default: f64) {
@@ -16061,6 +16147,12 @@ impl Desktop {
         if completion.is_ok() {
             // Invalidate prior quick-check snapshot so next render picks up updated cache.
             self.quick_validation_config = None;
+            if self.options_engine_is_default {
+                self.options_engine.clear();
+                self.options_engine_is_default = false;
+                self.options.clear();
+                self.loaded_watch = None;
+            }
         }
         self.nse_update_status = Some(completion);
     }
@@ -16392,6 +16484,12 @@ impl Desktop {
             );
         }
         self.inputs(ui);
+        egui::CollapsingHeader::new("Engine settings — Note Speed and more")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.label("Engine Note Speed changes chart note travel. Preview playback speed is separate.");
+                self.options(ui);
+            });
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.config.layers.bgm, "Include music").on_hover_text(
                 "Include the selected Music / BGM file in the exported video. Turn this off only when you want gameplay without the chart music.",
@@ -19405,8 +19503,95 @@ mod tests {
             option_label(r##"##LOCALIZE:{"en":"Standard","ja":"other"}"##),
             "Standard"
         );
-        assert_eq!(option_label("#NOTE_SPEED"), "#NOTE_SPEED");
+        assert_eq!(option_label("#NOTE_SPEED"), "Note Speed (engine)");
         assert_eq!(option_label("##LOCALIZE:invalid"), "##LOCALIZE:invalid");
+    }
+
+    #[test]
+    fn bundled_engine_options_load_without_setting_a_custom_engine_path() {
+        let engine = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("nse")
+            .join("next-sekai-engine.zip");
+        assert!(engine.is_file());
+
+        let mut app = Desktop::default();
+        app.options_engine = engine.clone();
+        app.options_engine_is_default = true;
+        app.request_engine_options();
+
+        let job = app.engine_job.take().expect("bundled engine options job");
+        let message = job
+            .result
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("bundled engine metadata completion");
+        let EngineJobMessage::Complete {
+            engine: completed_engine,
+            result,
+        } = message
+        else {
+            panic!("expected engine metadata completion");
+        };
+        assert_eq!(completed_engine, engine);
+        app.options = result
+            .expect("bundled engine metadata")
+            .options
+            .unwrap_or_default();
+        job.worker.join().unwrap();
+
+        assert!(app.config.engine.as_os_str().is_empty());
+        assert_eq!(app.options.len(), 37);
+        assert_eq!(app.options[1]["name"], "#NOTE_SPEED");
+        assert_eq!(app.options[1]["def"], 6);
+        set_option(&mut app.config, 1, 9.0, 6.0);
+        assert_eq!(app.config.level_options[0].index, 1);
+        assert_eq!(app.config.level_options[0].value, 9.0);
+    }
+
+    #[test]
+    fn custom_engine_options_load_and_keep_indexed_overrides() {
+        let engine = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("TestingSuite")
+            .join("Next Sekai Engine")
+            .join("levels")
+            .join("larp 64x")
+            .join("Next RUSH.zip");
+        if !engine.is_file() {
+            return;
+        }
+
+        let mut app = Desktop::default();
+        app.config.engine = engine.clone();
+        app.request_engine_options();
+
+        let job = app.engine_job.take().expect("custom engine options job");
+        let message = job
+            .result
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("custom engine metadata completion");
+        let EngineJobMessage::Complete {
+            engine: completed_engine,
+            result,
+        } = message
+        else {
+            panic!("expected custom engine metadata completion");
+        };
+        assert_eq!(completed_engine, engine);
+        app.options = result
+            .expect("custom engine metadata")
+            .options
+            .unwrap_or_default();
+        job.worker.join().unwrap();
+
+        assert_eq!(app.config.engine, engine);
+        assert_eq!(app.options.len(), 58);
+        assert_eq!(app.options[1]["name"], "#NOTE_SPEED");
+        assert_eq!(app.options[1]["def"], 6);
+        assert_eq!(app.options[1]["min"], 1);
+        assert_eq!(app.options[1]["max"], 12);
+        set_option(&mut app.config, 1, 12.0, 6.0);
+        assert_eq!(app.config.level_options[0].index, 1);
+        assert_eq!(app.config.level_options[0].value, 12.0);
     }
 
     #[test]
