@@ -85,5 +85,49 @@ rank, and strict query boundaries remain exact.
 4. Run browser/Wasm and optional real-media qualification only when their
    documented tools and inputs are available, and record the exact commands
    and skipped coverage.
-5. Close only after the goal’s completion criteria have evidence; do not infer
+5. Close only after the goal completion criteria have evidence; do not infer
    completion from this ledger or from test quantity alone.
+
+## Current scoring candidate checkpoint (C05)
+
+The owner-approved timing-corrected C05 is integrated locally for independent
+review; it is not committed. Against checkpoint `cbc5b6e`, the native scoring
+unit suite passes **13/13**, the scoring regression suite passes **20/20**,
+and browser `renderer-core` passes **295 tests** (three optional fixture or
+presentation cases ignored). Five seeded cases across both score modes and
+both flick settings match; full event/frame comparisons for Baumkuchen,
+DISPLAYHOLIC, and bike report no differences. The positive anchor vectors
+and Go comparison details are in [the scoring matrix](SCORING_COVERAGE.md).
+
+Independent review identified an intermediate reverse-scan regression in
+`Forecast::state_at`; the final local C05 uses the checkpoint's binary-search
+selection. The retained seven-trial release harness now reports zero semantic
+differences for normal, exact/adjacent, duplicate, NaN, and infinite queries.
+The corrected version measures within 4% of baseline on the Baumkuchen query
+set and is faster in the synthetic duplicate-time query set. This is one
+machine/run and not a performance claim. F review marked input, normalized
+parity, and scope evidence **PASS**; full access log **UNVERIFIED**; and noted
+filesystem isolation was not enforced. E approved the final binary-search
+candidate. The intermediate linear-scan attempt is rejected and is not part
+of the accepted implementation.
+
+A single local release smoke sample measured 397 microseconds versus 314
+microseconds per Baumkuchen simulation and peak working sets of 14,000,128
+versus 14,176,256 bytes for baseline and C05. Treat this as preliminary only;
+no stable performance conclusion or allocation profile is established.
+
+## Cross-platform qualification dispatch
+
+`.github/workflows/ci.yml` accepts `workflow_dispatch` with the required
+`comprehensive` boolean. Dispatching against `refactor` with
+`comprehensive: true` classifies all paths and enables integration, native,
+and browser jobs; a non-comprehensive dispatch uses changed-path classification
+and may select only fast checks. Push CI includes the `refactor` branch. The
+workflow requests only `contents: read`; no repository write is performed by
+these checks.
+
+The local workflow definition does not establish server-side branch protection
+or ruleset settings. `gh auth status` could not authenticate: the configured
+token was invalid and the API request was blocked by network policy. Remote
+branch restrictions and an actual dispatch are therefore **UNVERIFIED**. Do
+not push as part of this qualification step.
