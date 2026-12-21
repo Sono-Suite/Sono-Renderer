@@ -378,3 +378,87 @@ browser media support.
   this follow-up. They create verification bundles/reports and require a
   suitable installed browser plus workload fixtures. No claim is made about
   optional fixture availability or actual browser behavior.
+
+## Build scripts, packaging, CI, notices, and remaining audit map
+
+This review inspected `.github/workflows/ci.yml`, `.github/workflows/release.yml`,
+`scripts/build-linux.sh`, `scripts/package-windows.ps1`,
+`scripts/generate-third-party-notices.py`,
+`scripts/generate-third-party-notices.ps1`,
+`scripts/smoke-test-windows-package.ps1`, `web/scripts/package-web-release.mjs`,
+and `web/scripts/smoke-web-release.mjs`.
+
+### Workflow dispatch and qualification coverage
+
+The proposed `gh workflow run ci.yml --ref refactor -f comprehensive=true`
+dispatch is routed through the `workflow_dispatch` input in `ci.yml`. The
+classifier treats `comprehensive=true` as `ALL`, enabling integration plus
+native and browser scopes. This dispatch runs pinned resource verification and
+bundling, Windows formatting/build/library tests/localization validation,
+Linux focused resource/compatibility tests plus package smoke, WASM generation
+and binding validation, and the Ubuntu and Windows browser production checks.
+`validation-summary` rejects failed applicable jobs while allowing skipped
+jobs. Neither this dispatch path nor its workflow permissions call the
+publisher in `release.yml`; artifacts may be uploaded, but no release/tag is
+created.
+
+Pull requests also classify changed paths and always reach
+`validation-summary`. PRs targeting `dev` or `main` classify as integration;
+other PRs run scoped fast or docs checks. Workflow edits force native/browser
+integration. The PR classifier fetches its base branch from `origin` and
+compares `origin/$base...$GITHUB_SHA`; this is plausible for same-repository
+PRs but was not exercised against a fork PR in this review. No Actions run was
+started here.
+
+Comprehensive CI dispatch is not equivalent to release qualification. The
+reusable CI Windows job runs `cargo test --locked --lib --no-fail-fast`, and
+the Linux job runs focused NSE, subtitle, packaging, and executable checks; it
+does not run the full generic Rust integration suite. By comparison,
+`release.yml` runs `cargo clippy --locked --all-targets` and
+`cargo test --locked --no-fail-fast` on Windows. Thus comprehensive dispatch
+covers the platform build/package and browser production paths, but leaves
+some release-only test/lint coverage out. This is an explicit coverage limit,
+not evidence of a defect. The pre-existing ignored media, private-corpus, and
+manual-calibration tests described above remain outside ordinary CI.
+
+### Package and licensing evidence
+
+`build-linux.sh` builds the Linux executable, stages runtime assets and the
+presentation pack, copies `LICENSE` and `ASSET_LICENSES.md`, generates Cargo
+notices, and produces archive/checksum/manifest outputs. CI and release smoke
+checks require the root asset terms and embedded presentation terms in the
+archive. `package-windows.ps1` stages installed and portable trees, copies the
+same project/asset notices, generates `THIRD_PARTY_NOTICES.md`, and the
+Windows smoke script checks the package contents. The web package embeds
+`LICENSE`, `ASSET_LICENSES.md`, dependency license files, and a generated
+`THIRD_PARTY_NOTICES.md`; `smoke-web-release.mjs` checks the resulting archive.
+The optional FFmpeg preparation path separately copies GPL-2.0 and Mediabunny
+MPL-2.0 notice texts. These boundaries keep `AGPL-3.0-or-later` (and `LICENSE-EXCEPTIONS.md`) scoped to first-party
+material and retain component-level terms; no legal clearance is implied.
+
+On this Windows host, `python scripts/generate-third-party-notices.py
+--target x86_64-pc-windows-msvc --output target/stabilization-third-party-notices.md`
+completed and enumerated 255 locked Cargo registry packages. The generated
+file contained the expected notice header and `wgpu` entry. The
+`scripts/verify-sono-overlay-reference.py` source/license hash check passed.
+`actionlint` was not installed, and a direct `node --check` attempt was blocked
+by the configured NVM shim reporting that no Node version is active. Static
+workflow lint and the web release package/smoke command therefore remain
+unverified in this environment. No actual Windows, Linux, or web release
+archive was produced in this review.
+
+### Remaining active first-party audit work
+
+The prior ledger rows cover the major native renderer/runtime, browser
+renderer, media, scoring, profiles, and resource boundaries, with the evidence
+limits recorded above. Remaining work includes deeper failure-path review for
+`src/project.rs` and `src/chart_studio.rs` serialization/import/export,
+`src/subtitles.rs` archive extraction and external-tool handling,
+`src/cache_manager.rs` cross-process recovery, and `src/store_paths.rs`
+packaged-resource relocation. `src/gui.rs` project/recent-state transitions
+have targeted source observations but no UI or filesystem fault-injection
+exercise. Browser `web/src/lib/renderer/client.ts` worker error/disposal and
+WebGPU device-loss recovery still need real-browser lifecycle coverage.
+These are bounded verification gaps, not confirmed defects. Do not infer
+complete first-party audit coverage from the existing baseline or this build
+review.
