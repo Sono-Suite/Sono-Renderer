@@ -462,3 +462,67 @@ WebGPU device-loss recovery still need real-browser lifecycle coverage.
 These are bounded verification gaps, not confirmed defects. Do not infer
 complete first-party audit coverage from the existing baseline or this build
 review.
+
+### Serialization and persistence follow-up
+
+Focused Windows tests passed: `cargo test --locked --lib project::tests`
+(14 passed, one ignored real FFmpeg render), `cargo test --locked --lib
+chart_studio::tests` (14 passed), `cargo test --locked --lib
+cache_manager::tests` (5 passed), and `cargo test --locked --lib
+subtitles::tests` (5 passed, one ignored real FFmpeg extraction). The two
+Linux whisper archive tests are target-gated and did not run on Windows. These
+commands emitted the existing `rc.exe unavailable` version-resource warning;
+it did not affect library tests.
+
+`src/project.rs` bounds project files to 16 MiB, validates/migrates after
+decode, serializes a copy with paths relative to the destination directory,
+and atomically replaces via same-directory temporary file. Tests cover schema
+migration/future-schema refusal, unknown-field retention, project moves,
+relative-path containment, and replacement behavior. `RecentProjects` defaults
+on missing, unreadable, oversized, malformed, or future-schema input; saves
+use atomic replacement. The GUI discards the recent-list save result after an
+otherwise successful open. Since recents are optional navigation state and
+project loading remains successful, no blocking project error was added. The
+save flow reports recent-list failure after the primary project file has
+already saved. This asymmetry remains an observability gap, not evidence of
+project data loss.
+
+`src/chart_studio.rs::export_level_gzip` validates canonical LevelData,
+requires explicit overwrite, writes deterministic gzip (`mtime=0`) to a
+same-directory temporary file, reparses and compares semantic data through the
+production loader, then uses no-clobber persistence unless overwrite was
+explicit. Tests verify deterministic bytes, round-trip of unknown data, and
+that refused implicit overwrite preserves the previous file. No export defect
+was demonstrated. Unix directory synchronization is explicit; Windows
+power-loss durability was not tested.
+
+`src/subtitles.rs` uses process argument APIs (no shell interpolation) for
+FFmpeg, curl, and the installed Whisper runtime; runtime/model installation is
+version-pinned, validates installed file types, and stages before publication.
+Windows ZIP extraction caps entry count and total uncompressed size and
+selects expected runtime leaf names. Linux x86-64 tar extraction bounds entry
+count/expanded bytes and validates permitted symlink targets. Archive
+traversal and symlink tests are Linux-only and unavailable in this run.
+Transcription cache reads reject symlinks/non-files and oversized or malformed
+JSON; invalid entries are treated as misses and best-effort removed. No
+concrete defect found. Real FFmpeg extraction and network installer
+integration remain unverified.
+
+`src/cache_manager.rs` protects entry deletion with a store-wide OS file lock
+and a per-key lock located outside the removable directory. It checks entry
+type using `symlink_metadata`, refuses symlink/non-directory targets, and
+keeps the manager lock through entry removal and lock-file cleanup. Tests
+passed for active lease protection, independent keys, read-only inspection,
+path-safe IDs, and prune ordering. Tests exercise locks in-process on Windows;
+cross-process contention, forced-termination recovery, and network filesystem
+semantics remain unverified, not demonstrated defects.
+
+CLI profile/project commands route through the same validated
+`ConfigProfileManager` and `RenderProject` APIs; reviewed adapters do not
+implement separate persistence formats. GUI project open leaves existing
+project state untouched on decode failure and retains a successfully decoded
+project for inspection when profile resolution fails. No filesystem
+fault-injection coverage was found for dialogs, recent-list writes, or Windows
+replace failures. Storage roots have explicit platform resolution; the
+Windows portable marker has a Windows-only test, but was not separately run
+here, and packaged executable relocation was not exercised.
