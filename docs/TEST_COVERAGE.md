@@ -316,3 +316,7 @@ values and 128 deterministic generated finite input tuples. The comparison
 checks result bits (and NaN class), errors, memory, evaluation and function
 accounting. This test is `#[cfg(windows)]` because native DLL compilation is
 Windows-only; it does not run as a differential oracle on other hosts.
+The `active_update_orders_track_entity_spawn_and_despawn_boundaries` unit test
+also compares sequential/backward frame evaluation with fresh direct seeks at
+each tested lifecycle boundary, including active entity membership and update
+order.
