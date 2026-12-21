@@ -1,9 +1,11 @@
 # Sono-Renderer
 
 > [!IMPORTANT]
-> **Sono-Renderer is being discontinued.**
+> **Sono-Renderer is being partially discontinued.**
 >
 > With the emergence of alternative rendering implementations, active development of Sono-Renderer is being phased out. Once a suitable native rendering alternative becomes available, this repository will be archived.
+>
+> I do intend to keep up with Sonolus updates, but for the most part, this program is effectively complete. Please do not ask for feature fixes.
 >
 > Existing installations will remain usable, and the web version will continue to be hosted for the foreseeable future.
 >
