@@ -10,8 +10,11 @@ preview tags against `dev`, then built pinned resources, Linux, Windows,
 WASM, and Node web artifacts before publishing. The refactor workflow adds
 documentation/fast/integration/release qualification tiers, path classification,
 per-branch concurrency, scoped checks, and reusable comprehensive release
-qualification. Static configuration was linted with actionlint 1.7.12; no
-post-change Actions run has yet verified runtime behavior.
+qualification. Static configuration passed actionlint 1.7.12. Hosted
+comprehensive CI run [50863718021](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50863718021)
+completed successfully on source `882d650f7562878b4637bfb26d16fa5d741fba00`.
+This confirms the hosted jobs for that source, not private-fixture local
+release certification or release publication.
 
 ## Observed baseline timings
 

@@ -1,8 +1,8 @@
 ﻿# Final stabilization task ledger
 
-Status: in progress. This ledger records the current audit scope and the
-reproducible native test baseline; it does not claim that every subsystem has
-been audited or that the project is free of defects.
+Status: audit evidence consolidated; completion criteria are not all met.
+This ledger distinguishes audited code from verification limits and does not
+claim that the project is free of defects or formally conforms to Sonolus.
 
 ## Scope and work status
 
@@ -14,20 +14,25 @@ passing test suite does not establish complete conformance.
 | Scope | Current status | Remaining evidence or decision |
 |---|---|---|
 | Security, licensing, data integrity and provenance | First-party project licensing is aligned with `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`). Third-party asset terms and attribution remain separately documented. | Independent review of the native and browser Sono-Overlay scoring adaptation remains unresolved. Do not claim legal clearance or third-party relicensing. Continue security and data-integrity review. |
-| Sonolus Watch runtime and VM | Audited the native VM/host lifecycle and shared browser mirror; evidence and remaining gaps are below. | Browser/Wasm targeted tests have not been run in this slice. Official-client instrumentation is unavailable, so client parity claims remain unverified. |
-| CPU and GPU rendering | Existing unit and fixture paths pass in this run. | Establish workload-specific rendering, performance, and memory evidence before any refactor. The ignored raster and Watch benchmarks have not been run. |
-| Browser and WebAssembly | Not validated by this Windows native run. | Run the supported browser checks and Wasm build from `docs/DEVELOPMENT.md`; record toolchain and browser limitations. |
-| Audio, video and export | Native tests pass; some FFmpeg and real-export cases are explicitly ignored. | Run only the manually enabled checks when their pinned tools, fixtures, and environment are available. Preserve native and browser paths. |
-| Presentation, UI and asset integration | Existing native tests pass, including available fixture-backed tests. | The two real Next Sekai export tests remain ignored; no new presentation audit is claimed here. |
-| Sono-Overlay scoring | The preserved baseline characterization suite and C05 candidate comparisons are documented in [the scoring coverage matrix](SCORING_COVERAGE.md). The candidate passed recorded native and renderer-core tests and baseline comparisons. | The candidate source is still an uncommitted change in this checkout. Preserve the distinction between behavioral evidence and unresolved legal provenance review; no legal clearance is claimed. |
-| Resource management, configuration and persistence | Existing tests in the full native suite pass. | Audit lifecycle and failure paths subsystem by subsystem; a test pass is not a complete resource or persistence audit. |
-| Build scripts, packaging and CI | Native test command passed on this Windows host. The build warned that `rc.exe` was unavailable, so executable version metadata was not embedded. | Verify browser packaging and supported CI jobs. Distinguish missing host tooling from product failures. |
-| Test infrastructure and documentation | Cargo test inventory and baseline are recorded below. | Review test reliability and coverage as audits proceed; do not weaken expectations to accept an implementation. |
+| Sonolus Watch runtime and VM | Native and browser shared-source behavior received source review; current renderer-core suite and seven-chart native/WASM comparison pass. | No official-client runtime instrumentation; several Linux-only/private-fixture cases are unavailable. |
+| CPU/GPU rendering and presentation | Frame, raster, UI, particle, and real export paths have source and targeted test coverage; release suite passed. | No broad GPU vendor/driver matrix; ignored reference calibration and manual benchmarks remain out. |
+| Browser and WebAssembly | Fresh WASM generation, 295 renderer-core tests, 43 web unit tests, Svelte check, web production build, and seven-chart differential passed in the release harness. Native GUI worker panic/recovery has a regression test. | No comprehensive browser/device/codec matrix or official-client parity. Some browser harness scenarios remain outside `npm test`; `RendererWorkerClient` lifecycle is not directly instantiated by Node tests. |
+| Audio, video, export and acquisition | Native mixer, media pipeline, project/export, targeted FFmpeg exports and browser export checks have audit evidence. | Real device capture, external service delivery, Linux media/private fixtures, and all codec/driver combinations are not qualified. |
+| Scoring | Replacement is committed at `b109e86`; baseline characterization, differential checks, real charts, release benchmark, and mutation gate passed as recorded below. | Technical provenance clearance for the legacy adaptation remains unresolved; do not infer it from behavioral parity or license-preservation checks. |
+| Resource management, configuration and persistence | Profile, project, workspace, cache, history, manifest, updater, job state, and persistence paths have bounded audits and tests recorded below. | Cross-process crash recovery, Windows power-loss durability, and all hostile-input/concurrency cases are not established. |
+| CI, test infrastructure and packaging | Verified release report for exact source `882d650f7562878b4637bfb26d16fa5d741fba00` passed all ten Windows release-harness jobs; hosted comprehensive CI run 50863718021 passed at that SHA. | This local report is Windows-only and includes private fixture hashes. No matching local Linux release report is available. Hosted CI is not a substitute for private fixture certification. |
+| External developer readiness | Active architecture, development, usage, operations, maintenance, conformance, and test coverage guides describe interfaces and workflows. | Several integration/failure paths remain bounded or unverified; use the individual rows and caveats below rather than treating this guide as a complete API guarantee. |
 
-## Native test inventory and baseline
+## Historical native baseline and current release evidence
 
-Inventory command: `cargo test --locked -- --list` (Windows, 2026-12-20).
-Execution command: `cargo test --locked --no-fail-fast`.
+The 2026-12-20 baseline is retained for historical comparison. Its original
+inventory counted 964 cases, with 949 passed and 15 ignored. It is superseded
+for the final source by the release harness report described below, whose
+inventory counts 971 cases: 954 passed and 17 ignored. The two additional
+ignored cases are the real-chart qualification and scoring benchmark targets;
+the five additional executed cases are four library tests and one scoring
+regression test.
+The exact per-target current inventory is generated in [TEST_COVERAGE.md](TEST_COVERAGE.md).
 
 | Target | Listed | Passed | Failed | Ignored | Classification |
 |---|---:|---:|---:|---:|---|
@@ -49,7 +54,7 @@ The two ignored tests in `tests/gameplay_ui_asset_import_export.rs` require
 explicit real Next Sekai engine exports. The two ignored benchmark targets are
 manual benchmark harnesses. No performance or memory comparison was run.
 
-The scoring suite’s expected values were captured on the restored baseline
+The historical scoring suite’s expected values were captured on the restored baseline
 `181fe7921b73c192d9e457a493202cbf03257259`. It contains both characterization
 assertions (including the strict Baumkuchen timestamp boundary) and
 rule-oriented assertions for event ordering, score/rank relationships,
@@ -72,49 +77,43 @@ rank, and strict query boundaries remain exact.
   universal compatibility claim, or complete conformance claim is established
   by this baseline.
 
-## Next bounded work
+## Remaining bounded work
 
-1. Keep the scoring regression vectors and matrix as the baseline checkpoint;
-   evaluate candidate scoring changes separately, with exact discrete results
-   and justified tolerance for continuous calculations.
-2. Resolve or explicitly retain the scoring adaptation provenance question
-   after independent review.
-3. Inventory and audit the remaining active subsystems in priority order from
-   `GOAL.md`, recording findings as defects, conditional risks, tradeoffs, or
-   unsupported concerns.
-4. Run browser/Wasm and optional real-media qualification only when their
-   documented tools and inputs are available, and record the exact commands
-   and skipped coverage.
-5. Close only after the goal completion criteria have evidence; do not infer
-   completion from this ledger or from test quantity alone.
+1. Resolve or explicitly retain the scoring adaptation provenance question
+   after independent review. Existing evidence is behavioral and technical,
+   not legal clearance.
+2. Continue bounded review of cross-process failure, power-loss durability,
+   worker/device-loss and external service/media paths where appropriate.
+3. Keep client conformance, universal platform compatibility, and defect-free
+   claims out of release notes without evidence for those exact claims.
 
-## Current scoring candidate checkpoint (C05)
+## Scoring replacement and evidence
 
-The owner-approved timing-corrected C05 is integrated locally for independent
-review; it is not committed. Against checkpoint `cbc5b6e`, the native scoring
-unit suite passes **13/13**, the scoring regression suite passes **20/20**,
-and browser `renderer-core` passes **295 tests** (three optional fixture or
-presentation cases ignored). Five seeded cases across both score modes and
-both flick settings match; full event/frame comparisons for Baumkuchen,
-DISPLAYHOLIC, and bike report no differences. The positive anchor vectors
-and Go comparison details are in [the scoring matrix](SCORING_COVERAGE.md).
+The replacement is committed at `b109e86` and mirrored into renderer-core.
+The preserved implementation checkpoint `cbc5b6e` remains the behavioral
+comparison baseline. The release report runs 20 scoring regression tests and
+the seven-chart real chart qualification; renderer-core runs 295 tests with
+three fixture/presentation cases ignored. Earlier seeded, per-event and
+per-frame comparisons against Baumkuchen, DISPLAYHOLIC, and bike found no
+discrete differences and numerical values within the recorded tolerance.
+Details and provenance limits are in [SCORING_COVERAGE.md](SCORING_COVERAGE.md).
 
 Independent review identified an intermediate reverse-scan regression in
-`Forecast::state_at`; the final local C05 uses the checkpoint's binary-search
-selection. The retained seven-trial release harness now reports zero semantic
-differences for normal, exact/adjacent, duplicate, NaN, and infinite queries.
-The corrected version measures within 4% of baseline on the Baumkuchen query
-set and is faster in the synthetic duplicate-time query set. This is one
-machine/run and not a performance claim. F review marked input, normalized
-parity, and scope evidence **PASS**; full access log **UNVERIFIED**; and noted
-filesystem isolation was not enforced. E approved the final binary-search
-candidate. The intermediate linear-scan attempt is rejected and is not part
-of the accepted implementation.
+`Forecast::state_at`; the committed replacement retains the checkpoint's
+binary-search selection. The release lookup harness checks exact frame
+identity against a linear reference over seven trial mixes and a mutant gate;
+the current candidate is not the linear mutant. On this Windows run it
+passed the 4x mutant speedup gate and had 1.48x scaling from 10k to 100k synthetic events
+(threshold 3.5x). Timing is local evidence only, not a cross-machine claim.
+F review marked input, normalized parity, and scope evidence **PASS**; full
+access log **UNVERIFIED**, noting filesystem isolation was not enforced. E
+approved the final binary-search candidate. The rejected intermediate
+linear-scan attempt is not included.
 
-A single local release smoke sample measured 397 microseconds versus 314
+A separate earlier release smoke sample measured 397 microseconds versus 314
 microseconds per Baumkuchen simulation and peak working sets of 14,000,128
-versus 14,176,256 bytes for baseline and C05. Treat this as preliminary only;
-no stable performance conclusion or allocation profile is established.
+versus 14,176,256 bytes for baseline and candidate. It is preliminary; no
+stable performance conclusion or allocation profile is established.
 
 ## Cross-platform qualification dispatch
 
@@ -126,20 +125,19 @@ and may select only fast checks. Push CI includes the `refactor` branch. The
 workflow requests only `contents: read`; no repository write is performed by
 these checks.
 
-Read-only `gh` inspection found the latest remote refactor push run,
-`50715985911` at `4a63e8c`, failed in the Rust formatting step on the then
-unformatted scoring regression expressions at line 900. Native tests and the
-Windows, Linux, Wasm, and browser integration jobs were skipped by that
-non-comprehensive run. The local formatting fix and final scoring commit are
-not yet on the remote branch.
+Read-only `gh` inspection found the earlier remote refactor push run,
+`50715985911` at `4a63e8c`, failed in the Rust formatting step on then
+unformatted scoring regression expressions. Native tests and Windows, Linux,
+Wasm, and browser integration jobs were skipped by that non-comprehensive run.
+This historical result was superseded by the successful exact-source
+comprehensive run `50863718021` recorded below.
 
 The classic branch-protection endpoint reports `Branch not protected` for
 `refactor`; the repository branch-rules endpoint returned HTTP 404. No classic
 branch protection was found, and repository ruleset status is **UNVERIFIED**.
-For full qualification after the approved commit is available remotely, run
-`gh workflow run ci.yml --ref refactor -f comprehensive=true`; this sets the
-classifier to all paths and enables integration, native, and browser jobs.
-This dispatch has not been run and no push was performed here.
+The full qualification dispatch was subsequently run against the exact source
+recorded below. Branch protections and repository ruleset status remain
+unverified; no remote settings were changed.
 
 ## Resource, persistence, desktop state, and license integration review
 
@@ -287,7 +285,7 @@ decision.
   Node test glob. Package scripts expose browser checks, export diagnostics,
   Firefox and presentation checks.
 
-The current Node suite was run directly with
+At the time of this initial browser audit, the Node suite was run directly with
 `node --experimental-strip-types --test tests/*.test.ts tests/*.test.js`:
 43 passed, 0 failed, 0 skipped. The `npm test` and `npm run check` entrypoints
 were blocked before execution by the installed NVM shim (NVM4306: npm script
@@ -298,15 +296,14 @@ and native/WASM mirror checks were not run here.
 
 Tests cover helper-level audio/export logic, routing, server behavior, and
 selected browser harness scenarios. They do not establish comprehensive
-worker lifecycle or UI state coverage. In particular, this inventory found no
-Node unit test for worker startup failure, pending request rejection on worker
-error, renderer-client disposal, cancellation while a request is queued, route
-navigation cleanup of renderer clients, or WebGPU loss/reinitialization. These
-are coverage gaps, not confirmed defects: the worker client has an error
-handler and explicit disposal; renderer UI callers and browser recovery
-harnesses should be inspected before deciding whether additional regression
-cases are warranted. Dedicated browser runs are needed to validate actual
-browser resource behavior.
+worker lifecycle or UI state coverage. In particular, the Node test suite
+does not instantiate `RendererWorkerClient` to test startup failure, pending
+request rejection on worker error, renderer-client disposal, cancellation
+while a request is queued, or route-navigation cleanup. The native GUI worker
+panic/recovery regression (`gui::tests::worker_panic_preserves_payload_origin_and_allows_recovery`)
+is a separate native check and passed in the release run. These remain browser
+client/lifecycle coverage gaps, not confirmed defects. Dedicated real-browser
+runs are needed to validate browser resource behavior.
 
 ## Lifecycle and compatibility observations
 
@@ -377,7 +374,10 @@ browser media support.
 - Browser harness sources are present, but browser checks were not executed in
   this follow-up. They create verification bundles/reports and require a
   suitable installed browser plus workload fixtures. No claim is made about
-  optional fixture availability or actual browser behavior.
+  optional fixture availability or actual browser behavior. This historical
+  slice limitation is superseded for selected jobs by the exact-source release
+  report at the end of this ledger; the broader device/browser matrix remains
+  unqualified.
 
 ## Build scripts, packaging, CI, notices, and remaining audit map
 
@@ -461,32 +461,30 @@ behavioral comparison is not a legal opinion or clearance of the unchanged
 legacy implementation or its provenance; retain the separate provenance
 review as unresolved.
 
-### Remaining active first-party audit work
+### Audit coverage and remaining evidence
 
-The prior ledger rows cover the major native renderer/runtime, browser
-renderer, media, scoring, profiles, and resource boundaries, with the evidence
-limits recorded above. Source inventory also includes active first-party
-subsystems that do not yet have a dedicated audit row: `src/job_manager.rs`,
-`job_config.rs`, `workspace.rs`, `render_history.rs`, `render_manifest.rs`,
-`render_diagnostics.rs`, `export_control.rs`, `export_progress.rs`,
-`export_media.rs`, `export_end.rs`, `media_acquisition.rs`, `media_audio.rs`,
-`audio_input.rs`, `timeline_playback.rs`, `tempo_analysis.rs`,
-`nse_updater.rs`, `notifications.rs`, `onboarding.rs`, `admin.rs`,
-`localization.rs`, `content_hash.rs`, and `web/src/lib/api/` plus its server
-routes have received the bounded source audit below. Their integration
-boundaries are partly described in the architecture guide. Remaining work
-includes deeper failure-path review for
+The source audits below cover the job/config/workspace/history/manifest and
+diagnostics family; export control/progress/media/end; updater, notifications,
+onboarding, admin, localization and content hashing; project/chart studio,
+cache, user-data paths and subtitles; native Watch, rendering, UI/audio/video;
+and browser renderer, worker, API and server routing boundaries. They are
+bounded source audits, not proof that every code path has been exhaustively
+reviewed. `media_acquisition`, `media_audio`, `audio_input`,
+`timeline_playback`, and `tempo_analysis` received the bounded audit below;
+their tests passed as part of the release suite, but no dedicated targeted
+filter or external device/service matrix was run for this audit. Deeper
+failure-path review remains for
 `src/project.rs` and `src/chart_studio.rs` serialization/import/export,
 `src/subtitles.rs` archive extraction and external-tool handling,
 `src/cache_manager.rs` cross-process recovery, and `src/store_paths.rs`
 packaged-resource relocation. `src/gui.rs` project/recent-state transitions
 have targeted source observations but no UI or filesystem fault-injection
-exercise. Browser `web/src/lib/renderer/client.ts` worker error/disposal and
-WebGPU device-loss recovery still need real-browser lifecycle coverage.
-These are audit and verification gaps, not confirmed defects. Do not infer
-complete first-party audit coverage from the existing baseline or this build
-review. Any external-developer claim should distinguish architecture guidance
-from subsystem-by-subsystem audit completion.
+exercise. Browser `web/src/lib/renderer/client.ts` has Node tests for worker
+error, disposal, and recovery behavior, but not broad real-browser lifecycle
+coverage; WebGPU device-loss remains unverified across browser/driver
+combinations. These are audit and verification gaps, not confirmed defects.
+Any external-developer claim should distinguish documented interfaces from
+subsystem-by-subsystem audit completion.
 
 ### Updater, notifications, admin, localization, hash, and Sono-Server API audit
 
@@ -543,10 +541,10 @@ with the shared schema. Browser client construction makes no import-time
 request; server configuration is private and schema-parsed. The Sonolus
 catch-all route and request hooks were inspected as routing boundaries; this
 slice did not inspect every legacy route handler or exercise requests against
-a live Sono-Server. `npm test` and `npm run check` were blocked before
-execution by the installed NVM shim (NVM4306: package-manager entrypoint is
-not trusted). Browser API/server-route runtime behavior therefore remains
-unverified here; this is an infrastructure limitation, not a product failure.
+a live Sono-Server. `npm test` and `npm run check` were blocked at that time by
+the installed NVM shim. The later exact-source release harness passed
+web-unit and web-check, superseding that limitation for those commands; it
+does not establish live external service behavior.
 
 ### Serialization and persistence follow-up
 
@@ -594,6 +592,45 @@ actual FFmpeg execution remains covered only by optional/ignored integration
 tests. This audit found no demonstrated defect in the reviewed paths. It does
 not establish real-media export reliability, Windows crash durability, or
 complete lifecycle coverage.
+
+### Media input, playback, and tempo audit
+
+The bounded source review covered `src/media_acquisition.rs`,
+`src/media_audio.rs`, `src/audio_input.rs`, `src/timeline_playback.rs`, and
+`src/tempo_analysis.rs`. These modules define separate boundaries: yt-dlp
+acquisition publishes a validated local file; PCM/WAV helpers inspect media;
+CPAL capture writes recoverable WAV takes; timeline playback uses FFmpeg
+streams and CPAL's output clock; tempo analysis streams a reduced onset
+envelope and stores versioned source-hash-keyed results. They do not change
+Watch scoring or renderer frame semantics.
+
+`media_acquisition` pins a managed yt-dlp version/hash, disallows ambient
+plugins/config, bounds URL/metadata/tool and diagnostic data, rejects
+playlists/live input, stages downloads under the destination, probes actual
+streams, and publishes generated filenames after validation. It uses child
+process APIs and explicit cancellation. Network availability, upstream site
+changes, hostile concurrent destination edits, and real service behavior are
+not established by deterministic tests. `audio_input` requires explicit UI
+capture, validates finite nonnegative timeline positions, bounds its writer
+queue and WAV size, stores partial-take metadata atomically, and offers
+bounded recovery scans. Existing tests cover recoverable file writes and
+safe enumeration with unavailable devices or permission, but do not qualify
+physical capture hardware or long-running backpressure. `media_audio`
+validates PCM WAV format and bounded waveform summaries; malformed media and
+all codec/container variants are not exhaustively fuzzed. `timeline_playback`
+couples decoder child/reader lifetimes to a bounded audio queue and CPAL
+callback clock; real-device timing, FFmpeg build differences, and forced
+process termination remain unverified. `tempo_analysis` hashes inputs
+cancelably, streams a bounded-rate onset envelope, caps duration/cache entries,
+versions cache keys by detector parameters, and labels confidence heuristic
+rather than probability. It does not establish musically correct BPM for
+arbitrary material.
+
+No defect was demonstrated by source inspection or the passing current native
+suite. This run did not separately execute module-filtered commands, physical
+audio capture, yt-dlp network acquisition, or complete FFmpeg/codec
+combinations. Treat this as bounded audit evidence, not end-to-end media
+qualification.
 
 Focused Windows tests passed: `cargo test --locked --lib project::tests`
 (14 passed, one ignored real FFmpeg render), `cargo test --locked --lib
@@ -672,8 +709,60 @@ A later targeted clean-source run after the isolated-build correction passed
 web-unit (43 passed), web-check, fresh WASM generation, seven-chart native/WASM
 parity, and production web packaging. The package was built from a disposable
 source archive with fresh bindings, and all five packaged binding SHA-256
-values matched the newly generated stage. The earlier 10/10 report predates
-this fresh-package hash gate and does not establish packaged-WASM parity by
-itself. The harness verifier self-test now uses synthetic temporary fixtures,
-so it runs without private `TestingSuite` files while still rejecting missing
-or modified local fixture bytes during real report verification.
+values matched the newly generated stage. The `9ca36f5` report records this
+separate packaging check. The final exact-source report below also runs the
+isolated package path: it archives the reported Git revision, stages bindings
+from that run's fresh WASM job, replaces the archived static inputs, builds,
+validates the packaged interface, and records all five packaged binding
+hashes. The harness verifier self-test uses synthetic temporary fixtures, so
+it runs without private `TestingSuite` files while still rejecting missing or
+modified local fixture bytes during real report verification.
+
+### Exact-source Windows release qualification (2026-12-21)
+
+The final local report `target/test-harness/verified-release-882d650.json`
+records source `882d650f7562878b4637bfb26d16fa5d741fba00`,
+`source_verified: true`, and `source_clean: true`. All ten jobs passed on
+Windows 10 with Rust 1.99.0, Node 24.20.0, and npm 11.19.0:
+
+- Native full command: `cargo test --locked --no-fail-fast` — **954 passed,
+  0 failed, 17 ignored** across the listed Cargo targets. The inventory is
+  971 total cases; ignored cases include three benchmarks, two explicit UI
+  export integrations, one real-chart qualifier, and eleven optional/private
+  library cases. See [TEST_COVERAGE.md](TEST_COVERAGE.md)
+  for the per-target inventory and ignore reasons.
+- Browser core: `cargo test --locked` — 295 passed; three optional fixture or
+  presentation cases ignored. Web unit tests: 43 passed. `npm run check`
+  reported zero errors and warnings. Fresh WASM generation, resource
+  verification, production web build, and generated-interface validation all
+  passed in the isolated harness workspace.
+- The seven-chart native/WASM differential passed with no errors. The
+  post-native-suite real-chart qualification passed for Baumkuchen,
+  DISPLAYHOLIC, Horizon dreamer, Armageddon, larp 64x, exorcist, and bike.
+  Baumkuchen recorded 755 scoring events, 756 frames, and zero scoring
+  diagnostics in `target/real-chart-qualification/artifact.json`.
+- The subsequent release scoring lookup harness passed seven trial mixes,
+  exact frame-identity comparison against its linear reference, a 4x
+  linear-mutant gate, and 100k/10k scaling of 1.48x against a 3.5x ceiling.
+  See `target/test-harness/scoring-state-at-samples.json`. This is one Windows
+  machine and workload; it is not a general performance guarantee.
+- Resource verification and the web production build passed. The separate
+  `web-build` job archived this exact Git revision into a disposable source
+  tree, copied the fresh `wasm-build` outputs into it, built and validated the
+  resulting package, and recorded all five packaged WASM/binding hashes in
+  the report. This confirms packaged binding parity for this source report.
+
+Hosted comprehensive CI run [50863718021](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50863718021)
+also completed successfully on this exact source SHA. It is hosted CI
+evidence, not the local private-fixture release report. There is no matching
+Linux local release report: private chart/engine fixtures were unavailable
+there. The local report and detailed fixture hashes live under ignored
+`target/` and should not be published. The ordinary test inventory includes
+deterministic seeded scoring sequences and rule/boundary checks; these are
+finite property-style regressions, not exhaustive fuzzing or a formal
+property-testing framework. Harness self-tests inject failures, skips,
+malformed/unverified reports, watchdog termination, golden-file mutations,
+and invalid benchmark values; those verify the runner's fail-closed behavior,
+not product behavior. No official-client comparison, all-browser/GPU/codec
+matrix, or complete subsystem audit is established. Remaining evidence gaps
+and the legacy scoring provenance status above remain in force.
