@@ -3346,6 +3346,11 @@ mod tests {
                     values_match,
                     "{operation} mismatch for inputs {case:?}: VM={expected:?}, GCC={actual:?}"
                 );
+                assert_eq!(
+                    gcc.sono_gcc_regions_executed(),
+                    1,
+                    "{operation} must execute its compiled Sono-GCC region for {case:?}"
+                );
                 if expected.is_ok() {
                     assert_eq!(
                         gcc.evaluation_count(),

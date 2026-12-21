@@ -3083,6 +3083,20 @@ mod ui_configuration_tests {
                     .collect::<Vec<_>>(),
                 expected_order
             );
+            let mut direct_seek = WatchRuntime::new(&watch, &level).unwrap();
+            let sought = direct_seek.frame(time).unwrap();
+            assert_eq!(
+                direct_seek.active_entity_ids, runtime.active_entity_ids,
+                "direct seek active entities at {time}"
+            );
+            assert_eq!(
+                sought.active_entity_count, report.active_entity_count,
+                "direct seek active count at {time}"
+            );
+            assert_eq!(
+                direct_seek.active_update_sequential, runtime.active_update_sequential,
+                "direct seek update order at {time}"
+            );
         }
     }
 
