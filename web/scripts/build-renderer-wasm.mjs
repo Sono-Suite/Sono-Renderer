@@ -12,7 +12,9 @@ const targetDir = process.env.RENDERER_WASM_TARGET_DIR
 const scratchDir = path.join(targetDir, 'test-tmp');
 mkdirSync(scratchDir, { recursive: true });
 const wasmPath = path.join(targetDir, 'wasm32-unknown-unknown', 'release', 'renderer_wasm.wasm');
-const outputDir = path.join(webRoot, 'static', 'renderer-wasm');
+const outputDir = process.env.RENDERER_WASM_OUTPUT_DIR
+  ? path.resolve(webRoot, process.env.RENDERER_WASM_OUTPUT_DIR)
+  : path.join(webRoot, 'static', 'renderer-wasm');
 mkdirSync(outputDir, { recursive: true });
 const sourceDigestBeforeBuild = rendererSourceDigest(webRoot);
 

@@ -210,6 +210,9 @@ and then compare the resulting native artifact against production WASM. Both
 are mandatory jobs: a missing native artifact, chart/resource fixture, runtime,
 or browser build fails the suite. The Node differential job is registered as
 `renderer:native-wasm-differential` in `web/package.json`.
+Harness-driven WASM qualification generates and validates fresh bindings under
+`target/test-harness/renderer-wasm-stage`; the native/WASM comparison consumes
+that staged output. It leaves the checked-in browser bindings untouched.
 
 For release certification, run the release harness from a clean checkout of
 the exact source commit on Windows and Linux, using distinct report paths:
