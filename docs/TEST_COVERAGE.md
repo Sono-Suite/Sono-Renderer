@@ -129,6 +129,31 @@ renderer-core/WASM CI steps rather than by the root `cargo test` count.
 
 ## Selected real-chart fixtures
 
+### Phase 4 strict Watch and scoring qualification
+
+Run the explicit qualification from the repository root with:
+
+```sh
+cargo test --locked --release --test real_chart_qualification -- --ignored --nocapture
+```
+
+`tests/real_chart_qualification.rs` loads each of the seven required chart
+fixtures and its local engine, runs the production scoring forecast and
+production `WatchRuntime` at chart times 0 and 1 seconds, then repeats the
+Watch frames from a fresh runtime. Missing fixtures and engine packages fail
+the test. It compares the complete serialized time-zero report (including
+callback order, operation counts, audio events, and ordered display list) and
+the time-one draw hash, and writes stable structured counts and hashes to
+`target/real-chart-qualification/artifact.json` (ignored build output).
+
+This qualification does not rasterize a CPU RGB frame and does not force an
+independent Sono-GCC enabled/disabled comparison; those require a configured
+render resource pack and compiler availability. The report is internal
+determinism evidence, not an official-client conformance claim.
+
+Local Windows result: the release command passed all seven charts in 49.24 s
+after a 5m20s release build. The artifact was generated under `target/`.
+
 The current checkout includes these seven requested chart levels. Availability
 does not establish that every path is used by a non-ignored test.
 
