@@ -49,7 +49,7 @@ The two ignored tests in `tests/gameplay_ui_asset_import_export.rs` require
 explicit real Next Sekai engine exports. The two ignored benchmark targets are
 manual benchmark harnesses. No performance or memory comparison was run.
 
-The scoring suite‚Äôs expected values were captured on the restored baseline
+The scoring suiteÅfs expected values were captured on the restored baseline
 `181fe7921b73c192d9e457a493202cbf03257259`. It contains both characterization
 assertions (including the strict Baumkuchen timestamp boundary) and
 rule-oriented assertions for event ordering, score/rank relationships,
@@ -170,7 +170,7 @@ additional adaptations and test coverage in `runtime_browser_tests.rs`.
 | Area | Source evidence and assessment | Confidence / gap | Reuse guidance |
 |---|---|---|---|
 | VM execution and memory | `src/runtime.rs` owns scalar node evaluation, Watch memory operations, temporary-memory stack ABI, compatibility policy, and bounded diagnostics. It caps execution at 5,000,000 evaluations and call depth at 2,048. `watch_runtime.rs` applies a level-size-scaled callback budget capped at 50,000,000, checks dense storage allocation against 256 MiB, and commits callback memory/output to the host. These are explicit renderer safeguards, not Sonolus protocol limits. | Source inspected; no defect demonstrated. Limits can reject unusually expensive but otherwise valid engine callbacks, a deliberate safety/compatibility tradeoff. Official-client comparison is unavailable. | `WatchVm` and `Memory` are portable but coupled to the operation table and host context. Preserve stack/pointer layout and binary32 storage behavior when reusing or changing them. |
-| Lifecycle and scheduler | `WatchRuntime` binds entities, computes spawn/despawn times, preprocesses, then runs update-spawn, terminate/initialize transitions, sequential updates, and parallel updates (`src/watch_runtime.rs`, lifecycle methods around lines 1500‚Äì1825). Parallel execution uses isolated callback memory views and ordered commit; callbacks requiring ordering can be rerun serially. | Native characterization exists, including `tests/watch_scheduler.rs` (10 tests), `src/watch_runtime.rs` unit tests, and broad `tests/m0.rs`. This is not proof of official-client ordering equivalence for all engines. No concrete ordering defect found in source review. | Reuse the host lifecycle as a unit; do not independently parallelize callbacks without preserving write permissions, deterministic commit order, and fallback behavior. |
+| Lifecycle and scheduler | `WatchRuntime` binds entities, computes spawn/despawn times, preprocesses, then runs update-spawn, terminate/initialize transitions, sequential updates, and parallel updates (`src/watch_runtime.rs`, lifecycle methods around lines 1500?1825). Parallel execution uses isolated callback memory views and ordered commit; callbacks requiring ordering can be rerun serially. | Native characterization exists, including `tests/watch_scheduler.rs` (10 tests), `src/watch_runtime.rs` unit tests, and broad `tests/m0.rs`. This is not proof of official-client ordering equivalence for all engines. No concrete ordering defect found in source review. | Reuse the host lifecycle as a unit; do not independently parallelize callbacks without preserving write permissions, deterministic commit order, and fallback behavior. |
 | Callback effects and termination | Callback outputs carry scheduled life changes, effects, looped-effect stops, particle destruction, display commands, and debug events; frame reports retain these outputs. Termination is invoked for leaving active entities before entering entities initialize. | Inspected source, but no new lifecycle/failure-injection regression run here. Entity callback error propagation and effect edge combinations deserve targeted fixtures if a defect is reported. | Treat callback output as an ordered frame transaction. Consumers should apply outputs only after evaluation and respect returned ordering. |
 | Diagnostics and memory reporting | Runtime diagnostic target selects one entity/stage; VM diagnostic buffers are bounded. Browser worker export reports renderer Wasm memory and optional JS heap data, with queue counters and watchdog warnings (`web/src/lib/renderer/worker-export.ts`). | No confirmed defect. Browser `performance.memory` is optional and platform-specific; reported Wasm linear memory/heap values are not total process memory. Native/browser diagnostic parity is not established. | Diagnostics are observability aids rather than allocation guarantees; retain the distinction between linear-memory size and process working set. |
 | Tests and overlap | `tests/watch_scheduler.rs` focuses scheduler traces; `tests/m0.rs` includes broader Watch integration; runtime and watch-runtime unit tests cover VM semantics, memory bounds, lifecycle, and parallel fallback. Browser `runtime_browser_tests.rs` is separate; fixture smoke tests cover real packaged data. The native baseline inventory above records 10/10 scheduler and 139/139 `m0` tests. | This slice did not rerun these broad suites or browser tests. Unit and fixture coverage overlap at some behavioral boundaries but neither is redundant by name alone. No browser/Wasm result is claimed. | For lifecycle changes, run focused scheduler tests plus the affected runtime test and browser counterpart where the mirrored implementation is involved; use `m0`/fixture smoke for integration. Avoid rerunning unrelated media/export checks. |
@@ -212,4 +212,142 @@ Targeted native verification for this slice passed on Windows: `cargo test --loc
 
 Follow-up native checks completed on Windows. `cargo test --locked --lib particles::tests` passed 10/10. `cargo test --locked --lib render_ui::tests` passed 57 tests with 1 ignored local reference-calibration capture (`capture_combo_reference_calibration`, which requires requests/captures under `target/combo-calibration`).
 
-Both real export integrations were explicitly run with `--ignored --exact --nocapture`, using existing local dependencies and checked-out `TestingSuite` fixtures. The engine ZIP, skin package, and Baumkuchen chart paths required by the tests were present. FFmpeg 9.0.2 and ffprobe were available in the local WinGet installation; the integration helper resolved `C:\Users\Admin\Documents\GitHub\addons\ffmpeg.exe` and `ffprobe.exe` from its shared-addons location. `real_automatic_ap_chart_export_contains_gameplay_ui` passed in 44.36 seconds. `real_optional_score_count_chart_export` passed in 137.55 seconds and logged displayed score 63,747 versus authoritative score 64,656; this is the testÅfs optional displayed-score behavior, not a failed score assertion. Each test generated its expected MP4 under ignored `target/acceptance-output`; no tracked media or source files were changed. These are Windows/local-fixture results and do not establish cross-platform export behavior.
+Both real export integrations were explicitly run with `--ignored --exact --nocapture`, using existing local dependencies and checked-out `TestingSuite` fixtures. The engine ZIP, skin package, and Baumkuchen chart paths required by the tests were present. FFmpeg 9.0.2 and ffprobe were available in the local WinGet installation; the integration helper resolved `C:\Users\Admin\Documents\GitHub\addons\ffmpeg.exe` and `ffprobe.exe` from its shared-addons location. `real_automatic_ap_chart_export_contains_gameplay_ui` passed in 44.36 seconds. `real_optional_score_count_chart_export` passed in 137.55 seconds and logged displayed score 63,747 versus authoritative score 64,656; this is the test?fs optional displayed-score behavior, not a failed score assertion. Each test generated its expected MP4 under ignored `target/acceptance-output`; no tracked media or source files were changed. These are Windows/local-fixture results and do not establish cross-platform export behavior.
+
+
+
+# Browser frontend stabilization audit
+
+This audit records the active first-party browser application and its test
+boundaries. It is an evidence map, not a claim of complete browser or Sonolus
+conformance. It follows the maintenance scope in [GOAL.md](GOAL.md).
+
+## Runtime map
+
+- `web/src/routes/+layout.ts` disables SSR and enables prerendering; the static
+  client resolves host-specific layouts in `web/src/lib/routing/site.ts`.
+  `web/src/routes/(site)` contains the site pages and `web/src/routes/(sonolus)`
+  contains the Sonolus-compatible server routes. Route and server behavior is
+  exercised by `web/tests/routing.test.ts` and `web/tests/server.test.js`.
+- `web/src/lib/renderer/client.ts` is the page-side request/reply client. It
+  owns one module worker, correlates requests by numeric IDs, transfers input
+  file buffers and exposes `dispose()` and `cancelPending()`.
+- `web/src/lib/renderer/renderer.worker.ts` serializes commands through a
+  promise queue and owns the WASM `RendererSession`, `MvFrameSource`, optional
+  `WebGpuRenderer`, and reusable CPU presentation buffers. WASM is loaded from
+  the app base path. WebGPU is selected when available and usable; failures
+  are recorded and rendering falls back to CPU. `lose_device` is a recovery
+  diagnostic hook. A fresh worker is the full session reset boundary.
+- `web/crates/renderer-wasm/src/lib.rs` exposes `RendererSession`. Its
+  `evaluate_frame` clears the previous packet before evaluation and stores a
+  successful packet; raster and presentation operations consume that packet.
+  The `renderer-core` workspace mirrors selected root Rust modules; inspect
+  `web/crates/renderer-core/src` imports before changing either copy.
+- Browser export is coordinated by the singleton
+  `web/src/lib/renderer/export-manager.ts`, run in
+  `web/src/lib/renderer/export.worker.ts` and `worker-export.ts`, and uses a
+  separate renderer worker. The page performs audio decoding because
+  `decodeAudioData` is unavailable in dedicated workers. Export can use WebCodecs
+  and WebM muxing, FFmpeg fallback, OPFS temporary files, and an optional file
+  handle. Cancellation aborts the worker job and has a five-second termination
+  timeout; a quiet-worker watchdog is diagnostic and does not cancel work.
+- `web/src/lib/renderer/mv-frame-source.ts` owns MV demux/decode and closes
+  replaced frames and decoder inputs. `web/src/lib/renderer/webgpu.ts` owns
+  textures, buffers, targets, and readback slots and destroys them on cache
+  invalidation/device reset. Export cleanup is in `worker-export.ts`,
+  `ffmpeg-export.ts`, `webm.ts`, and `pcm-spool.ts`.
+
+Reusable boundaries for another browser client are `RendererWorkerClient`, the
+`RendererSession` WASM API, `WebGpuRenderer`, the pure offline timeline/audio
+helpers, and the media mux/export helpers. The worker protocol and GPU prepared
+frame JSON/binary layout are internal implementation interfaces; consumers
+should not assume they are stable public APIs without a separate compatibility
+decision.
+
+## Test inventory and coverage
+
+`web/package.json` defines `npm test` as Node's built-in test runner over
+`tests/*.test.ts` and `tests/*.test.js`. The current inventory is:
+
+- `audio-effects.test.ts`: Watch effect scheduling, offsets, loops, volume,
+  and async decode ordering.
+- `bundled-assets.test.ts`: cache, hashes, update behavior, and fallback.
+- `client.test.ts`: Sono API URL validation, HTTP/schema/network errors, and
+  request timeout behavior. It does not instantiate `RendererWorkerClient`.
+- `export-progress.test.ts`: lifecycle telemetry, ETA and watchdog semantics.
+- `ffmpeg-input-budget.test.ts`: projected input memory limits.
+- `mv-frame-source.test.ts`: MV fit geometry and metadata handling.
+- `offline-export.test.ts`: timeline arithmetic, PCM mix consistency, WebM
+  container behavior, and temporary spool cleanup.
+- `routing.test.ts`, `server.test.js`: host routing and standalone server/deep
+  links.
+- `browser-renderer.ts`, `browser-phase-two-readback.ts`,
+  `browser-mv-parity.ts`, `browser-export.ts`, and
+  `presentation-pack-browser.ts` are browser harnesses, not selected by the
+  Node test glob. Package scripts expose browser checks, export diagnostics,
+  Firefox and presentation checks.
+
+The current Node suite was run directly with
+`node --experimental-strip-types --test tests/*.test.ts tests/*.test.js`:
+43 passed, 0 failed, 0 skipped. The `npm test` and `npm run check` entrypoints
+were blocked before execution by the installed NVM shim (NVM4306: npm script
+not trusted). This is an environment/tooling block, not a product test result.
+Svelte type checking therefore remains unverified in this audit. Browser
+harnesses, full production build, actual browser GPU/CPU parity, WASM rebuild,
+and native/WASM mirror checks were not run here.
+
+Tests cover helper-level audio/export logic, routing, server behavior, and
+selected browser harness scenarios. They do not establish comprehensive
+worker lifecycle or UI state coverage. In particular, this inventory found no
+Node unit test for worker startup failure, pending request rejection on worker
+error, renderer-client disposal, cancellation while a request is queued, route
+navigation cleanup of renderer clients, or WebGPU loss/reinitialization. These
+are coverage gaps, not confirmed defects: the worker client has an error
+handler and explicit disposal; renderer UI callers and browser recovery
+harnesses should be inspected before deciding whether additional regression
+cases are warranted. Dedicated browser runs are needed to validate actual
+browser resource behavior.
+
+## Lifecycle and compatibility observations
+
+Confirmed source behavior:
+
+- `RendererWorkerClient.dispose()` terminates the worker and rejects requests
+  currently in its pending map. The worker's `onerror` rejects and clears the
+  map, while `cancelPending()` posts a cancellation epoch marker. `send()` does
+  not catch a synchronous `postMessage` exception; whether that can strand a
+  request depends on browser/transfer state and is not established as a
+  reproducible defect here.
+- Renderer worker requests are serialized, and cancellation increments an
+  epoch checked by render work. Session memory and cached state live for the
+  worker lifetime. UI bitmap outputs are transferred; worker-side pending
+  bitmaps are closed on request failure. GPU resources have explicit destroy
+  paths. This does not substitute for checking every caller's client lifetime.
+- Export manager is intentionally module-scoped across route navigation.
+  `finish()` terminates its worker, clears timers and unload protection, and
+  attempts removal of its named OPFS temporary file. The export worker finally
+  disposes the renderer, MV source, encoders and spool resources. Page reload
+  or close interrupts a browser export, as its source comment states.
+- WASM API consumes and returns typed arrays/JSON and reports Rust errors as
+  `JsValue`. `gpu_instance_data_ptr/len` exposes a pointer into WASM memory;
+  callers must copy/read it before any call that can mutate/reallocate that
+  vector. Binding validation scripts and generated binding files define a
+  compatibility boundary that must be checked after WASM changes.
+
+No production defect was confirmed by this documentation audit. No application
+code or generated artifact was changed. A possible audit follow-up is to map
+all Svelte renderer client owners to `dispose()` calls and exercise worker
+startup/error and GPU loss paths in real browsers before considering code
+changes. Any confirmed defect should receive a focused regression test before
+the smallest fix where practical.
+
+## Validation commands
+
+From `web/`, the project-supported commands are `npm test`, `npm run check`,
+`npm run renderer:wasm`, `npm run build`, and the browser scripts listed in
+`package.json`. For Rust/WASM changes, also inspect mirrored upstream imports
+and use the workspace validation documented in [DEVELOPMENT.md](DEVELOPMENT.md)
+and [OPERATIONS.md](OPERATIONS.md). A successful Node test run alone does not
+qualify the Svelte build, generated WASM bindings, WebGPU, CPU/GPU parity, or
+browser media support.
+
