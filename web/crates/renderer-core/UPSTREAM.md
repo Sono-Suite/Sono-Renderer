@@ -16,7 +16,7 @@ commit `3696ca3053953c5d1217ba04c9e6fb7c34b10723`:
 `resources/default-ui.json` is copied from `ui-profiles/default.json` at the same
 commit. `src/browser_gpu.rs` adapts draw preparation from `src/gpu_render.rs`,
 and `web/src/lib/renderer/sprites.wgsl` vendors its shader. Current Sono-Renderer
-software uses the AGPL-3.0-or-later license in the repository
+project-owned software uses `AGPL-3.0-or-later` in the repository
 root `LICENSE` (with organization-only additional permissions in `LICENSE-EXCEPTIONS.md`); shader extraction does not run during application builds.
 
 The browser crate compiles the shared Watch evaluator directly from the
