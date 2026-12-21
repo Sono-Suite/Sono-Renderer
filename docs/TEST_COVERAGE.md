@@ -148,6 +148,43 @@ present, so fixture-backed tests can still skip or fail at runtime.
 
 ## CI validation levels
 
+## Local harness
+
+`scripts/test_harness.py` runs composable command sets and writes a JSON report
+bound to `git rev-parse HEAD`, with tool versions, normalized locale/time/thread
+settings, seed, duration, command output, and hashes for the seven selected
+chart fixtures. The fixture list and expected SHA-256 values are maintained in
+`scripts/test-harness.json`; dependency paths can be added to each fixture's
+`dependencies` array. Hash drift and missing dependencies fail the run. Reports
+default to ignored build output under `target/test-harness/`.
+
+```powershell
+python scripts/test_harness.py self-test
+python scripts/test_harness.py development
+python scripts/test_harness.py integration
+python scripts/test_harness.py conformance
+python scripts/test_harness.py full
+python scripts/test_harness.py release
+python scripts/test_harness.py full --job native-full --timeout 2400 --seed 17
+```
+
+The suite registry is deliberately small and command based. Add a named job to
+`JOBS` and include it in suites as appropriate; jobs run sequentially. Missing
+tools are reported `unsupported` and make the invocation nonzero. Filtered
+empty runs are argument errors. The report schema reserves explicit
+`passed`, `failed`, `skipped`, `unsupported`, and `unverified` states; only an
+all-passed report exits zero. Ignored test counts inside Cargo output remain
+visible and are not converted into passes. This runner does not claim official
+client conformance. Golden/reference checks must use separately reviewed,
+checked-in immutable hash manifests; the runner never blesses or rewrites
+references. Benchmark jobs should emit structured JSON as a named artifact and
+record workload/configuration alongside measurements before being added here.
+
+The self-test exercises nonzero process failure, fixture mutation detection,
+and the empty selection guard. It does not replace each suite's actual tests.
+
+## CI validation levels
+
 The authoritative workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
 | Level | Main checks | What it establishes | What it does not establish |
