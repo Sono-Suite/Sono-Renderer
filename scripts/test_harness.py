@@ -18,10 +18,10 @@ MANIFEST = ROOT / "scripts" / "test-harness.json"
 
 SUITES = {
     "development": ["native-focused", "web-unit"],
-    "integration": ["native-full", "web-unit", "web-check", "resources"],
-    "conformance": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check"],
-    "full": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources"],
-    "release": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "web-build"],
+    "integration": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "real-chart", "native-wasm"],
+    "conformance": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "real-chart", "native-wasm"],
+    "full": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "real-chart", "scoring-benchmark", "native-wasm"],
+    "release": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "web-build", "real-chart", "scoring-benchmark", "native-wasm"],
 }
 JOBS = {
     "native-focused": ("cargo", "test", "--locked", "--lib", "sono_overlay_scoring::tests"),
@@ -32,6 +32,9 @@ JOBS = {
     "web-check": ("npm", "run", "check"),
     "resources": ("npm", "run", "nse:verify"),
     "web-build": ("npm", "run", "build"),
+    "real-chart": ("cargo", "test", "--locked", "--release", "--test", "real_chart_qualification", "--", "--ignored", "--nocapture"),
+    "scoring-benchmark": ("cargo", "test", "--locked", "--release", "--test", "scoring_state_at_benchmark", "--", "--ignored", "--nocapture"),
+    "native-wasm": ("node", "scripts/native-wasm-differential.mjs", ".."),
 }
 
 def sha(path: Path) -> str:
@@ -111,7 +114,7 @@ def benchmark_summary(path: Path) -> dict:
     return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"sample_count":min(map(len,data["samples"].values())),"samples":data["samples"],"medians":medians}
 
 def run_job(name: str, timeout: int, seed: int) -> dict:
-    cmd = list(JOBS[name]); cwd = ROOT / "web" if name in {"wasm-build", "web-unit", "web-check", "web-build", "resources"} else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
+    cmd = list(JOBS[name]); cwd = ROOT / "web" if name in {"wasm-build", "web-unit", "web-check", "web-build", "resources", "native-wasm"} else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
     if name == "renderer-core": cmd = ["cargo", "test", "--locked"]
     env = os.environ.copy(); env.update({"PYTHONHASHSEED": str(seed), "RUST_TEST_THREADS": "1", "TZ": "UTC", "LC_ALL": "C"})
     start = time.monotonic(); p = None; status = "failed"; error = None
@@ -142,6 +145,8 @@ def self_test() -> None:
     assert subprocess.run([sys.executable, "-c", "raise SystemExit(7)"]).returncode != 0
     assert "skipped" != "passed" and "unsupported" != "passed" and "unverified" != "passed"
     assert not successful([]) and not successful([{"status":"skipped"}]) and not successful([{"status":"unsupported"}])
+    assert not successful([{"status":"passed"}, {"status":"failed"}])
+    assert not successful([{"status":"passed"}, {"status":"unverified"}])
     assert successful([{"status":"passed"}])
     _, _, _, watchdog = run_process([sys.executable, "-c", "import time; time.sleep(2)"], 0.1)
     assert watchdog and "watchdog timeout" in watchdog
@@ -200,7 +205,8 @@ def main() -> int:
     hashes, fixture_errors = fixture_hashes(); revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unverified"
     results = [run_job(n, a.timeout, a.seed) for n in names]
     for e in fixture_errors: results.append({"name":"fixture-integrity", "status":"failed", "error":e})
-    report = {"schema":1,"revision":revision,"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")}}
+    dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    report = {"schema":1,"revision":revision,"source_verified":revision != "unverified","source_clean":not dirty,"platform":platform.platform(),"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")}}
     dest = a.report if a.report.is_absolute() else ROOT / a.report; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(f"{report['summary']} report={dest}")
     return 0 if successful(results) else 1

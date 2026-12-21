@@ -14,6 +14,11 @@ on:
         description: Expected exact source commit (required for guarded manual dispatch)
         required: true
         type: string
+      local_certification_verified:
+        description: Confirm the exact source has passed scripts/verify-release-certification.py on Windows and Linux
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +71,10 @@ jobs:
           elif [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             test "v${BASH_REMATCH[1]}" = "v$version"
             channel=stable
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "${{ inputs.local_certification_verified }}" != true ]]; then
+              echo "Stable publication requires manual dispatch after exact-source Windows/Linux local certification; tag pushes cannot supply this evidence." >&2
+              exit 1
+            fi
             git merge-base --is-ancestor "$source_commit" origin/main
             node scripts/check-stable-release-readiness.mjs
           else

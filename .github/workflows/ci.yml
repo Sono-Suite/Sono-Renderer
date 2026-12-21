@@ -25,6 +25,17 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
+  harness-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate harness failure propagation
+        run: python scripts/test_harness.py self-test
+
   classify-change:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
