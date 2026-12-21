@@ -455,10 +455,16 @@ No native Windows or Linux release archive was produced in this review.
 The notice generator and archive checks establish that distribution records
 are present; they do not grant or establish legal clearance. Existing
 third-party asset terms, attribution, and package notices are unchanged. The
-scoring replacement remains an independent implementation whose numerical
-and discrete behavior was compared with the preserved legacy baseline. That
-behavioral comparison is not a legal opinion or clearance of the unchanged
-legacy implementation or its provenance; retain the separate provenance
+vendored `third_party/sono-overlay` historical source fixture is marked
+AGPL-3.0, test-only, and excluded from release packages; its README records
+its upstream commit and credits. The scoring code in the native and browser
+renderer is treated in this work as an independent replacement, and the
+preserved fixture/source checks protect the historical reference bytes. Those
+safeguards and behavioral comparisons do not resolve whether every legacy
+adaptation provenance obligation has been met. The independent scoring
+replacement's numerical and discrete behavior was compared with the preserved
+legacy baseline; that comparison is not a legal opinion or clearance of the
+legacy implementation or its provenance. Retain the separate provenance
 review as unresolved.
 
 ### Audit coverage and remaining evidence
