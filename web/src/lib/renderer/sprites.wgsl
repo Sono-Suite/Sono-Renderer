@@ -1,4 +1,4 @@
-// Copied from Sono-Renderer src/gpu_render.rs (AGPL-3.0-or-later). See crates/renderer-core/UPSTREAM.md.
+// Copied from Sono-Renderer src/gpu_render.rs (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). See crates/renderer-core/UPSTREAM.md.
 
 struct Params {
   c0: vec4<f32>,

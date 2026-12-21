@@ -47,6 +47,7 @@ I do not claim to have written any of the code in this project, as I do not pers
 
 
 
+Note 2: Project-owned Sono-Renderer source code and documentation are licensed under **`AGPL-3.0-or-later`** in [LICENSE](LICENSE), which includes its warranty and liability terms. A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
 
 
 
