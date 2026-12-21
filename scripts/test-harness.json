@@ -5,43 +5,64 @@
       "name": "Baumkuchen x Retry Now.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
       "sha256": "c5c662f37089aa407b8b5666bbc6da058e126aec2bcbb5ecfc162b985f4cc0e1",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp","sha256":"721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"}
+      ]
     },
     {
       "name": "displayholic full.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/ABM - DISPLAYHOLIC/displayholic full.json.gz",
       "sha256": "1b4625fa6fb3c11a4320adab5c398738038625d0646fa47dd9361be43b9e71a5",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp","sha256":"721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"}
+      ]
     },
     {
       "name": "dreamer.json.gz",
       "path": "TestingSuite/Horizon/dreamer.json.gz",
       "sha256": "aa0d5f74210cf5935332bb593f32f529563a8fa4f9e71662db8c6ae5248da6c1",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Horizon/Horizon.zip","sha256":"31eae1d54983fa3155a499b0f9b17a521d25406054ac003a727c71336d406eba"},
+        {"path":"TestingSuite/Horizon/project(1).scp","sha256":"e2c974471ef954486ed7892e7dd17f911003662a0c033317314afaae3fd2d772"}
+      ]
     },
     {
       "name": "Armageddon.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz",
       "sha256": "4e0a1598291b2af42d9eb58ec6fd6ada92311289eb060b3219b369a8f5e65cf5",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp","sha256":"41d41abe498c3e67af5dda796b09e5549bed9513a2807b270c9bb0debc1b73cf"}
+      ]
     },
     {
       "name": "larp 64x.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz",
       "sha256": "c785b1f85a10f985fc4bacaf896aef2c56d6819e0422c0f38538a1cabac261e6",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp","sha256":"721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"}
+      ]
     },
     {
       "name": "exorcist.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/exorcist/exorcist.json.gz",
       "sha256": "1090ebce048f9965d0de89908ef2e3b3da6eb1ffbe2ea89b8089934ecb60daff",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp","sha256":"721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"}
+      ]
     },
     {
       "name": "bike.json.gz",
       "path": "TestingSuite/Next Sekai Engine/levels/bike/bike.json.gz",
       "sha256": "f2ce54e4edfc7034b5d15ef066f3b2c6108b9ef07195b551f2530fa95a978e1c",
-      "dependencies": []
+      "dependencies": [
+        {"path":"TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip","sha256":"91d7abca991b76bbfde6425c1f9e65a043f9c2691aa9520ea82eb89664686ebd"},
+        {"path":"TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp","sha256":"721c48a609390a4b7a1085c41005c3836db21c0b550abf426aba8c95be846f93"}
+      ]
     }
   ],
   "golden_manifests": []

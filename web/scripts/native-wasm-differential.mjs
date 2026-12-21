@@ -8,7 +8,10 @@ const nativePath = path.resolve(process.argv[3] ?? path.join(repo, 'target/real-
 const bindings = path.resolve(process.argv[4] ?? 'static/renderer-wasm');
 const output = path.resolve(process.argv[5] ?? path.join(repo, 'target/native-wasm-differential.json'));
 const native = JSON.parse(readFileSync(nativePath, 'utf8'));
-if (native.schema !== 1 || !Array.isArray(native.charts) || native.charts.length !== 7) {
+const expectedChartNames = ['baumkuchen', 'displayholic', 'horizon_dreamer', 'armageddon', 'larp_64x', 'exorcist', 'bike'];
+if (native.schema !== 1 || !Array.isArray(native.charts) || native.charts.length !== expectedChartNames.length ||
+    new Set(native.charts.map((chart) => chart?.name)).size !== expectedChartNames.length ||
+    expectedChartNames.some((name) => !native.charts.some((chart) => chart?.name === name))) {
   throw new Error(`Native evidence must be schema 1 with all seven chart cases: ${nativePath}`);
 }
 

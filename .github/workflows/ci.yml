@@ -34,7 +34,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate harness failure propagation
-        run: python scripts/test_harness.py self-test
+        run: |
+          python scripts/test_harness.py self-test
+          python scripts/verify-release-certification.py --self-test
 
   classify-change:
     runs-on: ubuntu-24.04
