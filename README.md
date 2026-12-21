@@ -66,7 +66,7 @@ Sonolus 1.1.5 is released. Sono-Renderer was initially built and tested against
 Start at the [documentation index](docs/README.md). It links the current
 architecture, build and test guides, conformance sources, compatibility
 matrices, feature guides, and preserved historical reports. Original
-Sono-Renderer software is licensed under the [AGPL-3.0-or-later](LICENSE). Bundled
+Project-owned Sono-Renderer software is licensed under `AGPL-3.0-or-later` in [LICENSE](LICENSE) (with organization-only additional permissions in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)). Bundled
 presentation resources and third-party source retain their separate terms;
 see [ASSET_LICENSES.md](ASSET_LICENSES.md) before reusing or redistributing
 them.
@@ -76,6 +76,7 @@ them.
 
 I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much much quicker.
 
+Note 2: Project-owned Sono-Renderer source code and documentation are licensed under **`AGPL-3.0-or-later`** in [LICENSE](LICENSE), which includes its warranty and liability terms. A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
 
 Please do not ask me what you are allowed to do with this license :P
 

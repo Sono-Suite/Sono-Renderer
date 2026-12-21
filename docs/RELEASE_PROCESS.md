@@ -26,7 +26,7 @@ same tag.
    write human-reviewed changes, compatibility notes, and known issues.
    Verify distribution rights and attribution for every packaged asset under
    `assets/`; Cargo notices do not cover that media pack. Original
-   Sono-Renderer software uses the AGPL-3.0-or-later license in `LICENSE`; bundled
+   Project-owned Sono-Renderer material uses `AGPL-3.0-or-later` in `LICENSE` (plus `LICENSE-EXCEPTIONS.md`); bundled
    presentation assets retain their separate terms in
    `PROSEKA_FAITHFUL_ASSET_TERMS.md` and `ASSET_LICENSES.md`.
 3. Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets`,
