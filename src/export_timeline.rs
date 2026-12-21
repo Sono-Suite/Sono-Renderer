@@ -103,4 +103,37 @@ mod tests {
             assert!((media_to_watch_time(media, offset) - watch).abs() < 1e-12);
         }
     }
+
+    #[test]
+    fn output_watch_media_clocks_round_trip_across_offset_and_frame_boundaries() {
+        // Exercise values on both sides of zero and on the aligned interval's
+        // first/last subframe. This catches sign mistakes and accidental use of
+        // requested_start instead of the Watch-aligned start.
+        for requested_start in [0.003, 0.0, 17.991] {
+            for offset in [-3.25, 0.0, 0.125] {
+                let range = FrameRange::new(requested_start, 0.25, 120).unwrap();
+                let timeline = ExportTimeline::new(requested_start, range, offset).unwrap();
+                assert!(timeline.watch_start >= requested_start);
+                for output in [0.0, 1.0 / 120.0, timeline.duration - 1.0 / 120.0] {
+                    let watch = timeline.output_to_watch(output);
+                    assert!((timeline.watch_to_output(watch) - output).abs() < 1e-12);
+                    assert!((timeline.output_to_media(output) - (watch + offset)).abs() < 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sample_frame_count_is_exact_at_and_just_above_sample_boundaries() {
+        for samples in [0_u64, 1, 2, 44_100, 88_201] {
+            let exact = f64::from(samples as u32) / f64::from(AUDIO_RATE);
+            assert_eq!(sample_frames(exact), samples);
+            if samples > 0 {
+                let below = (f64::from(samples as u32) - 0.25) / f64::from(AUDIO_RATE);
+                assert_eq!(sample_frames(below), samples);
+            }
+            let above = (f64::from(samples as u32) + 0.25) / f64::from(AUDIO_RATE);
+            assert_eq!(sample_frames(above), samples + 1);
+        }
+    }
 }
