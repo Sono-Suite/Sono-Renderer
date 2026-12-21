@@ -1,4 +1,4 @@
-# Final stabilization task ledger
+﻿# Final stabilization task ledger
 
 Status: in progress. This ledger records the current audit scope and the
 reproducible native test baseline; it does not claim that every subsystem has
@@ -49,7 +49,7 @@ The two ignored tests in `tests/gameplay_ui_asset_import_export.rs` require
 explicit real Next Sekai engine exports. The two ignored benchmark targets are
 manual benchmark harnesses. No performance or memory comparison was run.
 
-The scoring suite�fs expected values were captured on the restored baseline
+The scoring suite’s expected values were captured on the restored baseline
 `181fe7921b73c192d9e457a493202cbf03257259`. It contains both characterization
 assertions (including the strict Baumkuchen timestamp boundary) and
 rule-oriented assertions for event ordering, score/rank relationships,
@@ -351,3 +351,25 @@ and [OPERATIONS.md](OPERATIONS.md). A successful Node test run alone does not
 qualify the Svelte build, generated WASM bindings, WebGPU, CPU/GPU parity, or
 browser media support.
 
+## Follow-up browser verification (2026-12-21)
+
+- Invoked `svelte-kit sync` and `svelte-check` through the installed `node.exe`
+  directly (Node v26.8.2), bypassing the NVM `npm` shim. Svelte config loading
+  reached esbuild, which reported `Cannot read directory "../../../..": Access
+  is denied` and could not resolve `web/vite.config.ts`. The check invocation
+  repeated a denied parent-path read and was stopped after it did not progress.
+  Type checking remains unverified; this run points to environment access, not
+  a diagnosed source error.
+- `node scripts/validate-renderer-bindings.mjs static/renderer-wasm` passed:
+  all 32 frontend `RendererSession` methods matched generated declarations and
+  WASM exports, and the generated bindings instantiated successfully. This
+  validates current checked-in/static artifacts, not a fresh compilation.
+- `wasm32-unknown-unknown` is installed; `cargo` and `wasm-bindgen` are
+  available on PATH. The existing Rust WASM output and static browser WASM are
+  present. A fresh `renderer:wasm` build was not run because its script
+  regenerates files under tracked `web/static/renderer-wasm`; freshness/build
+  compatibility remains unverified.
+- Browser harness sources are present, but browser checks were not executed in
+  this follow-up. They create verification bundles/reports and require a
+  suitable installed browser plus workload fixtures. No claim is made about
+  optional fixture availability or actual browser behavior.
