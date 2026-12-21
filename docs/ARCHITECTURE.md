@@ -87,3 +87,36 @@ and legal notices must remain consistent. User profiles and cache behavior
 are documented in the active configuration and user guides. Do not change
 saved-profile formats or resource resolution semantics without compatibility
 analysis.
+
+### Frame, presentation, and media boundaries
+
+Native frame requests enter through `RenderConfig::render_frame(s)` in
+`src/render.rs`; they are mapped to global frame indices and advanced through
+`offline::FrameSession`. Watch evaluation and draw preparation precede CPU or
+wgpu rasterization. The GPU path in `src/gpu_render.rs` consumes prepared
+sprite/background draws, caches texture and pipeline resources, and returns
+CPU-readable RGB output. CPU rasterization remains the deterministic reference
+for supported operations; GPU equivalence is tolerance-based.
+
+Presentation is layered above the Watch-produced state. `render_ui.rs`
+resolves gameplay presentation and custom UI/profile assets, while
+`particles.rs` converts Watch particle instances to sprite draws. These are
+separate from the low-level rasterizer and can be reused independently if
+callers preserve frame coordinates, draw order, blend rules, and resource
+bindings. The same prepared draw boundary is consumed by CPU and GPU paths.
+
+Offline effect mixing is provided by `audio.rs::mix_effects_wav*`. It consumes
+Watch effect/loop events and declared effect assets, decodes and caches PCM,
+resamples clips, and places playback on the export timeline. `ExportTimeline`
+is the timing contract used by the renderer and the explicit MV decoder in
+`export_mv.rs`; `video_export.rs` coordinates render workers and FFmpeg
+encoding/muxing. These components have distinct ownership and cleanup
+boundaries: effect PCM is renderer-generated, MV video is timestamp-selected,
+and FFmpeg child processes own encoding. Native device playback timing is a
+separate concern from offline output timestamps.
+
+Browser code has a parallel integration boundary in `renderer-core`/WASM,
+`web/src/lib/renderer/`, worker modules, and FFmpeg WASM. Native wgpu resource
+lifetime and native subprocess assumptions do not carry over to browser worker
+or WebGPU lifetimes. See the frame/media audit in `docs/STABILIZATION.md` for
+coverage and unresolved qualification limits.
