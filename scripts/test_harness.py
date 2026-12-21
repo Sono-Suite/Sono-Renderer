@@ -213,7 +213,7 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
         artifacts = wasm_hashes(WASM_STAGE) if status == "passed" and name == "wasm-build" else None
         if status == "passed" and name in TEST_JOBS and not has_test_execution(name, stdout + "\n" + stderr):
             status = "failed"; error = "test command completed without any executed test cases"
-    except OSError as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         stdout, stderr, error = "", "", str(exc)
     result = {"name": name, "status": status, "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
     if name == "wasm-build": result["wasm_artifact_hashes"] = artifacts if status == "passed" else None
@@ -281,6 +281,8 @@ def self_test() -> None:
         except ValueError: pass
     before = sha(Path(__file__)); assert hashlib.sha256(b"controlled mutation").hexdigest() != before
     scratch = ROOT / "target" / "test-harness-self-test"; scratch.mkdir(parents=True, exist_ok=True)
+    try: wasm_hashes(scratch / "missing-wasm-stage"); raise AssertionError("missing fresh WASM stage accepted")
+    except ValueError: pass
     gold, actual, manifest = scratch/"gold.json", scratch/"actual.json", scratch/"manifest.json"
     gold.write_text('{"step":2,"value":1.0}\n', encoding="utf-8")
     actual.write_text('{"step":2,"value":1.01}\n', encoding="utf-8")
