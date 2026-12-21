@@ -18,6 +18,15 @@ async function run() {
     pending.set(id, { resolve, reject });
     worker.postMessage({ id, type, ...payload }, transfer);
   });
+  const expectWorkerError = async (label: string, operation: Promise<unknown>, expected: string) => {
+    try { await operation; throw new Error(`${label} unexpectedly succeeded.`); }
+    catch (error) {
+      if (error instanceof Error && error.message === `${label} unexpectedly succeeded.`) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes(expected)) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(message)}`);
+      return message;
+    }
+  };
   const canvas = document.createElement('canvas');
   const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob); });
   document.body.append(canvas);
@@ -58,6 +67,8 @@ async function run() {
   const coldStartStarted = performance.now();
   try {
     await rpc('initialize');
+    const invalidMessageError = await expectWorkerError('invalid worker message', rpc('invalid_renderer_operation'), 'Unknown renderer worker operation');
+    const malformedLoadError = await expectWorkerError('malformed engine load', rpc('load_engine', { bytes: new ArrayBuffer(0) }), 'ZIP');
     const packageProbe = config.packageProbe;
     const fixtureFiles = packageProbe
       ? [['load_engine', packageProbe.files.engine], ['load_level', packageProbe.files.level], ['load_resources', packageProbe.files.resources]]
@@ -449,7 +460,7 @@ async function run() {
     } catch { cancelled = abort.signal.aborted; }
     await render(0);
     const heap = await rpc('memory_info') as { wasmBytes?: number };
-    return { browser: navigator.userAgent, coldStartMs, heap: { wasmBytes: heap.wasmBytes, jsHeapBytes: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize }, sustainedPreview, seekLatency, comparisons, gpu: { adapter: gpuAdapter, blocked: gpuBlocked, comparisons: gpuComparisons, deviceLossFallback, export:gpuExport }, mvBackend, hudComparisons, blurParity, benchmarks, longSeekCancelled, video: { bytes: video.blob.size, frames: video.frames, duration: video.duration, codec: video.codec, audio: video.audio, warnings: video.warnings, bgmOffset, exportMs, exportFps: video.frames * 1000 / exportMs, decodedWidth: source.videoWidth, decodedHeight: source.videoHeight, decodedDuration: source.duration, nonBlackPixels }, trimmedVideo: { frames: trimmed.frames, duration: trimmed.duration, audio: trimmed.audio }, syncVideo: { frames: sync.frames, duration: sync.duration, expectedPulseStart: 0.15, expectedPulseEnd: 0.25 }, cancelledAndRecovered: cancelled, encoded, encodedTrim: await base64(trimmed.blob), encodedSync: await base64(sync.blob), encodedGpu, hudImage };
+    return { browser: navigator.userAgent, coldStartMs, heap: { wasmBytes: heap.wasmBytes, jsHeapBytes: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize }, workerLifecycle: { invalidMessageError, malformedLoadError, longSeekCancelled, recoveredAfterCancellation: true, terminatedInFinally: true }, sustainedPreview, seekLatency, comparisons, gpu: { webgpuApiAvailable: Boolean(navigator.gpu), adapter: gpuAdapter, blocked: gpuBlocked, comparisons: gpuComparisons, deviceLossFallback, export:gpuExport }, mvBackend, hudComparisons, blurParity, benchmarks, longSeekCancelled, video: { bytes: video.blob.size, frames: video.frames, duration: video.duration, codec: video.codec, audio: video.audio, warnings: video.warnings, bgmOffset, exportMs, exportFps: video.frames * 1000 / exportMs, decodedWidth: source.videoWidth, decodedHeight: source.videoHeight, decodedDuration: source.duration, nonBlackPixels }, trimmedVideo: { frames: trimmed.frames, duration: trimmed.duration, audio: trimmed.audio }, syncVideo: { frames: sync.frames, duration: sync.duration, expectedPulseStart: 0.15, expectedPulseEnd: 0.25 }, cancelledAndRecovered: cancelled, encoded, encodedTrim: await base64(trimmed.blob), encodedSync: await base64(sync.blob), encodedGpu, hudImage };
   } finally { worker.terminate(); }
 }
 
