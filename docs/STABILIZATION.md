@@ -126,8 +126,17 @@ and may select only fast checks. Push CI includes the `refactor` branch. The
 workflow requests only `contents: read`; no repository write is performed by
 these checks.
 
-The local workflow definition does not establish server-side branch protection
-or ruleset settings. `gh auth status` could not authenticate: the configured
-token was invalid and the API request was blocked by network policy. Remote
-branch restrictions and an actual dispatch are therefore **UNVERIFIED**. Do
-not push as part of this qualification step.
+Read-only `gh` inspection found the latest remote refactor push run,
+`50715985911` at `4a63e8c`, failed in the Rust formatting step on the then
+unformatted scoring regression expressions at line 900. Native tests and the
+Windows, Linux, Wasm, and browser integration jobs were skipped by that
+non-comprehensive run. The local formatting fix and final scoring commit are
+not yet on the remote branch.
+
+The classic branch-protection endpoint reports `Branch not protected` for
+`refactor`; the repository branch-rules endpoint returned HTTP 404. No classic
+branch protection was found, and repository ruleset status is **UNVERIFIED**.
+For full qualification after the approved commit is available remotely, run
+`gh workflow run ci.yml --ref refactor -f comprehensive=true`; this sets the
+classifier to all paths and enables integration, native, and browser jobs.
+This dispatch has not been run and no push was performed here.
