@@ -4,10 +4,13 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from test_harness import job_spec
+
+FIXTURE_ROOT = ROOT
 
 REQUIRED = {"native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "web-build", "real-chart", "scoring-benchmark", "native-wasm"}
 
@@ -35,7 +38,7 @@ def validate_report(report, revision):
     if not isinstance(summary, dict) or summary != {s: (len(REQUIRED) if s == "passed" else 0) for s in ("passed", "failed", "skipped", "unsupported", "unverified")}:
         raise ValueError("summary counts do not match all-passed result rows")
     expected = {}
-    manifest = json.loads((ROOT / "scripts/test-harness.json").read_text(encoding="utf-8"))
+    manifest = json.loads((FIXTURE_ROOT / "scripts/test-harness.json").read_text(encoding="utf-8"))
     for item in manifest["fixtures"]:
         expected[item["path"]] = item["sha256"]
         for dependency in item.get("dependencies", []): expected[dependency["path"]] = dependency["sha256"]
@@ -44,7 +47,7 @@ def validate_report(report, revision):
     for path, digest in expected.items():
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest): raise ValueError(f"manifest digest invalid: {path}")
         if hashes[path] != digest: raise ValueError(f"fixture digest mismatch: {path}")
-        actual_path = ROOT / path
+        actual_path = FIXTURE_ROOT / path
         if not actual_path.is_file() or hashlib.sha256(actual_path.read_bytes()).hexdigest() != digest: raise ValueError(f"local fixture missing or changed: {path}")
     return report.get("platform")
 
@@ -56,12 +59,22 @@ def main() -> int:
     parser.add_argument("reports", nargs="*", type=Path)
     args = parser.parse_args()
     if args.self_test:
+        global FIXTURE_ROOT
         revision = "a" * 40
-        manifest = json.loads((ROOT / "scripts/test-harness.json").read_text(encoding="utf-8"))
+        temporary = tempfile.TemporaryDirectory(prefix="certifier-self-test-")
+        FIXTURE_ROOT = Path(temporary.name)
+        (FIXTURE_ROOT / "scripts").mkdir(parents=True)
+        fixture_items = []
         hashes = {}
-        for item in manifest["fixtures"]:
-            hashes[item["path"]] = item["sha256"]
-            for dep in item.get("dependencies", []): hashes[dep["path"]] = dep["sha256"]
+        for index in range(7):
+            files = [(f"fixtures/chart-{index}.bin", f"synthetic-chart-{index}"), (f"fixtures/engine-{index}.bin", f"synthetic-engine-{index}"), (f"fixtures/resource-{index}.bin", f"synthetic-resource-{index}")]
+            item = {"path":files[0][0],"sha256":hashlib.sha256(files[0][1].encode()).hexdigest(),"dependencies":[]}
+            for path, contents in files:
+                target = FIXTURE_ROOT / path; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(contents.encode())
+                hashes[path] = hashlib.sha256(contents.encode()).hexdigest()
+                if path != item["path"]: item["dependencies"].append({"path":path,"sha256":hashes[path]})
+            fixture_items.append(item)
+        (FIXTURE_ROOT / "scripts/test-harness.json").write_text(json.dumps({"fixtures":fixture_items}), encoding="utf-8")
         rows = []
         for name in sorted(REQUIRED):
             command, cwd = job_spec(name)
@@ -71,6 +84,18 @@ def main() -> int:
         next(row for row in rows if row["name"] == "web-build")["wasm_artifact_hashes"] = dict(artifact_sample)
         valid = {"schema":1,"suite":"release","revision":revision,"source_verified":True,"source_clean":True,"platform":"Windows-test","fixture_hashes":hashes,"results":rows,"summary":{"passed":len(REQUIRED),"failed":0,"skipped":0,"unsupported":0,"unverified":0}}
         assert validate_report(valid, revision)
+        sample_path = FIXTURE_ROOT / next(iter(hashes)); sample_bytes = sample_path.read_bytes(); sample_path.unlink()
+        try:
+            try: validate_report(valid, revision)
+            except ValueError: pass
+            else: raise AssertionError("missing local fixture accepted")
+        finally: sample_path.write_bytes(sample_bytes)
+        sample_path.write_bytes(b"tampered fixture")
+        try:
+            try: validate_report(valid, revision)
+            except ValueError: pass
+            else: raise AssertionError("tampered local fixture accepted")
+        finally: sample_path.write_bytes(sample_bytes)
         mutations = []
         for change in (
             lambda r: r.update(results=r["results"] + [r["results"][0]]),
@@ -88,6 +113,7 @@ def main() -> int:
             except ValueError: continue
             raise AssertionError("malformed certification evidence accepted")
         print("certification verifier self-tests passed")
+        temporary.cleanup()
         return 0
     if not args.revision or not args.reports: parser.error("REVISION and at least one report are required")
     if len(args.revision) != 40 or any(c not in "0123456789abcdef" for c in args.revision):
