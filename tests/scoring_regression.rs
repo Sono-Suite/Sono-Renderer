@@ -568,6 +568,21 @@ fn real_baumkuchen_fixture_baseline_samples_are_reproducible() {
     assert!(f.supported_notes > 100);
 
     assert_eq!(f.frames.len(), f.events.len() + 1);
+    let hidden_tick = f
+        .events
+        .iter()
+        .find(|event| event.source_entity == 467)
+        .expect("Baumkuchen entity 467 is the sixth scoring event");
+    assert_eq!(hidden_tick.archetype, "TransientHiddenTickNote");
+    assert_close(hidden_tick.beat, 5.5);
+    assert_close(hidden_tick.time, 2.64);
+    assert!(hidden_tick.time < 2.64);
+
+    let previous_float = f64::from_bits(hidden_tick.time.to_bits() - 1);
+    let next_float = f64::from_bits(hidden_tick.time.to_bits() + 1);
+    assert_eq!(f.state_at(previous_float).unwrap().combo, 5);
+    assert_eq!(f.state_at(hidden_tick.time).unwrap().combo, 5);
+    assert_eq!(f.state_at(next_float).unwrap().combo, 6);
     assert_eq!(f.state_at(2.64).unwrap().combo, 6);
 }
 
@@ -724,6 +739,14 @@ fn metadata_paths_direct_numeric_fallback_and_nonfinite_fallback_are_locked() {
     let fallback = simulate(&l, &ForecastConfig::default()).unwrap();
     assert_eq!(fallback.level_rating, 0.0);
     assert_eq!(fallback.rating_source, RatingSource::DefaultZero);
+
+    for metadata in [json!({"level":17.0}), json!({"value":22.0})] {
+        let mut l = level(vec![entity("NormalTapNote", Some(1.0))]);
+        l.metadata = Some(metadata);
+        let fallback = simulate(&l, &ForecastConfig::default()).unwrap();
+        assert_eq!(fallback.level_rating, 0.0);
+        assert_eq!(fallback.rating_source, RatingSource::DefaultZero);
+    }
 }
 
 #[test]
@@ -858,6 +881,33 @@ fn unusual_bpm_values_have_baseline_errors_and_timing() {
             .to_string(),
         "note entity 1 resolved to an invalid time"
     );
+}
+
+#[test]
+fn multiple_negative_bpm_changes_and_pre_first_note_match_baseline() {
+    let chart = level(vec![
+        bpm(-4.0, 120.0),
+        bpm(-2.0, 60.0),
+        bpm(2.0, 120.0),
+        entity("NormalTapNote", Some(-5.0)),
+        entity("NormalTapNote", Some(-4.0)),
+        entity("NormalTapNote", Some(-3.0)),
+        entity("NormalTapNote", Some(-2.0)),
+        entity("NormalTapNote", Some(-1.0)),
+        entity("NormalTapNote", Some(0.0)),
+        entity("NormalTapNote", Some(2.0)),
+        entity("NormalTapNote", Some(3.0)),
+    ]);
+    let result = extract_events_with_policy(&chart, false, ExtractionPolicy::Permissive).unwrap();
+    assert_eq!(
+        result.events.iter().map(|event| event.source_entity).collect::<Vec<_>>(),
+        (3..11).collect::<Vec<_>>()
+    );
+    let times = result.events.iter().map(|event| event.time).collect::<Vec<_>>();
+    let expected = [0.0, 0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 5.5];
+    for (actual, expected) in times.into_iter().zip(expected) {
+        assert_close(actual, expected);
+    }
 }
 
 #[test]
