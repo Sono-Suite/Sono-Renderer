@@ -1,4 +1,4 @@
-﻿use renderer::formats::{load_level, LevelData, LevelEntity};
+use renderer::formats::{load_level, LevelData, LevelEntity};
 use renderer::sono_overlay_scoring::{
     extract_events_with_policy, simulate, ExtractionPolicy, ForecastConfig, RatingSource, ScoreMode,
 };
@@ -444,6 +444,24 @@ fn malformed_and_unknown_entities_preserve_exact_error_and_diagnostic_behavior()
             .unwrap_err()
             .to_string(),
         "BPM entity 0 is missing numeric #BEAT"
+    );
+    let missing_bpm_value = level(vec![LevelEntity {
+        archetype: json!("#BPM_CHANGE"),
+        data: json!([{"name":"#BEAT","value":0.0}]),
+        extra: Default::default(),
+    }]);
+    assert_eq!(
+        simulate(&missing_bpm_value, &ForecastConfig::default())
+            .unwrap_err()
+            .to_string(),
+        "BPM entity 0 is missing numeric #BPM"
+    );
+    let invalid_bpm = level(vec![bpm(0.0, -120.0), entity("NormalTapNote", Some(1.0))]);
+    assert_eq!(
+        simulate(&invalid_bpm, &ForecastConfig::default())
+            .unwrap_err()
+            .to_string(),
+        "BPM entity 0 has invalid beat/BPM values"
     );
     let unknown = level(vec![
         entity("ZebraNote", None),
