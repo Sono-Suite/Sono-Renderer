@@ -799,3 +799,75 @@ Open work listed above (GUI fault injection, platform-specific FFmpeg and
 audio behavior, broad Sono-GCC compatibility/performance, and omitted browser
 client/device combinations) remains unresolved verification, not a confirmed
 defect.
+
+### Final bounded browser routes, API, client lifecycle, and tooling audit
+
+This review covers the remaining active `web/src` route groups and library API
+helpers, plus first-party script families. It is source evidence on current
+`refactor`; it is not an exhaustive route-by-route UI test or an audit of
+third-party packages.
+
+- `web/src/hooks.ts` uses public runtime settings and the pure
+  `resolveSitePath` helper to map configured personal and Sonolus hostnames,
+  localhost, and unknown hosts under the configured base path. Host overlap
+  and invalid local-site configuration throw. Current source deliberately
+  routes recognized hosts through `/_site`; the internal `/_sonolus` route is
+  an intentionally blank share-URL placeholder. This is documented behavior
+  in source, not a proven missing endpoint. The catchall site page returns 404;
+  unknown hosts also return 404. Site pages use explicit loaders for static
+  content/levels and `LegacyContent.svelte` filters link targets to HTTP(S) or
+  same-origin-root paths. There is no blanket `handle` hook or active
+  application API route in this tree.
+- `web/src/lib/api/client.ts` validates HTTP(S) or single-slash root-relative
+  bases, disallows credentials/query/fragment, applies a positive timeout,
+  rejects redirects, maps network/HTTP/timeout/schema failures to
+  `SonoApiError`, and validates only a loose subset of `/sonolus/info`. The
+  private server constructor reads validated private environment values; the
+  browser constructor uses public configuration and makes no request on
+  import. Current route pages do not call these client constructors; they are
+  integration boundaries for future interface use, not evidence that a live
+  browser-to-Sono-Server flow is currently exposed.
+- `RendererWorkerClient` is instantiated by the renderer route and in the
+  export worker. The renderer route's `onMount` cleanup removes the visibility
+  listener, unsubscribes export state, pauses preview, disposes the renderer
+  worker, and revokes the audio object URL. `dispose()` rejects pending client
+  requests and terminates the worker; `onerror` rejects and clears pending
+  requests. This closes the source-level owner/cleanup question raised above.
+  No direct Node test instantiates this class, and real-browser startup failure,
+  transfer failure, route teardown races, queued cancellation, and device loss
+  remain unverified scenarios, not confirmed defects. A synchronous
+  `postMessage` exception is also not caught by `send()`; no reproduction was
+  established.
+- Script review grouped `scripts/` and `web/scripts/` by purpose. Release and
+  CI helpers classify changed paths, build/verify release evidence and package
+  assets; renderer helpers fingerprint shared Rust inputs, generate WASM,
+  validate generated bindings, and run native/WASM comparisons; browser
+  harnesses cover renderer, GPU readback, MV, presentation and export flows;
+  NSE/presentation helpers verify pinned resources and deterministic
+  packaging; FFmpeg preparation copies the pinned local core and license
+  notices; other scripts package/smoke standalone web output, validate media,
+  reproduce ZIP bytes, or run benchmark/reference tools. These are tooling
+  boundaries, not one unit-tested API. Some intentionally write under static,
+  target, artifacts, or distribution paths; generated-output checks were not
+  rerun here. This is a family inventory rather than a line-by-line security
+  audit of every maintenance/benchmark helper.
+
+The exact-source release qualification row above remains authoritative for
+fresh WASM generation, production build and seven-chart differential at
+`882d650`; the later direct local `svelte-check` result (0 errors, 0 warnings)
+corroborates type checking on the current docs-only tip. Earlier local notes
+that called type checking unverified describe the failed sandboxed attempt and
+are superseded by the escalated successful run. The route/API review adds no
+confirmed product defect. Remaining web coverage limits are real browser and
+device matrices, direct worker-client lifecycle tests, and actual use of the
+API helper boundary.
+
+The repository's exact `docs-validation` workflow link command was also run
+locally. It fails on missing relative links in `docs/archive/` historical
+records (including archived AGENTS/docs/artifact targets and a malformed
+slash-command link); these are outside the active documentation audit. The
+same check restricted to active Markdown (`README.md`, root `docs/*.md`, and
+`web/docs/*.md`, excluding `docs/archive/`) passed across 13 files. Active
+documentation links pass, but full docs CI is not green on this checkout and
+must not be reported as successful. The docs-only diff since `882d650` was
+confirmed, but the push condition requiring successful docs CI is unmet.
