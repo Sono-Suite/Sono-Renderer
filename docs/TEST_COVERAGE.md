@@ -205,6 +205,40 @@ python scripts/test_harness.py golden references/render.json target/render.json
 python scripts/test_harness.py benchmark target/benchmark-samples.json
 ```
 
+Integration and higher suites now run the ignored seven-chart qualification
+and then compare the resulting native artifact against production WASM. Both
+are mandatory jobs: a missing native artifact, chart/resource fixture, runtime,
+or browser build fails the suite. The Node differential job is registered as
+`renderer:native-wasm-differential` in `web/package.json`.
+
+For release certification, run the release harness from a clean checkout of
+the exact source commit on Windows and Linux, using distinct report paths:
+
+```powershell
+python scripts/test_harness.py release --report target/test-harness/windows.json
+```
+
+```sh
+python scripts/test_harness.py release --report target/test-harness/linux.json
+python scripts/verify-release-certification.py <full-source-sha> target/test-harness/windows.json target/test-harness/linux.json
+```
+
+The verifier requires clean reports for the same full source SHA, identical
+fixture hashes, Windows and Linux hosts, every required suite job, and only
+passed statuses. An absent report, missing fixture, or skipped, unsupported,
+failed, or unverified job blocks certification. Keep reports and generated
+qualification artifacts private; do not upload chart, engine, or media
+fixtures to GitHub Actions or public artifacts. Public CI continues to run
+ordinary tests and harness self-tests without requiring private fixtures.
+
+For a stable tag, the release workflow rejects tag pushes and requires a
+manual workflow dispatch with `local_certification_verified: true`, after the
+maintainer has run the verifier above against the tag's exact source SHA.
+This is an explicit human attestation; GitHub cannot inspect the private local
+reports. Hosted comprehensive CI must also pass at that exact source. This
+gate does not make an official-client conformance claim or authorize release
+publication independently of the owner's decision.
+
 The suite registry is deliberately small and command based. Add a named job to
 `JOBS` and include it in suites as appropriate; jobs run sequentially. Missing
 tools are reported `unsupported` and make the invocation nonzero. Filtered
@@ -231,7 +265,8 @@ record workload, renderer/configuration, platform and units as appropriate.
 Benchmark results are evidence, not pass/fail budgets, unless a separately
 reviewed job defines a threshold.
 
-The self-test exercises process failure, watchdog kill/reap, skipped status
+The self-test exercises process failure, watchdog kill/reap, mixed-result and
+unverified status
 fail-closed behavior, golden tolerance/exact/missing/extra/hash mutation,
 nonfinite numeric rejection, benchmark empty/NaN rejection, and median
 calculation. It does not replace each suite's actual tests.
