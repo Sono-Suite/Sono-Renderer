@@ -308,3 +308,11 @@ These are not formal proofs. Golden values derived from the implementation
 under test, broad smoke assertions, silently skipped fixtures, and benchmark
 output without thresholds provide weaker evidence and should be described as
 such in their test or report.
+
+On Windows, `cargo test --locked --lib
+native_regions_and_vm_cuts_match_watch_vm_over_adversarial_numbers` exercises
+the compiled Sono-GCC regions against WatchVm for hand-picked exceptional
+values and 128 deterministic generated finite input tuples. The comparison
+checks result bits (and NaN class), errors, memory, evaluation and function
+accounting. This test is `#[cfg(windows)]` because native DLL compilation is
+Windows-only; it does not run as a differential oracle on other hosts.
