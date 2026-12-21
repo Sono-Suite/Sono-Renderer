@@ -143,12 +143,15 @@ production `WatchRuntime` at chart times 0 and 1 seconds, then repeats the
 Watch frames from a fresh runtime. Missing fixtures and engine packages fail
 the test. It compares the complete serialized time-zero report (including
 callback order, operation counts, audio events, and ordered display list) and
-the time-one draw hash, and writes stable structured counts and hashes to
+the time-one draw hash. It also uses `FrameSession` with the CPU backend to
+render a 128x72 RGB frame at one second, requires nonempty draw commands and
+nonzero pixels, and compares the RGB hash across an independent render. The
+test writes stable structured counts and hashes to
 `target/real-chart-qualification/artifact.json` (ignored build output).
 
-This qualification does not rasterize a CPU RGB frame and does not force an
-independent Sono-GCC enabled/disabled comparison; those require a configured
-render resource pack and compiler availability. The report is internal
+This qualification does not force an independent Sono-GCC enabled/disabled
+comparison; that requires compiler mode control beyond the currently exposed
+integration API. The report is internal
 determinism evidence, not an official-client conformance claim.
 
 Local Windows result: the release command passed all seven charts in 49.24 s
