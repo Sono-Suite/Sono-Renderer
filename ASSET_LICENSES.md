@@ -9,10 +9,10 @@ terms.
 | --- | --- | --- |
 | Original Sono-Renderer project-owned material | `AGPL-3.0-or-later`; see [LICENSE](LICENSE) (plus custom organization-only additional permission in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)) | Applies only to material Sono-Renderer can license. It does not relicense third-party code, assets, or contributor material. |
 | Native and browser Sono-Overlay scoring adaptation | Licensing review pending | Do not infer that the project license applies to this adaptation or that upstream material has been relicensed. |
-| Vendored Sono-Overlay source fixture | AGPL-3.0; see third_party/sono-overlay/LICENSE | Test fixture in source only; excluded from application release packages. |
-| Next SEKAI / ProSeka Faithful presentation assets | Separate applicable asset terms and the maintainer-reported written permission described in PROSEKA_FAITHFUL_ASSET_TERMS.md | Included with Sono-Renderer web and desktop distributions. This does not open-source the assets or grant downstream rights. |
-| Official Next SEKAI default resource items (coconut-next-sekai-1 effect, particle, background) | Third-party assets with no explicit OSS license in upstream metadata; not covered by the project-owned-material license | Bundled in next-sekai-defaults.scp for out-of-the-box SFX, particles, and background; see attribution table below. |
-| Other third-party software dependencies | Their own licenses and notices | See generated THIRD_PARTY_NOTICES.md in release packages. |
+| Vendored Sono-Overlay source fixture | AGPL-3.0; see [`third_party/sono-overlay/LICENSE`](third_party/sono-overlay/LICENSE) | Test fixture in source only; excluded from application release packages. |
+| Next SEKAI / ProSeka Faithful presentation assets | Separate applicable asset terms and the maintainer-reported written permission described in [`PROSEKA_FAITHFUL_ASSET_TERMS.md`](PROSEKA_FAITHFUL_ASSET_TERMS.md) | Included with Sono-Renderer web and desktop distributions. This does not open-source the assets or grant downstream rights. |
+| Official Next SEKAI default resource items (`coconut-next-sekai-1` effect, particle, background) | Third-party assets with no explicit OSS license in upstream metadata; not covered by the project-owned-material license | Bundled in `next-sekai-defaults.scp` for out-of-the-box SFX, particles, and background; see attribution table below. |
+| Other third-party software dependencies | Their own licenses and notices | See generated `THIRD_PARTY_NOTICES.md` in release packages. |
 
 `AGPL-3.0-or-later` (and the custom organizational exception in
 [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)) applies only to material that
