@@ -14,6 +14,6 @@ affiliation with an external product project.
 Browser loading and filesystem differences may require local adaptations.
 Inspect import and generation scripts before changing a mirrored file.
 
-The copied source is licensed under AGPL-3.0-or-later. Legal terms
+The copied source retains the repository's `AGPL-3.0-or-later` license (with organization-only additional permissions in `LICENSE-EXCEPTIONS.md`). Legal terms
 and attribution remain governed by the root `LICENSE` and third-party notices.
 This document describes implementation provenance only.
