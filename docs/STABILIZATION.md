@@ -473,9 +473,9 @@ subsystems that do not yet have a dedicated audit row: `src/job_manager.rs`,
 `audio_input.rs`, `timeline_playback.rs`, `tempo_analysis.rs`,
 `nse_updater.rs`, `notifications.rs`, `onboarding.rs`, `admin.rs`,
 `localization.rs`, `content_hash.rs`, and `web/src/lib/api/` plus its server
-routes. Their integration boundaries are partly described in the architecture
-guide, but source presence and generic coverage do not amount to an audit.
-Remaining work includes deeper failure-path review for
+routes have received the bounded source audit below. Their integration
+boundaries are partly described in the architecture guide. Remaining work
+includes deeper failure-path review for
 `src/project.rs` and `src/chart_studio.rs` serialization/import/export,
 `src/subtitles.rs` archive extraction and external-tool handling,
 `src/cache_manager.rs` cross-process recovery, and `src/store_paths.rs`
@@ -487,6 +487,66 @@ These are audit and verification gaps, not confirmed defects. Do not infer
 complete first-party audit coverage from the existing baseline or this build
 review. Any external-developer claim should distinguish architecture guidance
 from subsystem-by-subsystem audit completion.
+
+### Updater, notifications, admin, localization, hash, and Sono-Server API audit
+
+Focused Windows checks passed: `cargo test --locked --lib
+nse_updater::tests` (7 passed), `notifications::tests` (17 passed),
+`onboarding::tests` (6 passed), `admin::tests` (16 passed),
+`localization::tests` (4 passed), and `content_hash::tests` (2 passed).
+The build emitted the existing `rc.exe unavailable` version-resource warning,
+`C:\Users\Admin` canonicalization warning, and an unrelated dead-code warning.
+
+`nse_updater` keeps mutable updates under the user data root and treats
+application-bundled resources as immutable. It verifies manifest identity,
+archive size and SHA-256, upstream integrity where available, and rejects
+unsafe tar paths/types while bounding downloaded and expanded data. Embedded
+fallback writes are same-directory atomic replacements. Tests exercise
+fallback selection, integrity mismatch, prerelease comparison, and traversal
+rejection. Network update/download behavior, crash/power-loss behavior, and
+hostile concurrent modification remain untested; no defect was demonstrated.
+
+Notifications tolerate malformed/future config by disabling delivery and
+recording diagnostics, bound queue submission, isolate backend failures and
+panics, validate destination/template inputs, escape platform payload text,
+and use bounded Discord retry/rate-limit delays. Credentials are redacted in
+diagnostics. The reviewed tests use fake backends or unavailable-command
+paths; successful external Discord and OS notification delivery is not
+qualified. Onboarding state uses versioned preferences and preserves
+unsupported schemas as errors rather than silently resetting. Migration,
+first-run, skip/reset, and completion persistence tests passed; abrupt-write
+failure and multi-process preference access were not exercised.
+
+The admin service defaults disabled and loopback-only, rejects hostnames for
+bind configuration, and requires strong token plus both TLS files for remote
+binding. Routes use bearer authorization, loopback Host validation, browser
+security headers, bounded list/log responses, and redaction. Config saves
+validate before replacement and update in-memory state after persistence.
+Tests cover binding failure, auth, host guard, routes, config, and local
+frontend delivery. They do not exercise remote TLS handshakes, adversarial
+HTTP load, or lock poisoning; the admin configuration update route persists
+settings but does not itself restart/rebind the already running listener.
+That is the observed interface behavior, with runtime reconfiguration
+semantics unverified rather than a demonstrated defect.
+
+Localization embeds bounded registries/catalogs, rejects duplicate JSON keys,
+validates release catalog completeness and placeholder parity, falls back to
+English for runtime-invalid catalogs, and keeps locale out of render identity.
+System font loading is optional and limited to known host paths. Hashing uses
+streaming SHA-256 and standard empty, short, and multiblock vectors passed;
+file hashing reports I/O errors with path context. No defect was demonstrated.
+
+The web API client validates its HTTP(S) or root-relative base URL, rejects
+credentials/query/fragment, uses an abort timeout and `redirect: error`,
+classifies HTTP/network/timeout/response failures, and validates server info
+with the shared schema. Browser client construction makes no import-time
+request; server configuration is private and schema-parsed. The Sonolus
+catch-all route and request hooks were inspected as routing boundaries; this
+slice did not inspect every legacy route handler or exercise requests against
+a live Sono-Server. `npm test` and `npm run check` were blocked before
+execution by the installed NVM shim (NVM4306: package-manager entrypoint is
+not trusted). Browser API/server-route runtime behavior therefore remains
+unverified here; this is an infrastructure limitation, not a product failure.
 
 ### Serialization and persistence follow-up
 
