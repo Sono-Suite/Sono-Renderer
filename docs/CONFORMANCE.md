@@ -53,6 +53,27 @@ native Windows/Linux builds, browser WASM and production builds, bundled Next
 SEKAI resources, presentation validation, and existing rendering/audio/video
 tests as defined in the workflow.
 
+### Native to generated WASM differential evidence
+
+Run the fixture-backed native qualification and compare it with actual
+wasm-bindgen production bindings using the same chart, engine, and resource
+files:
+
+```powershell
+cargo test --locked --test real_chart_qualification seven_real_charts_watch_scoring_and_determinism_qualification -- --ignored --exact
+node web/scripts/native-wasm-differential.mjs . target/real-chart-qualification/artifact.json web/static/renderer-wasm target/native-wasm-differential.json
+```
+
+The WASM comparison fails on missing fixtures, incomplete native evidence,
+frame-time mismatch, or different draw and VM evaluation counts at 0 and 1
+seconds. It also checks repeated frame and backward-seek RGB determinism within
+WASM. Native and WASM do not expose identical audio, scoring, UI, or GPU
+interfaces; the evidence artifact records these limits without treating them
+as parity results. Build fresh bindings first with `cd web; npm run
+renderer:wasm` when qualifying source changes. That command updates checked-in
+release inputs, so use an isolated worktree when generated output should stay
+separate.
+
 ## Known scope limits
 
 The implementation is not claimed to support every Sonolus engine, resource,
