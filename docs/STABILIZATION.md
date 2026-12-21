@@ -832,17 +832,26 @@ third-party packages.
   listener, unsubscribes export state, pauses preview, disposes the renderer
   worker, and revokes the audio object URL. `dispose()` rejects pending client
   requests and terminates the worker; `onerror` rejects and clears pending
-  requests. This closes the source-level owner/cleanup question raised above.
-  No direct Node test instantiates this class, and real-browser startup failure,
-  transfer failure, route teardown races, queued cancellation, and device loss
-  remain unverified scenarios, not confirmed defects. A synchronous
-  `postMessage` exception is also not caught by `send()`; no reproduction was
-  established.
+  requests. The Node client tests cover the separate `SonoClient` HTTP API and
+  do not instantiate `RendererWorkerClient`. The browser harness
+  `tests/browser-renderer.ts`, run by `scripts/browser-check.mjs`, directly
+  exercises worker invalid-message and malformed-load errors, long-seek
+  cancellation and subsequent recovery, CPU/WebGPU parity, GPU UI effects,
+  readback, export, and device-loss fallback when WebGPU is available.
+  `scripts/browser-export-check.mjs` separately includes export cancellation,
+  worker restart, GPU-loss export and file/tab-switch cases. Release-harness
+  browser checks passed at the exact source `882d650` as recorded above; that
+  does not establish every browser/driver combination. Still unverified are
+  `RendererWorkerClient` startup-error handling specifically, transfer-clone
+  failure, teardown races, `postMessage` throwing synchronously, and cancel
+  ordering with multiple queued requests. No defect is confirmed in these
+  paths.
 - Script review grouped `scripts/` and `web/scripts/` by purpose. Release and
   CI helpers classify changed paths, build/verify release evidence and package
   assets; renderer helpers fingerprint shared Rust inputs, generate WASM,
   validate generated bindings, and run native/WASM comparisons; browser
-  harnesses cover renderer, GPU readback, MV, presentation and export flows;
+  harnesses cover renderer worker validation/recovery, CPU/WebGPU parity and
+  GPU loss/readback, MV, presentation and export flows;
   NSE/presentation helpers verify pinned resources and deterministic
   packaging; FFmpeg preparation copies the pinned local core and license
   notices; other scripts package/smoke standalone web output, validate media,
@@ -862,12 +871,10 @@ confirmed product defect. Remaining web coverage limits are real browser and
 device matrices, direct worker-client lifecycle tests, and actual use of the
 API helper boundary.
 
-The repository's exact `docs-validation` workflow link command was also run
-locally. It fails on missing relative links in `docs/archive/` historical
-records (including archived AGENTS/docs/artifact targets and a malformed
-slash-command link); these are outside the active documentation audit. The
-same check restricted to active Markdown (`README.md`, root `docs/*.md`, and
-`web/docs/*.md`, excluding `docs/archive/`) passed across 13 files. Active
-documentation links pass, but full docs CI is not green on this checkout and
-must not be reported as successful. The docs-only diff since `882d650` was
-confirmed, but the push condition requiring successful docs CI is unmet.
+An initial working-tree link scan included the ignored, untracked
+`docs/archive/pre-v1.0.3-reset/` directory and reported its intentionally
+historical missing targets. That did not match a clean CI checkout. The exact
+workflow link validation was subsequently run over tracked Markdown files and
+passed across 14 files. The ignored archive is absent from the tracked tree;
+therefore the earlier local failure is superseded and does not indicate a
+current docs CI failure.
