@@ -90,7 +90,7 @@ measurement target, not proof of redundancy or a defect.
 - **Acceptance/validation:** before reusing or redistributing additional
   fixture code or changing/distributing `src/sono_overlay_scoring.rs`, obtain
   a licensing review of the precise source and its relationship to the root
-  AGPL-3.0-or-later code. Do not infer compatibility from AI
+  `AGPL-3.0-or-later` code (see `LICENSE` and `LICENSE-EXCEPTIONS.md`). Do not infer compatibility from AI
   assistance, attribution, or successful builds. Preserve fixture attribution
   and separate resource terms. Any media replacement requires written rights
   review, new provenance/digest checks, package validation, and owner
@@ -201,4 +201,4 @@ active documentation or current validation results. Preserve their bytes and
 provenance where tracked; classify by purpose before considering any future
 archival. This reset adds no ignore patterns for diagnostics or evidence.
 
-The vendored AGPL-3.0 fixture is test-only; do not infer that it licenses maintained renderer modules or bundled media. Before reusing or redistributing additional fixture code, obtain a licensing review of the precise source and its relationship to the root AGPL-3.0-or-later code. Do not infer compatibility from AI assistance, attribution, or successful builds. Preserve the fixture attribution and separate resource terms.
+The vendored AGPL-3.0 fixture is test-only; do not infer that it licenses maintained renderer modules or bundled media. Before reusing or redistributing additional fixture code, obtain a licensing review of the precise source and its relationship to the root `AGPL-3.0-or-later` code (see `LICENSE` and `LICENSE-EXCEPTIONS.md`). Do not infer compatibility from AI assistance, attribution, or successful builds. Preserve the fixture attribution and separate resource terms.

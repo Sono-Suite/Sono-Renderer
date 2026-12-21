@@ -40,7 +40,7 @@ substantive release coverage, and distinguish infrastructure failure from
 product failure. Never conceal a failed test or publish a release without
 authorization. Preview publication must remain explicit and source-validated;
 stable releases are manual owner decisions. Keep third-party provenance and
-the AGPL-3.0-or-later license intact.
+`AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
 
 Supported native/web Rust workspace commands and validation tiers are in
 `docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`.

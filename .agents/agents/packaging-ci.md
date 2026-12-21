@@ -7,4 +7,4 @@ documentation, fast, integration, and comprehensive release tiers in
 least-privilege permissions, exact-SHA qualification, and no-overwrite release
 safeguards. Ordinary pushes must not publish. Do not change remote settings,
 secrets, branch protections, tags, or releases without owner authorization.
-Keep the AGPL-3.0-or-later license and third-party terms intact.
+Keep `AGPL-3.0-or-later`, `LICENSE-EXCEPTIONS.md`, and third-party terms intact.
