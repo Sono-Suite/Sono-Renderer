@@ -490,6 +490,51 @@ from subsystem-by-subsystem audit completion.
 
 ### Serialization and persistence follow-up
 
+### Job production and reproducibility audit
+
+Focused Windows checks passed: `cargo test --locked --lib
+job_manager::tests` (10 passed), `render_manifest::tests` (6 passed),
+`render_history::tests` (5 passed), `export_control::tests` (3 passed), and
+`workspace::tests` (11 passed). Builds reported the existing unavailable
+`rc.exe` version-resource warning and an unrelated dead-code warning.
+
+`job_config` bounds worker count to 1..=8 and defaults to one worker. The job
+manager validates config and output reservations, snapshots submitted config,
+uses priority aging, merges queue state between GUI/CLI managers, and persists
+cancellation, terminal results, attempts, and history acknowledgment. Startup
+recovery does not infer successful completion without confirmation. Cancellation
+is cooperative for renderer work and terminates/reaps registered media child
+processes. Staging cleanup paths use best-effort deletion; deletion failures
+can leave temporary output behind and are not surfaced. No reproducible
+incorrect state transition was established. Multi-manager races beyond the
+included merge/cancel test and abrupt process termination during publication
+remain unverified.
+
+Workspace preferences use versioned serde data, migrate legacy layout, reject
+future schemas and invalid shortcuts, and save through a synced temporary file
+and replacement. UI workflow fallback preserves stored IDs. History writes
+immutable per-attempt records, validates IDs/schema, isolates corrupt entries
+as issues, redacts token-like config references, and applies retention while
+preserving pinned entries and failures. Diagnostics sanitize text and use
+atomic writes; no dedicated `render_diagnostics` test filter was run in this
+slice. Manifests validate schema and hashes, preserve unknown fields while
+blocking exact-reproduction claims, distinguish missing/mismatched inputs,
+redact app-only config, and support relocation through content identities.
+Manifest tests cover round trips, future fields, path relocation, missing and
+changed inputs, and comparison categories. Atomic replacement durability on
+Windows power loss and hostile concurrent modification of source files during
+hashing were not exercised.
+
+`ExportControl` shares cancellation state and warnings and its tests confirm
+child-process reap on cancellation. Export progress validates completion
+accounting and exposes bounded progress data; export media delegates duration
+and BGM preparation to FFmpeg helpers; `export_end` defines chart-end data.
+These small modules did not have dedicated tests selected beyond control;
+actual FFmpeg execution remains covered only by optional/ignored integration
+tests. This audit found no demonstrated defect in the reviewed paths. It does
+not establish real-media export reliability, Windows crash durability, or
+complete lifecycle coverage.
+
 Focused Windows tests passed: `cargo test --locked --lib project::tests`
 (14 passed, one ignored real FFmpeg render), `cargo test --locked --lib
 chart_studio::tests` (14 passed), `cargo test --locked --lib
