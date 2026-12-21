@@ -77,15 +77,6 @@ fn run_chart(name: &str, level_path: &Path, engine_path: &Path, resources_path: 
         "required {name} resource pack missing: {}",
         resources_path.display()
     );
-    let mut runtime = WatchRuntime::new(&package.watch, &level)
-        .unwrap_or_else(|e| panic!("Watch runtime {name}: {e:#}"));
-    runtime.bind_engine_rom(&package.rom).unwrap();
-    runtime
-        .bind_engine_option_defaults(&package.configuration)
-        .unwrap();
-    runtime
-        .bind_engine_ui_configuration(&package.configuration)
-        .unwrap();
     let defaults = package.metadata.resource_defaults();
     let resource = |category: &str, metadata: Option<&str>| {
         defaults
@@ -99,6 +90,34 @@ fn run_chart(name: &str, level_path: &Path, engine_path: &Path, resources_path: 
     let background = resource("backgrounds", package.metadata.background_name.as_deref());
     let effects = resource("effects", package.metadata.effect_name.as_deref());
     let particles = resource("particles", package.metadata.particle_name.as_deref());
+    let mut runtime = WatchRuntime::new(&package.watch, &level)
+        .unwrap_or_else(|e| panic!("Watch runtime {name}: {e:#}"));
+    runtime.bind_engine_rom(&package.rom).unwrap();
+    runtime
+        .bind_engine_option_defaults(&package.configuration)
+        .unwrap();
+    runtime
+        .bind_engine_ui_configuration(&package.configuration)
+        .unwrap();
+    // Match BrowserRenderer::create_runtime: Watch evaluation depends on the
+    // output aspect ratio and on which selected resource names are available.
+    runtime.set_screen_aspect_ratio(128.0 / 72.0).unwrap();
+    runtime
+        .bind_skin_sprite_names(&formats::load_skin_sprite_names(resources_path, &skin).unwrap())
+        .unwrap();
+    if let Some(name) = effects.as_deref() {
+        if let Some(names) = formats::load_effect_clip_names_optional(resources_path, name).unwrap()
+        {
+            runtime.bind_effect_clip_names(&names).unwrap();
+        }
+    }
+    if let Some(name) = particles.as_deref() {
+        if let Some(names) =
+            formats::load_particle_effect_names_optional(resources_path, name).unwrap()
+        {
+            runtime.bind_particle_effect_names(&names).unwrap();
+        }
+    }
     let mut cpu = FrameSession::new_configured(
         &package.watch,
         &package.rom,
@@ -171,7 +190,13 @@ fn run_chart(name: &str, level_path: &Path, engine_path: &Path, resources_path: 
     );
     let first_report = runtime.frame(0.0).unwrap();
     eprintln!("qualifying {name}: Watch frame 0 complete");
-    let second_report = runtime.frame(1.0).unwrap();
+    // BrowserRenderer advances every output frame through frame_index / fps.
+    // Evaluating t=1.0 directly would skip frames 1..59 and compare different
+    // Watch state and per-frame counters with the browser's frame index 60.
+    let second_report = (1..=60)
+        .map(|frame| runtime.frame(f64::from(frame) / 60.0).unwrap())
+        .last()
+        .unwrap();
     let reports = [first_report, second_report];
     let first = serde_json::to_value(&reports[0]).unwrap();
     let mut replay = WatchRuntime::new(&package.watch, &level).unwrap();
@@ -182,9 +207,29 @@ fn run_chart(name: &str, level_path: &Path, engine_path: &Path, resources_path: 
     replay
         .bind_engine_ui_configuration(&package.configuration)
         .unwrap();
+    replay.set_screen_aspect_ratio(128.0 / 72.0).unwrap();
+    replay
+        .bind_skin_sprite_names(&formats::load_skin_sprite_names(resources_path, &skin).unwrap())
+        .unwrap();
+    if let Some(name) = effects.as_deref() {
+        if let Some(names) = formats::load_effect_clip_names_optional(resources_path, name).unwrap()
+        {
+            replay.bind_effect_clip_names(&names).unwrap();
+        }
+    }
+    if let Some(name) = particles.as_deref() {
+        if let Some(names) =
+            formats::load_particle_effect_names_optional(resources_path, name).unwrap()
+        {
+            replay.bind_particle_effect_names(&names).unwrap();
+        }
+    }
     let replay_first = replay.frame(0.0).unwrap();
     eprintln!("qualifying {name}: replay frame 0 complete");
-    let replay_second = replay.frame(1.0).unwrap();
+    let replay_second = (1..=60)
+        .map(|frame| replay.frame(f64::from(frame) / 60.0).unwrap())
+        .last()
+        .unwrap();
     let replay_reports = [replay_first, replay_second];
     assert_eq!(
         first,

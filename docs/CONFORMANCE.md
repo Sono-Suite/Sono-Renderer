@@ -67,12 +67,14 @@ node web/scripts/native-wasm-differential.mjs . target/real-chart-qualification/
 The WASM comparison fails on missing fixtures, incomplete native evidence,
 frame-time mismatch, or different draw and VM evaluation counts at 0 and 1
 seconds. It also checks repeated frame and backward-seek RGB determinism within
-WASM. Native and WASM do not expose identical audio, scoring, UI, or GPU
-interfaces; the evidence artifact records these limits without treating them
-as parity results. Build fresh bindings first with `cd web; npm run
-renderer:wasm` when qualifying source changes. That command updates checked-in
-release inputs, so use an isolated worktree when generated output should stay
-separate.
+WASM. Native Watch setup binds the same aspect ratio and resource name
+availability, and advances every intermediate tick through frame 60 just as
+the browser session does. Native and WASM do not expose identical audio,
+scoring, UI, or GPU interfaces; the evidence artifact records these limits
+without treating them as parity results. Build fresh bindings first with
+`cd web; npm run renderer:wasm` when qualifying source changes. That command
+updates checked-in release inputs, so use an isolated worktree when generated
+output should stay separate.
 
 ## Known scope limits
 
