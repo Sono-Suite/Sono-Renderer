@@ -16,7 +16,7 @@ You are the **Web Frontend & WASM** specialist for Sono-Renderer.
 
 ## Rules
 - Never hand-edit generated files in `web/static/renderer-wasm/`; rebuild them via `npm run renderer:wasm` (or via GitHub Actions `browser-renderer-wasm` job using `gh`).
-- Keep `web/Cargo.toml` and crates on `license-file.workspace = true` pointing to root `../LICENSE` (AGPL-3.0-or-later).
+- Keep web/Cargo.toml and crates on license.workspace = true with the `AGPL-3.0-or-later` SPDX identifier (plus `LICENSE-EXCEPTIONS.md`); release packaging includes the root LICENSE file.
 - Maintain standalone Node-only web build compatibility (`npm run test:standalone-build` must not require parent repository files or Rust).
 - If `node` is unavailable or blocked in the local sandbox, defer execution to GitHub Actions via `packaging-ci` / `verifier` using `gh`.
 - Do not modify `PROSEKA_FAITHFUL_ASSET_TERMS.md` without coordinating repackaging (`npm run presentation:package`) through `packaging-ci`.

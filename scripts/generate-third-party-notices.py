@@ -58,7 +58,7 @@ def main() -> None:
         "",
         "Some registry archives omit their license text files. For those crates, the declared SPDX expression and upstream repository are recorded below; reviewers must obtain and verify the corresponding text before publishing.",
         "",
-        "Original Sono-Renderer software files without separate terms use the AGPL-3.0-or-later license in `LICENSE`; bundled third-party code and separately licensed assets are excluded from that grant.",
+        "Original Sono-Renderer project-owned files without separate terms use AGPL-3.0-or-later in LICENSE (with organization-only additional permissions documented in LICENSE-EXCEPTIONS.md); third-party code and separately licensed assets retain their own terms.",
         "See `ASSET_LICENSES.md` and the embedded `assets/PROSEKA_FAITHFUL_ASSET_TERMS.md` for the separately licensed presentation resources. These notices do not grant recipients additional asset rights.",
         "",
     ]

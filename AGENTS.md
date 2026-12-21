@@ -12,7 +12,7 @@ When acting as the **Orchestrator** in this repository:
      - `watch-runtime` — Watch VM, scheduler, Sonolus semantics, `src/runtime.rs`, and mirrored `watch*`/`formats.rs` files
      - `rendering-parity` — CPU/GPU rendering, HUD, particles, audio, MV compositing, and video export
      - `web-wasm` — SvelteKit frontend, WebGPU, WASM bindings, `web/crates/renderer-core`, and browser tests
-     - `packaging-ci` — GitHub CLI (`gh`), GitHub Actions workflows, Windows/Linux/web packaging, presentation packager, and AGPL-3.0-or-later license sync
+     - `packaging-ci` — GitHub CLI (`gh`), GitHub Actions workflows, Windows/Linux/web packaging, presentation packager, and AGPL-3.0-or-later licensing alignment
      - `verifier` — Targeted tests, conformance evidence, GitHub Actions run verification via `gh`, and `docs/CONFORMANCE.md` / `docs/PROGRESS.md` updates
    - Pin specialized workers to **Helium** (e.g., `Gemini Helium (Medium)`, or `Gemini Helium (High)` for tricky semantic/parity work).
 3. **Concurrency limit: at most 1 active subagent at a time.**
@@ -22,7 +22,7 @@ When acting as the **Orchestrator** in this repository:
    - The GitHub CLI (`gh`) is installed on this machine.
    - For CI validation, cross-platform builds (Windows/Linux/WASM), release packaging, workflow debugging, and artifact inspection, instruct `packaging-ci` and `verifier` to use `gh` and GitHub Actions (`.github/workflows/`), rather than relying solely on local runs.
 5. **Respect repository-wide invariants when briefing subagents:**
-   - **License**: Original Sono-Renderer software uses **AGPL-3.0-or-later** license in root `LICENSE`. Third-party code and presentation assets retain their own terms (`ASSET_LICENSES.md`).
+   - **License**: Project-owned Sono-Renderer material uses `AGPL-3.0-or-later` in root `LICENSE` (plus `LICENSE-EXCEPTIONS.md`). Preserve third-party code, assets, and unresolved adaptations under their applicable terms (`ASSET_LICENSES.md`).
    - **Mirrored browser sources**: Changes to `src/formats.rs`, `src/particles.rs`, `src/presentation_assets.rs`, `src/render_ui.rs`, `src/skin_render_mode.rs`, `src/sono_overlay_scoring.rs`, `src/watch.rs`, `src/watch_diagnostics.rs`, or `src/watch_runtime.rs` may need mirroring under `web/crates/renderer-core/src/upstream/`.
    - **Pinned `PROSEKA_FAITHFUL_ASSET_TERMS.md`**: Its LF-normalized SHA-256 is pinned inside `web/static/presentation/manifest.json` and `assets/presentation-source-manifest.json`; only update it alongside `npm run presentation:package` (via `packaging-ci`).
    - **Evidence honesty**: Never mark a row in `docs/CONFORMANCE.md` `VERIFIED` without matching command/CI output for the exact source revision.

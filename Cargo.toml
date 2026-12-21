@@ -2,7 +2,7 @@
 name = "renderer"
 version = "1.0.3"
 edition = "2021"
-license-file = "LICENSE"
+license = "AGPL-3.0-or-later"
 
 [dependencies]
 anyhow = "1"
