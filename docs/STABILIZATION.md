@@ -360,6 +360,11 @@ browser media support.
   repeated a denied parent-path read and was stopped after it did not progress.
   Type checking remains unverified; this run points to environment access, not
   a diagnosed source error.
+- Retried the same direct Node commands with escalated filesystem access:
+  `svelte-kit sync` passed, then `svelte-check --tsconfig ./tsconfig.json`
+  completed with 0 errors and 0 warnings. This supersedes the earlier blocked
+  type-check result above; the sandbox-only failure is not a current check
+  failure.
 - `node scripts/validate-renderer-bindings.mjs static/renderer-wasm` passed:
   all 32 frontend `RendererSession` methods matched generated declarations and
   WASM exports, and the generated bindings instantiated successfully. This
