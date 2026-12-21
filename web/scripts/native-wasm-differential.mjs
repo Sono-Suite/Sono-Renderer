@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 const repo = path.resolve(process.argv[2] ?? '..');
 const nativePath = path.resolve(process.argv[3] ?? path.join(repo, 'target/real-chart-qualification/artifact.json'));
-const bindings = path.resolve(process.argv[4] ?? 'static/renderer-wasm');
+const bindings = path.resolve(process.env.RENDERER_WASM_BINDINGS_DIR ?? process.argv[4] ?? 'static/renderer-wasm');
 const output = path.resolve(process.argv[5] ?? path.join(repo, 'target/native-wasm-differential.json'));
 const native = JSON.parse(readFileSync(nativePath, 'utf8'));
 const expectedChartNames = ['baumkuchen', 'displayholic', 'horizon_dreamer', 'armageddon', 'larp_64x', 'exorcist', 'bike'];

@@ -38,11 +38,14 @@ JOBS = {
 }
 WEB_JOBS = {"wasm-build", "web-unit", "web-check", "web-build", "resources", "native-wasm"}
 TEST_JOBS = {"native-focused", "native-full", "renderer-core", "web-unit", "real-chart", "scoring-benchmark"}
+WASM_STAGE = ROOT / "target" / "test-harness" / "renderer-wasm-stage"
 
 def job_spec(name: str) -> tuple[list[str], Path]:
     cmd = list(JOBS[name])
     cwd = ROOT / "web" if name in WEB_JOBS else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
     if name == "renderer-core": cmd = ["cargo", "test", "--locked"]
+    if name == "wasm-build": cmd = ["node", "scripts/build-renderer-wasm.mjs"]
+    if name == "native-wasm": cmd = ["node", "scripts/native-wasm-differential.mjs", ".."]
     return cmd, cwd
 
 def sha(path: Path) -> str:
@@ -129,13 +132,25 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
     env = os.environ.copy(); env.update({"PYTHONHASHSEED": str(seed), "RUST_TEST_THREADS": "1", "TZ": "UTC", "LC_ALL": "C"})
     start = time.monotonic(); p = None; status = "failed"; error = None
     try:
+        if name == "wasm-build":
+            if not WASM_STAGE.is_relative_to(ROOT / "target"):
+                raise RuntimeError("WASM staging path escaped target/")
+            shutil.rmtree(WASM_STAGE, ignore_errors=True)
         exe = shutil.which(cmd[0])
         if not exe: return {"name": name, "status": "unsupported", "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": 0, "stdout": "", "stderr": "", "error": cmd[0] + " unavailable"}
-        p = subprocess.Popen([exe, *cmd[1:]], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=(os.name != "nt"))
+        if name == "wasm-build": env["RENDERER_WASM_OUTPUT_DIR"] = str(WASM_STAGE)
+        if name == "native-wasm": env["RENDERER_WASM_BINDINGS_DIR"] = str(WASM_STAGE)
+        p = subprocess.Popen([exe, *cmd[1:]], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=(os.name != "nt"))
         try: stdout, stderr = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             terminate_process_tree(p); stdout, stderr = p.communicate(); error = f"watchdog timeout after {timeout}s"
         status = "passed" if p.returncode == 0 and error is None else "failed"
+        if status == "passed" and name == "wasm-build":
+            validator = shutil.which("node")
+            check = subprocess.run([validator, "scripts/validate-renderer-bindings.mjs", str(WASM_STAGE)], cwd=ROOT / "web", capture_output=True, text=True, encoding="utf-8", errors="replace")
+            stdout += check.stdout
+            stderr += check.stderr
+            if check.returncode != 0: status = "failed"; error = "staged WASM binding validation failed"
         if status == "passed" and name in TEST_JOBS and not has_test_execution(name, stdout + "\n" + stderr):
             status = "failed"; error = "test command completed without any executed test cases"
     except OSError as exc:
@@ -164,8 +179,11 @@ def terminate_process_tree(p):
 def has_test_execution(name, output):
     import re
     if name == "web-unit":
-        matches = re.findall(r"^(?:#|ℹ) tests (\d+)$", output, re.MULTILINE)
-        return bool(matches) and any(int(count) > 0 for count in matches)
+        text = output.replace("�", "ℹ")
+        counts = [int(n) for n in re.findall(r"^(?:#|ℹ) tests (\d+)$", text, re.MULTILINE)]
+        passed = [int(n) for n in re.findall(r"^(?:#|ℹ) pass (\d+)$", text, re.MULTILINE)]
+        failed = [int(n) for n in re.findall(r"^(?:#|ℹ) fail (\d+)$", text, re.MULTILINE)]
+        return bool(counts and passed and sum(counts) > 0 and sum(passed) > 0 and sum(failed or [0]) == 0)
     matches = re.findall(r"test result: .*?(\d+) passed", output)
     return bool(matches) and any(int(count) > 0 for count in matches)
 
@@ -183,8 +201,8 @@ def self_test() -> None:
     assert job_spec("renderer-core")[0] == ["cargo", "test", "--locked"]
     assert job_spec("renderer-core")[1] == ROOT / "web" / "crates" / "renderer-core"
     assert not has_test_execution("renderer-core", "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
-    assert has_test_execution("web-unit", "# tests 42") and not has_test_execution("web-unit", "# tests 0")
-    assert has_test_execution("web-unit", "ℹ tests 42")
+    assert has_test_execution("web-unit", "# tests 42\n# pass 42\n# fail 0") and not has_test_execution("web-unit", "# tests 0\n# pass 0\n# fail 0")
+    assert has_test_execution("web-unit", "\u2139 tests 43\n\u2139 pass 43\n\u2139 fail 0")
     assert has_test_execution("renderer-core", "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
     assert subprocess.run([sys.executable, __file__, "development", "--job", ""], capture_output=True).returncode != 0
     _, _, _, watchdog = run_process([sys.executable, "-c", "import time; time.sleep(2)"], 0.1)
@@ -242,7 +260,9 @@ def main() -> int:
     unknown = set(names) - JOBS.keys()
     if unknown: ap.error("unknown jobs: " + ", ".join(sorted(unknown)))
     hashes, fixture_errors = fixture_hashes(); revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unverified"
+    initial_dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     results = [run_job(n, a.timeout, a.seed) for n in names]
+    if initial_dirty: results.append({"name":"source-integrity", "status":"failed", "error":"working tree was dirty before harness execution; no existing edits were touched"})
     for e in fixture_errors: results.append({"name":"fixture-integrity", "status":"failed", "error":e})
     dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     report = {"schema":1,"revision":revision,"source_verified":revision != "unverified","source_clean":not dirty,"platform":platform.platform(),"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")}}
