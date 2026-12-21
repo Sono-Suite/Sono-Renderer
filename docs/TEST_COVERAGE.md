@@ -224,8 +224,10 @@ python scripts/verify-release-certification.py <full-source-sha> target/test-har
 ```
 
 The verifier requires clean reports for the same full source SHA, identical
-fixture hashes, Windows and Linux hosts, every required suite job, and only
-passed statuses. An absent report, missing fixture, or skipped, unsupported,
+SHA-256 values for all seven charts and their engine/resource dependencies,
+Windows and Linux hosts, exactly one correct command result per required job,
+consistent all-passed counts, and zero return codes. It rejects duplicate,
+extra, missing, skipped, unsupported,
 failed, or unverified job blocks certification. Keep reports and generated
 qualification artifacts private; do not upload chart, engine, or media
 fixtures to GitHub Actions or public artifacts. Public CI continues to run

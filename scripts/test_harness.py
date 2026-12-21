@@ -60,10 +60,13 @@ def fixture_hashes() -> tuple[dict[str, str], list[str]]:
         if not p.is_file(): errors.append("missing fixture: " + item["path"]); continue
         actual = sha(p); hashes[item["path"]] = actual
         if item.get("sha256") and actual != item["sha256"]: errors.append("fixture hash mismatch: " + item["path"])
-        for dep in item.get("dependencies", []):
+        for dependency in item.get("dependencies", []):
+            dep = dependency["path"] if isinstance(dependency, dict) else dependency
             q = ROOT / dep
             if not q.exists(): errors.append("missing dependency: " + dep)
             elif q.is_file(): hashes[dep] = sha(q)
+            if isinstance(dependency, dict) and dependency.get("sha256") and hashes.get(dep) != dependency["sha256"]:
+                errors.append("fixture hash mismatch: " + dep)
     return hashes, errors
 
 def at_path(value, path):
