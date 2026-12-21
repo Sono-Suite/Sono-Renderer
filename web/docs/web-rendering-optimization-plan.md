@@ -224,7 +224,7 @@ Never break any of the following during optimization work:
 2. **Exact draw order**: Preserve `Z1`–`Z4` / `index` draw ordering across skin, background, particles, and Runtime UI.
 3. **CPU/WebGPU differential parity**: WebGPU output must stay parity-verified against `BrowserRenderer::rasterize_packet()`.
 4. **Standalone Node-only web build**: `npm run build` / `npm run test:standalone-build` must succeed without Rust or parent repository files.
-5. License compliance: Keep all first-party crate and package licensing metadata aligned with the root LICENSE (SPDX identifier AGPL-3.0-or-later). Preserve the specified organizational exceptions and applicable third-party licensing notices.
+5. **License compliance**: Keep browser crate licensing metadata aligned with root LICENSE (SPDX identifier AGPL-3.0-or-later, with organization-only additional permissions in LICENSE-EXCEPTIONS.md).
 6. **Generated artifacts**: Never hand-edit `web/static/renderer-wasm/**`; regenerate via `npm run renderer:wasm` (or the `browser-renderer-wasm` CI job).
 7. **Pinned presentation terms**: Do not touch `PROSEKA_FAITHFUL_ASSET_TERMS.md` without coordinated repackaging.
 

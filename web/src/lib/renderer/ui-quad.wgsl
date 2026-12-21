@@ -1,4 +1,4 @@
-// Copied from Sono-Renderer src/gpu_render.rs UI_QUAD_SHADER (AGPL-3.0-or-later).
+// Copied from Sono-Renderer src/gpu_render.rs UI_QUAD_SHADER (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md).
 
 @group(0) @binding(0) var ui_tex: texture_2d<f32>;
 @group(0) @binding(1) var ui_mask: texture_2d<f32>;

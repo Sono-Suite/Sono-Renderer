@@ -16831,7 +16831,7 @@ impl Desktop {
                             "This executable was built from a modified source tree.",
                         );
                     }
-                    ui.label("Sono-Renderer is licensed under AGPL-3.0-or-later. Third-party notices are included with release packages.");
+                    ui.label("Project-owned Sono-Renderer material is licensed under AGPL-3.0-or-later (see LICENSE and LICENSE-EXCEPTIONS.md). Third-party notices are included with release packages.");
                     ui.label("MP4 export downloads the pinned FFmpeg distribution on first use when it is not already installed.");
                 });
                 if let Some(error) = &self.onboarding_error {
