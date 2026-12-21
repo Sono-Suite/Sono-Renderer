@@ -11,6 +11,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +48,61 @@ def job_spec(name: str) -> tuple[list[str], Path]:
     if name == "wasm-build": cmd = ["node", "scripts/build-renderer-wasm.mjs"]
     if name == "native-wasm": cmd = ["node", "scripts/native-wasm-differential.mjs", ".."]
     return cmd, cwd
+
+WASM_FILES = ("sono_renderer_renderer.js", "sono_renderer_renderer.d.ts", "sono_renderer_renderer_bg.wasm", "sono_renderer_renderer_bg.wasm.d.ts", "sono_renderer_renderer.manifest.json")
+
+def wasm_hashes(directory: Path) -> dict[str, str]:
+    result = {}
+    for name in WASM_FILES:
+        path = directory / name
+        if not path.is_file(): raise ValueError(f"missing WASM output: {path}")
+        result[name] = sha(path)
+    return result
+
+def run_isolated_web_build(timeout: int, env: dict[str, str]) -> tuple[int, str, str, str | None, dict[str, str] | None]:
+    dirty_before = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if dirty_before: return 1, "", "", "source tree must be clean before isolated web packaging", None
+    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    worktree = Path(tempfile.mkdtemp(prefix="sono-web-build-"))
+    try:
+        archive = subprocess.run(["git", "archive", "--format=tar", revision, "web", "src", ".cargo", "Cargo.toml", "Cargo.lock", "LICENSE", "ASSET_LICENSES.md"], cwd=ROOT, capture_output=True)
+        if archive.returncode: return archive.returncode, "", archive.stderr.decode("utf-8", "replace"), "could not archive build inputs", None
+        import io
+        import tarfile
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as source:
+            for member in source.getmembers():
+                destination = (worktree / member.name).resolve()
+                if not destination.is_relative_to(worktree.resolve()): raise RuntimeError(f"unsafe build archive path: {member.name}")
+                if member.issym() or member.islnk(): raise RuntimeError(f"unexpected build archive link: {member.name}")
+            source.extractall(worktree)
+        link = worktree / "web" / "node_modules"
+        if os.name == "nt":
+            ps = f"New-Item -ItemType Junction -Path '{link}' -Target '{ROOT / 'web' / 'node_modules'}' | Out-Null"
+            linked = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+        else:
+            os.symlink(ROOT / "web" / "node_modules", link, target_is_directory=True)
+            linked = subprocess.CompletedProcess([], 0, "", "")
+        if linked.returncode: return linked.returncode, linked.stdout, linked.stderr, "could not link installed web dependencies", None
+        staged = wasm_hashes(WASM_STAGE)
+        destination = worktree / "web" / "static" / "renderer-wasm"
+        shutil.rmtree(destination)
+        shutil.copytree(WASM_STAGE, destination)
+        p = subprocess.Popen([shutil.which("npm") or "npm", "run", "build"], cwd=worktree / "web", env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        try: out, err = p.communicate(timeout=timeout); error = None
+        except subprocess.TimeoutExpired:
+            terminate_process_tree(p); out, err = p.communicate(); error = f"watchdog timeout after {timeout}s"
+        if p.returncode or error: return p.returncode, out, err, error, None
+        built = worktree / "web" / "build" / "renderer-wasm"
+        check = subprocess.run([shutil.which("node") or "node", "scripts/validate-renderer-bindings.mjs", str(built)], cwd=worktree / "web", env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        out += check.stdout; err += check.stderr
+        if check.returncode: return check.returncode, out, err, "packaged WASM binding validation failed", None
+        packaged = wasm_hashes(built)
+        if packaged != staged: return 1, out, err, "packaged WASM hashes differ from fresh staged bindings", None
+        dirty_after = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if dirty_after: return 1, out, err, "source tree changed during isolated web packaging", None
+        return 0, out, err, None, packaged
+    finally:
+        shutil.rmtree(worktree)
 
 def sha(path: Path) -> str:
     h = hashlib.sha256()
@@ -136,6 +192,9 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
             if not WASM_STAGE.is_relative_to(ROOT / "target"):
                 raise RuntimeError("WASM staging path escaped target/")
             shutil.rmtree(WASM_STAGE, ignore_errors=True)
+        if name == "web-build":
+            code, out, err, error, artifacts = run_isolated_web_build(timeout, env)
+            return {"name":name,"status":"passed" if code == 0 and error is None else "failed","command":cmd,"cwd":cwd.relative_to(ROOT).as_posix(),"duration_seconds":round(time.monotonic()-start,3),"return_code":code,"stdout":out,"stderr":err,"error":error,"wasm_artifact_hashes":artifacts}
         exe = shutil.which(cmd[0])
         if not exe: return {"name": name, "status": "unsupported", "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": 0, "stdout": "", "stderr": "", "error": cmd[0] + " unavailable"}
         if name == "wasm-build": env["RENDERER_WASM_OUTPUT_DIR"] = str(WASM_STAGE)
@@ -151,11 +210,14 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
             stdout += check.stdout
             stderr += check.stderr
             if check.returncode != 0: status = "failed"; error = "staged WASM binding validation failed"
+        artifacts = wasm_hashes(WASM_STAGE) if status == "passed" and name == "wasm-build" else None
         if status == "passed" and name in TEST_JOBS and not has_test_execution(name, stdout + "\n" + stderr):
             status = "failed"; error = "test command completed without any executed test cases"
     except OSError as exc:
         stdout, stderr, error = "", "", str(exc)
-    return {"name": name, "status": status, "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
+    result = {"name": name, "status": status, "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
+    if name == "wasm-build": result["wasm_artifact_hashes"] = artifacts if status == "passed" else None
+    return result
 
 def run_process(cmd, timeout):
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=(os.name != "nt"))

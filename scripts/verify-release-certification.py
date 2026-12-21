@@ -27,6 +27,10 @@ def validate_report(report, revision):
             raise ValueError(f"{name}: command or working directory does not match certified harness job")
         by_name[name] = row
     if set(by_name) != REQUIRED: raise ValueError("release report has missing required job rows")
+    wasm_hashes = by_name["wasm-build"].get("wasm_artifact_hashes")
+    packaged_hashes = by_name["web-build"].get("wasm_artifact_hashes")
+    if not isinstance(wasm_hashes, dict) or not wasm_hashes or packaged_hashes != wasm_hashes:
+        raise ValueError("web build WASM hashes do not match fresh WASM build evidence")
     summary = report.get("summary")
     if not isinstance(summary, dict) or summary != {s: (len(REQUIRED) if s == "passed" else 0) for s in ("passed", "failed", "skipped", "unsupported", "unverified")}:
         raise ValueError("summary counts do not match all-passed result rows")
@@ -62,6 +66,9 @@ def main() -> int:
         for name in sorted(REQUIRED):
             command, cwd = job_spec(name)
             rows.append({"name":name,"status":"passed","return_code":0,"command":command,"cwd":cwd.relative_to(ROOT).as_posix()})
+        artifact_sample = {name: "a" * 64 for name in ("sono_renderer_renderer.js", "sono_renderer_renderer.d.ts", "sono_renderer_renderer_bg.wasm", "sono_renderer_renderer_bg.wasm.d.ts", "sono_renderer_renderer.manifest.json")}
+        next(row for row in rows if row["name"] == "wasm-build")["wasm_artifact_hashes"] = artifact_sample
+        next(row for row in rows if row["name"] == "web-build")["wasm_artifact_hashes"] = dict(artifact_sample)
         valid = {"schema":1,"suite":"release","revision":revision,"source_verified":True,"source_clean":True,"platform":"Windows-test","fixture_hashes":hashes,"results":rows,"summary":{"passed":len(REQUIRED),"failed":0,"skipped":0,"unsupported":0,"unverified":0}}
         assert validate_report(valid, revision)
         mutations = []
@@ -73,6 +80,7 @@ def main() -> int:
             lambda r: r.update(summary={**r["summary"],"passed":len(REQUIRED)-1}),
             lambda r: r["fixture_hashes"].update({next(iter(r["fixture_hashes"])):"0"*64}),
             lambda r: r["fixture_hashes"].pop(next(iter(r["fixture_hashes"]))),
+            lambda r: next(row for row in r["results"] if row["name"] == "web-build")["wasm_artifact_hashes"].update({"sono_renderer_renderer_bg.wasm":"0"*64}),
         ):
             broken = json.loads(json.dumps(valid)); change(broken); mutations.append(broken)
         for broken in mutations:
