@@ -919,6 +919,35 @@ fn multiple_negative_bpm_changes_and_pre_first_note_match_baseline() {
 }
 
 #[test]
+fn positive_first_bpm_anchor_matches_single_and_multiple_change_baseline() {
+    let single = level(vec![
+        bpm(2.0, 120.0),
+        entity("NormalTapNote", Some(1.0)),
+        entity("NormalTapNote", Some(2.0)),
+        entity("NormalTapNote", Some(3.0)),
+    ]);
+    let single = extract_events_with_policy(&single, false, ExtractionPolicy::Permissive).unwrap();
+    for (event, expected) in single.events.iter().zip([-0.5, 0.0, 0.5]) {
+        assert_close(event.time, expected);
+    }
+
+    let multiple = level(vec![
+        bpm(2.0, 120.0),
+        bpm(4.0, 60.0),
+        entity("NormalTapNote", Some(1.0)),
+        entity("NormalTapNote", Some(2.0)),
+        entity("NormalTapNote", Some(3.0)),
+        entity("NormalTapNote", Some(4.0)),
+        entity("NormalTapNote", Some(5.0)),
+    ]);
+    let multiple =
+        extract_events_with_policy(&multiple, false, ExtractionPolicy::Permissive).unwrap();
+    for (event, expected) in multiple.events.iter().zip([0.0, 0.0, 0.5, 1.0, 2.0]) {
+        assert_close(event.time, expected);
+    }
+}
+
+#[test]
 fn tournament_exact_progress_thresholds_use_base_count() {
     let l = level(
         (0..15)
