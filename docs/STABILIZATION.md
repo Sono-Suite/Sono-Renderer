@@ -656,3 +656,24 @@ fault-injection coverage was found for dialogs, recent-list writes, or Windows
 replace failures. Storage roots have explicit platform resolution; the
 Windows portable marker has a Windows-only test, but was not separately run
 here, and packaged executable relocation was not exercised.
+
+### Harness qualification correction (2026-12-21)
+
+The private Windows report for source `3666e8e5b3714ef2da7b9b97def165d608822fd5`
+recorded all 10 release harness jobs passed, including the native GPU render
+unit tests (9 passed), the worker panic/recovery test
+(`gui::tests::worker_panic_preserves_payload_origin_and_allows_recovery`),
+and seven-chart native/WASM differential. There is no
+matching Linux release harness report because the local private chart/engine
+fixtures were not available there; cross-platform release certification stays
+unverified.
+
+A later targeted clean-source run after the isolated-build correction passed
+web-unit (43 passed), web-check, fresh WASM generation, seven-chart native/WASM
+parity, and production web packaging. The package was built from a disposable
+source archive with fresh bindings, and all five packaged binding SHA-256
+values matched the newly generated stage. The earlier 10/10 report predates
+this fresh-package hash gate and does not establish packaged-WASM parity by
+itself. The harness verifier self-test now uses synthetic temporary fixtures,
+so it runs without private `TestingSuite` files while still rejecting missing
+or modified local fixture bytes during real report verification.

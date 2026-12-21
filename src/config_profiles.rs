@@ -623,7 +623,9 @@ mod tests {
         config.layers.particles = false;
         let profile_id = {
             let manager = ConfigProfileManager::open_at(&path).unwrap();
-            let profile = manager.create("Persistent Preview", config.clone()).unwrap();
+            let profile = manager
+                .create("Persistent Preview", config.clone())
+                .unwrap();
             manager.select(&profile.id).unwrap();
             profile.id
         };
