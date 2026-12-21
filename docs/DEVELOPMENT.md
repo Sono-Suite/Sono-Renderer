@@ -59,6 +59,11 @@ npm run renderer:wasm
 npm run build
 ```
 
+The browser subsystem map, test inventory, and current audit limitations are
+recorded in [STABILIZATION.md](STABILIZATION.md). Browser test harness files
+are not all included by `npm test`; run their matching package scripts when
+qualifying browser behavior.
+
 The renderer WASM CLI version is pinned in the web lockfile/tooling. Linux
 packaging uses `scripts/build-linux.sh`; Windows packaging and localization
 validation are driven by scripts and workflows. Use the workflow commands as
