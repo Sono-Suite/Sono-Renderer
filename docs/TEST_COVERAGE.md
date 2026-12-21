@@ -212,7 +212,11 @@ or browser build fails the suite. The Node differential job is registered as
 `renderer:native-wasm-differential` in `web/package.json`.
 Harness-driven WASM qualification generates and validates fresh bindings under
 `target/test-harness/renderer-wasm-stage`; the native/WASM comparison consumes
-that staged output. It leaves the checked-in browser bindings untouched.
+that staged output. The web packaging job builds from a disposable source
+archive with the fresh bindings installed and requires the packaged binding
+hashes to match the staged set byte for byte. It requires a clean source tree
+before and after, and leaves checked-in browser bindings and user edits
+untouched.
 
 For release certification, run the release harness from a clean checkout of
 the exact source commit on Windows and Linux, using distinct report paths:
