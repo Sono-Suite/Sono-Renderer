@@ -92,6 +92,7 @@
   let leadIn = $state(0);
   let endingTail = $state(2);
   let exportTelemetry = $state<ExportTelemetry>();
+  let exportOptionsOpen = $state(false);
   let lastExport = $state<ExportResult>();
   let streamToFile = $state(false);
   let frameGeneration = 0;
@@ -135,9 +136,11 @@
         status = 'Renderer initialization failed.';
       });
     const unsubscribe = exportManager.subscribe((job) => {
+      const hasNewResult = Boolean(job.result && !lastExport);
       lastExport = job.result;
       const wasExporting = exporting;
       exporting = job.running;
+      if ((job.running && !wasExporting) || hasNewResult) exportOptionsOpen = true;
       if (job.running) { busy = true; exportTelemetry = job.telemetry; if (job.telemetry) status = `${job.telemetry.phase}: workflow step ${job.telemetry.workflowStep}/${job.telemetry.workflowSteps}; rendered ${job.telemetry.frames}/${job.telemetry.totalFrames} frames`; }
       else if (wasExporting) { busy = false; if (job.error) error = job.error; }
       if (job.result) { exportTelemetry = job.result.telemetry; status = `Saved offline ${job.result.extension === 'webm' ? 'WebM' : 'MP4'}: ${job.result.frames} frames, ${job.result.duration.toFixed(3)} seconds.`; }
@@ -1188,7 +1191,7 @@
       </button>
       <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportStart}–{exportEnd} s</span>
     </div>
-    <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={exporting || Boolean(exportTelemetry) || Boolean(lastExport)}>
+    <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" bind:open={exportOptionsOpen}>
       <summary class="cursor-pointer font-semibold">Export options</summary>
     <div class="export-controls mt-4 flex flex-wrap items-end gap-3">
       <label class="grid gap-2 font-semibold">
