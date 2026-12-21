@@ -36,6 +36,14 @@ JOBS = {
     "scoring-benchmark": ("cargo", "test", "--locked", "--release", "--test", "scoring_state_at_benchmark", "--", "--ignored", "--nocapture"),
     "native-wasm": ("node", "scripts/native-wasm-differential.mjs", ".."),
 }
+WEB_JOBS = {"wasm-build", "web-unit", "web-check", "web-build", "resources", "native-wasm"}
+TEST_JOBS = {"native-focused", "native-full", "renderer-core", "web-unit", "real-chart", "scoring-benchmark"}
+
+def job_spec(name: str) -> tuple[list[str], Path]:
+    cmd = list(JOBS[name])
+    cwd = ROOT / "web" if name in WEB_JOBS else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
+    if name == "renderer-core": cmd = ["cargo", "test", "--locked"]
+    return cmd, cwd
 
 def sha(path: Path) -> str:
     h = hashlib.sha256()
@@ -117,28 +125,49 @@ def benchmark_summary(path: Path) -> dict:
     return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"sample_count":min(map(len,data["samples"].values())),"samples":data["samples"],"medians":medians}
 
 def run_job(name: str, timeout: int, seed: int) -> dict:
-    cmd = list(JOBS[name]); cwd = ROOT / "web" if name in {"wasm-build", "web-unit", "web-check", "web-build", "resources", "native-wasm"} else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
-    if name == "renderer-core": cmd = ["cargo", "test", "--locked"]
+    cmd, cwd = job_spec(name)
     env = os.environ.copy(); env.update({"PYTHONHASHSEED": str(seed), "RUST_TEST_THREADS": "1", "TZ": "UTC", "LC_ALL": "C"})
     start = time.monotonic(); p = None; status = "failed"; error = None
     try:
         exe = shutil.which(cmd[0])
-        if not exe: return {"name": name, "status": "unsupported", "command": cmd, "cwd": str(cwd.relative_to(ROOT)), "duration_seconds": 0, "stdout": "", "stderr": "", "error": cmd[0] + " unavailable"}
+        if not exe: return {"name": name, "status": "unsupported", "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": 0, "stdout": "", "stderr": "", "error": cmd[0] + " unavailable"}
         p = subprocess.Popen([exe, *cmd[1:]], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=(os.name != "nt"))
         try: stdout, stderr = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            p.kill(); stdout, stderr = p.communicate(); error = f"watchdog timeout after {timeout}s"
+            terminate_process_tree(p); stdout, stderr = p.communicate(); error = f"watchdog timeout after {timeout}s"
         status = "passed" if p.returncode == 0 and error is None else "failed"
+        if status == "passed" and name in TEST_JOBS and not has_test_execution(name, stdout + "\n" + stderr):
+            status = "failed"; error = "test command completed without any executed test cases"
     except OSError as exc:
         stdout, stderr, error = "", "", str(exc)
-    return {"name": name, "status": status, "command": cmd, "cwd": str(cwd.relative_to(ROOT)), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
+    return {"name": name, "status": status, "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
 
 def run_process(cmd, timeout):
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=(os.name != "nt"))
     try:
         out, err = p.communicate(timeout=timeout); return p.returncode, out, err, None
     except subprocess.TimeoutExpired:
-        p.kill(); out, err = p.communicate(); return p.returncode, out, err, f"watchdog timeout after {timeout}s"
+        terminate_process_tree(p); out, err = p.communicate(); return p.returncode, out, err, f"watchdog timeout after {timeout}s"
+
+def terminate_process_tree(p):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        import signal
+        try: os.killpg(p.pid, signal.SIGTERM)
+        except ProcessLookupError: return
+        try: p.wait(timeout=1)
+        except subprocess.TimeoutExpired: pass
+        try: os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+
+def has_test_execution(name, output):
+    import re
+    if name == "web-unit":
+        matches = re.findall(r"^(?:#|ℹ) tests (\d+)$", output, re.MULTILINE)
+        return bool(matches) and any(int(count) > 0 for count in matches)
+    matches = re.findall(r"test result: .*?(\d+) passed", output)
+    return bool(matches) and any(int(count) > 0 for count in matches)
 
 def successful(results) -> bool:
     return bool(results) and all(r.get("status") == "passed" for r in results)
@@ -151,6 +180,13 @@ def self_test() -> None:
     assert not successful([{"status":"passed"}, {"status":"failed"}])
     assert not successful([{"status":"passed"}, {"status":"unverified"}])
     assert successful([{"status":"passed"}])
+    assert job_spec("renderer-core")[0] == ["cargo", "test", "--locked"]
+    assert job_spec("renderer-core")[1] == ROOT / "web" / "crates" / "renderer-core"
+    assert not has_test_execution("renderer-core", "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
+    assert has_test_execution("web-unit", "# tests 42") and not has_test_execution("web-unit", "# tests 0")
+    assert has_test_execution("web-unit", "ℹ tests 42")
+    assert has_test_execution("renderer-core", "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
+    assert subprocess.run([sys.executable, __file__, "development", "--job", ""], capture_output=True).returncode != 0
     _, _, _, watchdog = run_process([sys.executable, "-c", "import time; time.sleep(2)"], 0.1)
     assert watchdog and "watchdog timeout" in watchdog
     assert compare_golden({"x":1.01}, {"x":1.0}, {"/x":{"absolute":0.02}}) == []
