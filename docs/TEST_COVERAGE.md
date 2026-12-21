@@ -166,6 +166,8 @@ python scripts/test_harness.py conformance
 python scripts/test_harness.py full
 python scripts/test_harness.py release
 python scripts/test_harness.py full --job native-full --timeout 2400 --seed 17
+python scripts/test_harness.py golden references/render.json target/render.json
+python scripts/test_harness.py benchmark target/benchmark-samples.json
 ```
 
 The suite registry is deliberately small and command based. Add a named job to
@@ -177,11 +179,27 @@ all-passed report exits zero. Ignored test counts inside Cargo output remain
 visible and are not converted into passes. This runner does not claim official
 client conformance. Golden/reference checks must use separately reviewed,
 checked-in immutable hash manifests; the runner never blesses or rewrites
-references. Benchmark jobs should emit structured JSON as a named artifact and
-record workload/configuration alongside measurements before being added here.
+references. A golden manifest has `schema: 1`, nonempty `provenance.revision`
+and `provenance.source`, an `artifact` path relative to the manifest, the
+artifact SHA-256, and optional `tolerances` keyed by JSON Pointer. Missing and
+extra object keys, array lengths/order, strings, booleans, and integer/state
+values compare exactly. Numeric fields compare exactly unless that precise
+pointer declares nonnegative `absolute` and/or `relative` tolerance. Nonfinite
+values fail. Diagnostics report the first differing path(s). The manifest hash
+must match before comparison; changing expected bytes requires a reviewed
+manifest update.
 
-The self-test exercises nonzero process failure, fixture mutation detection,
-and the empty selection guard. It does not replace each suite's actual tests.
+Benchmark input JSON requires `workload`, `configuration`, and a `samples`
+object mapping metric names to nonempty finite numeric arrays. The harness
+retains the samples and emits per-metric medians in machine-readable JSON;
+record workload, renderer/configuration, platform and units as appropriate.
+Benchmark results are evidence, not pass/fail budgets, unless a separately
+reviewed job defines a threshold.
+
+The self-test exercises process failure, watchdog kill/reap, skipped status
+fail-closed behavior, golden tolerance/exact/missing/extra/hash mutation,
+nonfinite numeric rejection, benchmark empty/NaN rejection, and median
+calculation. It does not replace each suite's actual tests.
 
 ## CI validation levels
 

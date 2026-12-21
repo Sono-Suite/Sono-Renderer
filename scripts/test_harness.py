@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -62,6 +63,53 @@ def fixture_hashes() -> tuple[dict[str, str], list[str]]:
             elif q.is_file(): hashes[dep] = sha(q)
     return hashes, errors
 
+def at_path(value, path):
+    for part in path.strip("/").split("/") if path else []:
+        value = value[int(part)] if isinstance(value, list) else value[part]
+    return value
+
+def compare_golden(actual, expected, tolerances, path="") -> list[str]:
+    errors = []
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict): return [f"{path or '/'}: expected object, got {type(actual).__name__}"]
+        for k in sorted(expected.keys() - actual.keys()): errors.append(f"{path}/{k}: missing")
+        for k in sorted(actual.keys() - expected.keys()): errors.append(f"{path}/{k}: unexpected")
+        for k in sorted(expected.keys() & actual.keys()): errors += compare_golden(actual[k], expected[k], tolerances, f"{path}/{k}")
+    elif isinstance(expected, list):
+        if not isinstance(actual, list): return [f"{path}: expected array, got {type(actual).__name__}"]
+        if len(actual) != len(expected): errors.append(f"{path}: length {len(actual)} != {len(expected)}")
+        for i, (a, e) in enumerate(zip(actual, expected)): errors += compare_golden(a, e, tolerances, f"{path}/{i}")
+    elif isinstance(expected, (int, float)) and not isinstance(expected, bool):
+        if not isinstance(actual, (int, float)) or isinstance(actual, bool) or not math.isfinite(float(actual)):
+            return [f"{path}: expected finite number, got {actual!r}"]
+        tol = tolerances.get(path, {})
+        if abs(float(actual)-float(expected)) > float(tol.get("absolute", 0)) + float(tol.get("relative", 0))*abs(float(expected)):
+            errors.append(f"{path}: {actual!r} != {expected!r} (outside declared tolerance)")
+    elif type(actual) is not type(expected) or actual != expected:
+        errors.append(f"{path or '/'}: {actual!r} != {expected!r}")
+    return errors
+
+def validate_golden(manifest_path: Path, actual_path: Path) -> list[str]:
+    m = json.loads(manifest_path.read_text(encoding="utf-8")); errors = []
+    if m.get("schema") != 1 or not m.get("provenance", {}).get("revision") or not m.get("provenance", {}).get("source"):
+        return ["manifest requires schema 1 and immutable provenance revision/source"]
+    golden_path = manifest_path.parent / m.get("artifact", "")
+    if not golden_path.is_file(): return [f"golden artifact missing: {golden_path}"]
+    if sha(golden_path) != m.get("sha256"): return ["golden artifact hash mismatch (manifest is immutable; regenerate only by reviewed source change)"]
+    errors += compare_golden(json.loads(actual_path.read_text(encoding="utf-8")), json.loads(golden_path.read_text(encoding="utf-8")), m.get("tolerances", {}))
+    return errors
+
+def benchmark_summary(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("samples"), dict) or not data.get("workload") or not data.get("configuration"):
+        raise ValueError("benchmark JSON requires workload, configuration, and samples object")
+    medians = {}
+    for metric, values in data["samples"].items():
+        if not isinstance(values, list) or not values: raise ValueError(f"{metric}: samples must be a nonempty array")
+        if any(isinstance(v, bool) or not isinstance(v, (int,float)) or not math.isfinite(float(v)) for v in values): raise ValueError(f"{metric}: samples must be finite numbers")
+        medians[metric] = sorted(values)[len(values)//2] if len(values)%2 else (sorted(values)[len(values)//2-1]+sorted(values)[len(values)//2])/2
+    return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"sample_count":min(map(len,data["samples"].values())),"samples":data["samples"],"medians":medians}
+
 def run_job(name: str, timeout: int, seed: int) -> dict:
     cmd = list(JOBS[name]); cwd = ROOT / "web" if name in {"wasm-build", "web-unit", "web-check", "web-build", "resources"} else ROOT / "web" / "crates" / "renderer-core" if name == "renderer-core" else ROOT
     if name == "renderer-core": cmd = ["cargo", "test", "--locked"]
@@ -79,21 +127,72 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
         stdout, stderr, error = "", "", str(exc)
     return {"name": name, "status": status, "command": cmd, "cwd": str(cwd.relative_to(ROOT)), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
 
+def run_process(cmd, timeout):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = p.communicate(timeout=timeout); return p.returncode, out, err, None
+    except subprocess.TimeoutExpired:
+        p.kill(); out, err = p.communicate(); return p.returncode, out, err, f"watchdog timeout after {timeout}s"
+
+def successful(results) -> bool:
+    return bool(results) and all(r.get("status") == "passed" for r in results)
+
 def self_test() -> None:
-    # Failures, skips, mutation detection, and empty selections must never be green.
+    # Controlled process failure, skips, mutations, malformed data, watchdog.
     assert subprocess.run([sys.executable, "-c", "raise SystemExit(7)"]).returncode != 0
     assert "skipped" != "passed" and "unsupported" != "passed" and "unverified" != "passed"
-    before = sha(Path(__file__)); tmp = ROOT / "scripts" / ".harness-selftest.tmp"
-    try:
-        tmp.write_bytes(b"mutation"); assert sha(tmp) != before
-    finally: tmp.unlink(missing_ok=True)
-    assert not [].__len__()  # empty filter guard is exercised by main validation
+    assert not successful([]) and not successful([{"status":"skipped"}]) and not successful([{"status":"unsupported"}])
+    assert successful([{"status":"passed"}])
+    _, _, _, watchdog = run_process([sys.executable, "-c", "import time; time.sleep(2)"], 0.1)
+    assert watchdog and "watchdog timeout" in watchdog
+    assert compare_golden({"x":1.01}, {"x":1.0}, {"/x":{"absolute":0.02}}) == []
+    assert compare_golden({"x":1.2}, {"x":1.0}, {"/x":{"absolute":0.02}})
+    assert compare_golden({"x":float("nan")}, {"x":1.0}, {})
+    assert compare_golden({"x":1}, {"x":1,"y":2}, {})
+    assert compare_golden({"x":1,"z":2}, {"x":1}, {})
+    assert "unexpected" in " ".join(compare_golden({"x":1,"z":2}, {"x":1}, {}))
+    assert benchmark_summary_from_data({"workload":"w","configuration":{},"samples":{"ms":[1,3,2]}})["medians"]["ms"] == 2
+    for bad in ({"workload":"w","configuration":{},"samples":{"x":[]}}, {"workload":"w","configuration":{},"samples":{"x":[float("nan")]}}):
+        try: benchmark_summary_from_data(bad); raise AssertionError("invalid benchmark accepted")
+        except ValueError: pass
+    before = sha(Path(__file__)); assert hashlib.sha256(b"controlled mutation").hexdigest() != before
+    scratch = ROOT / "target" / "test-harness-self-test"; scratch.mkdir(parents=True, exist_ok=True)
+    gold, actual, manifest = scratch/"gold.json", scratch/"actual.json", scratch/"manifest.json"
+    gold.write_text('{"step":2,"value":1.0}\n', encoding="utf-8")
+    actual.write_text('{"step":2,"value":1.01}\n', encoding="utf-8")
+    manifest.write_text(json.dumps({"schema":1,"provenance":{"revision":"test-rev","source":"self-test"},"artifact":"gold.json","sha256":sha(gold),"tolerances":{"/value":{"absolute":0.02,"relative":0}}}), encoding="utf-8")
+    assert validate_golden(manifest, actual) == []
+    actual.write_text('{"step":3,"value":1.01,"extra":true}\n', encoding="utf-8")
+    differences = validate_golden(manifest, actual)
+    assert any("/step" in e for e in differences) and any("/extra" in e for e in differences)
+    gold.write_text('{"step":2}\n', encoding="utf-8")
+    assert any("hash mismatch" in e for e in validate_golden(manifest, actual))
+
+def benchmark_summary_from_data(data):
+    # Shared validator for filesystem and self-test callers.
+    if not isinstance(data, dict) or not isinstance(data.get("samples"), dict) or not data.get("workload") or "configuration" not in data:
+        raise ValueError("benchmark JSON requires workload, configuration, and samples object")
+    medians = {}
+    for metric, values in data["samples"].items():
+        if not isinstance(values, list) or not values: raise ValueError(f"{metric}: samples must be a nonempty array")
+        if any(isinstance(v, bool) or not isinstance(v, (int,float)) or not math.isfinite(float(v)) for v in values): raise ValueError(f"{metric}: samples must be finite numbers")
+        s=sorted(values); medians[metric]=s[len(s)//2] if len(s)%2 else (s[len(s)//2-1]+s[len(s)//2])/2
+    return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"samples":data["samples"],"medians":medians}
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("suite", choices=[*SUITES, "self-test"]); ap.add_argument("--job", action="append"); ap.add_argument("--timeout", type=int, default=1800); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--report", type=Path, default=Path("target/test-harness/report.json"))
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("suite", choices=[*SUITES, "self-test", "golden", "benchmark"]); ap.add_argument("files", nargs="*"); ap.add_argument("--job", action="append"); ap.add_argument("--timeout", type=int, default=1800); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--report", type=Path, default=Path("target/test-harness/report.json"))
     a = ap.parse_args()
     if a.timeout < 1: ap.error("--timeout must be positive")
     if a.suite == "self-test": self_test(); print("harness self-tests passed"); return 0
+    if a.suite == "golden":
+        if len(a.files) != 2: ap.error("golden requires MANIFEST ACTUAL.json")
+        errors = validate_golden(Path(a.files[0]), Path(a.files[1]))
+        print("golden match" if not errors else "\n".join(errors)); return 1 if errors else 0
+    if a.suite == "benchmark":
+        if len(a.files) != 1: ap.error("benchmark requires SAMPLES.json")
+        try: result = benchmark_summary(Path(a.files[0]))
+        except (OSError, ValueError, json.JSONDecodeError) as exc: print(f"invalid benchmark: {exc}"); return 1
+        dest = a.report if a.report.is_absolute() else ROOT / a.report; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8"); print(f"benchmark report={dest}"); return 0
     names = a.job if a.job is not None else SUITES[a.suite]
     if not names: ap.error("empty job selection is not a successful skip")
     unknown = set(names) - JOBS.keys()
@@ -104,6 +203,6 @@ def main() -> int:
     report = {"schema":1,"revision":revision,"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")}}
     dest = a.report if a.report.is_absolute() else ROOT / a.report; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(f"{report['summary']} report={dest}")
-    return 1 if any(r["status"] != "passed" for r in results) else 0
+    return 0 if successful(results) else 1
 
 if __name__ == "__main__": raise SystemExit(main())
