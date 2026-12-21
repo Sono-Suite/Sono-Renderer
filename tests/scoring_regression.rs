@@ -900,10 +900,18 @@ fn multiple_negative_bpm_changes_and_pre_first_note_match_baseline() {
     ]);
     let result = extract_events_with_policy(&chart, false, ExtractionPolicy::Permissive).unwrap();
     assert_eq!(
-        result.events.iter().map(|event| event.source_entity).collect::<Vec<_>>(),
+        result
+            .events
+            .iter()
+            .map(|event| event.source_entity)
+            .collect::<Vec<_>>(),
         (3..11).collect::<Vec<_>>()
     );
-    let times = result.events.iter().map(|event| event.time).collect::<Vec<_>>();
+    let times = result
+        .events
+        .iter()
+        .map(|event| event.time)
+        .collect::<Vec<_>>();
     let expected = [0.0, 0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 5.5];
     for (actual, expected) in times.into_iter().zip(expected) {
         assert_close(actual, expected);
