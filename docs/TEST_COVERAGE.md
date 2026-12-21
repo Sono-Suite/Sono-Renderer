@@ -1,0 +1,220 @@
+# Test coverage inventory
+
+This inventory describes the checks present in the maintenance branch and the
+limits of the evidence they provide. It is a map for stabilization work, not a
+claim of formal Sonolus conformance. The project goal and unsupported claims
+are defined in [GOAL.md](GOAL.md).
+
+## Production subsystem map
+
+| Area | Main implementation | Existing evidence | Gaps and limits |
+|---|---|---|---|
+| App entry, build identity, paths, logging, admin, onboarding, localization | `src/main.rs`, `src/build_info.rs`, `src/store_paths.rs`, `src/app_log.rs`, `src/admin.rs`, `src/onboarding.rs`, `src/localization.rs` | Unit tests for path/configuration/localization behavior; CI validates locale resources and builds the desktop binary | Native UI interaction and filesystem behavior are not exhaustively exercised on every OS; no official-client comparison |
+| Watch VM, values, scheduling, runtime, memory and diagnostics | `src/watch.rs`, `src/watch_numeric.rs`, `src/watch_memory_address.rs`, `src/watch_block_policy.rs`, `src/watch_runtime.rs`, `src/watch_diagnostics.rs` | Large unit and integration suites; `tests/watch_scheduler.rs`; `tests/bench_watch_opt.rs` | The benchmark target is ignored by default; available engines/charts cover only selected semantics; official Sonolus instrumentation is unavailable |
+| Data formats, engine/resource loading, compatibility and updates | `src/formats.rs`, `src/zip_member.rs`, `src/compatibility.rs`, `src/nse_updater.rs`, `src/content_hash.rs` | Unit tests, `tests/m0.rs`, pinned NSE/skin verification in integration CI | Third-party/legacy formats and malformed archives are sampled, not exhaustively fuzzed; external services are not part of deterministic default tests |
+| Renderer, render configuration/history/manifest, diagnostics and UI rasterization | `src/render.rs`, `src/gpu_render.rs`, `src/render_ui.rs`, `src/render_history.rs`, `src/render_manifest.rs`, `src/render_diagnostics.rs`, `src/skin_render_mode.rs` | CPU/reference comparisons, GPU tests, `tests/bench_cpu_raster.rs`, browser presentation tests | Benchmark target is ignored by default; GPU behavior depends on drivers and adapters; platform matrix does not cover every GPU or browser |
+| Particles, presentation assets, skin UI and score overlays | `src/particles.rs`, `src/presentation_assets.rs`, `src/sono_overlay_scoring.rs` and browser mirrors in `web/crates/renderer-core/src/upstream/` | Unit/regression tests including checked-in chart fixtures and baseline references; package verification in integration CI | Fixtures cover a finite set of engines and charts; visual reference calibration and all skin variants are not exhaustive |
+| Audio decode/mix, inputs, tempo and subtitles | `src/audio.rs`, `src/audio_input.rs`, `src/audio_prepass_profile.rs`, `src/media_audio.rs`, `src/tempo_analysis.rs`, `src/subtitles.rs` | Deterministic unit tests and selected real-file tests | Several real FFmpeg, Whisper and device-dependent cases are ignored; actual device capture and codec/platform combinations remain environment-specific |
+| Video, MV, offline rendering and export | `src/offline.rs`, `src/export_control.rs`, `src/export_end.rs`, `src/export_media.rs`, `src/export_mv.rs`, `src/export_progress.rs`, `src/export_timeline.rs`, `src/video_export.rs`, `src/ffmpeg.rs` | Unit tests, fixture-backed frame/export comparisons, `tests/gameplay_ui_asset_import_export.rs`; packaged Linux and browser smoke checks in comprehensive CI | End-to-end codec/export tests are costly or ignored; reference media are incomplete; hardware encoders and all FFmpeg builds are not covered |
+| Projects, chart studio, profiles, configuration and composition | `src/project.rs`, `src/chart_studio.rs`, `src/config_profiles.rs`, `src/job_config.rs`, `src/composition.rs`, `src/workspace.rs`, `src/cache_manager.rs` | Unit tests and integration tests for import/export, saved projects, chart edits, and composition | Native dialogs, crash recovery, large projects, and every historical file schema are not exhaustively tested; some real-project checks are ignored |
+| Jobs, notifications, media acquisition and performance | `src/job_manager.rs`, `src/notifications.rs`, `src/media_acquisition.rs`, `src/performance.rs`, `src/profiling.rs`, `src/regression.rs`, `src/watermark.rs` | Unit tests for state transitions, validation and selected error cases | Network/service and long-running performance behavior is not represented by regular deterministic tests; no universal performance budget is enforced |
+| Browser renderer core and WASM | `web/crates/renderer-core/src/`, `web/crates/renderer-wasm/src/lib.rs` | Rust browser-core unit/integration tests; WASM artifact generation in comprehensive CI | Browser-core native tests do not by themselves prove browser execution; WASM ABI/runtime cases depend on the CI artifact check |
+| Browser app, worker renderer, WebGPU/CPU, audio and web export | `web/src/lib/renderer/`, `web/src/routes/`, `web/src/lib/` | `npm test`, `npm run check`, production builds, standalone Node smoke test and Windows real-browser presentation test in comprehensive CI | Browser/device/codec combinations are finite; WebGPU availability varies; real-browser presentation coverage is Windows-only in CI |
+
+## Test targets and generated inventory
+
+The Rust target counts, ignored tests, and exact fixture path literals below are
+generated by [`scripts/inventory_test_coverage.py`](../scripts/inventory_test_coverage.py).
+Regenerate them after changing test targets, ignore annotations, or fixture
+references. The generator lists tests; it does not execute them or judge
+assertion quality.
+
+<!-- BEGIN GENERATED CARGO INVENTORY -->
+
+Generated by `python scripts/inventory_test_coverage.py`; this command lists tests and does not execute them.
+
+Cargo listed **966 test cases** across 10 targets.
+
+| Target | Listed cases |
+|---|---:|
+| `unittests src/lib.rs` | 758 |
+| `unittests src/main.rs` | 32 |
+| `tests/arctan2.rs` | 3 |
+| `tests/bench_cpu_raster.rs` | 1 |
+| `tests/bench_watch_opt.rs` | 1 |
+| `tests/gameplay_ui_asset_import_export.rs` | 2 |
+| `tests/m0.rs` | 139 |
+| `tests/scoring_regression.rs` | 20 |
+| `tests/watch_scheduler.rs` | 10 |
+| `doctests renderer` | 0 |
+
+Ignored inventory: **15 cases**. Reasons are scanned from adjacent Rust `#[ignore]` attributes; a missing reason is explicitly labeled.
+
+- unittests src/lib.rs - `composition::tests::real_ffmpeg_standalone_video_audio_project_preview_and_mp4_export`: requires an already installed FFmpeg/FFprobe pair; does not download tools
+- unittests src/lib.rs - `composition::tests::real_ffmpeg_template_reuse_across_ordinary_sources_portrait_and_gameplay`: requires app-discoverable FFmpeg/FFprobe and the checked-in local video fixtures
+- unittests src/lib.rs - `offline::dynamic_stage_tests::displayholic_dynamic_stage_draw_trace`: requires private DISPLAYHOLIC level; writes dynamic-stage trace
+- unittests src/lib.rs - `offline::mv_composition_tests::displayholic_mv_alpha_audit`: requires private DISPLAYHOLIC media; writes audit artifacts
+- unittests src/lib.rs - `offline::sdb_particle_tests::horizon_sdb_particle_value_ledger`: writes particle differential evidence from the private Horizon corpus
+- unittests src/lib.rs - `project::tests::saved_project_can_queue_and_render_a_real_fixture`: runs a real fixture render through the persistent queue and FFmpeg
+- unittests src/lib.rs - `render_ui::tests::capture_combo_reference_calibration`: local reference calibration: requests and captures live in target/combo-calibration
+- unittests src/lib.rs - `subtitles::tests::real_ffmpeg_transcription_extraction_applies_trim_speed_and_mono_pcm`: requires an already-installed, validated FFmpeg/FFprobe pair
+- unittests src/lib.rs - `timeline_playback::tests::video_pipe_keeps_animation_and_text_filter_files_alive_until_decode_finishes`: requires the already-installed app-managed FFmpeg/FFprobe pair
+- unittests src/lib.rs - `video_export::tests::real_automatic_ap_chart_export_contains_gameplay_ui`: real FFmpeg export integration: run explicitly for the current Windows toolchain
+- unittests src/lib.rs - `video_export::tests::real_optional_score_count_chart_export`: real FFmpeg export integration: run explicitly for the current Windows toolchain
+- tests/bench_cpu_raster.rs - `bench_cpu_raster_baumkuchen`: manual ignore without an inline reason
+- tests/bench_watch_opt.rs - `bench_watch_baumkuchen`: manual ignore without an inline reason
+- tests/gameplay_ui_asset_import_export.rs - `bundled_default_hud_exports_static_art_without_gameplay_events`: real Next Sekai engine export; run explicitly for default static HUD certification
+- tests/gameplay_ui_asset_import_export.rs - `imported_asset_pack_art_reaches_a_real_gameplay_mp4`: real Next Sekai engine export; run explicitly for media/export certification
+
+Static fixture path scan found **24 present** and **0 unresolved** exact path literals with selected chart/media extensions.
+
+Present paths:
+- `TestingSuite/Broken/Arrow.scp`
+- `TestingSuite/Broken/HoloDreams+.zip`
+- `TestingSuite/Broken/Hololive.scp`
+- `TestingSuite/Horizon/dreamer.json.gz`
+- `TestingSuite/Horizon/Horizon.zip`
+- `TestingSuite/Horizon/project(1).scp`
+- `TestingSuite/Next RUSH Official (2).zip`
+- `TestingSuite/Next RUSH/engine/Next RUSH.zip`
+- `TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip`
+- `TestingSuite/Next Sekai Engine/levels/ABM - DISPLAYHOLIC/displayholic full.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/Ava Max - Choose Your Fighter/Choose_Your_Fighter_1791912757.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/bike/bike.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/DIAMOND Lapis/DIAMOND Lapis.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/larp 64x/ProSeka Faithful 0.8.4.scp`
+- `TestingSuite/Next Sekai Engine/levels/larp 64x/render.mp4`
+- `TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/ANIMATION_VIDIO_Baumkuchen_and_Credits_X_Retry_Now_Sub_English_and_jangan_NAKISO_amaamala_1789700599.mp3`
+- `TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz`
+- `TestingSuite/Next Sekai Engine/levels/Yukopi - Shouji Ichiban/audio.mp3`
+- `TestingSuite/Next Sekai Engine/levels/Yukopi - Shouji Ichiban/Yukopi - Shouji Ichiban.json.gz`
+- `TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp`
+- `TestingSuite/proseka_official+2.scp`
+- `TestingSuite/Test1.mp4`
+- `TestingSuite/Test2.mp4`
+
+Limit: path scanning does not prove a test exercised the fixture. Runtime skips, conditionals, references assembled from fragments, and indirect asset loaders require manual review.
+<!-- END GENERATED CARGO INVENTORY -->
+
+Named integration targets include:
+
+- `tests/m0.rs`: broad compatibility and renderer regression cases.
+- `tests/scoring_regression.rs`: deterministic scoring behavior, edge cases,
+  display values, and real chart samples.
+- `tests/watch_scheduler.rs`: selected level scheduling over fixture data.
+- `tests/gameplay_ui_asset_import_export.rs`: import/export and gameplay UI
+  paths, including Larp fixture data.
+- `tests/arctan2.rs`: focused numeric behavior.
+- `tests/bench_cpu_raster.rs` and `tests/bench_watch_opt.rs`: manual timing and
+  differential workloads; both have ignored benchmark entry points and are not
+  regular performance gates.
+- `web/crates/renderer-core/tests/{chart_end,fixture_smoke,presentation}.rs`:
+  browser-core integration fixtures; ignored cases require local Horizon or
+  genuine desktop reference artifacts.
+
+The current `web/tests/*.test.ts` and `*.test.js` files expose **42 direct
+Node test cases** across nine files (`audio-effects`, `bundled-assets`,
+`client`, `export-progress`, `ffmpeg-input-budget`, `mv-frame-source`,
+`offline-export`, `routing`, and `server`). The count is a source scan of
+top-level `test(...)` calls, not a runtime result; nested or dynamic test
+registrations may not be counted. Additional browser-only harness scripts such
+as `browser-renderer.ts`, `browser-export.ts`, and
+`presentation-pack-browser.ts` are invoked by dedicated package scripts and
+are not part of `npm test`.
+
+The generated Cargo inventory is for the root Cargo package. It does not list
+the separate `web/Cargo.toml` workspace tests; those are exercised by explicit
+renderer-core/WASM CI steps rather than by the root `cargo test` count.
+
+## Selected real-chart fixtures
+
+The current checkout includes these seven requested chart levels. Availability
+does not establish that every path is used by a non-ignored test.
+
+| Chart | Fixture path | Present | Existing test/use evidence |
+|---|---|---:|---|
+| Baumkuchen x Retry Now | `TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz` | Yes | Scoring regression and reference samples; renderer, export, and benchmark workloads also reference it |
+| DISPLAYHOLIC | `TestingSuite/Next Sekai Engine/levels/ABM - DISPLAYHOLIC/displayholic full.json.gz` | Yes | Scoring regression parses the fixture; separate dynamic-stage and MV audits require private media and are ignored |
+| Horizon / Dreamer | `TestingSuite/Horizon/dreamer.json.gz` | Yes | Browser chart-end/presentation tests are ignored pending local genuine references; watch benchmark and Horizon resource tests reference it |
+| ARMAGEDDON | `TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz` | Yes | `src/render.rs` has a fixture-backed renderer initialization and traversal test |
+| Larp 64x | `TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz` | Yes | Watch scheduler and import/export tests; performance and render paths reference related Larp files |
+| Exorcist | `TestingSuite/Next Sekai Engine/levels/exorcist/exorcist.json.gz` | Yes | No exact reference to this level path found in `src`, `tests`, or browser-core tests. `tests/m0.rs` references a separate `Exorcist.zip`; equivalence is unverified |
+| Bike | `TestingSuite/Next Sekai Engine/levels/bike/bike.json.gz` | Yes | Score overlay fixture regression in `src/sono_overlay_scoring.rs` |
+
+Paths and test references are case-sensitive in Linux CI. Large media and
+engine files adjacent to a chart may be missing even when the level JSON is
+present, so fixture-backed tests can still skip or fail at runtime.
+
+## CI validation levels
+
+The authoritative workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+
+| Level | Main checks | What it establishes | What it does not establish |
+|---|---|---|---|
+| Fast change-scoped | Rust formatting and selected native library tests; browser `npm test` and type checks when paths require them | Fast regression signal for changed code | Full integration, release packaging, all integration targets, and several skipped audio cases |
+| Documentation-only | Local Markdown link validation | Relative link targets exist under the workflow's rule | Content correctness, external links, code behavior, or complete test coverage |
+| Integration/comprehensive | Pinned engine/skin bundle verification; Windows and Linux native build/test; Linux WASM; Ubuntu and Windows browser build/test/package; Windows real-browser presentation check | Selected cross-platform build and packaging paths at pinned toolchain/runtime versions | Every OS, browser, GPU, media codec, driver, device, locale, or official Sonolus runtime |
+| Release qualification | Operational release process and explicit owner decision | Release artifacts and process checks when invoked through the authorized release path | Automatic stable-release authorization or universal conformance |
+
+The fast native CI command skips four named audio tests. Full native CI runs the
+library suite without those skips. Test binaries outside `--lib` (including
+most integration targets) are not automatically covered by the listed native
+CI commands. Browser checks exercise a bounded Node/browser matrix. Official
+Sonolus runtime instrumentation is unavailable, so Watch behavior claims remain
+limited to local references and available differential fixtures.
+
+## Ignored, unavailable, and unverified paths
+
+The generated ignore list covers Rust `#[ignore]` cases in the root Cargo
+package's test targets on the current Windows host. Separate `web/Cargo.toml`
+workspace targets are not included in that generated list: renderer-core's
+ignored Horizon chart-end test and Horizon/presentation fixture tests are noted
+above. Root ignored categories include manual CPU/Watch benchmarks; tests requiring
+private DISPLAYHOLIC inputs; tests requiring genuine Horizon presentation
+references; real FFmpeg/Whisper or network/media setup; and costly export
+workloads. Ignored tests must not be counted as executed validation.
+
+Environment coverage is bounded to the CI runners listed above (Windows Server
+2022 and Ubuntu 24.04, plus browser checks on those runners). Other native OSes,
+older OS releases, ARM, GPU vendors/drivers, Safari/Firefox and mobile browsers
+are not covered by that matrix. Some host-specific tests are conditionally
+compiled or require local files; a passing test run on one host does not show
+those cases ran elsewhere.
+
+No complete fixture catalog exists for every format, engine revision, codec,
+locale, skin, chart archetype, or damaged-input variant. The selected real-chart
+table gives representative locators, not an exhaustive corpus. Fixture paths
+assembled dynamically, private paths, generated temporary media, and indirect
+resource references may be absent from the generated literal scan.
+
+## Assertion quality and evidence limits
+
+The generator intentionally does not label an assertion effective from text
+matching. A test can contain an assertion that never distinguishes the target
+behavior, and a test can validate behavior through a helper or expected error
+without a direct `assert_*` token. Review test bodies and their oracle when
+adding or changing tests. Useful review questions are whether the assertion
+would fail for the regression in scope, whether expected values come from an
+independent source, whether intermediate states and error paths are checked,
+and whether boundary cases distinguish neighboring inputs.
+
+One concrete weak-coverage pattern was found: several fixture tests print a
+"skipping" message and `return` when local inputs are missing. For example,
+`src/render.rs::next_rush_armageddon_shared_preview_initialization_succeeds`
+returns successfully if any of its engine, skin, or chart paths are absent.
+That run is green but does not establish ARMAGEDDON rendering. Similar
+fixture-availability guards occur in Baumkuchen render/export tests. Check
+runtime logs and fixture preconditions before treating a passing test count as
+evidence that those workloads ran. This inventory does not automatically
+classify nonempty-result or `is_ok()` checks as ineffective: some intentionally
+test only successful initialization, while others may need stronger behavioral
+oracles depending on the stated requirement.
+
+Existing evidence includes exact comparisons for deterministic discrete
+results, tolerance-based comparisons for continuous numeric/render values,
+fixture-based references, and selected fast/reference differential tests.
+These are not formal proofs. Golden values derived from the implementation
+under test, broad smoke assertions, silently skipped fixtures, and benchmark
+output without thresholds provide weaker evidence and should be described as
+such in their test or report.
