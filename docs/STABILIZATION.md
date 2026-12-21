@@ -19,7 +19,7 @@ passing test suite does not establish complete conformance.
 | Browser and WebAssembly | Not validated by this Windows native run. | Run the supported browser checks and Wasm build from `docs/DEVELOPMENT.md`; record toolchain and browser limitations. |
 | Audio, video and export | Native tests pass; some FFmpeg and real-export cases are explicitly ignored. | Run only the manually enabled checks when their pinned tools, fixtures, and environment are available. Preserve native and browser paths. |
 | Presentation, UI and asset integration | Existing native tests pass, including available fixture-backed tests. | The two real Next Sekai export tests remain ignored; no new presentation audit is claimed here. |
-| Sono-Overlay scoring | Baseline characterization suite has 19 tests. The latest run passes against the restored implementation. Baumkuchen timing behavior and negative-BPM/metadata edges are recorded in [the scoring coverage matrix](SCORING_COVERAGE.md). | Reevaluate any replacement only against the preserved baseline and documented mathematical tolerances. Keep the unresolved scoring adaptation provenance review separate from behavioral results. |
+| Sono-Overlay scoring | The preserved baseline characterization suite and C05 candidate comparisons are documented in [the scoring coverage matrix](SCORING_COVERAGE.md). The candidate passed recorded native and renderer-core tests and baseline comparisons. | The candidate source is still an uncommitted change in this checkout. Preserve the distinction between behavioral evidence and unresolved legal provenance review; no legal clearance is claimed. |
 | Resource management, configuration and persistence | Existing tests in the full native suite pass. | Audit lifecycle and failure paths subsystem by subsystem; a test pass is not a complete resource or persistence audit. |
 | Build scripts, packaging and CI | Native test command passed on this Windows host. The build warned that `rc.exe` was unavailable, so executable version metadata was not embedded. | Verify browser packaging and supported CI jobs. Distinguish missing host tooling from product failures. |
 | Test infrastructure and documentation | Cargo test inventory and baseline are recorded below. | Review test reliability and coverage as audits proceed; do not weaken expectations to accept an implementation. |
@@ -441,17 +441,41 @@ On this Windows host, `python scripts/generate-third-party-notices.py
 completed and enumerated 255 locked Cargo registry packages. The generated
 file contained the expected notice header and `wgpu` entry. The
 `scripts/verify-sono-overlay-reference.py` source/license hash check passed.
-`actionlint` was not installed, and a direct `node --check` attempt was blocked
-by the configured NVM shim reporting that no Node version is active. Static
-workflow lint and the web release package/smoke command therefore remain
-unverified in this environment. No actual Windows, Linux, or web release
-archive was produced in this review.
+Actionlint 1.7.12 passed against both `.github/workflows/ci.yml` and
+`.github/workflows/release.yml`. The configured NVM shim had no active Node
+version, so the release packaging check was run directly with Node.js 24.20.0:
+`node scripts/package-web-release.mjs v1.0.3` followed by
+`node scripts/smoke-web-release.mjs target/distribution/web/Sono-Renderer-1.0.3-web-node.zip`.
+Both passed. This validated packaging of the existing production `build/`
+tree and archive smoke checks; it did not rebuild WASM or the browser
+production bundle, and it is not release qualification. The package contains
+the checked-in precompiled renderer WASM and generated JS bindings only.
+No native Windows or Linux release archive was produced in this review.
+
+The notice generator and archive checks establish that distribution records
+are present; they do not grant or establish legal clearance. Existing
+third-party asset terms, attribution, and package notices are unchanged. The
+scoring replacement remains an independent implementation whose numerical
+and discrete behavior was compared with the preserved legacy baseline. That
+behavioral comparison is not a legal opinion or clearance of the unchanged
+legacy implementation or its provenance; retain the separate provenance
+review as unresolved.
 
 ### Remaining active first-party audit work
 
 The prior ledger rows cover the major native renderer/runtime, browser
 renderer, media, scoring, profiles, and resource boundaries, with the evidence
-limits recorded above. Remaining work includes deeper failure-path review for
+limits recorded above. Source inventory also includes active first-party
+subsystems that do not yet have a dedicated audit row: `src/job_manager.rs`,
+`job_config.rs`, `workspace.rs`, `render_history.rs`, `render_manifest.rs`,
+`render_diagnostics.rs`, `export_control.rs`, `export_progress.rs`,
+`export_media.rs`, `export_end.rs`, `media_acquisition.rs`, `media_audio.rs`,
+`audio_input.rs`, `timeline_playback.rs`, `tempo_analysis.rs`,
+`nse_updater.rs`, `notifications.rs`, `onboarding.rs`, `admin.rs`,
+`localization.rs`, `content_hash.rs`, and `web/src/lib/api/` plus its server
+routes. Their integration boundaries are partly described in the architecture
+guide, but source presence and generic coverage do not amount to an audit.
+Remaining work includes deeper failure-path review for
 `src/project.rs` and `src/chart_studio.rs` serialization/import/export,
 `src/subtitles.rs` archive extraction and external-tool handling,
 `src/cache_manager.rs` cross-process recovery, and `src/store_paths.rs`
@@ -459,9 +483,10 @@ packaged-resource relocation. `src/gui.rs` project/recent-state transitions
 have targeted source observations but no UI or filesystem fault-injection
 exercise. Browser `web/src/lib/renderer/client.ts` worker error/disposal and
 WebGPU device-loss recovery still need real-browser lifecycle coverage.
-These are bounded verification gaps, not confirmed defects. Do not infer
+These are audit and verification gaps, not confirmed defects. Do not infer
 complete first-party audit coverage from the existing baseline or this build
-review.
+review. Any external-developer claim should distinguish architecture guidance
+from subsystem-by-subsystem audit completion.
 
 ### Serialization and persistence follow-up
 

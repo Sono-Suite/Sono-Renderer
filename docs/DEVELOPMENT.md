@@ -69,6 +69,16 @@ packaging uses `scripts/build-linux.sh`; Windows packaging and localization
 validation are driven by scripts and workflows. Use the workflow commands as
 the source of truth for release packaging and resource validation.
 
+The checked-in files under `web/static/renderer-wasm/` are precompiled
+release inputs. Editing Rust under `renderer-core` or `renderer-wasm` does not
+update those files: run `npm run renderer:wasm` from `web/` to build and
+validate bindings with the pinned toolchain. `npm run build` validates and
+packages the existing static bindings but does not rebuild them; use
+`npm run build:full` when a source-to-production browser build is required.
+The Node-only release archive check (`npm run release:package:web -- v1.0.3`,
+then `npm run release:smoke:web -- <archive>`) packages the current `build/`
+directory and is not a replacement for browser/WASM build qualification.
+
 ## Validation policy
 
 CI has documentation, fast development, integration, and comprehensive
