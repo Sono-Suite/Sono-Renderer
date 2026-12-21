@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from test_harness import JOBS
+from test_harness import job_spec
 
 REQUIRED = {"native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "web-build", "real-chart", "scoring-benchmark", "native-wasm"}
 
@@ -22,7 +22,9 @@ def validate_report(report, revision):
         name = row.get("name")
         if name not in REQUIRED or name in by_name: raise ValueError(f"unexpected or duplicate job row: {name!r}")
         if row.get("status") != "passed" or row.get("return_code") != 0: raise ValueError(f"{name}: job did not pass with return code 0")
-        if row.get("command") != list(JOBS[name]): raise ValueError(f"{name}: command does not match certified harness command")
+        command, cwd = job_spec(name)
+        if row.get("command") != command or row.get("cwd") != cwd.relative_to(ROOT).as_posix():
+            raise ValueError(f"{name}: command or working directory does not match certified harness job")
         by_name[name] = row
     if set(by_name) != REQUIRED: raise ValueError("release report has missing required job rows")
     summary = report.get("summary")
@@ -56,7 +58,10 @@ def main() -> int:
         for item in manifest["fixtures"]:
             hashes[item["path"]] = item["sha256"]
             for dep in item.get("dependencies", []): hashes[dep["path"]] = dep["sha256"]
-        rows = [{"name": name, "status": "passed", "return_code": 0, "command": list(JOBS[name])} for name in sorted(REQUIRED)]
+        rows = []
+        for name in sorted(REQUIRED):
+            command, cwd = job_spec(name)
+            rows.append({"name":name,"status":"passed","return_code":0,"command":command,"cwd":cwd.relative_to(ROOT).as_posix()})
         valid = {"schema":1,"suite":"release","revision":revision,"source_verified":True,"source_clean":True,"platform":"Windows-test","fixture_hashes":hashes,"results":rows,"summary":{"passed":len(REQUIRED),"failed":0,"skipped":0,"unsupported":0,"unverified":0}}
         assert validate_report(valid, revision)
         mutations = []

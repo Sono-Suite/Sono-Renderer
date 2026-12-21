@@ -225,8 +225,9 @@ python scripts/verify-release-certification.py <full-source-sha> target/test-har
 
 The verifier requires clean reports for the same full source SHA, identical
 SHA-256 values for all seven charts and their engine/resource dependencies,
-Windows and Linux hosts, exactly one correct command result per required job,
-consistent all-passed counts, and zero return codes. It rejects duplicate,
+Windows and Linux hosts, exactly one correct command and working directory per
+required job, consistent all-passed counts, zero return codes, and test jobs
+with at least one executed case. It rejects duplicate,
 extra, missing, skipped, unsupported,
 failed, or unverified job blocks certification. Keep reports and generated
 qualification artifacts private; do not upload chart, engine, or media
