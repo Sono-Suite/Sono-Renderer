@@ -1,4 +1,4 @@
-// Copied from Sono-Renderer src/gpu_render.rs UI_EFFECT_SHADER (AGPL-3.0-or-later).
+// Copied from Sono-Renderer src/gpu_render.rs UI_EFFECT_SHADER (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md).
 
 struct EffectParams {
   dims: vec4<u32>,       // width, height, radius, mode (0=horiz, 1=vert_glow, 2=vert_backlight, 3=light_gain)
