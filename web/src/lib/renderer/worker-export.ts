@@ -244,7 +244,18 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
         }
         audioSamplesWritten += count;
       }
-      while (video.encodeQueueSize >= 8) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      while (video.encodeQueueSize >= 8) {
+        await new Promise<void>((resolve) => {
+          const encoder = video!;
+          let timer: ReturnType<typeof setTimeout>;
+          const done = () => { clearTimeout(timer); encoder.removeEventListener('dequeue', done); resolve(); };
+          encoder.addEventListener('dequeue', done, { once: true });
+          // A bounded timer also rechecks cancellation and encoder failures if
+          // the browser does not deliver a dequeue event.
+          timer = setTimeout(done, 10);
+        });
+        check();
+      }
       while (audio && audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
       while (pendingWrites > 32) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
       // Do not await a single track ahead of the other: fragmented muxers interleave tracks.
