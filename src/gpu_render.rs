@@ -1612,6 +1612,10 @@ fn gpu() -> Result<Gpu> {
     })
 }
 
+fn allow_packed_readback_backend(backend: wgpu::Backend, vendor: u32, experimental: bool) -> bool {
+    backend != wgpu::Backend::Vulkan || (experimental && vendor == 0x10de)
+}
+
 fn unpack_rgba_to_rgb_into(mapped: &[u8], width: u32, height: u32, padded: u32, rgb: &mut Vec<u8>) {
     let w = width as usize;
     let h = height as usize;
@@ -2270,7 +2274,18 @@ fn submit_frame<'a>(
     #[cfg(test)]
     let allow_packed_backend = true;
     #[cfg(not(test))]
-    let allow_packed_backend = gpu.adapter_info.backend != wgpu::Backend::Vulkan;
+    let allow_packed_backend = {
+        static EXPERIMENTAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let experimental = *EXPERIMENTAL.get_or_init(|| {
+            std::env::var_os("SONO_WGPU_EXPERIMENTAL_PACKED_READBACK")
+                .is_some_and(|value| value == "1")
+        });
+        allow_packed_readback_backend(
+            gpu.adapter_info.backend,
+            gpu.adapter_info.vendor,
+            experimental,
+        )
+    };
     let use_packed_readback = cfg!(target_endian = "little")
         && allow_packed_backend
         && !capture_rgba_active
@@ -3364,6 +3379,40 @@ fn upload_reference_base(gpu: &Gpu, tex: &wgpu::Texture, width: u32, height: u32
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn experimental_vulkan_packed_readback_keeps_other_vendors_on_safe_path() {
+        assert!(!allow_packed_readback_backend(
+            wgpu::Backend::Vulkan,
+            0x10de,
+            false
+        ));
+        assert!(allow_packed_readback_backend(
+            wgpu::Backend::Vulkan,
+            0x10de,
+            true
+        ));
+        assert!(!allow_packed_readback_backend(
+            wgpu::Backend::Vulkan,
+            0x1002,
+            true
+        ));
+        assert!(!allow_packed_readback_backend(
+            wgpu::Backend::Vulkan,
+            0x8086,
+            true
+        ));
+        assert!(!allow_packed_readback_backend(
+            wgpu::Backend::Vulkan,
+            0,
+            true
+        ));
+        assert!(allow_packed_readback_backend(
+            wgpu::Backend::Metal,
+            0,
+            false
+        ));
+    }
 
     fn assert_exact_rgb(actual: &[u8], expected: &[u8], width: usize, context: &str) {
         assert_eq!(actual.len(), expected.len());
