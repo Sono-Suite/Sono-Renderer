@@ -1,4 +1,4 @@
-// Copied from Sono-Renderer src/sono_overlay_scoring.rs (MIT).
+// Mirrored from Sono-Renderer src/sono_overlay_scoring.rs.
 //! Deterministic chart-score forecast matching Sono-Overlay's `ped.go` rules.
 //!
 //! This adapter consumes Sonolus LevelData only; it does not inspect Watch
