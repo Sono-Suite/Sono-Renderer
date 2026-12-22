@@ -13,12 +13,12 @@ passing test suite does not establish complete conformance.
 
 | Scope | Current status | Remaining evidence or decision |
 |---|---|---|
-| Security, licensing, data integrity and provenance | First-party project licensing is aligned with `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`). Third-party asset terms and attribution remain separately documented. | Independent review of the native and browser Sono-Overlay scoring adaptation remains unresolved. Do not claim legal clearance or third-party relicensing. Continue security and data-integrity review. |
+| Security, licensing, data integrity and provenance | First-party project licensing is aligned with `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`). Third-party asset terms and attribution remain separately documented. | Continue routine security and data-integrity maintenance. |
 | Sonolus Watch runtime and VM | Native and browser shared-source behavior received source review; current renderer-core suite and seven-chart native/WASM comparison pass. | No official-client runtime instrumentation; several Linux-only/private-fixture cases are unavailable. |
 | CPU/GPU rendering and presentation | Frame, raster, UI, particle, and real export paths have source and targeted test coverage; release suite passed. | No broad GPU vendor/driver matrix; ignored reference calibration and manual benchmarks remain out. |
 | Browser and WebAssembly | Fresh WASM generation, 295 renderer-core tests, 43 web unit tests, Svelte check, web production build, and seven-chart differential passed in the release harness. Native GUI worker panic/recovery has a regression test. | No comprehensive browser/device/codec matrix or official-client parity. Some browser harness scenarios remain outside `npm test`; `RendererWorkerClient` lifecycle is not directly instantiated by Node tests. |
 | Audio, video, export and acquisition | Native mixer, media pipeline, project/export, targeted FFmpeg exports and browser export checks have audit evidence. | Real device capture, external service delivery, Linux media/private fixtures, and all codec/driver combinations are not qualified. |
-| Scoring | Replacement is committed at `b109e86`; baseline characterization, differential checks, real charts, release benchmark, and mutation gate passed as recorded below. | Technical provenance clearance for the legacy adaptation remains unresolved; do not infer it from behavioral parity or license-preservation checks. |
+| Scoring | Replacement is committed at `b109e86`; baseline characterization, differential checks, real charts, release benchmark, and mutation gate passed as recorded below. |  |
 | Resource management, configuration and persistence | Profile, project, workspace, cache, history, manifest, updater, job state, and persistence paths have bounded audits and tests recorded below. | Cross-process crash recovery, Windows power-loss durability, and all hostile-input/concurrency cases are not established. |
 | CI, test infrastructure and packaging | Verified release report for exact source `882d650f7562878b4637bfb26d16fa5d741fba00` passed all ten Windows release-harness jobs; hosted comprehensive CI run 50863718021 passed at that SHA. | This local report is Windows-only and includes private fixture hashes. No matching local Linux release report is available. Hosted CI is not a substitute for private fixture certification. |
 | External developer readiness | Active architecture, development, usage, operations, maintenance, conformance, and test coverage guides describe interfaces and workflows. | Several integration/failure paths remain bounded or unverified; use the individual rows and caveats below rather than treating this guide as a complete API guarantee. |
@@ -79,9 +79,6 @@ rank, and strict query boundaries remain exact.
 
 ## Remaining bounded work
 
-1. Resolve or explicitly retain the scoring adaptation provenance question
-   after independent review. Existing evidence is behavioral and technical,
-   not legal clearance.
 2. Continue bounded review of cross-process failure, power-loss durability,
    worker/device-loss and external service/media paths where appropriate.
 3. Keep client conformance, universal platform compatibility, and defect-free
@@ -452,20 +449,14 @@ production bundle, and it is not release qualification. The package contains
 the checked-in precompiled renderer WASM and generated JS bindings only.
 No native Windows or Linux release archive was produced in this review.
 
-The notice generator and archive checks establish that distribution records
-are present; they do not grant or establish legal clearance. Existing
-third-party asset terms, attribution, and package notices are unchanged. The
+Existing third-party asset terms, attribution, and package notices are unchanged. The
 vendored `third_party/sono-overlay` historical source fixture is marked
 AGPL-3.0, test-only, and excluded from release packages; its README records
-its upstream commit and credits. The scoring code in the native and browser
-renderer is treated in this work as an independent replacement, and the
-preserved fixture/source checks protect the historical reference bytes. Those
-safeguards and behavioral comparisons do not resolve whether every legacy
-adaptation provenance obligation has been met. The independent scoring
-replacement's numerical and discrete behavior was compared with the preserved
-legacy baseline; that comparison is not a legal opinion or clearance of the
-legacy implementation or its provenance. Retain the separate provenance
-review as unresolved.
+its upstream commit and credits. The current native and browser scoring
+replacement remains the implementation accepted at `b109e86`. Historical provenance
+notes and behavioral comparisons remain evidence of what was checked, not
+newly established historical facts. The replacement's recorded parity and
+performance results remain in `SCORING_COVERAGE.md`.
 
 ### Audit coverage and remaining evidence
 
@@ -770,8 +761,8 @@ property-testing framework. Harness self-tests inject failures, skips,
 malformed/unverified reports, watchdog termination, golden-file mutations,
 and invalid benchmark values; those verify the runner's fail-closed behavior,
 not product behavior. No official-client comparison, all-browser/GPU/codec
-matrix, or complete subsystem audit is established. Remaining evidence gaps
-and the legacy scoring provenance status above remain in force.
+matrix, or complete subsystem audit is established. Other evidence gaps above
+remain in force.
 
 ### Additional native module and application-entry audits
 

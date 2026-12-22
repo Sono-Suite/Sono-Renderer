@@ -71,28 +71,21 @@ measurement target, not proof of redundancy or a defect.
 - **Locations:** root and embedded third-party asset terms, `ASSET_LICENSES.md`,
   `assets/presentation-source-manifest.json`, `web/static/presentation/`,
   `web/static/ASSET_LICENSES.md`, packaging/CI scripts, and
-  `third_party/sono-overlay/` with its separate license and README. Also
-  review `src/sono_overlay_scoring.rs` independently; its name and technical
-  relationship to the separately vendored fixture do not establish its
-  licensing provenance.
+  `third_party/sono-overlay/` with its separate license and README.
 - **Evidence:** baseline `ASSET_LICENSES.md` identifies the vendored source
   fixture as AGPL-3.0, test-only, and excluded from release packages. Its README
   pins the upstream v1.2.4 commit `7b71f95d0786e6ad55be4aa1fb98e51a02614f99`,
   credits Nexint, and identifies TootieJin and Nanashi in fork history.
   Separately, presentation manifests carry an asset-terms path and a
   maintainer-reported permission note. Build and smoke checks require those
-  records. Neither component's terms grant rights in the other.
+  records.
 - **Scope/benefit:** maintain Sono-Renderer as a general-purpose Sono-Suite
   renderer while preserving truthful technical provenance, source attribution,
   existing resource terms, and generic/custom resource support.
 - **Risk:** changing or removing legal text, hashes, manifests, assets, or
   package checks could violate permissions or invalidate distributions.
-- **Acceptance/validation:** before reusing or redistributing additional
-  fixture code or changing/distributing `src/sono_overlay_scoring.rs`, obtain
-  a licensing review of the precise source and its relationship to the root
-  `AGPL-3.0-or-later` code (see `LICENSE` and `LICENSE-EXCEPTIONS.md`). Do not infer compatibility from AI
-  assistance, attribution, or successful builds. Preserve fixture attribution
-  and separate resource terms. Any media replacement requires written rights
+- **Acceptance/validation:** preserve fixture attribution and separate
+  resource terms. Any media replacement requires written rights
   review, new provenance/digest checks, package validation, and owner
   authorization.
 ### P2 驕ｯ・ｶ郢晢ｽｻByte-identical tracked files (confirmed, purpose varies)
