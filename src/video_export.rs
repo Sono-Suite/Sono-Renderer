@@ -172,6 +172,7 @@ pub struct UnlerpDiagnostic {
     pub result: f64,
 }
 
+#[derive(Clone)]
 pub struct ExportRequest<'a> {
     pub engine: &'a Path,
     pub resources: &'a Path,
@@ -313,6 +314,169 @@ fn export_config_with_tools_controlled(
     )
 }
 
+#[derive(Debug)]
+struct VideoEncoderFailure(String);
+
+impl std::fmt::Display for VideoEncoderFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for VideoEncoderFailure {}
+
+fn is_video_encoder_failure(error: &anyhow::Error) -> bool {
+    if error.chain().any(|cause| cause.is::<VideoEncoderFailure>()) {
+        return true;
+    }
+    let raw_frame_write = error
+        .chain()
+        .any(|cause| cause.to_string().contains("writing raw RGB frame"));
+    raw_frame_write
+        && error.chain().any(|cause| {
+            cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
+        })
+}
+
+fn auto_nvenc_quality(crf: u8) -> Option<u8> {
+    (crf != 0).then(|| crf.saturating_add(4).min(51))
+}
+
+fn run_auto_encoder<T>(
+    control: &crate::export_control::ExportControl,
+    hardware_available: bool,
+    mut run: impl FnMut(bool) -> Result<T>,
+) -> Result<T> {
+    control.check()?;
+    if !hardware_available {
+        control.log(
+            "Experimental auto encoder: hardware unavailable or lossless requested; using libx264.",
+        );
+        eprintln!(
+            "Experimental auto encoder: hardware unavailable or lossless requested; using libx264."
+        );
+        return run(false);
+    }
+    match run(true) {
+        Err(error) => {
+            control.check()?;
+            if !is_video_encoder_failure(&error) {
+                return Err(error);
+            }
+            let message = format!(
+                "Experimental auto encoder: NVENC failed ({error:#}); restarting with libx264."
+            );
+            control.log(&message);
+            eprintln!("{message}");
+            control.check()?;
+            run(false).context("software fallback after experimental NVENC failure")
+        }
+        Ok(result) => Ok(result),
+    }
+}
+
+// In-process, short-lived cache; changed FFmpeg binaries or expiry are re-probed.
+fn probe_nvenc(ffmpeg: &Path, control: &crate::export_control::ExportControl) -> Result<bool> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::SystemTime;
+    type Cache = BTreeMap<std::path::PathBuf, (u64, Option<SystemTime>, Instant, bool)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    control.check()?;
+    let metadata = fs::metadata(ffmpeg).context("reading FFmpeg metadata for NVENC probe")?;
+    let key = ffmpeg
+        .canonicalize()
+        .unwrap_or_else(|_| ffmpeg.to_path_buf());
+    let modified = metadata.modified().ok();
+    let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    if let Ok(entries) = cache.lock() {
+        if let Some((size, mtime, checked, result)) = entries.get(&key) {
+            if *size == metadata.len()
+                && *mtime == modified
+                && checked.elapsed() < Duration::from_secs(60)
+            {
+                return Ok(*result);
+            }
+        }
+    }
+    let mut command = Command::new(ffmpeg);
+    crate::export_control::hide_child_window(&mut command);
+    let mut probe_stderr = tempfile::tempfile().context("creating NVENC probe diagnostics")?;
+    command
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:r=1",
+            "-frames:v",
+            "1",
+            "-an",
+            "-c:v",
+            "h264_nvenc",
+            "-preset",
+            "p4",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(probe_stderr.try_clone()?));
+    let mut reason = String::new();
+    let available = match command.spawn() {
+        Ok(mut child) => {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                if control.is_cancelled() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    control.check()?;
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(25))
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        reason = "probe timed out or could not be polled".into();
+                        break false;
+                    }
+                }
+            }
+        }
+        Err(error) => {
+            reason = format!("could not start probe: {error}");
+            false
+        }
+    };
+    control.check()?;
+    if !available {
+        probe_stderr.seek(SeekFrom::Start(0))?;
+        let mut bytes = Vec::new();
+        probe_stderr.take(4096).read_to_end(&mut bytes)?;
+        let detail = String::from_utf8_lossy(&bytes);
+        let message = format!(
+            "Experimental NVENC probe unavailable: {} {}",
+            reason,
+            detail.trim()
+        );
+        control.log(&message);
+        eprintln!("{message}");
+    }
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= 32 && !entries.contains_key(&key) {
+            entries.pop_first();
+        }
+        entries.insert(key, (metadata.len(), modified, Instant::now(), available));
+    }
+    Ok(available)
+}
+
 struct ExportChild(std::process::Child);
 impl std::ops::Deref for ExportChild {
     type Target = std::process::Child;
@@ -352,10 +516,54 @@ fn export_using_tools(
 }
 
 fn export_using_tools_controlled(
+    request: ExportRequest<'_>,
+    sink: crate::export_progress::ProgressSink,
+    resolve_tools: impl FnOnce() -> Result<ffmpeg::FfmpegInstallation>,
+    control: crate::export_control::ExportControl,
+) -> Result<ExportReport> {
+    if std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER")
+        .ok()
+        .as_deref()
+        != Some("auto")
+    {
+        return export_using_tools_controlled_once(request, sink, resolve_tools, control, None);
+    }
+    control.check()?;
+    let installation = resolve_tools()?;
+    let hardware = auto_nvenc_quality(request.video_crf).is_some()
+        && probe_nvenc(&installation.ffmpeg, &control)?;
+    let message = format!(
+        "Experimental auto encoder: NVENC probe {}; rendering-adapter affinity is not verified.",
+        if hardware {
+            "passed"
+        } else {
+            "unavailable or lossless requested"
+        }
+    );
+    control.log(&message);
+    eprintln!("{message}");
+    let sink = std::sync::Arc::new(std::sync::Mutex::new(sink));
+    run_auto_encoder(&control, hardware, |nvenc| {
+        let sink = sink.clone();
+        let forward: crate::export_progress::ProgressSink = Box::new(move |event| {
+            (sink.lock().expect("export progress sink poisoned"))(event);
+        });
+        export_using_tools_controlled_once(
+            request.clone(),
+            forward,
+            || Ok(installation.clone()),
+            control.clone(),
+            Some(if nvenc { "auto-nvenc" } else { "software" }),
+        )
+    })
+}
+
+fn export_using_tools_controlled_once(
     mut request: ExportRequest<'_>,
     sink: crate::export_progress::ProgressSink,
     resolve_tools: impl FnOnce() -> Result<ffmpeg::FfmpegInstallation>,
     control: crate::export_control::ExportControl,
+    encoder_override: Option<&str>,
 ) -> Result<ExportReport> {
     let sfx_decode_snapshot = crate::audio::decode_cache_stats();
     crate::render::validate_mv_background(request.mv_background)?;
@@ -678,7 +886,13 @@ fn export_using_tools_controlled(
     // duration exactly. FFmpeg's default timescale can round rates such as 239
     // FPS (for short clips, 27 frames were probed as 240 FPS).
     let video_track_timescale = request.fps.to_string();
-    let video_crf = request.video_crf.to_string();
+    let video_crf = if encoder_override == Some("auto-nvenc") {
+        auto_nvenc_quality(request.video_crf)
+            .context("lossless NVENC is not supported by the auto experiment")?
+            .to_string()
+    } else {
+        request.video_crf.to_string()
+    };
     command.args([
         "-vf",
         "format=yuv420p",
@@ -688,12 +902,17 @@ fn export_using_tools_controlled(
         &format!("{:.12}", range.frame_count as f64 / f64::from(range.fps)),
     ]);
     let experimental_encoder = std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").ok();
+    let encoder_selection = match encoder_override {
+        Some("auto-nvenc") => Some("nvenc"),
+        Some("software") => None,
+        _ => experimental_encoder.as_deref(),
+    };
     let encoder_args = experimental_video_encoder_args(
-        experimental_encoder.as_deref(),
+        encoder_selection,
         request.video_preset.ffmpeg_name(),
         &video_crf,
     )?;
-    if experimental_encoder.is_some() {
+    if encoder_selection.is_some() {
         eprintln!("Experimental video encoder: {}", encoder_args[1]);
     }
     command.args(encoder_args);
@@ -719,6 +938,11 @@ fn export_using_tools_controlled(
         .suffix(".mp4")
         .tempfile_in(output_directory)?;
     command.args(["-an"]).arg(video_file.path());
+    if encoder_override.is_some() {
+        let detail = format!("Experimental encoder command: {command:?}");
+        control.log(&detail);
+        eprintln!("{detail}");
+    }
     // Drain FFmpeg diagnostics to a file so a noisy failure cannot fill a
     // stderr pipe while the render worker is blocked writing video frames.
     let mut ffmpeg_stderr_capture =
@@ -885,11 +1109,12 @@ fn export_using_tools_controlled(
         );
     }
     if !output.success() {
-        bail!(
+        return Err(VideoEncoderFailure(format!(
             "FFmpeg failed with status {:?}: {}",
             output.code(),
             ffmpeg_stderr.trim()
-        );
+        ))
+        .into());
     }
     // Audio comes exclusively from the authoritative rendering Watch producer.
     let audio_requests = if request.sfx_enabled {
@@ -2277,6 +2502,63 @@ mod tests {
             ]
         );
         assert!(experimental_video_encoder_args(Some("other"), "medium", "23").is_err());
+    }
+
+    #[test]
+    fn experimental_auto_retries_only_encoder_failures() {
+        let control = crate::export_control::ExportControl::default();
+        let mut choices = Vec::new();
+        let result = run_auto_encoder(&control, true, |hardware| {
+            choices.push(hardware);
+            if hardware {
+                Err(VideoEncoderFailure("encoder failed".into()).into())
+            } else {
+                Ok(7)
+            }
+        })
+        .unwrap();
+        assert_eq!(result, 7);
+        assert_eq!(choices, [true, false]);
+
+        let mut choices = Vec::new();
+        run_auto_encoder(&control, false, |hardware| {
+            choices.push(hardware);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(choices, [false]);
+
+        let mut choices = Vec::new();
+        let failure: Result<()> = run_auto_encoder(&control, true, |hardware| {
+            choices.push(hardware);
+            Err(anyhow::anyhow!("render failed"))
+        });
+        assert!(failure.is_err());
+        assert_eq!(choices, [true]);
+
+        let write_error = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            .context("writing raw RGB frame 4 to FFmpeg");
+        assert!(is_video_encoder_failure(&write_error));
+        let unrelated = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            .context("reading some other stream");
+        assert!(!is_video_encoder_failure(&unrelated));
+
+        let cancelled = crate::export_control::ExportControl::default();
+        cancelled.cancel();
+        let result: Result<()> = run_auto_encoder(&cancelled, true, |_| panic!("must not start"));
+        assert!(result.unwrap_err().is::<crate::export_control::Cancelled>());
+        let during_attempt = crate::export_control::ExportControl::default();
+        let mut choices = Vec::new();
+        let result: Result<()> = run_auto_encoder(&during_attempt, true, |hardware| {
+            choices.push(hardware);
+            during_attempt.cancel();
+            Err(VideoEncoderFailure("encoder failed while cancelling".into()).into())
+        });
+        assert!(result.unwrap_err().is::<crate::export_control::Cancelled>());
+        assert_eq!(choices, [true]);
+        assert_eq!(auto_nvenc_quality(0), None);
+        assert_eq!(auto_nvenc_quality(23), Some(27));
+        assert_eq!(auto_nvenc_quality(50), Some(51));
     }
 
     #[test]
