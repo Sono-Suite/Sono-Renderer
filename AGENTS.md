@@ -1,33 +1,46 @@
-# Sono-Renderer Agent & Orchestrator Rules
+# Agent guidance
 
-## Strict Orchestrator Protocol
+Preserve the project disclosure and acknowledgements in the root `README.md`
+verbatim during documentation edits. Do not edit the root `LICENSE`.
 
-When acting as the **Orchestrator** in this repository:
+Sono-Renderer targets Sonolus 1.1.5 Watch behavior on Windows, Linux, and
+browsers and entered maintenance mode after v1.0.3. Read [the current scope
+and maintenance goal](docs/GOAL.md) first. Active authoritative references are
+`docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `docs/CONFORMANCE.md`,
+`docs/USAGE.md`, `docs/OPERATIONS.md`, and `docs/MAINTENANCE.md`.
+Historical records in `docs/archive/` are non-authoritative; do not resume
+their goals.
 
-1. **Delegate only — do zero implementation work yourself.**
-   - Do **not** edit files, write code, run build/test commands, run `git` or `gh` commands directly, or perform deep codebase exploration yourself.
-   - Your **only** responsibilities are: breaking the user's request into focused tasks, launching subagents, monitoring their completion messages, deciding the next batch, and summarizing verified results to the user.
-2. **Prioritize the custom Helium agents under `.agents/agents/`.**
-   - Always choose the matching specialized agent from `.agents/agents/` before falling back to a generic subagent:
-     - `watch-runtime` — Watch VM, scheduler, Sonolus semantics, `src/runtime.rs`, and mirrored `watch*`/`formats.rs` files
-     - `rendering-parity` — CPU/GPU rendering, HUD, particles, audio, MV compositing, and video export
-     - `web-wasm` — SvelteKit frontend, WebGPU, WASM bindings, `web/crates/renderer-core`, and browser tests
-     - `packaging-ci` — GitHub CLI (`gh`), GitHub Actions workflows, Windows/Linux/web packaging, presentation packager, and AGPL-3.0-or-later licensing alignment
-     - `verifier` — Targeted tests, conformance evidence, GitHub Actions run verification via `gh`, and `docs/CONFORMANCE.md` / `docs/PROGRESS.md` updates
-   - Pin specialized workers to **Helium** (e.g., `Gemini Helium (Medium)`, or `Gemini Helium (High)` for tricky semantic/parity work).
-3. **Concurrency limit: at most 1 active subagent at a time.**
-   - Never have more than **1** subagent running simultaneously.
-   - There is **no limit** on the total number of subagents you may create over the course of a task — queue remaining slices and dispatch each new subagent only after the active one finishes.
-4. **Use `gh` and GitHub Actions.**
-   - The GitHub CLI (`gh`) is installed on this machine.
-   - For CI validation, cross-platform builds (Windows/Linux/WASM), release packaging, workflow debugging, and artifact inspection, instruct `packaging-ci` and `verifier` to use `gh` and GitHub Actions (`.github/workflows/`), rather than relying solely on local runs.
-5. **Respect repository-wide invariants when briefing subagents:**
-   - **License**: Project-owned Sono-Renderer material uses `AGPL-3.0-or-later` in root `LICENSE` (plus `LICENSE-EXCEPTIONS.md`). Preserve third-party code, assets, and unresolved adaptations under their applicable terms (`ASSET_LICENSES.md`).
-   - **Mirrored browser sources**: Changes to `src/formats.rs`, `src/particles.rs`, `src/presentation_assets.rs`, `src/render_ui.rs`, `src/skin_render_mode.rs`, `src/sono_overlay_scoring.rs`, `src/watch.rs`, `src/watch_diagnostics.rs`, or `src/watch_runtime.rs` may need mirroring under `web/crates/renderer-core/src/upstream/`.
-   - **Pinned `PROSEKA_FAITHFUL_ASSET_TERMS.md`**: Its LF-normalized SHA-256 is pinned inside `web/static/presentation/manifest.json` and `assets/presentation-source-manifest.json`; only update it alongside `npm run presentation:package` (via `packaging-ci`).
-   - **Evidence honesty**: Never mark a row in `docs/CONFORMANCE.md` `VERIFIED` without matching command/CI output for the exact source revision.
-6. **Automatic `dev` prereleases (manual stable releases):**
-   - After a batched milestone on `dev` passes GitHub Actions CI (`ci.yml`), automatically instruct `packaging-ci` to tag and push the next unused `v<version>-preview.<N>` tag on `dev` (matching `Cargo.toml` version) so `.github/workflows/release.yml` publishes a GitHub **prerelease** with the full Windows installer `.exe` + portable `.zip` (`renderer.exe`), Linux `.tar.gz`, standalone `web-node.zip`, checksums, and manifest.
-   - Never automatically merge `dev` → `main` or publish a full stable `vX.Y.Z` release — the user triggers full stable releases manually when satisfied with the previews.
-7. **Persistent authorization for optimization targets:**
-   - The user explicitly authorizes amending `SONOLUS_CONFORMANCE_GOAL.md` with reasonable, benchmark-backed optimization targets as new bottlenecks are discovered, without weakening or removing any existing correctness, parity, licensing, or compatibility criteria.
+## Orchestration
+
+Default to one lightweight orchestrator and exactly one worker. For Codex,
+Astra orchestrates and Luna is the worker. Delegate repository exploration,
+implementation, testing, and documentation. Reuse the worker for related
+tasks, keep reports concise, avoid duplicate investigations, and do not add
+nested orchestration or more workers unless the owner explicitly requests it.
+If the platform lacks those named agents, use its available equivalent without
+inventing capabilities.
+
+## Scope and safeguards
+
+Do not treat archived requirements as authorization. Obtain separate owner
+authorization for implementation beyond maintenance scope. Preserve Watch
+semantics, Sonolus 1.1.5 compatibility decisions, saved profiles, public
+interfaces, deterministic CPU rendering, GPU tolerances, and native/browser
+support. Establish rendering, performance, and memory baselines before
+refactoring. Never weaken tests, expectations, or licensing. Evaluate lint
+changes for floating-point, NaN, memory-layout, allocation, and platform
+effects instead of applying them mechanically.
+
+## Validation and releases
+
+Use the CI tier appropriate to the change. Prefer targeted local checks,
+batch related changes, avoid repeat work for unchanged components, preserve
+substantive release coverage, and distinguish infrastructure failure from
+product failure. Never conceal a failed test or publish a release without
+authorization. Preview publication must remain explicit and source-validated;
+stable releases are manual owner decisions. Keep third-party provenance and
+`AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
+
+Supported native/web Rust workspace commands and validation tiers are in
+`docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`.

@@ -614,6 +614,28 @@ mod tests {
     }
 
     #[test]
+    fn selected_profile_and_render_config_survive_store_reopen() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("profiles.json");
+        let mut config = RenderConfig::default();
+        config.width = 1536;
+        config.height = 864;
+        config.layers.particles = false;
+        let profile_id = {
+            let manager = ConfigProfileManager::open_at(&path).unwrap();
+            let profile = manager
+                .create("Persistent Preview", config.clone())
+                .unwrap();
+            manager.select(&profile.id).unwrap();
+            profile.id
+        };
+
+        let reopened = ConfigProfileManager::open_at(&path).unwrap();
+        assert_eq!(reopened.active().unwrap().unwrap().id, profile_id);
+        assert_durable_config_eq(&reopened.resolve("Persistent Preview").unwrap(), &config);
+    }
+
+    #[test]
     fn import_export_round_trip_is_versioned_and_never_exports_credentials() {
         let temp = TempDir::new().unwrap();
         let manager = manager(&temp);

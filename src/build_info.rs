@@ -14,6 +14,18 @@ pub fn is_dirty() -> bool {
 
 pub fn about_text() -> String {
     format!(
-        "Sono-Renderer {VERSION}\nBuild: {BUILD_ID} ({PROFILE})\nLicense: AGPL-3.0-or-later; see LICENSE and THIRD_PARTY_NOTICES.md"
+        "Sono-Renderer {VERSION}\nBuild: {BUILD_ID} ({PROFILE})\nLicense: AGPL-3.0-or-later; see LICENSE, LICENSE-EXCEPTIONS.md, and ASSET_LICENSES.md"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::about_text;
+
+    #[test]
+    fn about_text_names_the_project_license_and_existing_notice_file() {
+        let text = about_text();
+        assert!(text.contains("License: AGPL-3.0-or-later; see LICENSE, LICENSE-EXCEPTIONS.md, and ASSET_LICENSES.md"));
+        assert!(!text.contains("License: MIT"));
+    }
 }

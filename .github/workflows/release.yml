@@ -10,6 +10,15 @@ on:
         description: Existing version tag to build and publish
         required: true
         type: string
+      commit:
+        description: Expected exact source commit (required for guarded manual dispatch)
+        required: true
+        type: string
+      local_certification_verified:
+        description: Confirm the exact source has passed scripts/verify-release-certification.py on Windows and Linux
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,14 +57,24 @@ jobs:
           git fetch origin dev main --quiet
           source_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then test "$source_commit" = "$GITHUB_EVENT_COMMIT"; fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then test "$source_commit" = "${{ inputs.commit }}"; fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$source_commit" == "$(git rev-parse origin/main)" ]]; then
+            echo "Manual publication from main requires the release tag to be the main commit; use the tag push trigger otherwise." >&2
+            exit 1
+          fi
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
           if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-(preview|alpha|beta|rc)\.([0-9]+)$ ]]; then
             test "v${BASH_REMATCH[1]}" = "v$version"
             channel=preview
+            test "$GITHUB_REF" != refs/heads/refactor
             git merge-base --is-ancestor "$source_commit" origin/dev
           elif [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             test "v${BASH_REMATCH[1]}" = "v$version"
             channel=stable
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "${{ inputs.local_certification_verified }}" != true ]]; then
+              echo "Stable publication requires manual dispatch after exact-source Windows/Linux local certification; tag pushes cannot supply this evidence." >&2
+              exit 1
+            fi
             git merge-base --is-ancestor "$source_commit" origin/main
             node scripts/check-stable-release-readiness.mjs
           else
@@ -70,8 +89,16 @@ jobs:
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "commit=$source_commit" >> "$GITHUB_OUTPUT"
 
-  pinned-resources:
+  release-qualification:
     needs: release-metadata
+    uses: ./.github/workflows/ci.yml
+    with:
+      comprehensive: true
+    permissions:
+      contents: read
+
+  pinned-resources:
+    needs: [release-metadata, release-qualification]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -117,7 +144,7 @@ jobs:
           compression-level: 0
 
   renderer-wasm:
-    needs: [release-metadata, pinned-resources]
+    needs: [release-metadata, pinned-resources, release-qualification]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -150,7 +177,7 @@ jobs:
           compression-level: 0
 
   linux-x86_64:
-    needs: [release-metadata, pinned-resources]
+    needs: [release-metadata, pinned-resources, release-qualification]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -214,7 +241,7 @@ jobs:
           compression-level: 0
 
   windows-x86_64:
-    needs: [release-metadata, pinned-resources]
+    needs: [release-metadata, pinned-resources, release-qualification]
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -290,7 +317,7 @@ jobs:
           compression-level: 0
 
   web-node:
-    needs: [release-metadata, pinned-resources, renderer-wasm]
+    needs: [release-metadata, pinned-resources, renderer-wasm, release-qualification]
     runs-on: windows-2022
     timeout-minutes: 100
     steps:
@@ -385,6 +412,10 @@ jobs:
           set -euo pipefail
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to replace or edit it." >&2
+            exit 1
+          fi
+          if git tag --list "$RELEASE_TAG" | grep -q .; then
+            echo "Release tag already exists; publication cannot replace or reuse it." >&2
             exit 1
           fi
           notes="release-notes/v${RELEASE_VERSION}.md"

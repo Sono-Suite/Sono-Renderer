@@ -3267,7 +3267,7 @@ mod tests {
                 "{operation} must use its declared native or WatchVm path"
             );
         }
-        let cases = [
+        let mut cases = vec![
             [0.0, -0.0, 1.5, -2.25, 0.0],
             [1.0, 0.5, -1.0, 2.0, -0.0],
             [f64::MIN_POSITIVE, f64::MAX / 2.0, 1.0, 3.0, f64::MIN],
@@ -3296,6 +3296,22 @@ mod tests {
                 0.0,
             ],
         ];
+        // Reproducibly spread finite inputs across signs and exponents without
+        // depending on a random-number crate or host seed.
+        let mut state = 0x6a09_e667_f3bc_c909_u64;
+        for _ in 0..128 {
+            let mut case = [0.0; 5];
+            for value in &mut case {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let sign = if state & 1 == 0 { 1.0 } else { -1.0 };
+                let exponent = ((state >> 1) % 120) as i32 - 60;
+                let mantissa = ((state >> 17) as u32 as f64) / (u32::MAX as f64);
+                *value = sign * (0.25 + mantissa) * 2.0_f64.powi(exponent);
+            }
+            cases.push(case);
+        }
         for case in cases {
             let mut memory = crate::runtime::Memory::new();
             for (slot, value) in case.into_iter().enumerate() {
@@ -3329,6 +3345,11 @@ mod tests {
                 assert!(
                     values_match,
                     "{operation} mismatch for inputs {case:?}: VM={expected:?}, GCC={actual:?}"
+                );
+                assert_eq!(
+                    gcc.sono_gcc_regions_executed(),
+                    1,
+                    "{operation} must execute its compiled Sono-GCC region for {case:?}"
                 );
                 if expected.is_ok() {
                     assert_eq!(
