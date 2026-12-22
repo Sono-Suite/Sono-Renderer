@@ -377,16 +377,39 @@ fn run_auto_encoder<T>(
 }
 
 // In-process, short-lived cache; changed FFmpeg binaries or expiry are re-probed.
-fn probe_nvenc(ffmpeg: &Path, control: &crate::export_control::ExportControl) -> Result<bool> {
+fn probe_nvenc(
+    ffmpeg: &Path,
+    width: u32,
+    height: u32,
+    fps: u32,
+    control: &crate::export_control::ExportControl,
+) -> Result<bool> {
     use std::sync::{Mutex, OnceLock};
     use std::time::SystemTime;
-    type Cache = BTreeMap<std::path::PathBuf, (u64, Option<SystemTime>, Instant, bool)>;
+    type Cache =
+        BTreeMap<(std::path::PathBuf, u32, u32, u32), (u64, Option<SystemTime>, Instant, bool)>;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     control.check()?;
+    if width == 0
+        || height == 0
+        || width > 8192
+        || height > 8192
+        || width % 2 != 0
+        || height % 2 != 0
+        || fps == 0
+        || fps > 240
+    {
+        return Ok(false);
+    }
     let metadata = fs::metadata(ffmpeg).context("reading FFmpeg metadata for NVENC probe")?;
-    let key = ffmpeg
-        .canonicalize()
-        .unwrap_or_else(|_| ffmpeg.to_path_buf());
+    let key = (
+        ffmpeg
+            .canonicalize()
+            .unwrap_or_else(|_| ffmpeg.to_path_buf()),
+        width,
+        height,
+        fps,
+    );
     let modified = metadata.modified().ok();
     let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
     if let Ok(entries) = cache.lock() {
@@ -402,6 +425,7 @@ fn probe_nvenc(ffmpeg: &Path, control: &crate::export_control::ExportControl) ->
     let mut command = Command::new(ffmpeg);
     crate::export_control::hide_child_window(&mut command);
     let mut probe_stderr = tempfile::tempfile().context("creating NVENC probe diagnostics")?;
+    let source = format!("color=c=black:s={width}x{height}:r={fps}");
     command
         .args([
             "-hide_banner",
@@ -410,7 +434,7 @@ fn probe_nvenc(ffmpeg: &Path, control: &crate::export_control::ExportControl) ->
             "-f",
             "lavfi",
             "-i",
-            "color=c=black:s=64x64:r=1",
+            &source,
             "-frames:v",
             "1",
             "-an",
@@ -531,7 +555,13 @@ fn export_using_tools_controlled(
     control.check()?;
     let installation = resolve_tools()?;
     let hardware = auto_nvenc_quality(request.video_crf).is_some()
-        && probe_nvenc(&installation.ffmpeg, &control)?;
+        && probe_nvenc(
+            &installation.ffmpeg,
+            request.width,
+            request.height,
+            request.fps,
+            &control,
+        )?;
     let message = format!(
         "Experimental auto encoder: NVENC probe {}; rendering-adapter affinity is not verified.",
         if hardware {
@@ -2559,6 +2589,8 @@ mod tests {
         assert_eq!(auto_nvenc_quality(0), None);
         assert_eq!(auto_nvenc_quality(23), Some(27));
         assert_eq!(auto_nvenc_quality(50), Some(51));
+        assert!(!probe_nvenc(Path::new("not-used"), 0, 1080, 60, &control).unwrap());
+        assert!(!probe_nvenc(Path::new("not-used"), 1921, 1080, 60, &control).unwrap());
     }
 
     #[test]
