@@ -25,6 +25,32 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Explicit opt-in for controlled encoder measurements. The default remains
+// libx264; unavailable NVENC is an error from FFmpeg, never a silent fallback.
+fn experimental_video_encoder_args(
+    selection: Option<&str>,
+    preset: &str,
+    quality: &str,
+) -> Result<Vec<String>> {
+    let args: Vec<&str> = match selection {
+        None => vec!["-c:v", "libx264", "-preset", preset, "-crf", quality],
+        Some("nvenc") => vec![
+            "-c:v",
+            "h264_nvenc",
+            "-preset",
+            "p4",
+            "-rc",
+            "vbr",
+            "-cq",
+            quality,
+            "-b:v",
+            "0",
+        ],
+        Some(other) => bail!("unsupported experimental video encoder: {other}"),
+    };
+    Ok(args.into_iter().map(str::to_owned).collect())
+}
+
 #[derive(Debug, Serialize)]
 pub struct ExportReport {
     pub performance: crate::performance::RenderPerformanceRecord,
@@ -660,12 +686,18 @@ fn export_using_tools_controlled(
         &range.frame_count.to_string(),
         "-t",
         &format!("{:.12}", range.frame_count as f64 / f64::from(range.fps)),
-        "-c:v",
-        "libx264",
-        "-preset",
+    ]);
+    let experimental_encoder = std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").ok();
+    let encoder_args = experimental_video_encoder_args(
+        experimental_encoder.as_deref(),
         request.video_preset.ffmpeg_name(),
-        "-crf",
         &video_crf,
+    )?;
+    if experimental_encoder.is_some() {
+        eprintln!("Experimental video encoder: {}", encoder_args[1]);
+    }
+    command.args(encoder_args);
+    command.args([
         "-pix_fmt",
         "yuv420p",
         "-video_track_timescale",
@@ -2222,6 +2254,30 @@ fn parse_rational(value: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn experimental_encoder_is_opt_in_and_default_is_unchanged() {
+        assert_eq!(
+            experimental_video_encoder_args(None, "medium", "23").unwrap(),
+            ["-c:v", "libx264", "-preset", "medium", "-crf", "23"]
+        );
+        assert_eq!(
+            experimental_video_encoder_args(Some("nvenc"), "medium", "23").unwrap(),
+            [
+                "-c:v",
+                "h264_nvenc",
+                "-preset",
+                "p4",
+                "-rc",
+                "vbr",
+                "-cq",
+                "23",
+                "-b:v",
+                "0"
+            ]
+        );
+        assert!(experimental_video_encoder_args(Some("other"), "medium", "23").is_err());
+    }
 
     #[test]
     #[ignore = "real FFmpeg export integration: run explicitly for the current Windows toolchain"]
