@@ -1,17 +1,20 @@
-# Upstream source and license
+# Shared source and browser adaptations
 
-`src/upstream/` contains copied Rust implementation files from Sono-Renderer
-commit `3696ca3053953c5d1217ba04c9e6fb7c34b10723`:
+`src/upstream/` contains shared implementation source mirrored from this
+repository's root Rust package at the v1.0.3 baseline. Files include
+`watch.rs`, `watch_runtime.rs`, `formats.rs`, `skin_render_mode.rs`,
+`particles.rs`, `watch_diagnostics.rs`, `render_ui.rs`,
+`sono_overlay_scoring.rs`, and `presentation_assets.rs`. The mirror is an
+internal source-sharing arrangement; it does not indicate dependence on or
+affiliation with an external product project.
 
-- `watch.rs`
-- `watch_runtime.rs`
-- `formats.rs`
-- `skin_render_mode.rs`
-- `particles.rs`
-- `watch_diagnostics.rs`
-- `render_ui.rs` (portable compositor/types; native filesystem/editor methods excluded)
-- `sono_overlay_scoring.rs`
-- `presentation_assets.rs` (manifest schema types)
+`resources/default-ui.json` corresponds to the root UI profile at the baseline.
+`src/browser_gpu.rs` adapts draw preparation from the native GPU renderer, and
+`web/src/lib/renderer/sprites.wgsl` contains the corresponding shader source.
+Browser loading and filesystem differences may require local adaptations.
+Inspect import and generation scripts before changing a mirrored file.
+
+## Historical source-sharing details
 
 `resources/default-ui.json` is copied from `ui-profiles/default.json` at the same
 commit. `src/browser_gpu.rs` adapts draw preparation from `src/gpu_render.rs`,

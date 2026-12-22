@@ -120,19 +120,11 @@ foreach ($destination in @($installedStage, $portableStage)) {
     )
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'ASSET_LICENSES.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\BUILDING.md') `
-        -Destination (Join-Path $destination 'BUILDING.md')
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\GETTING_STARTED.md') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs') `
+        -Destination (Join-Path $destination 'docs') -Recurse
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\LINUX_DEPENDENCIES.txt') `
+        -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales\README.md') -Destination (Join-Path $destination 'LOCALIZATION.md')
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\WORKSPACE_COMMANDS.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\TROUBLESHOOTING.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\INSTALLATION.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\CHART_STUDIO.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\PRESENTATION_STUDIO.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\PRESENTATION_STUDIO_SUBTITLES.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\PRESENTATION_STUDIO_ASSETS.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\MEDIA_ACQUISITION.md') -Destination $destination
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\KNOWN_LIMITATIONS.md') -Destination $destination
     [System.IO.File]::WriteAllText((Join-Path $destination 'build-info.json'), $buildInfo, [System.Text.UTF8Encoding]::new($false))
 }
 & (Join-Path $PSScriptRoot 'generate-third-party-notices.ps1') -OutputPath (Join-Path $installedStage 'THIRD_PARTY_NOTICES.md')

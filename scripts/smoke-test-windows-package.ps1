@@ -84,8 +84,17 @@ try {
             throw "Packaged Next SEKAI resource is missing: $requiredNseAsset"
         }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'MEDIA_ACQUISITION.md'))) {
-        throw 'Packaged media acquisition documentation is missing.'
+    foreach ($requiredGuide in @(
+        'docs\INSTALLATION.md',
+        'docs\USAGE.md',
+        'docs\DEVELOPMENT.md',
+        'docs\CONFORMANCE.md',
+        'docs\LINUX_DEPENDENCIES.txt',
+        'LINUX_DEPENDENCIES.txt'
+    )) {
+        if (-not (Test-Path -LiteralPath (Join-Path $portableRoot $requiredGuide) -PathType Leaf)) {
+            throw "Packaged current guide is missing: $requiredGuide"
+        }
     }
     & (Join-Path $PSScriptRoot 'validate-locales.ps1') -LocaleRoot (Join-Path $portableRoot 'locales')
     if (-not (Test-Path -LiteralPath (Join-Path $portableRoot 'LOCALIZATION.md'))) {
@@ -128,6 +137,18 @@ try {
         & (Join-Path $PSScriptRoot 'validate-locales.ps1') -LocaleRoot (Join-Path $installDirectory 'locales')
         if (-not (Test-Path -LiteralPath (Join-Path $installDirectory 'LOCALIZATION.md'))) {
             throw 'Installed localization guidance is missing.'
+        }
+        foreach ($requiredGuide in @(
+            'docs\INSTALLATION.md',
+            'docs\USAGE.md',
+            'docs\DEVELOPMENT.md',
+            'docs\CONFORMANCE.md',
+            'docs\LINUX_DEPENDENCIES.txt',
+            'LINUX_DEPENDENCIES.txt'
+        )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installDirectory $requiredGuide) -PathType Leaf)) {
+                throw "Installed current guide is missing: $requiredGuide"
+            }
         }
 
         $env:LOCALAPPDATA = $localAppData

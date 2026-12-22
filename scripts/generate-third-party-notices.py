@@ -65,7 +65,7 @@ def main() -> None:
     if args.target == "x86_64-pc-windows-msvc":
         lines.extend(
             [
-                "FFmpeg is not bundled in the Windows release packages. The application may download the separate Gyan FFmpeg distribution on first MP4 export; see `INSTALLATION.md` in the release archive or `docs/INSTALLATION.md` in the source repository for its upstream license and download behavior.",
+                "FFmpeg is not bundled in the Windows release packages. The application may download the separate Gyan FFmpeg distribution on first MP4 export; see `docs/INSTALLATION.md` in the release archive or `docs/INSTALLATION.md` in the source repository for its upstream license and download behavior.",
                 "",
             ]
         )

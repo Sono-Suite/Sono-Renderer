@@ -17,6 +17,7 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.js",
     "renderer:wasm": "node ./scripts/build-renderer-wasm.mjs && node ./scripts/validate-renderer-bindings.mjs static/renderer-wasm",
+    "renderer:native-wasm-differential": "node scripts/native-wasm-differential.mjs ..",
     "nse:bundle": "node ./scripts/bundle-nse.mjs",
     "nse:bundle:desktop": "node ./scripts/bundle-nse.mjs --output ../assets/nse/next-sekai-engine.zip",
     "nse:verify": "node ./scripts/bundle-nse.mjs --check",
