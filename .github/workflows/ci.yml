@@ -165,13 +165,15 @@ jobs:
 
   validation-summary:
     if: always()
-    needs: [classify-change, docs-validation, fast-check, nse-engine-bundle, windows-x86_64, linux-x86_64, browser-renderer-wasm, browser-renderer-production]
+    needs: [harness-validation, classify-change, docs-validation, fast-check, nse-engine-bundle, windows-x86_64, linux-x86_64, browser-renderer-wasm, browser-renderer-production]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require applicable validation jobs to pass
         shell: bash
         env:
+          HARNESS: ${{ needs.harness-validation.result }}
+          CLASSIFY: ${{ needs.classify-change.result }}
           DOCS: ${{ needs.docs-validation.result }}
           FAST: ${{ needs.fast-check.result }}
           BUNDLE: ${{ needs.nse-engine-bundle.result }}
@@ -181,6 +183,12 @@ jobs:
           BROWSER: ${{ needs.browser-renderer-production.result }}
         run: |
           set -euo pipefail
+          for result in "$HARNESS" "$CLASSIFY"; do
+            if [[ "$result" != success ]]; then
+              echo "Required validation failed: $result" >&2
+              exit 1
+            fi
+          done
           for result in "$DOCS" "$FAST" "$BUNDLE" "$WINDOWS" "$LINUX" "$WASM" "$BROWSER"; do
             if [[ "$result" != success && "$result" != skipped ]]; then
               echo "Applicable validation failed: $result" >&2
