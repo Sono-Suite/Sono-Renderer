@@ -26,7 +26,7 @@ pub enum WatchExecutionMode {
 const MAX_REGION_EVALUATIONS: usize = 16_384;
 const MAX_REGION_DEPTH: usize = 256;
 const MAX_NATIVE_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v11-cfg-slabs";
+const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v15-cfg-compound";
 const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-callback-abi-v5";
 const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;cgu=16;strict-fp-defaults";
 
@@ -35,6 +35,14 @@ pub fn compiler_identity() -> (&'static str, &'static str) {
 }
 
 type NativeRun = unsafe extern "C" fn(*const f64, usize) -> f64;
+pub(crate) type NativeCallback = unsafe extern "C" fn(*mut WatchHostCtx, *mut f64) -> i32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NativeCallbackEntry {
+    node: usize,
+    run: NativeCallback,
+}
 
 pub(crate) const NATIVE_FUNCTION_COUNT: usize = 80;
 pub(crate) const INLINE_REGION_INPUTS: usize = 8;
@@ -187,11 +195,20 @@ impl CompiledRegion {
     pub(crate) fn size_bucket(&self) -> usize {
         region_size_bucket(self.compiled_nodes.len())
     }
+
+    #[inline]
+    pub(crate) fn is_profitable_vs_eval_compiled(&self) -> bool {
+        let ops = self.compiled_nodes.len();
+        let cuts = self.cut_nodes.len();
+        ops >= MIN_NATIVE_REGION_NODES && (cuts == 0 || ops > cuts.saturating_mul(2))
+    }
 }
 
 pub(crate) struct SonoGccProgram {
     region_by_node: Vec<u32>,
     regions: Vec<std::sync::Arc<CompiledRegion>>,
+    callback_by_node: Vec<u32>,
+    callbacks: Vec<NativeCallback>,
     operation_counts: std::sync::OnceLock<(u64, u64)>,
     native_load_time: Duration,
     #[cfg(windows)]
@@ -307,6 +324,30 @@ pub fn inspect_operation_coverage(nodes: &[EngineNode]) -> Vec<bool> {
 }
 
 impl SonoGccProgram {
+    #[inline]
+    pub(crate) fn callback(&self, node: usize) -> Option<NativeCallback> {
+        let index = *self.callback_by_node.get(node)?;
+        if index == u32::MAX {
+            None
+        } else {
+            self.callbacks.get(index as usize).copied()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has_callback(&self, node: usize) -> bool {
+        self.callback_by_node
+            .get(node)
+            .is_some_and(|&index| index != u32::MAX)
+    }
+
+    #[inline]
+    pub(crate) fn has_region(&self, node: usize) -> bool {
+        self.region_by_node
+            .get(node)
+            .is_some_and(|&index| index != u32::MAX)
+    }
+
     #[inline]
     pub(crate) fn region_ref(&self, node: usize) -> Option<&CompiledRegion> {
         let index = *self.region_by_node.get(node)?;
@@ -859,27 +900,32 @@ impl<'a> Codegen<'a> {
     }
 
     fn apply(&self, name: &str, args: &[String]) -> Result<String> {
-        let fold = |initial: Option<&str>, operator: &str| -> Result<String> {
-            let first = args
-                .first()
-                .context("variadic operation requires an argument")?;
-            let mut result =
-                initial.map_or_else(|| first.clone(), |start| format!("({start} + {first})"));
-            for value in &args[1..] {
-                result = match operator {
-                    "+" | "*" | "-" | "/" | "%" => {
-                        format!("watch_single({result} {operator} {value})")
-                    }
-                    "powf" => format!("watch_single(({result}).powf({value}))"),
-                    "min" | "max" => {
-                        format!("watch_single(({result}).{operator}({value}))")
-                    }
-                    _ => unreachable!(),
-                };
-            }
-            Ok(result)
-        };
-        match name {
+        apply_pure_op(name, args)
+    }
+}
+
+fn apply_pure_op(name: &str, args: &[String]) -> Result<String> {
+    let fold = |initial: Option<&str>, operator: &str| -> Result<String> {
+        let first = args
+            .first()
+            .context("variadic operation requires an argument")?;
+        let mut result =
+            initial.map_or_else(|| first.clone(), |start| format!("({start} + {first})"));
+        for value in &args[1..] {
+            result = match operator {
+                "+" | "*" | "-" | "/" | "%" => {
+                    format!("watch_single({result} {operator} {value})")
+                }
+                "powf" => format!("watch_single(({result}).powf({value}))"),
+                "min" | "max" => {
+                    format!("watch_single(({result}).{operator}({value}))")
+                }
+                _ => unreachable!(),
+            };
+        }
+        Ok(result)
+    };
+    match name {
             "Add" => fold(None, "+"),
             "Multiply" => {
                 let mut result = args
@@ -992,7 +1038,6 @@ impl<'a> Codegen<'a> {
                 .context("building native easing expression"),
             _ => bail!("{name} is not a Sono-GCC pure scalar operation"),
         }
-    }
 }
 
 fn ease_expression(name: &str, value: &str) -> Option<String> {
@@ -1239,6 +1284,55 @@ fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
          SONO_RUN_TABLE.as_ptr()\n}}\n",
         units.len()
     ));
+
+    // Phase 3 / ABI v5: emit whole-callback CFG functions backed by flat WatchMemView slabs.
+    let mut referenced = vec![false; nodes.len()];
+    for (idx, node) in nodes.iter().enumerate() {
+        if let Ok(children) = child_indices(node, idx) {
+            for child in children {
+                if let Some(flag) = referenced.get_mut(child) {
+                    *flag = true;
+                }
+            }
+        }
+    }
+    let callback_roots: Vec<usize> = (0..nodes.len())
+        .filter(|&idx| !referenced[idx] && !is_numeric(&nodes[idx]) && nodes[idx].func.is_some())
+        .collect();
+    if !callback_roots.is_empty()
+        && source.len() < MAX_NATIVE_SOURCE_BYTES.saturating_sub(64 * 1024)
+    {
+        source.push_str(CFG_CALLBACK_PREAMBLE);
+        let mut cb_entries = String::new();
+        let mut cb_count = 0usize;
+        for &root in &callback_roots {
+            let fn_name = format!("sono_cb_{cb_count}");
+            if let Ok(cb_src) = emit_cfg_callback_source(nodes, root, &fn_name) {
+                if source.len().saturating_add(cb_src.len())
+                    > MAX_NATIVE_SOURCE_BYTES.saturating_sub(16 * 1024)
+                {
+                    break;
+                }
+                source.push_str(&cb_src);
+                if cb_count > 0 {
+                    cb_entries.push_str(", ");
+                }
+                cb_entries.push_str(&format!(
+                    "NativeCallbackEntry {{ node: {root}, run: {fn_name} }}"
+                ));
+                cb_count += 1;
+            }
+        }
+        if cb_count > 0 {
+            source.push_str(&format!(
+                "static SONO_CALLBACK_TABLE: [NativeCallbackEntry; {cb_count}] = [{cb_entries}];\n\
+                 #[no_mangle]\n\
+                 pub unsafe extern \"C\" fn sono_get_callback_table(out_len: *mut usize) -> *const NativeCallbackEntry {{\n\
+                 if !out_len.is_null() {{ *out_len = SONO_CALLBACK_TABLE.len(); }}\n\
+                 SONO_CALLBACK_TABLE.as_ptr()\n}}\n"
+            ));
+        }
+    }
     Ok((units, source))
 }
 
@@ -1324,10 +1418,38 @@ fn load_windows_library(
         }));
         region_by_node[unit.root] = region_index;
     }
+    let mut callback_by_node = vec![u32::MAX; graph_nodes];
+    let mut callbacks = Vec::new();
+    type GetCallbackTableFn = unsafe extern "C" fn(*mut usize) -> *const NativeCallbackEntry;
+    if let Ok(cb_symbol) = CString::new("sono_get_callback_table") {
+        let cb_address = unsafe { GetProcAddress(handle, cb_symbol.as_ptr()) };
+        if !cb_address.is_null() {
+            let get_cb_table = unsafe {
+                std::mem::transmute::<*mut std::ffi::c_void, GetCallbackTableFn>(cb_address)
+            };
+            let mut cb_len = 0usize;
+            let cb_ptr = unsafe { get_cb_table(&mut cb_len) };
+            if !cb_ptr.is_null() && cb_len > 0 {
+                let cb_entries = unsafe { std::slice::from_raw_parts(cb_ptr, cb_len) };
+                for entry in cb_entries {
+                    if entry.node < graph_nodes {
+                        if let Ok(idx) = u32::try_from(callbacks.len()) {
+                            if idx != u32::MAX {
+                                callbacks.push(entry.run);
+                                callback_by_node[entry.node] = idx;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let load_time = native_load_started.elapsed();
     let program = SonoGccProgram {
         region_by_node,
         regions,
+        callback_by_node,
+        callbacks,
         operation_counts: std::sync::OnceLock::new(),
         native_load_time: load_time,
         _library: NativeLibrary {
@@ -2860,6 +2982,8 @@ pub(crate) struct WatchMemView {
     pub entity_shared_writable: u8,
     pub engine_rom: *const f64,
     pub engine_rom_len: usize,
+    pub runtime_bg: *const f64,
+    pub runtime_bg_len: usize,
 }
 
 impl Default for WatchMemView {
@@ -2879,6 +3003,8 @@ impl Default for WatchMemView {
             entity_shared_writable: 0,
             engine_rom: core::ptr::null(),
             engine_rom_len: 0,
+            runtime_bg: core::ptr::null(),
+            runtime_bg_len: 0,
         }
     }
 }
@@ -2924,6 +3050,12 @@ impl WatchMemView {
             }
             return None;
         }
+        if block == 1004 {
+            if !self.runtime_bg.is_null() && slot < self.runtime_bg_len {
+                return Some(*self.runtime_bg.add(slot));
+            }
+            return None;
+        }
         None
     }
 
@@ -2963,7 +3095,7 @@ impl WatchMemView {
 #[allow(dead_code)]
 pub(crate) struct WatchHostCtx {
     pub mem: WatchMemView,
-    pub eval_node: unsafe extern "C" fn(*mut core::ffi::c_void, usize, *mut f64) -> i32,
+    pub eval_node: unsafe extern "C" fn(*mut WatchHostCtx, usize, *mut f64) -> i32,
     pub mem_get: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, *mut f64) -> i32,
     pub mem_set: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, f64) -> i32,
     pub evaluations: usize,
@@ -2971,8 +3103,154 @@ pub(crate) struct WatchHostCtx {
     /// 0 = normal execution, 1+ = 1-indexed enclosing `Block` unwind depth.
     pub break_target: usize,
     pub break_value: f64,
+    pub block_depth: usize,
     pub host_ptr: *mut core::ffi::c_void,
 }
+
+const CFG_CALLBACK_PREAMBLE: &str = "\
+const WATCH_ENGINE_ROM_BLOCK: i64 = 3000;\n\
+const WATCH_ENTITY_DATA_ARRAY_BLOCK: i64 = 4101;\n\
+const WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK: i64 = 4102;\n\
+const WATCH_ENTITY_INFO_ARRAY_BLOCK: i64 = 4103;\n\
+const WATCH_TEMPORARY_MEMORY_BLOCK: i64 = 10000;\n\
+#[repr(C)]\n\
+#[derive(Clone, Copy)]\n\
+pub struct WatchMemView {\n\
+    pub temp: *mut f64,\n\
+    pub temp_len: usize,\n\
+    pub entity_mem: *mut f64,\n\
+    pub entity_mem_len: usize,\n\
+    pub entity_mem_block: i64,\n\
+    pub entity_data: *const f64,\n\
+    pub entity_data_len: usize,\n\
+    pub entity_info: *const f64,\n\
+    pub entity_info_len: usize,\n\
+    pub entity_shared: *mut f64,\n\
+    pub entity_shared_len: usize,\n\
+    pub entity_shared_writable: u8,\n\
+    pub engine_rom: *const f64,\n\
+    pub engine_rom_len: usize,\n\
+    pub runtime_bg: *const f64,\n\
+    pub runtime_bg_len: usize,\n\
+}\n\
+impl WatchMemView {\n\
+    #[inline(always)]\n\
+    pub unsafe fn read(&self, block: i64, slot: usize) -> Option<f64> {\n\
+        if block == WATCH_TEMPORARY_MEMORY_BLOCK {\n\
+            if !self.temp.is_null() && slot < self.temp_len { return Some(*self.temp.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == self.entity_mem_block {\n\
+            if !self.entity_mem.is_null() && slot < self.entity_mem_len { return Some(*self.entity_mem.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == WATCH_ENTITY_DATA_ARRAY_BLOCK {\n\
+            if !self.entity_data.is_null() && slot < self.entity_data_len { return Some(*self.entity_data.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == WATCH_ENTITY_INFO_ARRAY_BLOCK {\n\
+            if !self.entity_info.is_null() && slot < self.entity_info_len { return Some(*self.entity_info.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK {\n\
+            if !self.entity_shared.is_null() && slot < self.entity_shared_len { return Some(*self.entity_shared.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == WATCH_ENGINE_ROM_BLOCK {\n\
+            if !self.engine_rom.is_null() && slot < self.engine_rom_len { return Some(*self.engine_rom.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == 1004 {\n\
+            if !self.runtime_bg.is_null() && slot < self.runtime_bg_len { return Some(*self.runtime_bg.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        None\n\
+    }\n\
+    #[inline(always)]\n\
+    pub unsafe fn write(&mut self, block: i64, slot: usize, value: f64) -> bool {\n\
+        let rounded = watch_single(value);\n\
+        if block == WATCH_TEMPORARY_MEMORY_BLOCK {\n\
+            if !self.temp.is_null() && slot < self.temp_len { *self.temp.add(slot) = rounded; return true; }\n\
+            return false;\n\
+        }\n\
+        if block == self.entity_mem_block {\n\
+            if !self.entity_mem.is_null() && slot < self.entity_mem_len { *self.entity_mem.add(slot) = rounded; return true; }\n\
+            return false;\n\
+        }\n\
+        if block == WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK && self.entity_shared_writable != 0 {\n\
+            if !self.entity_shared.is_null() && slot < self.entity_shared_len { *self.entity_shared.add(slot) = rounded; return true; }\n\
+            return false;\n\
+        }\n\
+        false\n\
+    }\n\
+}\n\
+#[inline(always)]\n\
+fn watch_int(v: f64) -> Result<i64, i32> {\n\
+    if !v.is_finite() || v.fract() != 0.0 || v < i64::MIN as f64 || v >= 9_223_372_036_854_775_808.0 { return Err(2); }\n\
+    Ok(v as i64)\n\
+}\n\
+#[inline(always)]\n\
+fn watch_idx(v: f64) -> Result<usize, i32> {\n\
+    let upper = (usize::MAX as u128 + 1) as f64;\n\
+    if !v.is_finite() || v.fract() != 0.0 || v < 0.0 || v >= upper { return Err(2); }\n\
+    Ok(v as usize)\n\
+}\n\
+#[inline(always)]\n\
+fn watch_mem_idx(block: i64, v: f64) -> Result<Option<usize>, i32> {\n\
+    if matches!(block, 4000..=4002) && v.is_finite() && v < 0.0 { return Ok(None); }\n\
+    watch_idx(v).map(Some)\n\
+}\n\
+#[inline(always)]\n\
+unsafe fn watch_read(ctx: &mut WatchHostCtx, b: i64, s: usize) -> Result<f64, i32> {\n\
+    if let Some(v) = ctx.mem.read(b, s) { return Ok(watch_single(v)); }\n\
+    let mut v = 0.0_f64;\n\
+    if (ctx.mem_get)(ctx.host_ptr, b, s, &mut v) != 0 { return Err(2); }\n\
+    Ok(watch_single(v))\n\
+}\n\
+#[inline(always)]\n\
+unsafe fn watch_write(ctx: &mut WatchHostCtx, b: i64, s: usize, v: f64) -> Result<(), i32> {\n\
+    let r = watch_single(v);\n\
+    if !ctx.mem.write(b, s, r) && (ctx.mem_set)(ctx.host_ptr, b, s, r) != 0 { return Err(2); }\n\
+    Ok(())\n\
+}\n\
+#[inline(always)]\n\
+unsafe fn watch_pointed_base(ctx: &mut WatchHostCtx, bv: f64, iv: f64) -> Result<(f64, f64), i32> {\n\
+    let b = watch_int(bv).ok();\n\
+    let pb = match (b, watch_idx(iv).ok()) { (Some(b), Some(s)) => watch_read(ctx, b, s)?, _ => 0.0 };\n\
+    let pi = match (b, watch_idx(iv + 1.0).ok()) { (Some(b), Some(s)) => watch_read(ctx, b, s)?, _ => 0.0 };\n\
+    Ok((pb, pi))\n\
+}\n\
+#[inline(always)]\n\
+fn watch_pointed_addr(pb: f64, base: f64, off: f64, writing: bool) -> Result<Option<(i64, usize)>, i32> {\n\
+    let ti = base + off;\n\
+    if writing {\n\
+        let tb = watch_int(pb)?;\n\
+        Ok(watch_mem_idx(tb, ti)?.map(|s| (tb, s)))\n\
+    } else {\n\
+        Ok(watch_int(pb).ok().zip(watch_idx(ti).ok()))\n\
+    }\n\
+}\n\
+#[repr(C)]\n\
+#[derive(Clone, Copy)]\n\
+pub struct WatchHostCtx {\n\
+    pub mem: WatchMemView,\n\
+    pub eval_node: unsafe extern \"C\" fn(*mut WatchHostCtx, usize, *mut f64) -> i32,\n\
+    pub mem_get: unsafe extern \"C\" fn(*mut core::ffi::c_void, i64, usize, *mut f64) -> i32,\n\
+    pub mem_set: unsafe extern \"C\" fn(*mut core::ffi::c_void, i64, usize, f64) -> i32,\n\
+    pub evaluations: usize,\n\
+    pub max_evaluations: usize,\n\
+    pub break_target: usize,\n\
+    pub break_value: f64,\n\
+    pub block_depth: usize,\n\
+    pub host_ptr: *mut core::ffi::c_void,\n\
+}\n\
+type NativeCallback = unsafe extern \"C\" fn(*mut WatchHostCtx, *mut f64) -> i32;\n\
+#[repr(C)]\n\
+#[derive(Clone, Copy)]\n\
+struct NativeCallbackEntry {\n\
+    node: usize,\n\
+    run: NativeCallback,\n\
+}\n";
 
 /// Structured CFG callback source emitter (ABI v5).
 ///
@@ -2994,8 +3272,7 @@ pub(crate) fn emit_cfg_callback_source(
     };
     let expr = emitter.emit_node(root, 0)?;
     out.push_str(&format!(
-        "#[no_mangle]\n\
-         pub unsafe extern \"C\" fn {fn_name}(ctx: *mut WatchHostCtx, out: *mut f64) -> i32 {{\n\
+        "pub unsafe extern \"C\" fn {fn_name}(ctx: *mut WatchHostCtx, out: *mut f64) -> i32 {{\n\
          if ctx.is_null() || out.is_null() {{ return 2; }}\n\
          let ctx = &mut *ctx;\n\
          let result = (|| -> Result<f64, i32> {{\n{expr}\n}})();\n\
@@ -3042,19 +3319,22 @@ impl<'a> CfgEmitter<'a> {
                 .map(|v| f64::from(v as f32))
                 .with_context(|| format!("invalid numeric Watch node {index}"))?;
             return Ok(format!(
-                "{{ {} Ok(f64::from_bits({:#x})) }}",
+                "{{ {} Ok::<f64, i32>(f64::from_bits({:#x})) }}",
                 Self::eval_tick(),
                 value.to_bits()
             ));
         }
         let Some(name) = node.func.as_deref() else {
             return Ok(format!(
-                "{{ let mut v = 0.0_f64; if (ctx.eval_node)(ctx.host_ptr, {index}, &mut v) != 0 {{ return Err(2); }} Ok(watch_single(v)) }}"
+                "{{ let mut v = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut v) != 0 {{ return Err(2); }} Ok::<f64, i32>(watch_single(v)) }}"
             ));
         };
         let args = child_indices(node, index)?;
         match name {
-            "Execute0" => Ok(format!("{{ {} Ok(0.0_f64) }}", Self::eval_tick())),
+            "Execute0" => Ok(format!(
+                "{{ {} Ok::<f64, i32>(0.0_f64) }}",
+                Self::eval_tick()
+            )),
             "Execute" => {
                 let mut body = format!("{{ {} let mut _last = 0.0_f64;\n", Self::eval_tick());
                 for child in args {
@@ -3065,7 +3345,7 @@ impl<'a> CfgEmitter<'a> {
                 }
                 // Wrap in a single-iteration loop so `break` exits cleanly.
                 Ok(format!(
-                    "{{ {} let mut _last = 0.0_f64; loop {{\n{} break;\n}} Ok(_last) }}",
+                    "{{ {} let mut _last = 0.0_f64; loop {{\n{} break;\n}} Ok::<f64, i32>(_last) }}",
                     Self::eval_tick(),
                     body.lines()
                         .skip(1)
@@ -3091,10 +3371,10 @@ impl<'a> CfgEmitter<'a> {
                 for child in args {
                     let c_expr = self.emit_node(child, depth + 1)?;
                     safe.push_str(&format!(
-                        "_res = ({c_expr})?; if _res == 0.0 {{ _res = 0.0_f64; break '{label}; }}\n"
+                        "_res = ({c_expr})?; if ctx.break_target != 0 || _res == 0.0 {{ if ctx.break_target == 0 {{ _res = 0.0_f64; }} break '{label}; }}\n"
                     ));
                 }
-                safe.push_str("break; } Ok(_res) }");
+                safe.push_str("break; } Ok::<f64, i32>(_res) }");
                 Ok(safe)
             }
             "Or" => {
@@ -3106,10 +3386,12 @@ impl<'a> CfgEmitter<'a> {
                 for child in args {
                     let c_expr = self.emit_node(child, depth + 1)?;
                     safe.push_str(&format!(
-                        "_res = ({c_expr})?; if _res != 0.0 {{ break '{label}; }}\n"
+                        "_res = ({c_expr})?; if ctx.break_target != 0 || _res != 0.0 {{ break '{label}; }}\n"
                     ));
                 }
-                safe.push_str("break; } Ok(if _res == 0.0 { 0.0_f64 } else { _res }) }");
+                safe.push_str(
+                    "break; } Ok::<f64, i32>(if _res == 0.0 { 0.0_f64 } else { _res }) }",
+                );
                 Ok(safe)
             }
             "Block" if args.len() == 1 => {
@@ -3118,7 +3400,7 @@ impl<'a> CfgEmitter<'a> {
                 let body = self.emit_node(args[0], depth + 1)?;
                 self.block_depth -= 1;
                 Ok(format!(
-                    "{{ {} let _v = ({body})?; if ctx.break_target == {my_depth} {{ ctx.break_target = 0; Ok(ctx.break_value) }} else {{ Ok(_v) }} }}",
+                    "{{ {} ctx.block_depth += 1; let _v = ({body})?; ctx.block_depth -= 1; if ctx.break_target == {my_depth} {{ ctx.break_target = 0; Ok::<f64, i32>(ctx.break_value) }} else {{ Ok::<f64, i32>(_v) }} }}",
                     Self::eval_tick()
                 ))
             }
@@ -3126,7 +3408,7 @@ impl<'a> CfgEmitter<'a> {
                 let count_expr = self.emit_node(args[0], depth + 1)?;
                 let value_expr = self.emit_node(args[1], depth + 1)?;
                 Ok(format!(
-                    "{{ {} let _levels = (({count_expr})? as isize).max(1) as usize; let _val = ({value_expr})?; let _cur = {}; ctx.break_target = _cur.saturating_sub(_levels.saturating_sub(1)).max(1); ctx.break_value = watch_single(_val); Ok(ctx.break_value) }}",
+                    "{{ {} let _levels = (({count_expr})? as isize).max(1) as usize; let _val = ({value_expr})?; let _cur: usize = {}; ctx.break_target = _cur.saturating_sub(_levels.saturating_sub(1)).max(1); ctx.break_value = watch_single(_val); Ok::<f64, i32>(ctx.break_value) }}",
                     Self::eval_tick(),
                     self.block_depth
                 ))
@@ -3135,7 +3417,7 @@ impl<'a> CfgEmitter<'a> {
                 let cond = self.emit_node(args[0], depth + 1)?;
                 let body = self.emit_node(args[1], depth + 1)?;
                 Ok(format!(
-                    "{{ {} loop {{ let _c = ({cond})?; if _c == 0.0 {{ break; }} let _ = ({body})?; if ctx.break_target != 0 {{ break; }} }} Ok(0.0_f64) }}",
+                    "{{ {} loop {{ let _c = ({cond})?; if _c == 0.0 {{ break; }} let _ = ({body})?; if ctx.break_target != 0 {{ break; }} }} Ok::<f64, i32>(0.0_f64) }}",
                     Self::eval_tick()
                 ))
             }
@@ -3143,7 +3425,7 @@ impl<'a> CfgEmitter<'a> {
                 let body = self.emit_node(args[0], depth + 1)?;
                 let cond = self.emit_node(args[1], depth + 1)?;
                 Ok(format!(
-                    "{{ {} loop {{ let _ = ({body})?; if ctx.break_target != 0 {{ break; }} let _c = ({cond})?; if _c == 0.0 {{ break; }} }} Ok(0.0_f64) }}",
+                    "{{ {} loop {{ let _ = ({body})?; if ctx.break_target != 0 {{ break; }} let _c = ({cond})?; if _c == 0.0 {{ break; }} }} Ok::<f64, i32>(0.0_f64) }}",
                     Self::eval_tick()
                 ))
             }
@@ -3151,7 +3433,31 @@ impl<'a> CfgEmitter<'a> {
                 let block_expr = self.emit_node(args[0], depth + 1)?;
                 let slot_expr = self.emit_node(args[1], depth + 1)?;
                 Ok(format!(
-                    "{{ {} let _b = ({block_expr})? as i64; let _s = ({slot_expr})?; if _s < 0.0 || !_s.is_finite() {{ return Err(2); }} let _si = _s as usize; if let Some(_v) = ctx.mem.read(_b, _si) {{ Ok(watch_single(_v)) }} else {{ let mut _v = 0.0_f64; if (ctx.mem_get)(ctx.host_ptr, _b, _si, &mut _v) != 0 {{ return Err(2); }} Ok(watch_single(_v)) }} }}",
+                    "{{ {} let _bv = ({block_expr})?; let _sv = ({slot_expr})?; match (watch_int(_bv).ok(), watch_idx(_sv).ok()) {{ (Some(_b), Some(_s)) => watch_read(ctx, _b, _s), _ => Ok::<f64, i32>(0.0_f64) }} }}",
+                    Self::eval_tick()
+                ))
+            }
+            "GetShifted" if args.len() == 4 => {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _bv = ({e0})?; let _x = ({e1})?; let _y = ({e2})?; let _st = ({e3})?; match (watch_int(_bv).ok(), watch_idx(_x + _y * _st).ok()) {{ (Some(_b), Some(_s)) => watch_read(ctx, _b, _s), _ => Ok::<f64, i32>(0.0_f64) }} }}",
+                    Self::eval_tick()
+                ))
+            }
+            "GetPointed" if args.len() >= 3 => {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let mut extras = String::new();
+                for &extra in &args[3..] {
+                    let ex = self.emit_node(extra, depth + 1)?;
+                    extras.push_str(&format!("let _ = ({ex})?; "));
+                }
+                Ok(format!(
+                    "{{ {} let _bv = ({e0})?; let _pi = ({e1})?; let (_pb, _base) = watch_pointed_base(ctx, _bv, _pi)?; let _off = ({e2})?; {extras}match watch_pointed_addr(_pb, _base, _off, false)? {{ Some((_b, _s)) => watch_read(ctx, _b, _s), None => Ok::<f64, i32>(0.0_f64) }} }}",
                     Self::eval_tick()
                 ))
             }
@@ -3160,14 +3466,226 @@ impl<'a> CfgEmitter<'a> {
                 let slot_expr = self.emit_node(args[1], depth + 1)?;
                 let val_expr = self.emit_node(args[2], depth + 1)?;
                 Ok(format!(
-                    "{{ {} let _b = ({block_expr})? as i64; let _s = ({slot_expr})?; let _v = watch_single(({val_expr})?); if _s < 0.0 || !_s.is_finite() {{ return Err(2); }} let _si = _s as usize; if !ctx.mem.write(_b, _si, _v) {{ if (ctx.mem_set)(ctx.host_ptr, _b, _si, _v) != 0 {{ return Err(2); }} }} Ok(0.0_f64) }}",
+                    "{{ {} let _b = watch_int(({block_expr})?)?; let _si = watch_mem_idx(_b, ({slot_expr})?)?; let _v = watch_single(({val_expr})?); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _v)?; }} Ok::<f64, i32>(_v) }}",
                     Self::eval_tick()
                 ))
             }
-            _ => Ok(format!(
-                "{{ let mut _v = 0.0_f64; if (ctx.eval_node)(ctx.host_ptr, {index}, &mut _v) != 0 {{ return Err(2); }} Ok(watch_single(_v)) }}"
-            )),
+            "SetShifted" if args.len() == 5 => {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                let e4 = self.emit_node(args[4], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _b = watch_int(({e0})?)?; let _x = ({e1})?; let _y = ({e2})?; let _st = ({e3})?; let _si = watch_mem_idx(_b, _x + _y * _st)?; let _v = watch_single(({e4})?); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _v)?; }} Ok::<f64, i32>(_v) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "SetPointed" if args.len() >= 4 => {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                let mut extras = String::new();
+                for &extra in &args[4..] {
+                    let ex = self.emit_node(extra, depth + 1)?;
+                    extras.push_str(&format!("let _ = ({ex})?; "));
+                }
+                Ok(format!(
+                    "{{ {} let _bv = ({e0})?; let _pi = ({e1})?; let (_pb, _base) = watch_pointed_base(ctx, _bv, _pi)?; let _off = ({e2})?; let _addr = watch_pointed_addr(_pb, _base, _off, true)?; let _old = match _addr {{ Some((_b, _s)) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _ = _old; let _v = watch_single(({e3})?); {extras}if let Some((_b, _s)) = _addr {{ watch_write(ctx, _b, _s, _v)?; }} Ok::<f64, i32>(_v) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "SetAdd" | "SetSubtract" | "SetMultiply" | "SetDivide" | "SetMod" | "SetRem"
+            | "SetPower"
+                if args.len() == 3 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let op_expr = compound_op_expr(name);
+                Ok(format!(
+                    "{{ {} let _b = watch_int(({e0})?)?; let _si = watch_mem_idx(_b, ({e1})?)?; let _old = match _si {{ Some(_s) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _val = ({e2})?; let _res = watch_single({op_expr}); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _res)?; }} Ok::<f64, i32>(_res) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "SetAddShifted" | "SetSubtractShifted" | "SetMultiplyShifted" | "SetDivideShifted"
+            | "SetModShifted" | "SetRemShifted" | "SetPowerShifted"
+                if args.len() == 5 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                let e4 = self.emit_node(args[4], depth + 1)?;
+                let base_name = &name[..name.len() - "Shifted".len()];
+                let op_expr = compound_op_expr(base_name);
+                Ok(format!(
+                    "{{ {} let _b = watch_int(({e0})?)?; let _x = ({e1})?; let _y = ({e2})?; let _st = ({e3})?; let _si = watch_mem_idx(_b, _x + _y * _st)?; let _old = match _si {{ Some(_s) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _val = ({e4})?; let _res = watch_single({op_expr}); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _res)?; }} Ok::<f64, i32>(_res) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "SetAddPointed" | "SetSubtractPointed" | "SetMultiplyPointed" | "SetDividePointed"
+            | "SetModPointed" | "SetRemPointed" | "SetPowerPointed"
+                if args.len() >= 4 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                let mut extras = String::new();
+                for &extra in &args[4..] {
+                    let ex = self.emit_node(extra, depth + 1)?;
+                    extras.push_str(&format!("let _ = ({ex})?; "));
+                }
+                let base_name = &name[..name.len() - "Pointed".len()];
+                let op_expr = compound_op_expr(base_name);
+                Ok(format!(
+                    "{{ {} let _bv = ({e0})?; let _pi = ({e1})?; let _off = ({e2})?; let (_pb, _base) = watch_pointed_base(ctx, _bv, _pi)?; let _addr = watch_pointed_addr(_pb, _base, _off, true)?; let _old = match _addr {{ Some((_b, _s)) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _val = ({e3})?; {extras}let _res = watch_single({op_expr}); if let Some((_b, _s)) = _addr {{ watch_write(ctx, _b, _s, _res)?; }} Ok::<f64, i32>(_res) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "IncrementPre" | "IncrementPost" | "DecrementPre" | "DecrementPost"
+                if args.len() == 2 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let is_inc = name.starts_with("Increment");
+                let is_pre = name.contains("Pre");
+                let delta = if is_inc { "+ 1.0_f64" } else { "- 1.0_f64" };
+                let ret = if is_pre { "_old" } else { "_new" };
+                Ok(format!(
+                    "{{ {} let _b = watch_int(({e0})?)?; let _si = watch_mem_idx(_b, ({e1})?)?; let _old = match _si {{ Some(_s) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _new = watch_single(_old {delta}); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _new)?; }} Ok::<f64, i32>({ret}) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "IncrementPreShifted"
+            | "IncrementPostShifted"
+            | "DecrementPreShifted"
+            | "DecrementPostShifted"
+                if args.len() == 4 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let e3 = self.emit_node(args[3], depth + 1)?;
+                let is_inc = name.starts_with("Increment");
+                let is_pre = name.contains("Pre");
+                let delta = if is_inc { "+ 1.0_f64" } else { "- 1.0_f64" };
+                let ret = if is_pre { "_old" } else { "_new" };
+                Ok(format!(
+                    "{{ {} let _b = watch_int(({e0})?)?; let _x = ({e1})?; let _y = ({e2})?; let _st = ({e3})?; let _si = watch_mem_idx(_b, _x + _y * _st)?; let _old = match _si {{ Some(_s) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _new = watch_single(_old {delta}); if let Some(_s) = _si {{ watch_write(ctx, _b, _s, _new)?; }} Ok::<f64, i32>({ret}) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "IncrementPrePointed"
+            | "IncrementPostPointed"
+            | "DecrementPrePointed"
+            | "DecrementPostPointed"
+                if args.len() == 3 =>
+            {
+                let e0 = self.emit_node(args[0], depth + 1)?;
+                let e1 = self.emit_node(args[1], depth + 1)?;
+                let e2 = self.emit_node(args[2], depth + 1)?;
+                let is_inc = name.starts_with("Increment");
+                let is_pre = name.contains("Pre");
+                let delta = if is_inc { "+ 1.0_f64" } else { "- 1.0_f64" };
+                let ret = if is_pre { "_old" } else { "_new" };
+                Ok(format!(
+                    "{{ {} let _bv = ({e0})?; let _pi = ({e1})?; let _off = ({e2})?; let (_pb, _base) = watch_pointed_base(ctx, _bv, _pi)?; let _addr = watch_pointed_addr(_pb, _base, _off, true)?; let _old = match _addr {{ Some((_b, _s)) => watch_read(ctx, _b, _s)?, None => 0.0_f64 }}; let _new = watch_single(_old {delta}); if let Some((_b, _s)) = _addr {{ watch_write(ctx, _b, _s, _new)?; }} Ok::<f64, i32>({ret}) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "Switch" | "SwitchWithDefault" | "SwitchInteger" | "SwitchIntegerWithDefault"
+                if !args.is_empty() =>
+            {
+                let has_default = matches!(name, "SwitchWithDefault" | "SwitchIntegerWithDefault");
+                let is_int = matches!(name, "SwitchInteger" | "SwitchIntegerWithDefault");
+                let disc_expr = self.emit_node(args[0], depth + 1)?;
+                let mut rest = &args[1..];
+                let default_node = if has_default {
+                    let last = *rest.last().unwrap();
+                    rest = &rest[..rest.len() - 1];
+                    Some(last)
+                } else {
+                    None
+                };
+                if rest.len() % 2 != 0 {
+                    return Ok(format!(
+                        "{{ let mut _v = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut _v) != 0 {{ return Err(2); }} Ok::<f64, i32>(watch_single(_v)) }}"
+                    ));
+                }
+                let disc_var = self.tmp("sw");
+                let label = self.tmp("swl");
+                let mut code = format!(
+                    "{{ {} let {disc_var} = watch_single(({disc_expr})?); ",
+                    Self::eval_tick()
+                );
+                if is_int {
+                    code.push_str(&format!("let {disc_var} = {disc_var}.trunc(); "));
+                }
+                code.push_str(&format!("'{label}: loop {{ "));
+                for pair in rest.chunks_exact(2) {
+                    let case_expr = self.emit_node(pair[0], depth + 1)?;
+                    let body_expr = self.emit_node(pair[1], depth + 1)?;
+                    if is_int {
+                        code.push_str(&format!(
+                            "if {disc_var} == (watch_single(({case_expr})?)).trunc() {{ break '{label} {body_expr}; }} "
+                        ));
+                    } else {
+                        code.push_str(&format!(
+                            "if {disc_var} == watch_single(({case_expr})?) {{ break '{label} {body_expr}; }} "
+                        ));
+                    }
+                }
+                if let Some(def) = default_node {
+                    let def_expr = self.emit_node(def, depth + 1)?;
+                    code.push_str(&format!("break '{label} {def_expr}; }} }}"));
+                } else {
+                    code.push_str(&format!("break '{label} Ok::<f64, i32>(0.0_f64); }} }}"));
+                }
+                Ok(code)
+            }
+            _ => {
+                if !is_vm_cut_function(name) && NATIVE_FUNCTION_NAMES.binary_search(&name).is_ok() {
+                    if let Ok(used) = used_children(name, &args) {
+                        let mut arg_exprs = Vec::with_capacity(used.len());
+                        for child in used {
+                            let var = self.tmp("a");
+                            let expr = self.emit_node(child, depth + 1)?;
+                            arg_exprs.push((var, expr));
+                        }
+                        let var_names: Vec<String> =
+                            arg_exprs.iter().map(|(v, _)| v.clone()).collect();
+                        if let Ok(pure_expr) = apply_pure_op(name, &var_names) {
+                            let mut code = format!("{{ {} ", Self::eval_tick());
+                            for (var, expr) in arg_exprs {
+                                code.push_str(&format!("let {var} = ({expr})?; "));
+                            }
+                            code.push_str(&format!("Ok::<f64, i32>(watch_single({pure_expr})) }}"));
+                            return Ok(code);
+                        }
+                    }
+                }
+                Ok(format!(
+                    "{{ let mut _v = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut _v) != 0 {{ return Err(2); }} Ok::<f64, i32>(watch_single(_v)) }}"
+                ))
+            }
         }
+    }
+}
+
+#[cfg(windows)]
+fn compound_op_expr(base_name: &str) -> &'static str {
+    match base_name {
+        "SetAdd" => "_old + _val",
+        "SetSubtract" => "_old - _val",
+        "SetMultiply" => "_old * _val",
+        "SetDivide" => "_old / _val",
+        "SetMod" => "f64::from((((_old as f32) % (_val as f32)) + (_val as f32)) % (_val as f32))",
+        "SetRem" => "_old % _val",
+        "SetPower" => "_old.powf(_val)",
+        _ => unreachable!(),
     }
 }
 
@@ -4302,6 +4820,7 @@ mod tests {
             entity_shared_writable: 1,
             engine_rom: engine_rom.as_ptr(),
             engine_rom_len: engine_rom.len(),
+            ..Default::default()
         };
         unsafe {
             assert!(view.write(WATCH_TEMPORARY_MEMORY_BLOCK, 3, 1.0_f64 / 3.0));
@@ -4349,8 +4868,8 @@ mod tests {
         .unwrap();
         let src = emit_cfg_callback_source(&nodes, 9, "sono_cb_test").unwrap();
         assert!(src.contains("pub unsafe extern \"C\" fn sono_cb_test"));
-        assert!(src.contains("ctx.mem.read("));
-        assert!(src.contains("ctx.mem.write("));
+        assert!(src.contains("watch_read(ctx, "));
+        assert!(src.contains("watch_write(ctx, "));
         assert!(src.contains("ctx.evaluations += 1"));
         assert!(src.contains("ctx.break_target"));
 
@@ -4364,8 +4883,9 @@ mod tests {
         .unwrap();
         let (units, dll_src) = compile_source(&multi).unwrap();
         assert!(units.len() >= 2);
-        assert_eq!(dll_src.matches("#[no_mangle]").count(), 1);
+        assert_eq!(dll_src.matches("#[no_mangle]").count(), 2);
         assert!(dll_src.contains("pub unsafe extern \"C\" fn sono_get_table"));
+        assert!(dll_src.contains("pub unsafe extern \"C\" fn sono_get_callback_table"));
         assert!(dll_src.contains("#[inline(always)]\nfn watch_single"));
     }
 

@@ -710,3 +710,49 @@ all defaults). During runs `nvidia-smi` reported RTX 3070 utilization of
 - Windows CI `$ProgressPreference='SilentlyContinue'` download speedup
   (`23m 4s → 10m 23s`).
 - Sono-GCC `EaseOutExpo` `.exp_m1()` precision fix (`31/31` pass).
+
+## Sono-GCC Whole-Callback CFG (`v11 → v15-cfg-compound`) & Edge 159 Decode Fix (2026-12-25)
+
+Raw evidence: `artifacts/native-export-cycle/sono-gcc-paired-bench.json` (`v11`),
+`sono-gcc-v14-cfg-bench.json` (`v14-cfg-live`), and
+`sono-gcc-v15-cfg-bench.json` (`v15-cfg-compound`). All runs used
+`1920×1080 @ 60 fps`, `direct_nvenc` (zero env vars), warm cache, 1 warmup +
+2 interleaved non-profiled pairs + 1 separate `--profile` run per mode.
+
+### Cut Boundary Elimination & RGB Parity
+
+Wiring `CfgEmitter` (80 pure scalar/math/easing ops, `Switch*`, `And`/`Or`,
+`Block`/`Break` depth sync, exact `watch_int`/`watch_idx`/`watch_mem_idx`
+validation, `Set` return value fix, all 38 shifted/pointed/compound/inc/dec
+ops, and `runtime_background` `1004` slab) + `SONO_CALLBACK_TABLE` /
+`execute_sono_gcc_callback` collapsed VM-to-native scalar cut boundary calls
+with **100% bit-exact RGB sequence SHA-1 parity** on all 3 charts:
+
+| Chart | `v11` Cuts (`regions`) | `v14`/`v15` Cuts (`callbacks`) | Reduction | `producer Watch` (`v11 → v14`) | RGB SHA-1 |
+|---|---:|---:|---:|---:|---|
+| **Horizon (2,400f)** | `2,700,031` (`1,270,938`) | **`5,504` (`48,785`)** | **-99.80% (490×)** | `2,416.5 → 1,629.1 ms` (**-32.6%**) | `a879d3c5...` ✅ |
+| **Larp (600f)** | `6,346,674` (`1,811,816`) | **`47,923` (`80,446`)** | **-99.24% (132×)** | `4,686.4 → 2,310.8 ms` (**-50.7%**) | `a8ac6724...` ✅ |
+| **DisplayHolic (2,400f)** | **`94,241,631` (`30,690,573`)** | **`511,308` (`1,032,614`)** | **-99.46% (184×)** | `45,032.3 → 26,813.9 ms` (**-40.5%**) | `c7c36d67...` ✅ |
+
+- DisplayHolic `VM scalar cut evaluation`: **`15.403 s` → `0.286 s` (53.9× faster)**.
+- End-to-end non-profiled medians (`v14-cfg-live`): Horizon `8.164 s`
+  (`294.0 fps` interp) vs `8.170 s` (`293.8 fps` gcc); Larp `4.149 s`
+  (`144.6 fps`) vs `4.423 s` (`135.7 fps`); DisplayHolic `15.572 s`
+  (`154.1 fps`) vs `16.445 s` (`145.9 fps`).
+- **Why `--vm interpreter` (`eval_compiled`) remains default:** `entity_mem`
+  (`block 4000`) is stored in `WatchVm.memory` (`Arc<BTreeMap<(i64, usize), f64>>`),
+  not a contiguous `Vec<f64>`, so `4000` accesses inside `sono_cb_*` still hit
+  `cfg_mem_get` / `cfg_mem_set` trampolines into `BTreeMap`.
+- `sono_gcc::`: **31/31 passed**; `eval_compiled_matches_authoritative_interpreter_on_adversarial_ops`: **passed**.
+
+### Edge 159 `<video>` Decode Stall Fix
+
+Controlled reproducer confirmed a headless Edge (`Edg/159.0.4402.78`)
+renderer-process bug: even an empty HTML page doing only `setTimeout(16000)`
+stalled `<video>` (`readyState: 0`, `networkState: 2`, `["loadstart","stalled"]`).
+Extracted strict `verifyBrowserDecode(source, hud)` in
+`web/tests/browser-export.ts` (unchanged 10 s timeouts/checks) and ran it in a
+fresh CDP tab (`Target.createTarget`) in `web/scripts/browser-export-check.mjs`
+via HTTP Range-enabled `/__export__/artifact`. **3/3 consecutive 2,400f
+`1080p@60fps` Horizon WebGPU exports passed** (`decodeTabMs: 601, 469, 440 ms`).
+`npm --prefix web run check`: 0/0; `npm --prefix web test`: 43/43 pass.
