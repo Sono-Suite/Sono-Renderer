@@ -408,7 +408,7 @@ fn download_archive_controlled(
     })?;
     let script_path = destination.to_string_lossy().replace('\'', "''");
     let command = format!(
-        "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '{DISTRIBUTION_URL}' -OutFile '{script_path}'"
+        "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '{DISTRIBUTION_URL}' -OutFile '{script_path}'"
     );
     let output =
         control
