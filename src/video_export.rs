@@ -992,6 +992,33 @@ fn export_using_tools_controlled_once(
         .suffix(".mp4")
         .tempfile_in(output_directory)?;
 
+    // Overlap independent BGM decode/prepare with session creation, NVENC init,
+    // and the entire video Rendering phase.
+    let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0;
+    let sfx_active = request.sfx_enabled && request.sfx_volume > 0.0;
+    let mut bgm_prep_handle: Option<
+        std::thread::JoinHandle<Result<Option<tempfile::NamedTempFile>>>,
+    > = if bgm_active {
+        let install = installation.clone();
+        let music = request.music.to_path_buf();
+        let bgm_timeline = timeline;
+        let bgm_control = control.clone();
+        std::thread::Builder::new()
+            .name("sono-bgm-prepare".into())
+            .spawn(move || {
+                crate::export_media::prepare_bgm_controlled(
+                    &install,
+                    &music,
+                    bgm_timeline,
+                    &bgm_control,
+                )
+                .map(Some)
+            })
+            .ok()
+    } else {
+        None
+    };
+
     #[cfg(windows)]
     let use_direct_nvenc = request.backend == crate::render::RenderBackend::Wgpu
         && request.direct_gpu_encode
@@ -1320,19 +1347,22 @@ fn export_using_tools_controlled_once(
     };
     let sfx_event_counts = count_audio_requests(&audio_requests);
     let audio_start = Instant::now();
-    let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0;
-    let bgm_pcm = bgm_active
-        .then(|| {
-            crate::export_media::prepare_bgm_controlled(
-                &installation,
-                request.music,
-                timeline,
-                &control,
-            )
-        })
-        .transpose()?;
+    let bgm_pcm = if let Some(handle) = bgm_prep_handle.take() {
+        handle
+            .join()
+            .map_err(|_| anyhow::anyhow!("background BGM preparation thread panicked"))??
+    } else if bgm_active {
+        Some(crate::export_media::prepare_bgm_controlled(
+            &installation,
+            request.music,
+            timeline,
+            &control,
+        )?)
+    } else {
+        None
+    };
     let (events, scheduled, loop_starts, loop_stops) = audio_requests;
-    let effect_mix = if request.sfx_enabled && request.sfx_volume > 0.0 {
+    let effect_mix = if sfx_active {
         crate::audio::mix_effects_wav_with_pcm_hash(
             &effect_assets,
             &bindings,
