@@ -992,8 +992,8 @@ fn export_using_tools_controlled_once(
         .suffix(".mp4")
         .tempfile_in(output_directory)?;
 
-    // Overlap independent BGM decode/prepare with session creation, NVENC init,
-    // and the entire video Rendering phase.
+    // Overlap independent BGM decode/prepare and SFX clip pre-decoding with
+    // session creation, NVENC init, and the entire video Rendering phase.
     let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0;
     let sfx_active = request.sfx_enabled && request.sfx_volume > 0.0;
     let mut bgm_prep_handle: Option<
@@ -1015,6 +1015,35 @@ fn export_using_tools_controlled_once(
                 .map(Some)
             })
             .ok()
+    } else {
+        None
+    };
+    let mut sfx_predecode_handle: Option<std::thread::JoinHandle<usize>> = if sfx_active {
+        let mut seen = std::collections::BTreeSet::<[u8; 20]>::new();
+        let mut unique_clips = Vec::new();
+        for name in bindings.values() {
+            if let Some(Some(bytes)) = effect_assets.clips.get(name) {
+                if !bytes.is_empty() {
+                    let digest: [u8; 20] = {
+                        use sha1::Digest;
+                        let mut h = sha1::Sha1::new();
+                        h.update(bytes);
+                        h.finalize().into()
+                    };
+                    if seen.insert(digest) {
+                        unique_clips.push(bytes.clone());
+                    }
+                }
+            }
+        }
+        if unique_clips.is_empty() {
+            None
+        } else {
+            std::thread::Builder::new()
+                .name("sono-sfx-predecode".into())
+                .spawn(move || crate::audio::predecode_clip_payloads(&unique_clips))
+                .ok()
+        }
     } else {
         None
     };
@@ -1362,6 +1391,9 @@ fn export_using_tools_controlled_once(
         None
     };
     let (events, scheduled, loop_starts, loop_stops) = audio_requests;
+    if let Some(handle) = sfx_predecode_handle.take() {
+        let _ = handle.join();
+    }
     let effect_mix = if sfx_active {
         crate::audio::mix_effects_wav_with_pcm_hash(
             &effect_assets,
