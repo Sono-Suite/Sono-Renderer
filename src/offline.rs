@@ -768,6 +768,114 @@ impl<'a> FrameSession<'a> {
         fps: u32,
         level_option_overrides: &[(usize, f64)],
         particles_enabled: bool,
+        ui: crate::render_ui::RendererUiConfig,
+        ui_segment_start: f64,
+        ui_segment_duration: f64,
+        backend: crate::render::RenderBackend,
+        profile: bool,
+        draw_tracing: bool,
+        sources: &crate::render::ResourceOverrides,
+        watermark: crate::watermark::WatermarkConfig,
+        skin_archive_path: Option<&std::path::Path>,
+    ) -> Result<Self> {
+        Self::new_configured_with_sources_and_watermark_inner(
+            watch,
+            rom,
+            configuration,
+            level,
+            resources_path,
+            skin_name,
+            background_name,
+            effect_name,
+            particle_name,
+            width,
+            height,
+            fps,
+            level_option_overrides,
+            particles_enabled,
+            ui,
+            ui_segment_start,
+            ui_segment_duration,
+            backend,
+            profile,
+            draw_tracing,
+            sources,
+            watermark,
+            skin_archive_path,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_for_preview(
+        watch: &'a WatchData,
+        rom: &[u8],
+        configuration: &serde_json::Value,
+        level: &formats::LevelData,
+        resources_path: &std::path::Path,
+        skin_name: &str,
+        background_name: Option<&str>,
+        effect_name: Option<&str>,
+        particle_name: Option<&str>,
+        width: u32,
+        height: u32,
+        fps: u32,
+        level_option_overrides: &[(usize, f64)],
+        particles_enabled: bool,
+        ui: crate::render_ui::RendererUiConfig,
+        ui_segment_start: f64,
+        ui_segment_duration: f64,
+        backend: crate::render::RenderBackend,
+        profile: bool,
+        draw_tracing: bool,
+        sources: &crate::render::ResourceOverrides,
+        watermark: crate::watermark::WatermarkConfig,
+        skin_archive_path: Option<&std::path::Path>,
+    ) -> Result<Self> {
+        Self::new_configured_with_sources_and_watermark_inner(
+            watch,
+            rom,
+            configuration,
+            level,
+            resources_path,
+            skin_name,
+            background_name,
+            effect_name,
+            particle_name,
+            width,
+            height,
+            fps,
+            level_option_overrides,
+            particles_enabled,
+            ui,
+            ui_segment_start,
+            ui_segment_duration,
+            backend,
+            profile,
+            draw_tracing,
+            sources,
+            watermark,
+            skin_archive_path,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_configured_with_sources_and_watermark_inner(
+        watch: &'a WatchData,
+        rom: &[u8],
+        configuration: &serde_json::Value,
+        level: &formats::LevelData,
+        resources_path: &std::path::Path,
+        skin_name: &str,
+        background_name: Option<&str>,
+        effect_name: Option<&str>,
+        particle_name: Option<&str>,
+        width: u32,
+        height: u32,
+        fps: u32,
+        level_option_overrides: &[(usize, f64)],
+        particles_enabled: bool,
         mut ui: crate::render_ui::RendererUiConfig,
         ui_segment_start: f64,
         ui_segment_duration: f64,
@@ -777,6 +885,7 @@ impl<'a> FrameSession<'a> {
         sources: &crate::render::ResourceOverrides,
         mut watermark: crate::watermark::WatermarkConfig,
         skin_archive_path: Option<&std::path::Path>,
+        init_shared_gpu: bool,
     ) -> Result<Self> {
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             bail!("frame dimensions must be in 1..=8192");
@@ -952,7 +1061,7 @@ impl<'a> FrameSession<'a> {
             width,
             height,
             backend,
-            gpu: if backend == crate::render::RenderBackend::Wgpu {
+            gpu: if init_shared_gpu && backend == crate::render::RenderBackend::Wgpu {
                 Some(crate::gpu_render::GpuRenderer::shared()?)
             } else {
                 None
@@ -1065,6 +1174,116 @@ impl<'a> FrameSession<'a> {
     ) -> Result<PendingGpuPreparedFrame<'static>> {
         let prepared = self.prepare_global_frame(frame_index)?;
         submit_prepared_gpu_frame(self.render.clone(), self.profile, prepared)
+    }
+
+    pub(crate) fn advance_watch_only(
+        &mut self,
+        frame_index: u64,
+    ) -> Result<(
+        crate::watch_runtime::FrameReport,
+        crate::render_ui::UiFrameState,
+    )> {
+        let prepared = self.prepare_global_frame(frame_index)?;
+        Ok((prepared.report, prepared.ui_state))
+    }
+
+    pub(crate) fn render_global_frame_to_preview_texture(
+        &mut self,
+        frame_index: u64,
+        renderer: &crate::gpu_render::GpuRenderer,
+        preview_dst: &wgpu::Texture,
+    ) -> Result<(
+        crate::watch_runtime::FrameReport,
+        crate::render_ui::UiFrameState,
+    )> {
+        let prepared = self.prepare_global_frame(frame_index)?;
+        let PreparedFrame {
+            report,
+            mv_frame,
+            apply_engine_background_rotation,
+            particle_draws,
+            ui_state,
+            ..
+        } = prepared;
+        let resources = &self.render;
+        let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
+            let q = &report.runtime_background_quad;
+            [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
+        } else {
+            anyhow::bail!("Runtime Background quad has invalid length");
+        };
+        let background = if let Some(frame) = mv_frame.as_ref() {
+            let mv_quad = if apply_engine_background_rotation {
+                let reference = resources.background_reference_quad.context(
+                    "engine background rotation needs the selected Sonolus background geometry",
+                )?;
+                crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
+                    .context("transferring Runtime Background transform to MV footage")?
+            } else {
+                frame.quad
+            };
+            Some((&frame.assets, mv_quad))
+        } else {
+            resources.background.as_ref().map(|assets| (assets, quad))
+        };
+        let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_before_gameplay_ui_gpu_plan(
+            &mut ui_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+        let ui_rendered_on_gpu =
+            crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
+        if ui_rendered_on_gpu {
+            crate::watermark::append_after_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
+        }
+        crate::gpu_render::render_display_list_to_preview_texture(
+            renderer,
+            &report.display_list,
+            resources.width,
+            resources.height,
+            f64::from(resources.width) / f64::from(resources.height),
+            &resources.skin,
+            resources
+                .skin_atlas_identity
+                .context("wgpu skin atlas identity was not initialized")?,
+            &resources.bindings,
+            &report.runtime_skin_transform,
+            background.map(|(assets, quad)| {
+                (
+                    assets,
+                    quad,
+                    mv_frame
+                        .as_ref()
+                        .map(|frame| frame.identity)
+                        .or(resources.background_atlas_identity)
+                        .expect("background identity follows loaded background"),
+                )
+            }),
+            resources
+                .particles
+                .as_ref()
+                .zip(particle_draws.as_deref())
+                .map(|(assets, draws)| {
+                    (
+                        assets,
+                        draws,
+                        &report.runtime_particle_transform,
+                        resources
+                            .particle_atlas_identity
+                            .expect("particle identity follows loaded particles"),
+                    )
+                }),
+            ui_rendered_on_gpu.then_some(&ui_plan),
+            self.profile,
+            resources.skin_mode,
+            preview_dst,
+        )?;
+        Ok((report, ui_state))
     }
 
     #[cfg(windows)]

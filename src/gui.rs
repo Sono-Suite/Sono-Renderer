@@ -110,7 +110,7 @@ pub fn launch() -> Result<()> {
             .with_inner_size([1000.0, 790.0])
             .with_min_inner_size([820.0, 650.0])
             .with_position([40.0, 40.0]),
-        renderer: eframe::Renderer::Glow,
+        renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     let result = eframe::run_native(
@@ -120,6 +120,17 @@ pub fn launch() -> Result<()> {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
             let mut app = Desktop::default();
             app.parent = cc.winit_window().cloned();
+            if let Some(state) = cc.wgpu_render_state.clone() {
+                let adapter_info = state.adapter.get_info();
+                if let Ok(gpu) = crate::gpu_render::GpuRenderer::from_existing(
+                    state.device.clone(),
+                    state.queue.clone(),
+                    adapter_info,
+                ) {
+                    app.preview_gpu = Some(Arc::new(gpu));
+                }
+                app.wgpu_render_state = Some(state);
+            }
             Ok(Box::new(app))
         }),
     )
@@ -207,6 +218,415 @@ struct ProgramPreviewJob {
     config: RenderConfig,
     result: mpsc::Receiver<std::result::Result<ProgramPreviewFrame, String>>,
     worker: JoinHandle<()>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreviewFpsMode {
+    Display,
+    Fps30,
+    Fps60,
+    Fps120,
+    Uncapped,
+}
+
+impl PreviewFpsMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Display => "Display",
+            Self::Fps30 => "30 FPS",
+            Self::Fps60 => "60 FPS",
+            Self::Fps120 => "120 FPS",
+            Self::Uncapped => "Uncapped",
+        }
+    }
+
+    fn target_interval(self) -> Option<Duration> {
+        match self {
+            Self::Display => Some(Duration::from_secs_f64(1.0 / 60.0)),
+            Self::Fps30 => Some(Duration::from_secs_f64(1.0 / 30.0)),
+            Self::Fps60 => Some(Duration::from_secs_f64(1.0 / 60.0)),
+            Self::Fps120 => Some(Duration::from_secs_f64(1.0 / 120.0)),
+            Self::Uncapped => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreviewResolution {
+    MatchExport,
+    P1080,
+    P720,
+    P540,
+    P360,
+}
+
+impl PreviewResolution {
+    fn label(self) -> &'static str {
+        match self {
+            Self::MatchExport => "Match (≤1920)",
+            Self::P1080 => "1080p",
+            Self::P720 => "720p",
+            Self::P540 => "540p",
+            Self::P360 => "360p",
+        }
+    }
+
+    fn dimensions(self, src_w: u32, src_h: u32) -> (u32, u32) {
+        let (base_w, base_h) = preview_dimensions(src_w, src_h);
+        let max_h = match self {
+            Self::MatchExport => return (base_w, base_h),
+            Self::P1080 => 1080,
+            Self::P720 => 720,
+            Self::P540 => 540,
+            Self::P360 => 360,
+        };
+        if base_h <= max_h {
+            return (base_w, base_h);
+        }
+        let scale = f64::from(max_h) / f64::from(base_h.max(1));
+        let w = ((f64::from(base_w) * scale).round() as u32).max(2) & !1;
+        let h = ((f64::from(base_h) * scale).round() as u32).max(2) & !1;
+        (w.max(2), h.max(2))
+    }
+}
+
+struct LivePreviewTexture {
+    id: egui::TextureId,
+    texture: eframe::wgpu::Texture,
+    width: u32,
+    height: u32,
+}
+
+impl LivePreviewTexture {
+    fn ensure(
+        slot: &mut Option<Self>,
+        state: &eframe::egui_wgpu::RenderState,
+        width: u32,
+        height: u32,
+    ) -> eframe::wgpu::Texture {
+        if let Some(existing) = slot.as_ref() {
+            if existing.width == width && existing.height == height {
+                return existing.texture.clone();
+            }
+        }
+        if let Some(old) = slot.take() {
+            state.renderer.write().free_texture(&old.id);
+        }
+        let texture = state
+            .device
+            .create_texture(&eframe::wgpu::TextureDescriptor {
+                label: Some("sono-realtime-program-preview"),
+                size: eframe::wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: eframe::wgpu::TextureDimension::D2,
+                format: eframe::wgpu::TextureFormat::Rgba8Unorm,
+                usage: eframe::wgpu::TextureUsages::COPY_DST
+                    | eframe::wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+        let view = texture.create_view(&eframe::wgpu::TextureViewDescriptor::default());
+        let id = state.renderer.write().register_native_texture(
+            &state.device,
+            &view,
+            eframe::wgpu::FilterMode::Linear,
+        );
+        let cloned = texture.clone();
+        *slot = Some(Self {
+            id,
+            texture,
+            width,
+            height,
+        });
+        cloned
+    }
+}
+
+#[derive(Clone)]
+struct PreviewSharedSnapshot {
+    time: f64,
+    width: u32,
+    height: u32,
+    frame_index: u64,
+    playing: bool,
+    fps_estimate: f64,
+    skipped_draws: u64,
+    frame_seq: u64,
+    ui_state: Option<crate::render_ui::UiFrameState>,
+    error: Option<String>,
+    loading: bool,
+}
+
+impl Default for PreviewSharedSnapshot {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            width: 0,
+            height: 0,
+            frame_index: 0,
+            playing: false,
+            fps_estimate: 0.0,
+            skipped_draws: 0,
+            frame_seq: 0,
+            ui_state: None,
+            error: None,
+            loading: false,
+        }
+    }
+}
+
+struct PreviewSharedClock {
+    playing: std::sync::atomic::AtomicBool,
+    stop: std::sync::atomic::AtomicBool,
+    speed_bits: std::sync::atomic::AtomicU64,
+    bgm_volume_bits: std::sync::atomic::AtomicU64,
+    sfx_volume_bits: std::sync::atomic::AtomicU64,
+    audio_frames_played: std::sync::atomic::AtomicU64,
+    audio_sample_rate: std::sync::atomic::AtomicU32,
+    audio_active: std::sync::atomic::AtomicBool,
+}
+
+impl PreviewSharedClock {
+    fn new(speed: f64, bgm_volume: f64, sfx_volume: f64) -> Self {
+        Self {
+            playing: std::sync::atomic::AtomicBool::new(false),
+            stop: std::sync::atomic::AtomicBool::new(false),
+            speed_bits: std::sync::atomic::AtomicU64::new(speed.to_bits()),
+            bgm_volume_bits: std::sync::atomic::AtomicU64::new(bgm_volume.to_bits()),
+            sfx_volume_bits: std::sync::atomic::AtomicU64::new(sfx_volume.to_bits()),
+            audio_frames_played: std::sync::atomic::AtomicU64::new(0),
+            audio_sample_rate: std::sync::atomic::AtomicU32::new(48_000),
+            audio_active: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn speed(&self) -> f64 {
+        f64::from_bits(self.speed_bits.load(std::sync::atomic::Ordering::Relaxed)).clamp(0.25, 2.0)
+    }
+
+    fn bgm_volume(&self) -> f32 {
+        f64::from_bits(
+            self.bgm_volume_bits
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
+        .clamp(0.0, 1.0) as f32
+    }
+}
+
+enum PreviewWorkerCmd {
+    Play,
+    Pause,
+    Seek(f64),
+    SetFpsMode(PreviewFpsMode),
+    Stop,
+}
+
+struct RealtimePreviewController {
+    config: RenderConfig,
+    resolution: PreviewResolution,
+    cmd_tx: mpsc::Sender<PreviewWorkerCmd>,
+    clock: Arc<PreviewSharedClock>,
+    snapshot: Arc<Mutex<PreviewSharedSnapshot>>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl RealtimePreviewController {
+    fn stop(&mut self) {
+        self.clock
+            .stop
+            .store(true, std::sync::atomic::Ordering::Release);
+        let _ = self.cmd_tx.send(PreviewWorkerCmd::Stop);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for RealtimePreviewController {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+struct PreviewAudioHandle {
+    _stream: Option<cpal::Stream>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    child: Arc<Mutex<Option<std::process::Child>>>,
+}
+
+impl Drop for PreviewAudioHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Ok(mut slot) = self.child.lock() {
+            if let Some(mut child) = slot.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+fn start_preview_bgm_audio(
+    bgm_path: &Path,
+    media_start_seconds: f64,
+    clock: Arc<PreviewSharedClock>,
+) -> Option<PreviewAudioHandle> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let ffmpeg = crate::ffmpeg::resolve().ok()?;
+    let host = cpal::default_host();
+    let device = host.default_output_device()?;
+    let supported = device.default_output_config().ok()?;
+    let config: cpal::StreamConfig = supported.clone().into();
+    let channels = usize::from(config.channels).max(1);
+    let sample_rate = config.sample_rate;
+    clock
+        .audio_sample_rate
+        .store(sample_rate, std::sync::atomic::Ordering::Relaxed);
+    clock
+        .audio_frames_played
+        .store(0, std::sync::atomic::Ordering::Relaxed);
+    let start_arg = format!("{:.6}", media_start_seconds.max(0.0));
+    let mut cmd = std::process::Command::new(&ffmpeg.ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        &start_arg,
+        "-i",
+    ])
+    .arg(bgm_path)
+    .args([
+        "-vn",
+        "-sn",
+        "-dn",
+        "-ac",
+        "2",
+        "-ar",
+        &sample_rate.to_string(),
+        "-f",
+        "f32le",
+        "pipe:1",
+    ])
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let child_arc = Arc::new(Mutex::new(Some(child)));
+    let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(24);
+    let reader_stop = stop_flag.clone();
+    let reader_clock = clock.clone();
+    let reader_child = child_arc.clone();
+    let _ = std::thread::Builder::new()
+        .name("sono-preview-audio-decode".into())
+        .spawn(move || {
+            use std::io::Read;
+            let mut reader = stdout;
+            let mut raw = vec![0u8; 4096 * 2 * 4];
+            while !reader_stop.load(std::sync::atomic::Ordering::Acquire)
+                && !reader_clock.stop.load(std::sync::atomic::Ordering::Acquire)
+            {
+                match reader.read(&mut raw) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let aligned = n - (n % 8);
+                        if aligned == 0 {
+                            continue;
+                        }
+                        let mut samples = Vec::with_capacity(aligned / 4);
+                        for chunk in raw[..aligned].chunks_exact(4) {
+                            samples
+                                .push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                        }
+                        if tx.send(samples).is_err() {
+                            break;
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            if let Ok(mut slot) = reader_child.lock() {
+                if let Some(mut c) = slot.take() {
+                    let _ = c.wait();
+                }
+            }
+        });
+    let mut current: Vec<f32> = Vec::new();
+    let mut cursor: usize = 0;
+    let stream_clock = clock.clone();
+    let stream = match supported.sample_format() {
+        cpal::SampleFormat::F32 => device
+            .build_output_stream(
+                config,
+                move |data: &mut [f32], _| {
+                    let playing = stream_clock
+                        .playing
+                        .load(std::sync::atomic::Ordering::Acquire);
+                    let vol = stream_clock.bgm_volume();
+                    let frames = data.len() / channels;
+                    if !playing {
+                        for sample in data.iter_mut() {
+                            *sample = 0.0;
+                        }
+                        return;
+                    }
+                    let mut produced_frames = 0u64;
+                    for frame in data.chunks_mut(channels) {
+                        if cursor + 1 >= current.len() {
+                            match rx.try_recv() {
+                                Ok(next) => {
+                                    current = next;
+                                    cursor = 0;
+                                }
+                                Err(_) => {
+                                    for ch in frame.iter_mut() {
+                                        *ch = 0.0;
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                        if cursor + 1 >= current.len() {
+                            for ch in frame.iter_mut() {
+                                *ch = 0.0;
+                            }
+                            continue;
+                        }
+                        let l = current[cursor] * vol;
+                        let r = current[cursor + 1] * vol;
+                        cursor += 2;
+                        for (idx, ch) in frame.iter_mut().enumerate() {
+                            *ch = if idx == 0 { l } else { r };
+                        }
+                        produced_frames += 1;
+                    }
+                    if produced_frames > 0 && frames > 0 {
+                        stream_clock
+                            .audio_frames_played
+                            .fetch_add(produced_frames, std::sync::atomic::Ordering::Relaxed);
+                    }
+                },
+                |_| {},
+                None,
+            )
+            .ok()?,
+        _ => return None,
+    };
+    stream.play().ok()?;
+    clock
+        .audio_active
+        .store(true, std::sync::atomic::Ordering::Release);
+    Some(PreviewAudioHandle {
+        _stream: Some(stream),
+        stop: stop_flag,
+        child: child_arc,
+    })
 }
 struct ChartEngineJob {
     result: mpsc::Receiver<std::result::Result<ChartEngineSummary, String>>,
@@ -1930,6 +2350,16 @@ struct Desktop {
     preview_job: Option<ProgramPreviewJob>,
     preview_queued: Option<(u64, f64, RenderConfig)>,
     preview_generation: u64,
+    wgpu_render_state: Option<eframe::egui_wgpu::RenderState>,
+    preview_gpu: Option<Arc<crate::gpu_render::GpuRenderer>>,
+    preview_live_texture: Option<LivePreviewTexture>,
+    preview_live: Option<RealtimePreviewController>,
+    preview_playing: bool,
+    preview_speed: f64,
+    preview_fps_mode: PreviewFpsMode,
+    preview_resolution: PreviewResolution,
+    preview_fullscreen: bool,
+    preview_last_seq: u64,
     chart_studio: ChartStudioView,
     presentation_studio: PresentationStudioView,
     onboarding_preferences: crate::onboarding::OnboardingPreferences,
@@ -2265,6 +2695,16 @@ impl Default for Desktop {
             preview_job: None,
             preview_queued: None,
             preview_generation: 0,
+            wgpu_render_state: None,
+            preview_gpu: None,
+            preview_live_texture: None,
+            preview_live: None,
+            preview_playing: false,
+            preview_speed: 1.0,
+            preview_fps_mode: PreviewFpsMode::Display,
+            preview_resolution: PreviewResolution::P720,
+            preview_fullscreen: false,
+            preview_last_seq: 0,
             chart_studio: ChartStudioView::default(),
             presentation_studio,
             onboarding_preferences,
@@ -18582,6 +19022,461 @@ impl Desktop {
             });
     }
 
+    fn can_use_realtime_gpu_preview(&self) -> bool {
+        self.preview_gpu.is_some()
+            && self.wgpu_render_state.is_some()
+            && self.config.backend == crate::render::RenderBackend::Wgpu
+    }
+
+    fn ensure_realtime_preview(&mut self, ctx: egui::Context) -> bool {
+        if !self.can_use_realtime_gpu_preview() {
+            return false;
+        }
+        let needs_restart = match self.preview_live.as_ref() {
+            None => true,
+            Some(ctrl) => ctrl.config != self.config || ctrl.resolution != self.preview_resolution,
+        };
+        if !needs_restart {
+            return true;
+        }
+        if let Some(mut old) = self.preview_live.take() {
+            old.stop();
+        }
+        let (Some(gpu), Some(wgpu_state)) =
+            (self.preview_gpu.clone(), self.wgpu_render_state.clone())
+        else {
+            return false;
+        };
+        let (preview_width, preview_height) = self
+            .preview_resolution
+            .dimensions(self.config.width, self.config.height);
+        let preview_tex = LivePreviewTexture::ensure(
+            &mut self.preview_live_texture,
+            &wgpu_state,
+            preview_width,
+            preview_height,
+        );
+        let source_config = self.config.clone();
+        let mut worker_config = self.config.clone();
+        worker_config.width = preview_width;
+        worker_config.height = preview_height;
+        let resolution = self.preview_resolution;
+        let start_time = self.preview_time.clamp(0.0, 86_400.0);
+        let initial_fps_mode = self.preview_fps_mode;
+        let initial_playing = self.preview_playing;
+        let clock = Arc::new(PreviewSharedClock::new(
+            self.preview_speed,
+            self.config.bgm_volume,
+            self.config.sfx_volume,
+        ));
+        clock
+            .playing
+            .store(initial_playing, std::sync::atomic::Ordering::Release);
+        let snapshot = Arc::new(Mutex::new(PreviewSharedSnapshot {
+            time: start_time,
+            width: preview_width,
+            height: preview_height,
+            playing: initial_playing,
+            loading: true,
+            ..Default::default()
+        }));
+        let (cmd_tx, cmd_rx) = mpsc::channel::<PreviewWorkerCmd>();
+        let worker_clock = clock.clone();
+        let worker_snap = snapshot.clone();
+        let worker_ctx = ctx;
+        let worker = std::thread::Builder::new()
+            .name("sono-realtime-preview".into())
+            .spawn(move || {
+                let result = catch_export_panic(|| {
+                    let config = worker_config.materialized_config()?;
+                    let package = config.load_engine_package()?;
+                    let level = crate::formats::load_level(&config.level)?;
+                    let defaults: std::collections::BTreeMap<_, _> =
+                        package.metadata.resource_defaults().into_iter().collect();
+                    let selected_skin_override =
+                        config.skin.as_deref().filter(|name| !name.is_empty());
+                    let skin = selected_skin_override
+                        .or_else(|| defaults.get("skins").map(String::as_str))
+                        .or(package.metadata.skin_name.as_deref())
+                        .context("engine has no skin selection")?;
+                    let bundled_skin_path = if package.metadata.is_next_sekai()
+                        && selected_skin_override.is_none()
+                        && skin == crate::formats::NEXT_SEKAI_SKIN_NAME
+                    {
+                        Some(
+                            crate::formats::bundled_next_sekai_skin_path(&config.engine)
+                                .context("the pinned official Next SEKAI skin bundle is missing")?,
+                        )
+                    } else {
+                        None
+                    };
+                    let background = defaults
+                        .get("backgrounds")
+                        .map(String::as_str)
+                        .or(package.metadata.background_name.as_deref());
+                    let effects = defaults
+                        .get("effects")
+                        .map(String::as_str)
+                        .or(package.metadata.effect_name.as_deref());
+                    let particles = defaults
+                        .get("particles")
+                        .map(String::as_str)
+                        .or(package.metadata.particle_name.as_deref());
+                    let options: Vec<_> = config
+                        .level_options
+                        .iter()
+                        .map(|item| (item.index, item.value))
+                        .collect();
+                    let mut session = crate::offline::FrameSession::new_for_preview(
+                        &package.watch,
+                        &package.rom,
+                        &package.configuration,
+                        &level,
+                        &config.resources,
+                        skin,
+                        config
+                            .resource_overrides
+                            .background_name
+                            .as_deref()
+                            .or(background),
+                        config.resource_overrides.effect_name.as_deref().or(effects),
+                        config
+                            .resource_overrides
+                            .particle_name
+                            .as_deref()
+                            .or(particles),
+                        config.width,
+                        config.height,
+                        config.fps,
+                        &options,
+                        config.layers.particles,
+                        config.ui.clone(),
+                        config.start_time,
+                        config.duration,
+                        config.backend,
+                        false,
+                        false,
+                        &config.resource_overrides,
+                        config.watermark.clone(),
+                        bundled_skin_path.as_deref(),
+                    )?;
+                    session.set_apply_engine_background_rotation(
+                        config.apply_engine_background_rotation,
+                    );
+                    session.set_execution_mode_with_compile_policy(
+                        config.execution_mode,
+                        config.compile_sono_gcc_on_demand,
+                    );
+                    session.set_watch_compatibility(
+                        config.watch_compatibility_policy,
+                        config.watch_random_seed,
+                    )?;
+                    session.set_parallel_updates(
+                        config.parallel_watch_updates,
+                        config.watch_workers,
+                    )?;
+                    let bgm_offset = level.bgm_offset.unwrap_or(0.0);
+                    let bgm_path: Option<PathBuf> = if config.layers.bgm {
+                        config.music.clone()
+                    } else {
+                        None
+                    };
+                    let fps = f64::from(config.fps.clamp(1, 240));
+                    let mut current_frame = (start_time * fps).ceil().max(0.0) as u64;
+                    let mut fps_mode = initial_fps_mode;
+                    let mut playing = initial_playing;
+                    let mut pending_seek: Option<f64> = None;
+                    let mut skipped_draws: u64 = 0;
+                    let mut frame_seq: u64 = 0;
+                    let mut anchor_wall = Instant::now();
+                    let mut anchor_watch = start_time;
+                    let mut last_present = Instant::now();
+                    let mut ema_fps = 0.0_f64;
+                    let mut audio_handle: Option<PreviewAudioHandle> = None;
+                    let mut audio_started_at: Option<f64> = None;
+
+                    if let Ok(mut s) = worker_snap.lock() {
+                        s.loading = false;
+                    }
+                    // Render initial frame at start_time
+                    let (_rep, ui_state) = session.render_global_frame_to_preview_texture(
+                        current_frame,
+                        &gpu,
+                        &preview_tex,
+                    )?;
+                    frame_seq += 1;
+                    if let Ok(mut s) = worker_snap.lock() {
+                        s.time = current_frame as f64 / fps;
+                        s.frame_index = current_frame;
+                        s.frame_seq = frame_seq;
+                        s.ui_state = Some(ui_state);
+                        s.error = None;
+                    }
+                    worker_ctx.request_repaint();
+
+                    let mut next_frame = current_frame + 1;
+                    while !worker_clock.stop.load(std::sync::atomic::Ordering::Acquire) {
+                        while let Ok(cmd) = cmd_rx.try_recv() {
+                            match cmd {
+                                PreviewWorkerCmd::Stop => return Ok(()),
+                                PreviewWorkerCmd::Play => {
+                                    playing = true;
+                                    worker_clock
+                                        .playing
+                                        .store(true, std::sync::atomic::Ordering::Release);
+                                    anchor_wall = Instant::now();
+                                    anchor_watch = current_frame as f64 / fps;
+                                    let speed = worker_clock.speed();
+                                    if (speed - 1.0).abs() < 0.01 {
+                                        if let Some(ref p) = bgm_path {
+                                            audio_handle = start_preview_bgm_audio(
+                                                p,
+                                                anchor_watch + bgm_offset,
+                                                worker_clock.clone(),
+                                            );
+                                            audio_started_at =
+                                                audio_handle.as_ref().map(|_| anchor_watch);
+                                        }
+                                    } else {
+                                        audio_handle = None;
+                                        audio_started_at = None;
+                                    }
+                                }
+                                PreviewWorkerCmd::Pause => {
+                                    playing = false;
+                                    worker_clock
+                                        .playing
+                                        .store(false, std::sync::atomic::Ordering::Release);
+                                    audio_handle = None;
+                                    audio_started_at = None;
+                                }
+                                PreviewWorkerCmd::Seek(t) => {
+                                    pending_seek = Some(t.clamp(0.0, 86_400.0));
+                                }
+                                PreviewWorkerCmd::SetFpsMode(mode) => {
+                                    fps_mode = mode;
+                                }
+                            }
+                        }
+
+                        if let Some(seek_t) = pending_seek.take() {
+                            let target_frame = (seek_t * fps).ceil().max(0.0) as u64;
+                            if target_frame < next_frame {
+                                // Rebuild deterministic Watch session from frame 0 for backward seek
+                                session = crate::offline::FrameSession::new_for_preview(
+                                    &package.watch,
+                                    &package.rom,
+                                    &package.configuration,
+                                    &level,
+                                    &config.resources,
+                                    skin,
+                                    config
+                                        .resource_overrides
+                                        .background_name
+                                        .as_deref()
+                                        .or(background),
+                                    config.resource_overrides.effect_name.as_deref().or(effects),
+                                    config
+                                        .resource_overrides
+                                        .particle_name
+                                        .as_deref()
+                                        .or(particles),
+                                    config.width,
+                                    config.height,
+                                    config.fps,
+                                    &options,
+                                    config.layers.particles,
+                                    config.ui.clone(),
+                                    config.start_time,
+                                    config.duration,
+                                    config.backend,
+                                    false,
+                                    false,
+                                    &config.resource_overrides,
+                                    config.watermark.clone(),
+                                    bundled_skin_path.as_deref(),
+                                )?;
+                                session.set_apply_engine_background_rotation(
+                                    config.apply_engine_background_rotation,
+                                );
+                                session.set_execution_mode_with_compile_policy(
+                                    config.execution_mode,
+                                    config.compile_sono_gcc_on_demand,
+                                );
+                                session.set_watch_compatibility(
+                                    config.watch_compatibility_policy,
+                                    config.watch_random_seed,
+                                )?;
+                                session.set_parallel_updates(
+                                    config.parallel_watch_updates,
+                                    config.watch_workers,
+                                )?;
+                                next_frame = 0;
+                            }
+                            if target_frame > next_frame {
+                                let _ = session.advance_watch_only(target_frame - 1);
+                            }
+                            let (_rep, ui_state) = session.render_global_frame_to_preview_texture(
+                                target_frame,
+                                &gpu,
+                                &preview_tex,
+                            )?;
+                            current_frame = target_frame;
+                            next_frame = target_frame + 1;
+                            anchor_wall = Instant::now();
+                            anchor_watch = current_frame as f64 / fps;
+                            if playing {
+                                let speed = worker_clock.speed();
+                                if (speed - 1.0).abs() < 0.01 {
+                                    if let Some(ref p) = bgm_path {
+                                        audio_handle = start_preview_bgm_audio(
+                                            p,
+                                            anchor_watch + bgm_offset,
+                                            worker_clock.clone(),
+                                        );
+                                        audio_started_at =
+                                            audio_handle.as_ref().map(|_| anchor_watch);
+                                    }
+                                } else {
+                                    audio_handle = None;
+                                    audio_started_at = None;
+                                }
+                            }
+                            frame_seq += 1;
+                            if let Ok(mut s) = worker_snap.lock() {
+                                s.time = anchor_watch;
+                                s.frame_index = current_frame;
+                                s.frame_seq = frame_seq;
+                                s.ui_state = Some(ui_state);
+                                s.playing = playing;
+                                s.error = None;
+                            }
+                            worker_ctx.request_repaint();
+                            continue;
+                        }
+
+                        if !playing {
+                            std::thread::sleep(Duration::from_millis(8));
+                            continue;
+                        }
+
+                        let speed = worker_clock.speed();
+                        if (speed - 1.0).abs() >= 0.01 && audio_handle.is_some() {
+                            anchor_watch = current_frame as f64 / fps;
+                            anchor_wall = Instant::now();
+                            audio_handle = None;
+                            audio_started_at = None;
+                        }
+                        let target_watch = if let (Some(_), Some(a_start)) =
+                            (audio_handle.as_ref(), audio_started_at)
+                        {
+                            let rate = f64::from(
+                                worker_clock
+                                    .audio_sample_rate
+                                    .load(std::sync::atomic::Ordering::Relaxed)
+                                    .max(1),
+                            );
+                            let frames_played = worker_clock
+                                .audio_frames_played
+                                .load(std::sync::atomic::Ordering::Relaxed)
+                                as f64;
+                            a_start + frames_played / rate
+                        } else {
+                            anchor_watch + anchor_wall.elapsed().as_secs_f64() * speed
+                        };
+                        let target_frame = (target_watch * fps).floor().max(0.0) as u64;
+                        if next_frame > target_frame {
+                            let sleep_for = ((next_frame as f64 / fps) - target_watch)
+                                .clamp(0.001, 0.016)
+                                / speed.max(0.25);
+                            std::thread::sleep(Duration::from_secs_f64(sleep_for));
+                            continue;
+                        }
+
+                        // Advance Watch deterministically through intermediate late frames,
+                        // skipping only GPU draw submission.
+                        while next_frame < target_frame {
+                            if worker_clock.stop.load(std::sync::atomic::Ordering::Acquire) {
+                                return Ok(());
+                            }
+                            let _ = session.advance_watch_only(next_frame)?;
+                            skipped_draws += 1;
+                            current_frame = next_frame;
+                            next_frame += 1;
+                        }
+
+                        let should_throttle = fps_mode
+                            .target_interval()
+                            .is_some_and(|interval| last_present.elapsed() < interval);
+                        let (frame_seq_inc, ui_state_opt) = if should_throttle {
+                            let _ = session.advance_watch_only(next_frame)?;
+                            skipped_draws += 1;
+                            (false, None)
+                        } else {
+                            let dt = last_present.elapsed().as_secs_f64();
+                            if dt > 0.0 {
+                                let inst_fps = 1.0 / dt;
+                                ema_fps = if ema_fps == 0.0 {
+                                    inst_fps
+                                } else {
+                                    ema_fps * 0.85 + inst_fps * 0.15
+                                };
+                            }
+                            let (_rep, ui_state) = session.render_global_frame_to_preview_texture(
+                                next_frame,
+                                &gpu,
+                                &preview_tex,
+                            )?;
+                            last_present = Instant::now();
+                            (true, Some(ui_state))
+                        };
+                        current_frame = next_frame;
+                        next_frame += 1;
+                        if frame_seq_inc {
+                            frame_seq += 1;
+                            if let Ok(mut s) = worker_snap.lock() {
+                                s.time = current_frame as f64 / fps;
+                                s.frame_index = current_frame;
+                                s.playing = playing;
+                                s.fps_estimate = ema_fps;
+                                s.skipped_draws = skipped_draws;
+                                s.frame_seq = frame_seq;
+                                s.ui_state = ui_state_opt;
+                                s.error = None;
+                            }
+                            worker_ctx.request_repaint();
+                        }
+                    }
+                    Ok(())
+                });
+                if let Err(err) = result {
+                    if let Ok(mut s) = worker_snap.lock() {
+                        s.loading = false;
+                        s.playing = false;
+                        s.error = Some(format!("{err:#}"));
+                    }
+                    worker_ctx.request_repaint();
+                }
+            });
+        match worker {
+            Ok(worker) => {
+                self.preview_live = Some(RealtimePreviewController {
+                    config: source_config,
+                    resolution,
+                    cmd_tx,
+                    clock,
+                    snapshot,
+                    worker: Some(worker),
+                });
+                true
+            }
+            Err(error) => {
+                self.preview_error = Some(format!("Could not start preview worker: {error}"));
+                false
+            }
+        }
+    }
+
     fn request_program_preview(&mut self) {
         self.preview_generation = self.preview_generation.wrapping_add(1);
         let generation = self.preview_generation;
@@ -18685,9 +19580,30 @@ impl Desktop {
     }
 
     fn program_preview_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Program preview");
-        ui.label("Render a selected Watch frame through the production renderer and gameplay compositor. This is a still-frame monitor; sequential playback and multi-clip editing are not implemented yet.");
-        ui.label("The preview captures the current configuration. Final MP4 export continues through the existing render job and queue.");
+        let gpu_mode = self.can_use_realtime_gpu_preview();
+        ui.horizontal(|ui| {
+            ui.heading("Program preview");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let fs_label = if self.preview_fullscreen {
+                    "Exit Fullscreen"
+                } else {
+                    "Fullscreen"
+                };
+                if ui.button(fs_label).clicked() {
+                    self.preview_fullscreen = !self.preview_fullscreen;
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(
+                            self.preview_fullscreen,
+                        ));
+                }
+                let backend_badge = if gpu_mode {
+                    "Direct GPU (zero readback)"
+                } else {
+                    "CPU fallback"
+                };
+                ui.small(backend_badge);
+            });
+        });
         if self.config.whole_chart {
             ui.colored_label(
                 egui::Color32::YELLOW,
@@ -18708,6 +19624,225 @@ impl Desktop {
         let end = (start + duration).clamp(start + 1.0 / 240.0, 86_400.0);
         self.preview_time = self.preview_time.clamp(start.min(end), end);
         let frame_step = 1.0 / f64::from(self.config.fps.clamp(1, 240));
+
+        if gpu_mode {
+            let live_ready = self.ensure_realtime_preview(ui.ctx().clone());
+            if live_ready {
+                let mut seek_to: Option<f64> = None;
+                let mut toggle_play = false;
+                let mut fps_changed = false;
+                ui.horizontal(|ui| {
+                    let play_label = if self.preview_playing {
+                        "Pause"
+                    } else {
+                        "Play"
+                    };
+                    if ui.button(play_label).clicked() {
+                        toggle_play = true;
+                    }
+                    if ui.button("|< Restart").clicked() {
+                        self.preview_time = start;
+                        seek_to = Some(start);
+                    }
+                    if ui.button("< Frame").clicked() {
+                        self.preview_time = (self.preview_time - frame_step).max(start);
+                        seek_to = Some(self.preview_time);
+                    }
+                    if ui.button("Frame >").clicked() {
+                        self.preview_time = (self.preview_time + frame_step).min(end);
+                        seek_to = Some(self.preview_time);
+                    }
+                    if ui.button("End >|").clicked() {
+                        self.preview_time = end;
+                        seek_to = Some(end);
+                    }
+                    ui.separator();
+                    egui::ComboBox::from_id_salt("preview_speed_combo")
+                        .width(74.0)
+                        .selected_text(format!("{:.2}×", self.preview_speed))
+                        .show_ui(ui, |ui| {
+                            for &s in &[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.preview_speed,
+                                        s,
+                                        format!("{s:.2}×"),
+                                    )
+                                    .clicked()
+                                {
+                                    if let Some(ctrl) = &self.preview_live {
+                                        ctrl.clock.speed_bits.store(
+                                            self.preview_speed.to_bits(),
+                                            std::sync::atomic::Ordering::Relaxed,
+                                        );
+                                    }
+                                }
+                            }
+                        });
+                    egui::ComboBox::from_id_salt("preview_res_combo")
+                        .width(108.0)
+                        .selected_text(self.preview_resolution.label())
+                        .show_ui(ui, |ui| {
+                            for res in [
+                                PreviewResolution::MatchExport,
+                                PreviewResolution::P1080,
+                                PreviewResolution::P720,
+                                PreviewResolution::P540,
+                                PreviewResolution::P360,
+                            ] {
+                                ui.selectable_value(&mut self.preview_resolution, res, res.label());
+                            }
+                        });
+                    egui::ComboBox::from_id_salt("preview_fps_mode_combo")
+                        .width(92.0)
+                        .selected_text(self.preview_fps_mode.label())
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                PreviewFpsMode::Display,
+                                PreviewFpsMode::Fps30,
+                                PreviewFpsMode::Fps60,
+                                PreviewFpsMode::Fps120,
+                                PreviewFpsMode::Uncapped,
+                            ] {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.preview_fps_mode,
+                                        mode,
+                                        mode.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    fps_changed = true;
+                                }
+                            }
+                        });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Watch time");
+                    let slider = ui.add(
+                        egui::Slider::new(&mut self.preview_time, start..=end)
+                            .step_by(frame_step)
+                            .show_value(true)
+                            .suffix(" s"),
+                    );
+                    if slider.changed() {
+                        seek_to = Some(self.preview_time);
+                    }
+                    ui.separator();
+                    ui.label("BGM");
+                    let bgm_slider = ui.add(
+                        egui::Slider::new(&mut self.config.bgm_volume, 0.0..=1.0)
+                            .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                            .show_value(true),
+                    );
+                    ui.label("SFX");
+                    let sfx_slider = ui.add(
+                        egui::Slider::new(&mut self.config.sfx_volume, 0.0..=1.0)
+                            .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                            .show_value(true),
+                    );
+                    if bgm_slider.changed() || sfx_slider.changed() {
+                        if let Some(ctrl) = &self.preview_live {
+                            ctrl.clock.bgm_volume_bits.store(
+                                self.config.bgm_volume.to_bits(),
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                            ctrl.clock.sfx_volume_bits.store(
+                                self.config.sfx_volume.to_bits(),
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                        }
+                    }
+                });
+
+                let space_toggle = !ui.ctx().egui_wants_keyboard_input()
+                    && ui.ctx().input(|i| i.key_pressed(egui::Key::Space));
+                if space_toggle {
+                    toggle_play = true;
+                }
+                let nav_key = !ui.ctx().egui_wants_keyboard_input()
+                    && ui.ctx().input(|input| {
+                        input.key_pressed(egui::Key::ArrowLeft)
+                            || input.key_pressed(egui::Key::ArrowRight)
+                    });
+                if nav_key {
+                    ui.ctx().input(|input| {
+                        if input.key_pressed(egui::Key::ArrowLeft) {
+                            self.preview_time = (self.preview_time - frame_step).max(start);
+                        } else if input.key_pressed(egui::Key::ArrowRight) {
+                            self.preview_time = (self.preview_time + frame_step).min(end);
+                        }
+                    });
+                    seek_to = Some(self.preview_time);
+                }
+
+                if let Some(ctrl) = &self.preview_live {
+                    if toggle_play {
+                        self.preview_playing = !self.preview_playing;
+                        let cmd = if self.preview_playing {
+                            PreviewWorkerCmd::Play
+                        } else {
+                            PreviewWorkerCmd::Pause
+                        };
+                        let _ = ctrl.cmd_tx.send(cmd);
+                    }
+                    if let Some(t) = seek_to {
+                        let _ = ctrl.cmd_tx.send(PreviewWorkerCmd::Seek(t));
+                    }
+                    if fps_changed {
+                        let _ = ctrl
+                            .cmd_tx
+                            .send(PreviewWorkerCmd::SetFpsMode(self.preview_fps_mode));
+                    }
+                }
+
+                let snap = self
+                    .preview_live
+                    .as_ref()
+                    .and_then(|c| c.snapshot.lock().ok().map(|s| s.clone()));
+                if let Some(snap) = snap {
+                    if snap.frame_seq != self.preview_last_seq {
+                        self.preview_last_seq = snap.frame_seq;
+                        if snap.playing {
+                            self.preview_time = snap.time.clamp(start, end);
+                        }
+                    }
+                    if snap.loading {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Loading persistent Watch preview session...");
+                        });
+                    }
+                    if let Some(err) = &snap.error {
+                        ui.colored_label(egui::Color32::LIGHT_RED, err);
+                    }
+                    ui.small(format!(
+                        "Frame #{} | {:.3}s | {}x{} | {:.1} FPS | skipped draws: {}",
+                        snap.frame_index,
+                        snap.time,
+                        snap.width,
+                        snap.height,
+                        snap.fps_estimate,
+                        snap.skipped_draws
+                    ));
+                    if let Some(tex) = &self.preview_live_texture {
+                        let available = ui.available_size();
+                        let max_height = (available.y - 8.0).max(120.0);
+                        let scale = (available.x / tex.width as f32)
+                            .min(max_height / tex.height as f32)
+                            .max(0.05);
+                        let size = egui::vec2(tex.width as f32 * scale, tex.height as f32 * scale);
+                        ui.vertical_centered(|ui| {
+                            ui.add(egui::Image::new((tex.id, size)));
+                        });
+                    }
+                }
+                return;
+            }
+        }
+
+        // CPU fallback (unchanged single-frame ColorImage path)
+        ui.label("Render a selected Watch frame through the production renderer and gameplay compositor (CPU fallback path).");
         let mut render_requested = false;
         ui.horizontal(|ui| {
             if ui.button("|< Start").clicked() {
