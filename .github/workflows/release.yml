@@ -410,10 +410,6 @@ jobs:
             echo "Release $RELEASE_TAG already exists; refusing to replace or edit it." >&2
             exit 1
           fi
-          if git tag --list "$RELEASE_TAG" | grep -q .; then
-            echo "Release tag already exists; publication cannot replace or reuse it." >&2
-            exit 1
-          fi
           notes="release-notes/v${RELEASE_VERSION}.md"
           args=(release create "$RELEASE_TAG" --verify-tag --title "Sono-Renderer ${RELEASE_VERSION} (${RELEASE_CHANNEL})" --notes-file "$notes")
           if [[ "$RELEASE_CHANNEL" == preview ]]; then args+=(--prerelease); fi
