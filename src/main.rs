@@ -220,10 +220,16 @@ struct RenderLayerArgs {
     sfx: bool,
     #[arg(long)]
     no_sfx: bool,
+    /// Linear SFX gain in 0.0..=1.0 (default 1.0).
+    #[arg(long)]
+    sfx_volume: Option<f64>,
     #[arg(long, conflicts_with = "no_bgm")]
     bgm: bool,
     #[arg(long)]
     no_bgm: bool,
+    /// Linear BGM gain in 0.0..=1.0 (default 1.0).
+    #[arg(long)]
+    bgm_volume: Option<f64>,
 }
 
 #[cfg(test)]
@@ -259,8 +265,10 @@ mod render_argument_tests {
             no_particles: true,
             sfx: false,
             no_sfx: true,
+            sfx_volume: None,
             bgm: false,
             no_bgm: false,
+            bgm_volume: None,
         };
         let ui = args.ui_config().unwrap();
         assert!(ui.enabled);
@@ -282,6 +290,15 @@ mod render_argument_tests {
         );
         let layers = args.layers();
         assert!(!layers.particles && !layers.sfx && layers.bgm);
+        assert_eq!(args.sfx_volume(), 1.0);
+        assert_eq!(args.bgm_volume(), 1.0);
+        let custom_vol = RenderLayerArgs {
+            sfx_volume: Some(0.4),
+            bgm_volume: Some(0.65),
+            ..RenderLayerArgs::default()
+        };
+        assert_eq!(custom_vol.sfx_volume(), 0.4);
+        assert_eq!(custom_vol.bgm_volume(), 0.65);
     }
 
     #[test]
@@ -412,6 +429,14 @@ impl RenderLayerArgs {
             sfx: !self.no_sfx,
             bgm: !self.no_bgm,
         }
+    }
+
+    fn sfx_volume(&self) -> f64 {
+        self.sfx_volume.unwrap_or(1.0)
+    }
+
+    fn bgm_volume(&self) -> f64 {
+        self.bgm_volume.unwrap_or(1.0)
     }
 }
 
@@ -3057,6 +3082,11 @@ fn run_cli(cli: Cli) -> Result<()> {
                     .map(|(index, value)| renderer::render::LevelOptionValue { index, value })
                     .collect(),
                 layers: render_layers.layers(),
+                sfx_volume: render_layers.sfx_volume(),
+                bgm_volume: render_layers.bgm_volume(),
+                direct_gpu_encode: true,
+                packed_gpu_readback: true,
+                ffmpeg_filter_threads: true,
                 ui,
                 watermark,
                 notifications,

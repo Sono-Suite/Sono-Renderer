@@ -1067,6 +1067,124 @@ impl<'a> FrameSession<'a> {
         submit_prepared_gpu_frame(self.render.clone(), self.profile, prepared)
     }
 
+    #[cfg(windows)]
+    pub(crate) fn create_direct_nvenc_encoder(
+        &self,
+        config: crate::nvenc_d3d12::NvencEncoderConfig,
+    ) -> Result<crate::nvenc_d3d12::NvencD3d12Encoder> {
+        self.render
+            .gpu
+            .as_ref()
+            .context("wgpu backend was not initialized")?
+            .create_direct_nvenc_encoder(config)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn encode_global_frame_to_nvenc(
+        &mut self,
+        frame_index: u64,
+        nvenc: &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+        out: &mut dyn std::io::Write,
+        encode_idx: u64,
+    ) -> Result<(
+        crate::watch_runtime::FrameReport,
+        crate::render_ui::UiFrameState,
+    )> {
+        let prepared = self.prepare_global_frame(frame_index)?;
+        let PreparedFrame {
+            report,
+            mv_frame,
+            apply_engine_background_rotation,
+            particle_draws,
+            ui_state,
+            ..
+        } = prepared;
+        let resources = &self.render;
+        let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
+            let q = &report.runtime_background_quad;
+            [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
+        } else {
+            anyhow::bail!("Runtime Background quad has invalid length");
+        };
+        let background = if let Some(frame) = mv_frame.as_ref() {
+            let mv_quad = if apply_engine_background_rotation {
+                let reference = resources.background_reference_quad.context(
+                    "engine background rotation needs the selected Sonolus background geometry",
+                )?;
+                crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
+                    .context("transferring Runtime Background transform to MV footage")?
+            } else {
+                frame.quad
+            };
+            Some((&frame.assets, mv_quad))
+        } else {
+            resources.background.as_ref().map(|assets| (assets, quad))
+        };
+        let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_before_gameplay_ui_gpu_plan(
+            &mut ui_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
+        let ui_rendered_on_gpu =
+            crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
+        if ui_rendered_on_gpu {
+            crate::watermark::append_after_gameplay_ui_gpu_plan(
+                &mut ui_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
+        }
+        crate::gpu_render::encode_display_list_to_nvenc(
+            resources
+                .gpu
+                .as_ref()
+                .context("wgpu backend was not initialized")?,
+            &report.display_list,
+            resources.width,
+            resources.height,
+            f64::from(resources.width) / f64::from(resources.height),
+            &resources.skin,
+            resources
+                .skin_atlas_identity
+                .context("wgpu skin atlas identity was not initialized")?,
+            &resources.bindings,
+            &report.runtime_skin_transform,
+            background.map(|(assets, quad)| {
+                (
+                    assets,
+                    quad,
+                    mv_frame
+                        .as_ref()
+                        .map(|frame| frame.identity)
+                        .or(resources.background_atlas_identity)
+                        .expect("background identity follows loaded background"),
+                )
+            }),
+            resources
+                .particles
+                .as_ref()
+                .zip(particle_draws.as_deref())
+                .map(|(assets, draws)| {
+                    (
+                        assets,
+                        draws,
+                        &report.runtime_particle_transform,
+                        resources
+                            .particle_atlas_identity
+                            .expect("particle identity follows loaded particles"),
+                    )
+                }),
+            ui_rendered_on_gpu.then_some(&ui_plan),
+            self.profile,
+            resources.skin_mode,
+            nvenc,
+            out,
+            encode_idx,
+        )?;
+        Ok((report, ui_state))
+    }
+
     /// Attach bounded diagnostics to this session's single Watch traversal.
     pub fn set_execution_trace(
         &mut self,

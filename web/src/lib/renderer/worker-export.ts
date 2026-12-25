@@ -1,4 +1,4 @@
-import { RendererWorkerClient, type FrameAudioEvents } from './client';
+import { RendererWorkerClient, type FrameAudioEvents, type RenderedPixels } from './client';
 import { exportTimeline } from './offline-export';
 import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
 import { WebMMuxer, StreamingWebMMuxer } from './webm';
@@ -52,7 +52,10 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     telemetry.phaseTimingsMs[telemetry.phase] = (telemetry.phaseTimingsMs[telemetry.phase] ?? 0) + now - lastTimingAt; lastTimingAt = now;
     if (now - lastProgress > 1000) { progress({ ...telemetry, phaseTimingsMs:{...telemetry.phaseTimingsMs}, diagnostics: { ...telemetry.diagnostics } }); lastProgress = now; }
   }, 1000);
-  const client = new RendererWorkerClient(base); client.backend = settings.backend; expose(client);
+  const client = new RendererWorkerClient(base);
+  client.backend = settings.backend;
+  client.diagnostics = settings.compiledFastPath === false;
+  expose(client);
   const cancel = () => client.cancelPending(); signal.addEventListener('abort', cancel);
   const warnings: string[] = [];
   let video: VideoEncoder | undefined, audio: AudioEncoder | undefined;
@@ -75,6 +78,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
     await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '');
     await client.setEngineOptionOverrides(settings.options);
+    await client.setWatermarkEnabled(settings.watermark ?? true);
     if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration); }
     if (settings.mvEnabled) {
       const source = files.mv ?? files.mvUrl;
@@ -125,6 +129,11 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     if (aacOnly && settings.container !== 'mp4') throw new Error('AAC compatibility is an MP4 path.');
     if (settings.pipeline !== 'direct') {
       checkFfmpegInputBudget(Math.ceil(expectedBytes), aacOnly && withAudio ? sampleFrames * 8 : 0, Math.ceil(expectedBytes), configuredFfmpegInputLimitMiB);
+    }
+    if (hasFfmpeg) {
+      emit('preparation', 'Checking that FFmpeg WASM assets are reachable before rendering.', true);
+      const { preflightFfmpeg } = await import('./ffmpeg-export');
+      await preflightFfmpeg(base, signal, (update) => emit(update.phase, update.message, false, update));
     }
     const directMp4 = settings.container === 'mp4' && !software;
     if ((!software && directMp4 && settings.videoCodec !== 'avc') || (!directMp4 && settings.videoCodec === 'avc' && !software)) throw new Error('Choose H.264 for MP4 or VP8/VP9 for WebM.');
@@ -200,6 +209,14 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     for (let index = 0; index < timeline.firstFrame;) { check(); const next = index === 0 ? 0 : Math.min(index + 31, timeline.firstFrame - 1); collect(await client.evaluateFrame(next, settings.fps, settings.width, settings.height)); index = next + 1; emit('rendering', 'Advancing Watch state to the selected start time.'); }
     const canvas = new OffscreenCanvas(settings.width, settings.height), context = canvas.getContext('2d')!;
     let leadBitmap: ImageBitmap | undefined;
+    let prefetched: { chartFrame: number; promise: Promise<RenderedPixels> } | undefined;
+    const discardPrefetched = () => {
+      if (!prefetched) return;
+      const pending = prefetched.promise;
+      prefetched = undefined;
+      void pending.then((value) => { value.bitmap?.close(); }, () => {});
+    };
+    try {
     for (let index = 0; index < total; index++) {
       check();
       let directBitmap: ImageBitmap | undefined;
@@ -208,7 +225,21 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
         if (index > 0 && index < leadFrames) { /* held chart-zero lead-in */ }
         else if (index === leadFrames && leadBitmap) { context.drawImage(leadBitmap, 0, 0); leadBitmap.close(); leadBitmap = undefined; }
         else {
-          const rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height);
+          let rendered: RenderedPixels;
+          if (prefetched && prefetched.chartFrame === chartFrame) {
+            const pending = prefetched.promise;
+            prefetched = undefined;
+            rendered = await pending;
+          } else {
+            discardPrefetched();
+            rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height);
+          }
+          if ((settings.renderPrefetch ?? true) && leadFrames === 0 && index + 1 < total) {
+            const nextChartFrame = timeline.firstFrame + index + 1;
+            const promise = client.renderFrame(nextChartFrame, settings.fps, settings.width, settings.height);
+            void promise.catch(() => {});
+            prefetched = { chartFrame: nextChartFrame, promise };
+          }
           collect(rendered.audioEvents); telemetry.backend = rendered.backend;
           if (rendered.backendReason && !warnings.includes(rendered.backendReason)) warnings.push(rendered.backendReason);
           telemetry.evaluationMs += rendered.timings?.evaluationMs ?? 0; telemetry.rasterMs += rendered.timings?.rasterMs ?? 0;
@@ -269,6 +300,10 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
       telemetry.diagnostics.maxVideoQueueSize = Math.max(telemetry.diagnostics.maxVideoQueueSize ?? 0, video.encodeQueueSize);
       emit('rendering', 'Rendering Watch frames and feeding bounded WebCodecs queues.');
     }
+    } finally {
+      discardPrefetched();
+      leadBitmap?.close();
+    }
     emit('encoder-flush', 'Flushing delayed video encoder frames.', true);
     await video.flush();
     if (encodedFrames.size !== total) throw new Error(`Video encoder returned ${encodedFrames.size}/${total} frames. Choose another codec or encoder preference.`);
@@ -280,15 +315,30 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     if (output) { await output.finalize(); blob = target ? new Blob([target.buffer!], { type: 'video/mp4' }) : new Blob([], { type: 'video/mp4' }); }
     else blob = spool ? await spool.finish(fileHandle) : (muxer as WebMMuxer).finish();
     let ffmpeg: ExportResult['ffmpeg'];
+    let outputExtension: 'mp4' | 'webm' = settings.container;
     if (settings.pipeline !== 'direct' && !(aacOnly && !withAudio)) {
       emit('preparation', 'Preparing the bounded FFmpeg input and PCM spool.', true);
-      const { ffmpegExport } = await import('./ffmpeg-export');
-      const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, duration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? sampleFrames : undefined, { frames: total, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
-      blob = result.blob; ffmpeg = result.evidence;
+      try {
+        const { ffmpegExport } = await import('./ffmpeg-export');
+        const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, duration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? sampleFrames : undefined, { frames: total, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
+        blob = result.blob; ffmpeg = result.evidence;
+      } catch (ffmpegError) {
+        if (signal.aborted) throw ffmpegError;
+        outputExtension = directMp4 ? 'mp4' : 'webm';
+        const fallbackNote = ffmpegError instanceof Error ? ffmpegError.message : String(ffmpegError);
+        if (outputExtension !== settings.container) {
+          warnings.push(`FFmpeg post-processing failed (${fallbackNote}). Returning the already-encoded ${outputExtension.toUpperCase()} file instead of discarding the finished render.`);
+        } else if (aacOnly && withAudio) {
+          warnings.push(`FFmpeg AAC post-processing failed (${fallbackNote}). Returning the already-encoded MP4 video without FFmpeg AAC audio instead of discarding the finished render.`);
+        } else {
+          warnings.push(`FFmpeg post-processing failed (${fallbackNote}). Returning the already-encoded ${outputExtension.toUpperCase()} file instead of discarding the finished render.`);
+        }
+        emit('finalization', `FFmpeg post-processing failed; preserving the encoded ${outputExtension.toUpperCase()} output.`, true);
+      }
     } else emit('finalization', 'The encoded container is finalized.', true);
     emit('file-delivery', fileHandle ? 'Selected file stream is closed and ready.' : 'Final output is ready; transferring it to the page for download.', true);
     telemetry.workerStatus = 'delivering'; telemetry.diagnostics.deliveryStatus = fileHandle ? 'selected file finalized' : 'result transferred to page'; telemetry.diagnostics.deliveredBytes = blob.size;
-    return { blob, frames: total, duration, codec: software ? 'libx264' : config.codec, audio: withAudio, extension: settings.container, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg };
+    return { blob, frames: total, duration, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), extension: outputExtension, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg };
   } finally {
     clearInterval(watchdog);
     if (video && video.state !== 'closed') video.close(); if (audio && audio.state !== 'closed') audio.close();

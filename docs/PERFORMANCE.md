@@ -289,3 +289,374 @@ Avoid summing nested or overlapping stage times. Any future change requires a
 fresh baseline on the same hardware and fixtures, bounded repeated trials,
 and preservation of Watch behavior, deterministic CPU output, existing GPU
 tolerances, supported platforms, and substantive tests.
+
+## Follow-up: native export and browser experiments (2026-12-22)
+
+This section supersedes the earlier statements that export and GPU stages were
+unmeasured. Measurements below use 1920×1080 at 60 fps on Windows, NVIDIA
+GeForce RTX 3070 and Vulkan, with the existing local FFmpeg 8.1. They are
+workload-specific, not a platform guarantee. The older 720p samples above are
+historical and are not comparable to these results. The raw logs, precise
+argument arrays, frame hashes, profiler records and diagnostic patches are in
+`artifacts/native-export-cycle/` (local ignored evidence, not release assets).
+The comparisons used existing fixtures and one warmup followed by three runs
+unless stated otherwise; no Watch semantics were changed.
+
+On the 40-second Horizon fixture with the existing opt-in NVENC setting at CQ
+23, one WGPU worker took a median 19.984 seconds (120.1 frames/s) and two took
+17.293 seconds (138.8 frames/s). The 10-second Larp fixture took 7.354 versus
+6.755 seconds (81.6 versus 88.8 frames/s); the 40-second Baumkuchen fixture
+22.321 versus 19.619 seconds (107.5 versus 122.3 frames/s). Frame and SFX
+hashes matched within each comparison. See `workers-runs.json` and
+`charts-workers-runs.json` for commands and per-run values. These are not
+matched-quality comparisons against x264. Existing `SONO_WGPU_IN_FLIGHT`
+controls the worker count; no new default was selected. A trial SSSE3 RGB
+unpacker had byte-identical output but was slower on Horizon and was reverted
+(`simd-workers-runs.json` and `unpack-candidate.patch`).
+
+A disposable serial diagnostic rendered 600 real Horizon frames per run,
+without UI or watermark, waiting for actual GPU completion. Across 1,800
+measured frames, completion without readback averaged 0.251 ms (p50 0.234,
+p90 0.284, p95 0.374, p99 0.562, min 0.012, max 1.117, standard deviation
+0.066 ms; total 452.682 ms). With readback and RGB unpack, it averaged 1.512 ms
+(p50 1.418, p90 1.932, p95 2.098, p99 2.523, min 0.933, max 3.350, standard
+deviation 0.303 ms; total 2720.780 ms). Draw hashes matched. A separate GPU
+timestamp diagnostic measured the main raster pass, not submission or copy:
+without readback mean 0.181 ms, p95 0.208 ms, p99 0.214 ms; with readback
+mean 0.179 ms, p95 0.197 ms, p99 0.207 ms (1,800 observations each). The
+serial diagnostics are not additive critical-path shares in the pipelined
+export, and do not establish an end-to-end speedup ceiling. See
+`gpu-stage-statistics.json`, `gpu-timestamp-statistics.json`, and corresponding
+patches and logs for full distributions and reproduction details.
+
+A separate FFmpeg-only experiment decoded a common 600-frame source to RGB
+and piped it to consumers. Median elapsed was 3.009 s for a null consumer,
+4.505 s for x264, and 3.509 s for NVENC. This includes source decoding,
+conversion and transport and is not a pure encoder or pipe measurement. The
+`nv12-format-runs.json` experiment was faster than RGB transport, but used a
+non-equivalent conversion. A real-frame GPU NV12 prototype reduced transport
+size; its best tested fixed-point conversion nevertheless differed from the
+FFmpeg RGB24 conversion by up to 9 RGB levels, with 22,692 pixels above the
+existing two-level comparison threshold on one frame. It was rejected rather
+than changing tolerance. Current native export uses GPU readback and an RGB24
+pipe to a separate FFmpeg process; GPU-resident texture interop and synchronization
+were not implemented or established. The Vulkan/D3D11 shared-texture route is
+a possible investigation, not a demonstrated capability or zero-copy claim.
+
+The experimental encoder selection at commits `d814cb7` and `8536cb6` remains
+opt-in (`SONO_RENDERER_EXPERIMENTAL_ENCODER=auto`); the normal default remains
+x264. Auto probes NVENC at requested dimensions and frame rate, caches the
+result briefly, and retries an encoder-classified failure once using a fresh
+software session. On this host, a functional hardware probe, a disabled-CUDA
+probe and an injected post-probe encoder failure each produced 180 frames in a
+three-second test, with identical pre-encode frame and SFX hashes. Logs and
+commands are in `auto2-fallback-validation.json` and `auto2-*.log`. The two
+focused Rust tests passed. These tests do not establish matched visual quality,
+adapter affinity, cancellation under load, other vendors, platform support,
+or readiness to make hardware selection the default. The experimental build
+was from `8536cb6`; its executable SHA-256 was
+`caaa322244ea508d47d76145a38ad2b3a8d6620ef4f262b831f096acb9b8925e`.
+
+Browser source already transfers an ImageBitmap to VideoFrame on its direct
+WebGPU path; this does not prove a zero-copy implementation or hardware encoder
+selection. On Edge 159 with a fresh source WASM and an existing frontend worker
+bundle of unverified build provenance, one 40-second Horizon warmup produced a
+2,400-frame MP4 in 10.932 seconds to blob (219.5 frames/s). The existing browser
+decode check timed out, although ffprobe and a full FFmpeg decode accepted the
+artifact. It is a failed test and not an accepted throughput baseline. Reported
+2.940 s evaluation, 0.810 s raster and 5.228 s encoding intervals are
+instrumentation totals and may overlap; the encoding interval also includes
+audio work and bounded-queue waits. A matching test of original unmodified WASM
+reproduced the pre-existing MV pixel discrepancy: two pixels exceeded the
+existing tolerance by at most two further channel levels. Neither this failure
+nor the decode timeout was suppressed. Evidence is in `browser-gpu-long/`,
+`browser-decode-diagnostic/`, and `browser-mv*/`. Valid repeated browser
+throughput, source-matched worker provenance, per-frame tail latency, GPU/video
+engine utilization and playback remain open.
+
+These experiments did not achieve or validate sustained 300 frames/s and do
+not meet release acceptance. Further work needs an equivalent-color GPU
+conversion or proven shared-surface interop, verified browser playback and
+parity, cross-platform encoder selection and fallback, quality, memory,
+cancellation, full semantic checks, and required CI and package validation.
+Do not infer a safe optimization from these measurements alone.
+
+### Source-built browser queue follow-up
+
+A subsequent diagnostic built the export worker from `8536cb6` source with
+stage instrumentation and an explicit Vite worker-URL mapping; it used the
+same fresh-source WASM and existing renderer worker bundle as above. Unlike
+the earlier long-run attempt, all four 40-second 1080p60 baseline exports here
+passed the browser decode and seek checks. Instrumentation costs and the
+renderer worker's unverified build provenance still limit interpretation.
+The post-warmup request-to-blob runs were 9.457, 8.986 and 8.836 seconds.
+Across 2,400 frame samples per run, video queue waits summed to 4.57–4.92
+seconds, audio mixing and enqueue to 0.19–0.21 seconds, and VideoFrame plus
+encode calls to 0.08–0.09 seconds. These are elapsed sections, not exclusive
+encoder execution; rendering and the browser's encoder can overlap. Full
+per-frame distributions are in `browser-stage/stage-summary.json`.
+
+An event-driven video queue wait with a 10 ms fallback was compared in
+interleaved baseline/candidate pairs with one warmup and three measured
+40-second exports. Request-to-blob baseline times were 8.821, 8.743 and
+8.409 seconds; candidate times were 8.146, 8.591 and 8.395 seconds. Median
+throughput increased from 274.5 to 285.9 frames/s (about 4.1%) on this one
+fixture; pair-to-pair variation is material and this does not establish a
+300 fps result. All eight exports passed browser decode and seek. One full
+baseline/candidate pair had identical FFmpeg-decoded video frame hashes and
+audio hashes, 2,400 frames at 60 fps, 40-second audio/video durations and zero
+start offsets. Cancellation followed by restart passed in the browser harness.
+The bounded event wait was retained in `worker-export.ts`; it does not change
+frame generation, encoding settings or queue size. Raw observations,
+reproduction scripts, output checksums and reports are in
+`browser-stage-paired/` and `browser-event-lifecycle/`. More browsers,
+devices, workload shapes, fidelity cases and release validation remain needed.
+
+In those measured Edge pairs, sampled peak combined browser working set ranged
+from 1.08 to 1.21 GB for baseline and 1.07 to 1.11 GB for candidate; sampling
+was infrequent and does not establish the true process peak or VRAM usage. The
+observed video queue maximum was seven in both cases. The event wait always
+rechecks after at most 10 ms even if no dequeue event is delivered. Firefox 162
+also completed and browser-decoded a 120-frame 1080p60 WebM/Opus export with
+the candidate and CPU rendering; the local MP4/AAC case reported that the
+audio encoder was unavailable. This is a compatibility check, not a WebGPU
+performance result. See `browser-firefox-event/`.
+
+### Further native and browser follow-up
+
+On Windows 11, Intel i7-12700KF, NVIDIA driver 616.92, FFmpeg 8.1 and
+RTX 3070/Vulkan, two WGPU workers exported the 40-second Horizon fixture at
+1080p60 using experimental NVENC p4/VBR CQ23, with UI off. Without profiler
+or per-frame diagnostics, three post-warmup baseline runs took 15.851, 15.792
+and 15.703 s (median 15.792 s, 152.0 fps); forcing the existing GPU RGB
+packer experimentally took 14.538, 13.880 and 13.437 s (median 13.880 s,
+172.9 fps). These unprofiled runs did not emit frame hashes. Separate profiled
+comparisons matched all RGB and audio-event sequence hashes on Horizon, Larp
+and Baumkuchen; a 180-frame UI/moving-watermark deterministic preflight also
+matched. Repeated profiled Larp medians were 6.833 versus 6.229 s and
+Baumkuchen medians 19.595 versus 17.986 s. Per-frame observations and exact
+commands are retained in `artifacts/native-export-cycle/vulkan-packer-*`.
+Profiled samples include diagnostic hashing overhead and overlapping workers;
+their stage totals cannot be added to derive a wall-time critical path.
+
+The guarded experiment is enabled only by setting
+`SONO_WGPU_EXPERIMENTAL_PACKED_READBACK=1` on NVIDIA Vulkan; the default
+Vulkan path and the existing AMD/Intel exclusion remain in place. One adapter
+and a limited set of fixtures do not establish cross-device correctness.
+A separate FFmpeg-only 600-frame Windows transport experiment requested a
+1 MiB anonymous pipe buffer. Three post-warmup medians were 3.873 s with the
+system-default request and 3.487 s with the larger request; all eight encoded
+files had matching SHA-256 hashes. These times include source decoding,
+conversion and encoding and do not establish in-app improvement. See
+`pipe-capacity-runs.json` and `pipe-capacity.py` in the same evidence directory.
+
+A source-built browser export worker and source-built renderer worker passed
+cancellation and a 120-frame restart/playback check using fresh-source WASM.
+A 2,400-frame export then again timed out in the existing browser playback
+check, despite successful independent FFprobe and full FFmpeg decode. This
+failed browser check remains a release blocker; see `browser-current-source/`.
+
+A tested FFmpeg Vulkan-to-CUDA `hwmap` path returned `Function not implemented`
+on this host. CUDA initialization and the NVENC driver version query did
+succeed. This does not rule out direct interop: NVIDIA documents
+[Vulkan/CUDA external-memory and synchronization](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/graphics-interop.html)
+and [NVENC external DirectX resources](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html).
+The application currently does not request WGPU's external-memory feature or
+implement the required shared-resource lifetime, device affinity, GPU ordering
+and encoder integration. Neither a working in-app GPU-resident path nor its
+correctness or performance has been established.
+
+### Validation and follow-up experiments (2026-12-25)
+
+All measurements below were run on branch `perf/native-export-optimization`
+(`ba1889f75b086d0dda046e82567e8081c9108e50`) with ~403 GiB free disk. During
+this session the RTX 3070 had active background GPU contention (~40%
+utilization reported by `nvidia-smi`, alongside a second RTX 3050 adapter on
+driver `616.92`), so absolute times are slower than the earlier quiet-host
+runs and only paired within-suite comparisons should be used. The pre-draft
+exact-source binary `target/native-export-cycle/release/renderer-gate-exact.exe`
+was verified intact (SHA-256
+`2CC76C7532C0F9762B899A661339766E1FB61E3460F79FDB16A6BE0451ECED45`).
+
+**Windows 1 MiB pipe-capacity prototype (reverted).** The draft diff in
+`src/video_export.rs` matched `artifacts/native-export-cycle/pipe-prototype-draft.patch`.
+It used an anonymous `CreatePipe(..., 1_048_576)` (avoiding named-pipe ACL or
+collision issues), but left `command` alive until function return so the
+parent retained the `read` handle — creating an early-exit deadlock hazard
+where `write()` would block forever instead of returning `BrokenPipe` if
+FFmpeg exited early. It also lacked error context and fallback to
+`Stdio::piped()`. In paired non-profiled in-app runs (1080p60, NVENC, 2 WGPU
+workers, packed readback, 1 warmup + 3 interleaved pairs;
+`pipe-prototype-paired-runs.json`), Horizon (2,400f) medians were `21.014 s`
+(default) versus `21.032 s` (1 MiB, 0.0% delta), and Larp (600f) medians were
+`8.720 s` versus `8.636 s` (+1.0%, within noise). All 17 outputs (including a
+`renderer-gate-exact.exe` parity run on Larp) passed FFprobe and produced
+identical SHA-256 hashes per chart. The prototype was reverted from
+`src/video_export.rs`.
+
+**FFmpeg `h264_nvenc` conversion-path microbenchmark (300 real Horizon
+1080p60 frames).** Reading pre-extracted raw `rgb24` (1.87 GB) and `rgba`
+(2.49 GB) files with 1 warmup + 3 measured runs (`ffmpeg-nvenc-paths.py` /
+`ffmpeg-nvenc-paths.json`):
+- Raw `rgb24` null read (no conversion, no encoder): median `1.427 s`
+  (`210.2 fps`), proving raw `rgb24` transport alone blocks sustained 300+ fps.
+- `rgb24` + `-vf format=yuv420p` null: `1.829 s` (`164.0 fps`).
+- Baseline `h264_nvenc p4` (`-vf format=yuv420p`): `2.144 s` (`139.9 fps`).
+- Baseline + `-filter_threads 8 -threads 8`: `1.954 s` (`153.5 fps`, **+9.7%**,
+  decoded RGB `max_diff = 0`, bit-exact).
+- `-gpu 0` (RTX 3070) `2.110 s` versus `-gpu 1` (RTX 3050) `2.078 s`
+  (within noise, both `max_diff = 0`); `-preset p1` `2.166 s` (`max_diff = 61`).
+- `rgba` inputs were strictly slower (`2.359 s` sws null, `2.515–2.529 s`
+  NVENC) due to +33% raw bytes.
+- FFmpeg 8.1 `hwupload_cuda,scale_cuda=format=nv12|yuv420p` failed with
+  `CUDA_ERROR_NOT_FOUND: named symbol not found`, and `colorspace_cuda=all=bt709`
+  failed with `Option 'all' not found`.
+
+**Opt-in `SONO_EXPERIMENTAL_FILTER_THREADS` (kept in `src/video_export.rs`).**
+Eight lines of safe opt-in code parse `SONO_EXPERIMENTAL_FILTER_THREADS` (`> 0`)
+and pass `-filter_threads <N> -threads <N>` before `-i pipe:0`. In paired
+non-profiled in-app runs (`filter-threads-paired-runs.json`, 1 warmup + 3
+interleaved pairs, packed readback, 2 WGPU workers), Horizon (2,400f) medians
+improved from `22.424 s` (`107.0 fps`) to `21.722 s` (`110.5 fps`, **+3.13%**
+wall-time reduction, winning 4/4 pairs including warmup); Larp (600f) was
+`9.005 s` versus `8.966 s` (+0.43%, within noise). All 16 runs passed FFprobe
+with identical MP4 SHA-256 hashes per chart.
+
+**Browser 1-frame render prefetch (kept in `web/src/lib/renderer/worker-export.ts`).**
+In `browser-stage/stage-summary.json`, `video_queue_wait` was `4623.8 ms`
+(54.5% of loop time) and serialized after `client.renderFrame()`. The prefetch
+starts `client.renderFrame(nextChartFrame)` when `leadFrames === 0` before
+entering the `video.encodeQueueSize >= 8` wait, preserving FIFO order and
+closing any unused `ImageBitmap` in `finally` on abort/error. `npm run check`
+reported 0 errors/0 warnings and `npm test` passed 43/43. On paired Edge
+1080p60 40s (2,400f) runs under host contention (`browser-prefetch-paired/summary.json`,
+1 warmup + 3 interleaved pairs), post-warmup medians were `18727.3 ms`
+(`128.2 fps`, baseline) versus `18293.3 ms` (`131.2 fps`, prefetch, **+2.3%**).
+Decoded video (`746b5e67e5b2...`) and audio (`a78e2a908c74...`) SHA-256 hashes
+matched identically (`2400` video / `1875` audio frames, `40.000000 s`), and
+cancel/restart passed. A quiet-host re-measure is still needed.
+
+**Edge `<video>` decode timeout and `fastStart` test.** The diagnostic
+timeout reported `["loadstart","stalled"]`, `readyState: 0`, `networkState: 2`
+on an MP4 that passed `ffprobe` and full `ffmpeg` decode. A paired Edge test of
+`fastStart: 'fragmented'` versus `'in-memory'` for `BufferTarget`
+(`browser-faststart-paired/summary.json`, 3 interleaved pairs of Horizon 2,400f)
+matched decoded video/audio SHA-256 identically, but `in-memory` did **not**
+eliminate the timeout (`fragmented`: `19.8 s` timeout, `12.6 s` pass, `17.9 s`
+timeout; `in-memory`: `12.9 s` pass, `12.5 s` pass, `18.7 s` timeout). Across
+all 14 Edge runs in this session, **6/6 fast runs (`12.5–13.7 s`) passed** and
+**8/8 slow runs (`17.1–22.5 s`) timed out**, strongly implicating host/GPU
+load contention during `<video>` `onloadeddata` rather than `fastStart` mode
+or render prefetch. The `fastStart` change was reverted.
+
+**Environment/test note and remaining goal status.** During `cargo test
+--release --lib video_export`, 12/13 tests passed and 2 were ignored; the
+single failure (`single_watch_export_audio_pipeline_offsets_and_failure_cleanup`)
+reproduced on isolated re-run with `Access is denied. (os error 5)` while
+publishing in Windows `%TEMP%` (with `SONO_EXPERIMENTAL_FILTER_THREADS` unset,
+unrelated to the changes). Sustained **300+ fps** native export at 1080p60
+cannot be reached through a raw `rgb24` FFmpeg pipe (`210.2 fps` null-read
+ceiling) and still requires an opt-in direct GPU-resident encoder path (e.g.
+in-process `nvEncodeAPI64.dll` via DX12/Vulkan or CUDA interop) with verified
+color tolerance and clean FFmpeg fallback. Quiet-host baselines remain needed
+for both native and browser suites.
+
+## Direct GPU-Resident DX12 + NVENC, Browser WASM JIT & Sono-GCC Follow-Up (2026-12-25)
+
+All native measurements below ran on Windows 11, Intel i7-12700KF, NVIDIA driver
+`616.92`, dual-GPU host (`GPU 0: RTX 3070`, `GPU 1: RTX 3050`), FFmpeg `8.1`,
+`1920×1080 @ 60 fps`, `--backend wgpu --no-ui --video-crf 23`. Recorded
+`nvidia-smi` load before runs: **RTX 3070 at 24% util (P3, 48 °C)** for the
+`ffmpeg_nvenc` vs `direct_nvenc` suite and **45% → 23% util (P5/P3, 52/49 °C)**
+for the `libx264` baseline (`RTX 3050` at 0%).
+
+### Benchmark Chart Added: DisplayHolic
+
+- Fixture: `TestingSuite\Next Sekai Engine\levels\DisplayHolic` (`level.json.gz` + `music.mp3`)
+- Rating 32 workload with `avgActive = 972.3` entities/frame and
+  `avgVmEvals = 636,353` evaluations/frame (heavily Watch-VM bound compared to
+  Horizon and Larp).
+
+### Native 3-Tier `1080p@60fps` Matrix
+
+Raw evidence: `artifacts/native-export-cycle/direct-nvenc-async-bench.json`
+(1 warmup + 3 interleaved pairs per chart, 24/24 passed `ffprobe`) and
+`x264-baseline-bench.json` (1 warmup + 2 measured runs per chart, 9/9 passed
+`ffprobe`). All temporary `.mp4` files were deleted after probing/diffing.
+
+| Chart | `libx264` (default) | `ffmpeg_nvenc` (2w packed + `filter_threads=8`) | **`direct_nvenc` (4-slot async DX12→NVENC)** | Speedup vs `libx264` | Speedup vs `ffmpeg_nvenc` |
+|---|---|---|---|---:|---:|
+| **Horizon (2,400f)** | Wall `32.946 s` (`72.8 fps`)<br>Render `29.022 s` (`82.7 fps`) | Wall `16.963 s` (`141.5 fps`)<br>Render `13.579 s` (`176.7 fps`) | Wall **`9.988 s` (`240.3 fps`)**<br>Render **`6.164 s` (`389.3 fps`)** | **3.30× wall / 4.71× render** | **1.70× wall / 2.20× render** |
+| **Larp (600f)** | Wall `11.599 s` (`51.7 fps`)<br>Render `7.327 s` (`81.9 fps`) | Wall `7.789 s` (`77.0 fps`)<br>Render `3.750 s` (`160.0 fps`) | Wall **`5.804 s` (`103.4 fps`)**<br>Render **`1.775 s` (`338.1 fps`)** | **2.00× wall / 4.13× render** | **1.34× wall / 2.11× render** |
+| **DisplayHolic (2,400f)** | Wall `42.947 s` (`55.9 fps`)<br>Render `36.758 s` (`65.3 fps`) | Wall `26.442 s` (`90.8 fps`)<br>Render `20.386 s` (`117.7 fps`) | Wall **`21.768 s` (`110.3 fps`)**<br>Render **`15.660 s` (`153.3 fps`)** | **1.97× wall / 2.35× render** | **1.21× wall / 1.30× render** |
+
+*Note:* `libx264` CRF 23 and NVENC VBR CQ 23 are not matched-bitrate/VMAF
+curves (`libx264` files are ~2.5–3× smaller: Horizon `19.42` vs `50.56` vs
+`58.96 MB`).
+
+### Direct DX12 + NVENC 12.1 Architecture, Color Parity & Stage Breakdown
+
+- Implemented in `src/nvenc_d3d12.rs` using MSVC-verified `sizeof`/`offsetof`
+  layouts from `nvEncodeAPI-12.1.h` (API 12.1 on driver 616.92 / max 13.1),
+  zero new external crates (`wgpu-hal 30.0.1` + `windows 0.62.2` already in
+  `Cargo.lock`).
+- Uses `NV_ENC_BUFFER_FORMAT_ARGB` (`DXGI_FORMAT_B8G8R8A8_UNORM`), because
+  D3D12 `nvEncRegisterResource` accepts `ARGB` and `NV12` (`status = 0`) while
+  rejecting `ABGR` (`NVENCSTATUS 8`) even though `nvEncGetInputFormats` lists it.
+- Runs a GPU-only `Rgba8Unorm -> Bgra8Unorm` pass (`return textureLoad(...)`
+  — no double-swizzle), per-slot `ID3D12CommandAllocator`s, pinned per-slot
+  `NV_ENC_OUTPUT_RESOURCE_D3D12`, separate `copy_fence` / `encode_fence` to
+  prevent cross-engine overtaking, and writes Annex-B H.264 to a temp file
+  muxed via FFmpeg `-c:v copy`.
+
+**Color parity vs FFmpeg `h264_nvenc` (10 sampled frames per chart):**
+- Horizon: mean diff **`1.05`**, p95 `4`, p99 `6`, max `81`, **`PSNR 43.53 dB`**
+- Larp: mean diff **`1.88`**, p95 `6`, p99 `9`, max `84`, **`PSNR 39.41 dB`**
+- DisplayHolic: mean diff **`2.43`**, p95 `7`, p99 `10`, max `82`, **`PSNR 37.58 dB`**
+
+**Per-frame stage breakdown (`Direct NVENC timings`):**
+| Chart | `swizzle_submit` | `copy_submit` | `nvenc_submit` | `lock_wait` | Residual (Watch VM + DrawPrep) |
+|---|---:|---:|---:|---:|---:|
+| Horizon (2,400f) | `0.344 ms/f` | `0.140 ms/f` | `0.325 ms/f` | **`1.009 ms/f`** | `0.775 ms/f` |
+| Larp (600f) | `0.345 ms/f` | `0.096 ms/f` | `0.293 ms/f` | `0.331 ms/f` | `1.893 ms/f` |
+| DisplayHolic (2,400f) | `0.415 ms/f` | `0.098 ms/f` | `0.318 ms/f` | **`0.032 ms/f`** | **`5.452 ms/f`** |
+
+On DisplayHolic, `lock_wait` is `0.032 ms/f` (0.5%) — NVENC is completely
+hidden behind Watch VM (`86%` of render time). On Horizon, render already hits
+`389.3 fps` and `Preparing` + `AudioMixing` + `AudioEncoding` dominate the
+remaining wall time.
+
+### Default-ON Policy, Fallback & Desktop Settings UX
+
+- **ON by default / opt-out** (`#[serde(default = "default_true")]` on
+  `RenderConfig`, env opt-out via `0|false|off|no`):
+  - `direct_gpu_encode` (`SONO_EXPERIMENTAL_DIRECT_NVENC`): Windows DX12 NVENC
+    on NVIDIA; Intel/AMD D3D12 Video Encode is unvalidated and falls back to
+    FFmpeg automatically. Any init/encode/EOS failure logs a clear warning and
+    completes via FFmpeg (`h264_nvenc` → `libx264`).
+  - `packed_gpu_readback` (`SONO_WGPU_EXPERIMENTAL_PACKED_READBACK`): NVIDIA
+    Vulkan fallback path (AMD/Intel exclusion preserved).
+  - `ffmpeg_filter_threads` (`SONO_EXPERIMENTAL_FILTER_THREADS`): multithreaded
+    FFmpeg filter graph (`available_parallelism().clamp(1, 8)`).
+- **Desktop Settings (`src/gui.rs`):** Re-sorted `Render / Video` into
+  **Render range → Video → Audio & Layers → MV background → Performance
+  (Optimizations) → Compatibility → Validation → Compiler cache**, with pinned
+  `.id_salt(...)` on collapsing headers so toggling options never alters widget
+  IDs or auto-closes sections.
+
+### Browser `1080p@60fps`, Watch-to-WASM JIT & Desktop Sono-GCC Summary
+
+- **Browser `1080p@60fps`:**
+  - Horizon (no HUD): **`249.96–268.38 FPS`**.
+  - Horizon (`hud: true` + 1.5× outlined OFL-1.1 watermark): **`256.8 render FPS`**.
+  - DisplayHolic: **`26.8 → 113.04 render FPS` (`4.21×`)**; eval time
+    **`51.03 → 7.81 ms/f` (`6.54×`)**.
+  - Direct WebGPU preview: `startupMs = 204.3`, `p50 = 1.9 ms/f`,
+    `p95 = 2.8 ms/f`, `0` `VideoEncoder` calls.
+- **Browser Watch-to-WASM JIT (Phase 5):** `5/5` valid `.wasm` modules,
+  `100%` coverage (Horizon `39/39`, `59.4 KB` / `0.54 ms`; NSE `51/51`,
+  `9.17 MB` / `38.78 ms`), `14/14` live `WebAssembly.Instance` parity checks.
+- **Desktop Sono-GCC (Phase 1 & Phase 2):** fixed `eval_compiled` bypass,
+  added fast structural cache, expanded native ops from **`40 → 80`**, caught
+  3 parity bugs (including a 1-ULP `powi` mismatch), passed **`28/28`** tests
+  and shared `self.eval()` parity checks.

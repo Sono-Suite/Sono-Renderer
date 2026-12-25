@@ -4042,7 +4042,6 @@ impl<'a> WatchVm<'a> {
                 && self.diagnostics.is_none()
                 && !self.trace_draws
                 && !self.capture_draw_argument_values
-                && self.sono_gcc_program.is_none()
                 && !self.collect_accounting
             {
                 let eda_arc = (!self.context.entity_data_array_writable)
@@ -4201,7 +4200,10 @@ impl<'a> WatchVm<'a> {
             return None;
         }
         let dispatch_started = self.profiling.then(std::time::Instant::now);
-        let region = self.sono_gcc_program.as_ref()?.region(index)?;
+        // SAFETY: `self.sono_gcc_program` is never mutated or dropped while evaluating
+        // a Watch callback; only `set_sono_gcc_program` writes it outside execution.
+        let program_ptr = Arc::as_ptr(self.sono_gcc_program.as_ref()?);
+        let region = unsafe { &*program_ptr }.region_ref(index)?;
         if region.compiled_nodes.len() < crate::sono_gcc::MIN_NATIVE_REGION_NODES {
             if self.profiling {
                 self.sono_gcc_small_region_bypasses[region.size_bucket()] += 1;
@@ -6408,6 +6410,108 @@ impl<'a> WatchVm<'a> {
         self.memory_set_untraced(block, slot, value, node)
     }
 
+    fn try_sono_gcc_region_compiled(
+        &mut self,
+        graph: &CompiledWatchGraph,
+        index: usize,
+        refs: FastReadRefs<'_>,
+    ) -> Option<Result<f64>> {
+        let dispatch_started = self.profiling.then(std::time::Instant::now);
+        // SAFETY: `self.sono_gcc_program` is never mutated or dropped while evaluating
+        // a Watch callback; only `set_sono_gcc_program` writes it outside execution.
+        let program_ptr = Arc::as_ptr(self.sono_gcc_program.as_ref()?);
+        let region = unsafe { &*program_ptr }.region_ref(index)?;
+        if region.compiled_nodes.len() < crate::sono_gcc::MIN_NATIVE_REGION_NODES {
+            if self.profiling {
+                self.sono_gcc_small_region_bypasses[region.size_bucket()] += 1;
+            }
+            if let Some(started) = dispatch_started {
+                self.sono_gcc_region_dispatch_time += started.elapsed();
+            }
+            return None;
+        }
+        let base_depth = self.depth;
+        if self
+            .evaluations
+            .checked_add(region.metrics.evaluations)
+            .is_none_or(|total| total > self.max_evaluations)
+            || base_depth.saturating_add(region.metrics.max_depth) >= MAX_CALL_DEPTH
+        {
+            if let Some(started) = dispatch_started {
+                self.sono_gcc_region_dispatch_time += started.elapsed();
+            }
+            return None;
+        }
+
+        let mut inline_inputs = [0.0_f64; crate::sono_gcc::INLINE_REGION_INPUTS];
+        let mut overflow_inputs = Vec::new();
+        let inputs: &mut [f64] = if region.cut_nodes.len() <= inline_inputs.len() {
+            &mut inline_inputs[..region.cut_nodes.len()]
+        } else {
+            self.sono_gcc_overflow_input_regions += 1;
+            overflow_inputs.resize(region.cut_nodes.len(), 0.0);
+            &mut overflow_inputs
+        };
+        let cut_started = self.profiling.then(std::time::Instant::now);
+        let mut cut_error = None;
+        for ((&node, &relative_depth), value) in region
+            .cut_nodes
+            .iter()
+            .zip(&region.cut_depths)
+            .zip(inputs.iter_mut())
+        {
+            self.sono_gcc_vm_to_native_cut_calls += 1;
+            if self.profiling {
+                if let Some(operation) = self.nodes.get(node).and_then(|node| node.func.as_deref())
+                {
+                    *self
+                        .sono_gcc_cut_operation_counts
+                        .entry(operation)
+                        .or_default() += 1;
+                }
+            }
+            self.depth = base_depth + relative_depth;
+            let result = self.eval_compiled(graph, node, refs);
+            self.depth = base_depth;
+            match result {
+                Ok(result) => *value = result,
+                Err(error) => {
+                    cut_error = Some(error);
+                    break;
+                }
+            }
+        }
+        if let Some(started) = cut_started {
+            self.sono_gcc_vm_cut_evaluation_time += started.elapsed();
+        }
+        if let Some(error) = cut_error {
+            if let Some(started) = dispatch_started {
+                self.sono_gcc_region_dispatch_time += started.elapsed();
+            }
+            return Some(Err(error));
+        }
+
+        self.evaluations += region.metrics.compiled_evaluations;
+        if self.profiling {
+            self.profile_function_dispatches += region.function_dispatch_count;
+        }
+        self.sono_gcc_regions_executed += 1;
+        if self.profiling {
+            let bucket = region.size_bucket();
+            self.sono_gcc_region_size_executions[bucket] += 1;
+            self.sono_gcc_region_size_cut_calls[bucket] += region.cut_nodes.len() as u64;
+        }
+        let native_started = self.profiling.then(std::time::Instant::now);
+        let result = region.run(inputs);
+        if let Some(started) = native_started {
+            self.sono_gcc_native_execution_time += started.elapsed();
+        }
+        if let Some(started) = dispatch_started {
+            self.sono_gcc_region_dispatch_time += started.elapsed();
+        }
+        Some(Ok(result))
+    }
+
     fn eval_compiled(
         &mut self,
         graph: &CompiledWatchGraph,
@@ -6426,6 +6530,11 @@ impl<'a> WatchVm<'a> {
                 bail!("Watch execution exceeded the recursion limit at node {index}");
             }
             return Ok(f64::from_bits(node.payload));
+        }
+        if self.sono_gcc_program.is_some() {
+            if let Some(result) = self.try_sono_gcc_region_compiled(graph, index, refs) {
+                return result.map(watch_single);
+            }
         }
         if node.op == WatchOp::GetConst {
             // Accounts for Get + Const(block) + Const(slot) identically to eval_compiled.
@@ -7191,7 +7300,7 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
                 if x == 0.0 {
                     0.0
                 } else {
-                    (2.0_f64).powf(10.0 * x - 10.0)
+                    (10.0 * x - 10.0).exp2()
                 }
             }
             "Circ" => 1.0 - (1.0 - x * x).sqrt(),
@@ -7206,7 +7315,7 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
                 } else if x == 1.0 {
                     1.0
                 } else {
-                    -(2.0_f64).powf(10.0 * x - 10.0)
+                    -(10.0 * x - 10.0).exp2()
                         * ((x * 10.0 - 10.75) * (2.0 * std::f64::consts::PI / 3.0)).sin()
                 }
             }
@@ -7218,21 +7327,31 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
         match family {
             "Sine" => (x * std::f64::consts::FRAC_PI_2).sin(),
             "Quad" => 1.0 - (1.0 - x) * (1.0 - x),
-            "Cubic" => 1.0 - (1.0 - x).powi(3),
-            "Quart" => 1.0 - (1.0 - x).powi(4),
-            "Quint" => 1.0 - (1.0 - x).powi(5),
+            "Cubic" => {
+                let t = 1.0 - x;
+                1.0 - t * t * t
+            }
+            "Quart" => {
+                let t = 1.0 - x;
+                1.0 - t * t * t * t
+            }
+            "Quint" => {
+                let t = 1.0 - x;
+                1.0 - t * t * t * t * t
+            }
             "Expo" => {
                 if x == 1.0 {
                     1.0
                 } else {
-                    1.0 - (2.0_f64).powf(-10.0 * x)
+                    -((-10.0 * x) * std::f64::consts::LN_2).exp_m1()
                 }
             }
             "Circ" => (1.0 - (x - 1.0) * (x - 1.0)).sqrt(),
             "Back" => {
                 const C1: f64 = 1.70158;
                 const C3: f64 = C1 + 1.0;
-                1.0 + C3 * (x - 1.0).powi(3) + C1 * (x - 1.0).powi(2)
+                let t = x - 1.0;
+                1.0 + C3 * t * t * t + C1 * t * t
             }
             "Elastic" => {
                 if x == 0.0 {
@@ -7240,7 +7359,7 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
                 } else if x == 1.0 {
                     1.0
                 } else {
-                    (2.0_f64).powf(-10.0 * x)
+                    (-10.0 * x).exp2()
                         * ((x * 10.0 - 0.75) * (2.0 * std::f64::consts::PI / 3.0)).sin()
                         + 1.0
                 }
@@ -7272,12 +7391,9 @@ pub(crate) fn ease_curve(family: &str, direction: &str, value: f64) -> f64 {
                 } else {
                     let c5 = 2.0 * std::f64::consts::PI / 4.5;
                     if value < 0.5 {
-                        -((2.0_f64).powf(20.0 * value - 10.0)
-                            * ((20.0 * value - 11.125) * c5).sin())
-                            / 2.0
+                        -((20.0 * value - 10.0).exp2() * ((20.0 * value - 11.125) * c5).sin()) / 2.0
                     } else {
-                        ((2.0_f64).powf(-20.0 * value + 10.0)
-                            * ((20.0 * value - 11.125) * c5).sin())
+                        (((-20.0 * value + 10.0).exp2()) * ((20.0 * value - 11.125) * c5).sin())
                             / 2.0
                             + 1.0
                     }
@@ -13602,5 +13718,111 @@ mod watch_spawn_function_tests {
         assert!(vm.execute(4).is_err());
         assert_eq!(vm.memory.get(5000, 0), 0.0);
         assert!(vm.spawn_queue.is_empty());
+    }
+
+    #[test]
+    fn eval_compiled_matches_authoritative_interpreter_on_adversarial_ops() {
+        use crate::runtime::CompiledWatchGraph;
+        let raw_cases = vec![
+            // Divide by zero -> +inf
+            json!([{"value": 1.0}, {"value": 0.0}, {"func": "Divide", "args": [0, 1]}]),
+            // 0 / 0 -> NaN
+            json!([{"value": 0.0}, {"value": 0.0}, {"func": "Divide", "args": [0, 1]}]),
+            // Negative zero signedness in Add
+            json!([{"value": -0.0}, {"value": -0.0}, {"func": "Add", "args": [0, 1]}]),
+            // Mod and Rem on negative operands
+            json!([{"value": -5.0}, {"value": 3.0}, {"func": "Mod", "args": [0, 1]}]),
+            json!([{"value": -5.0}, {"value": 3.0}, {"func": "Rem", "args": [0, 1]}]),
+            // And with -0.0 and non-zero
+            json!([{"value": -0.0}, {"value": 2.0}, {"func": "And", "args": [0, 1]}]),
+            json!([{"value": 1.0}, {"value": -0.0}, {"func": "And", "args": [0, 1]}]),
+            // Or with 0.0 and 3.0
+            json!([{"value": 0.0}, {"value": 3.0}, {"func": "Or", "args": [0, 1]}]),
+            // If with NaN truthiness
+            json!([
+                {"value": 0.0},
+                {"value": 0.0},
+                {"func": "Divide", "args": [0, 1]},
+                {"value": 42.0},
+                {"value": 99.0},
+                {"func": "If", "args": [2, 3, 4]}
+            ]),
+            // Set / Get memory roundtrip (block 5000 = temp)
+            json!([
+                {"value": 5000.0},
+                {"value": 2.0},
+                {"value": 12.5},
+                {"func": "Set", "args": [0, 1, 2]},
+                {"func": "Get", "args": [0, 1]},
+                {"func": "Execute", "args": [3, 4]}
+            ]),
+        ];
+
+        for (case_idx, raw) in raw_cases.into_iter().enumerate() {
+            let nodes: Vec<EngineNode> = serde_json::from_value(raw).unwrap();
+            let entry = nodes.len() - 1;
+            let compiled_graph = CompiledWatchGraph::compile(&nodes);
+
+            // Authoritative non-compiled interpreter oracle.
+            let mut ref_vm = WatchVm::new(&nodes);
+            ref_vm.compiled_graph = None;
+            let ref_res = ref_vm.execute(entry);
+            let ref_evals = ref_vm.evaluation_count();
+            let ref_mem = ref_vm.memory.get(5000, 2);
+
+            // Compiled fast-path interpreter (`eval_compiled`).
+            let mut fast_vm = WatchVm::new(&nodes);
+            fast_vm.compiled_graph = Some(&compiled_graph);
+            let fast_res = fast_vm.execute(entry);
+            let fast_evals = fast_vm.evaluation_count();
+            let fast_mem = fast_vm.memory.get(5000, 2);
+
+            assert_eq!(
+                fast_evals, ref_evals,
+                "case {case_idx}: evaluation count mismatch"
+            );
+            assert_eq!(
+                fast_mem.to_bits(),
+                ref_mem.to_bits(),
+                "case {case_idx}: memory state mismatch"
+            );
+            match (ref_res, fast_res) {
+                (Ok(expected), Ok(actual)) => {
+                    if expected.is_nan() {
+                        assert!(
+                            actual.is_nan(),
+                            "case {case_idx}: expected NaN, got {actual}"
+                        );
+                    } else {
+                        assert_eq!(
+                            actual.to_bits(),
+                            expected.to_bits(),
+                            "case {case_idx}: bit mismatch expected={expected} actual={actual}"
+                        );
+                    }
+                }
+                (Err(_), Err(_)) => {}
+                (ref_r, fast_r) => {
+                    panic!("case {case_idx}: result kind mismatch ref={ref_r:?} fast={fast_r:?}")
+                }
+            }
+        }
+
+        // Evaluation limit overflow parity.
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"value": 2.0},
+            {"func": "Add", "args": [0, 1]}
+        ]))
+        .unwrap();
+        let compiled_graph = CompiledWatchGraph::compile(&nodes);
+        let mut ref_vm = WatchVm::new(&nodes);
+        ref_vm.compiled_graph = None;
+        ref_vm.max_evaluations = 2;
+        let mut fast_vm = WatchVm::new(&nodes);
+        fast_vm.compiled_graph = Some(&compiled_graph);
+        fast_vm.max_evaluations = 2;
+        assert!(ref_vm.execute(2).is_err());
+        assert!(fast_vm.execute(2).is_err());
     }
 }

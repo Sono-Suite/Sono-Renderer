@@ -36,6 +36,7 @@ mod export_control;
 mod export_progress;
 mod performance;
 mod sono_gcc;
+pub mod watch_wasm_jit;
 
 mod browser_export_end;
 mod browser_formats;

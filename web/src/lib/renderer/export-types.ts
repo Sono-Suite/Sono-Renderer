@@ -3,10 +3,12 @@ export type ExportSettings = {
   pipeline: 'direct' | 'ffmpeg-remux' | 'ffmpeg-software' | 'ffmpeg-audio';
   width: number; height: number; fps: number; bitrate: number; audioBitrate: number;
   hardwareAcceleration: 'no-preference' | 'prefer-hardware' | 'prefer-software';
-  audio: boolean; hud: boolean; animateScore: boolean; presentationDuration: number;
+  audio: boolean; hud: boolean; watermark?: boolean; animateScore: boolean; presentationDuration: number;
   start: number; end: number; entireChart: boolean; leadIn: number; tail: number;
   mvEnabled: boolean; mvBrightness: number; mvFollowRuntimeBackground: boolean;
   ffmpegInputLimitMiB?: number;
+  renderPrefetch?: boolean;
+  compiledFastPath?: boolean;
   bgmVolume: number; sfxVolume: number; crf: number;
   backend: 'auto' | 'cpu' | 'webgpu'; options: Array<[number, number]>;
 };

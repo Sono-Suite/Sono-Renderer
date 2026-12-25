@@ -153,12 +153,14 @@ pub fn mix_effects_wav(
         loop_stops,
         timeline_start,
         duration,
+        1.0,
         false,
     )
 }
 
 /// Profiling-only SFX mixer entry point. Ordinary rendering leaves PCM hashing
 /// disabled; regression media capture opts in so it can compare pre-AAC data.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn mix_effects_wav_with_pcm_hash(
     assets: &EffectAssets,
     bindings: &BTreeMap<i64, String>,
@@ -168,10 +170,24 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
     loop_stops: &[ScheduledLoopedEffectStop],
     timeline_start: f64,
     duration: f64,
+    sfx_volume: f64,
     capture_pcm_hash: bool,
 ) -> Result<SfxMixResult> {
     if !timeline_start.is_finite() || !duration.is_finite() || duration <= 0.0 {
         bail!("SFX mix timeline must be finite and duration positive");
+    }
+    if !sfx_volume.is_finite() || !(0.0..=1.0).contains(&sfx_volume) {
+        bail!("SFX volume must be finite and in 0.0..=1.0");
+    }
+    if sfx_volume == 0.0 {
+        return Ok(SfxMixResult {
+            wav: None,
+            pcm_sha1: None,
+            warnings: Vec::new(),
+            unique_resources: 0,
+            ffmpeg_decodes: 0,
+            playback_events: 0,
+        });
     }
     let mut decoded = BTreeMap::new();
     let mut active = Vec::<(String, f64, Option<f64>, f64, bool)>::new();
@@ -364,7 +380,7 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
     let mut pcm = Vec::with_capacity(frames * 4);
     for frame in mix {
         for channel in frame {
-            let value = channel.clamp(-1.0, 1.0);
+            let value = (channel * sfx_volume as f32).clamp(-1.0, 1.0);
             pcm.extend_from_slice(&((value * 32767.0).round() as i16).to_le_bytes());
         }
     }
@@ -1065,12 +1081,76 @@ mod tests {
             &[],
             0.0,
             0.1,
+            1.0,
             true,
         )
         .unwrap();
         assert!(
             profiled.pcm_sha1.is_some(),
             "opt-in media capture hashes PCM"
+        );
+
+        let muted = mix_effects_wav_with_pcm_hash(
+            &assets,
+            &bindings,
+            &events,
+            &[],
+            &[],
+            &[],
+            0.0,
+            0.1,
+            0.0,
+            false,
+        )
+        .unwrap();
+        assert!(muted.wav.is_none());
+        assert_eq!(muted.playback_events, 0);
+
+        let full = mix_effects_wav_with_pcm_hash(
+            &assets,
+            &bindings,
+            &events,
+            &[],
+            &[],
+            &[],
+            0.0,
+            0.1,
+            1.0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(full.wav.as_deref(), Some(wav.as_slice()));
+
+        let half = mix_effects_wav_with_pcm_hash(
+            &assets,
+            &bindings,
+            &events,
+            &[],
+            &[],
+            &[],
+            0.0,
+            0.1,
+            0.5,
+            false,
+        )
+        .unwrap();
+        let half_wav = half.wav.unwrap();
+        assert_eq!(half_wav.len(), wav.len());
+        let max_full = wav[44..]
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+            .max()
+            .unwrap();
+        let max_half = half_wav[44..]
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+            .max()
+            .unwrap();
+        assert!(max_full > 0 && max_half > 0);
+        assert!(
+            (max_half as i32 - (max_full as f64 * 0.5).round() as i32).abs() <= 1,
+            "expected half amplitude ~{}, got {max_half}",
+            (max_full as f64 * 0.5).round()
         );
     }
 

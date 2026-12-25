@@ -76,6 +76,10 @@ impl SonoGccProgram {
         None
     }
 
+    pub(crate) fn region_ref(&self, _node: usize) -> Option<&CompiledRegion> {
+        None
+    }
+
     pub(crate) fn compile_cached_detailed_with_progress<F>(
         _nodes: &[EngineNode],
         _on_compile_start: F,

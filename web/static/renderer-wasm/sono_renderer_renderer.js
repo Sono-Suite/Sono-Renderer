@@ -426,6 +426,12 @@ export class RendererSession {
         }
     }
     /**
+     * @param {boolean} enabled
+     */
+    set_watermark_enabled(enabled) {
+        wasm.renderersession_set_watermark_enabled(this.__wbg_ptr, enabled);
+    }
+    /**
      * @param {number} id
      * @returns {Uint8Array}
      */

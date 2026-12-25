@@ -78,6 +78,21 @@ export type RenderedPixels = {
   presentationState?: { gameplay?: { score: number; combo: number; life: number; variables: Record<string, number> }; scoring_status?: string; diagnostics?: string[] } | null;
 };
 
+export type PreviewFrameResult = {
+  presented: boolean;
+  fallback?: boolean;
+  reason?: string;
+  width?: number;
+  height?: number;
+  summary?: RendererSummary;
+  audioEvents?: FrameAudioEvents[];
+  scheduledLifeChanges?: ScheduledLifeChange[];
+  backend?: 'webgpu';
+  adapterInfo?: string;
+  timings?: RenderedPixels['timings'];
+  presentationState?: RenderedPixels['presentationState'];
+};
+
 type WorkerReply = {
   id: number;
   ok: boolean;
@@ -99,6 +114,7 @@ export class RendererWorkerClient {
   readonly ready: Promise<void>;
   onProgress?: (progress: { frameIndex: number; target: number }) => void;
   backend: 'auto' | 'cpu' | 'webgpu' = 'auto';
+  diagnostics = false;
 
   constructor(basePath: string) {
     this.worker = new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
@@ -136,7 +152,17 @@ export class RendererWorkerClient {
 
   async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
     await this.ready;
-    return this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend }) as Promise<RenderedPixels>;
+    return this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics }) as Promise<RenderedPixels>;
+  }
+
+  async attachPreviewCanvas(canvas: OffscreenCanvas): Promise<{ attached: boolean; reason?: string }> {
+    await this.ready;
+    return this.send('attach_preview_canvas', { canvas }, [canvas]) as Promise<{ attached: boolean; reason?: string }>;
+  }
+
+  async presentPreviewFrame(frameIndex: number, fps: number, width: number, height: number): Promise<PreviewFrameResult> {
+    await this.ready;
+    return this.send('present_preview', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics }) as Promise<PreviewFrameResult>;
   }
 
   async loadPresentation(file: File): Promise<void> { return this.loadFile('load_presentation', file); }
@@ -159,6 +185,11 @@ export class RendererWorkerClient {
   async setPresentationOptions(enabled: boolean, animate: boolean, duration: number): Promise<void> {
     await this.ready;
     await this.send('set_presentation_options', { enabled, animate, duration });
+  }
+
+  async setWatermarkEnabled(enabled: boolean): Promise<void> {
+    await this.ready;
+    await this.send('set_watermark_enabled', { enabled });
   }
 
   async evaluateFrame(frameIndex: number, fps: number, width: number, height: number): Promise<FrameAudioEvents[]> {

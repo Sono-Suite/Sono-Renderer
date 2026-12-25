@@ -30,8 +30,22 @@
   };
 
   let canvas = $state<HTMLCanvasElement | undefined>(undefined);
+  let previewCanvas = $state<HTMLCanvasElement | undefined>(undefined);
+  let previewContainer = $state<HTMLDivElement | undefined>(undefined);
   let audioPlayer = $state<HTMLAudioElement | undefined>(undefined);
   let client: RendererWorkerClient | undefined;
+  let previewCanvasTransferred = false;
+  let previewCanvasAttached = false;
+  let usingDirectPreview = $state(false);
+  let previewFpsMode = $state<'display' | '30' | '60' | '120' | 'uncapped'>('display');
+  let isFullscreen = $state(false);
+  let activeEffectPlayer: WatchEffectPlayer | undefined;
+  let activeBgmGain: GainNode | undefined;
+  let activeBgmSource: AudioBufferSourceNode | undefined;
+  let bgmDecodeCache: { file: File; buffer: AudioBuffer } | null = null;
+  let liveClockAnchor: { contextTime: number; chartTime: number; rate: number } | null = null;
+  let wallClockAnchor: { perfTime: number; chartTime: number; rate: number } | null = null;
+  let liveAudioContext: AudioContext | undefined;
   let engineFile = $state<File | null>(null);
   let bundledEngineFile = $state<File | null>(null);
   let bundledSkinFile = $state<File | null>(null);
@@ -62,6 +76,7 @@
   let configuredMvOptions = '';
   let loadedPresentation: File | null = null;
   let hudEnabled = $state(true);
+  let watermarkEnabled = $state(true);
   let animateScore = $state(true);
   let presentationDuration = $state(180);
   let backendMode = $state<'auto' | 'cpu' | 'webgpu'>('auto');
@@ -72,6 +87,8 @@
   let audioUrl = $state<string | null>(null);
   let status = $state('Choose a Level to begin.');
   let error = $state('');
+  let warning = $state('');
+  let engineLoadError = $state('');
   let busy = $state(false);
   let playing = $state(false);
   let exporting = $state(false);
@@ -93,8 +110,21 @@
   let endingTail = $state(2);
   let exportTelemetry = $state<ExportTelemetry>();
   let exportOptionsOpen = $state(false);
+  let chartSectionOpen = $state(true);
+  let engineDetailsOpen = $state(false);
+  let engineSettingsOpen = $state(true);
+  let resourcesDetailsOpen = $state(false);
+  let mvDetailsOpen = $state(false);
+  let previewSectionOpen = $state(true);
+  let perfSectionOpen = $state(false);
+  let optInDirectPreview = $state(true);
+  let optInRenderPrefetch = $state(true);
+  let optInCompiledFastPath = $state(true);
   let lastExport = $state<ExportResult>();
   let streamToFile = $state(false);
+  let savePickerSupported = $state(false);
+  let webCodecsSupported = $state(true);
+  let audioDurationSeconds = $state<number | null>(null);
   let frameGeneration = 0;
   let frameIndex = $state(0);
   let fps = $state(60);
@@ -109,13 +139,80 @@
   let engineOptionsLoading = $state(false);
   let configuredEngineFile = $state<File | null>(null);
   let resourcesInput: HTMLInputElement | null = null;
+  let presentationInput: HTMLInputElement | null = null;
   let summary = $state<RendererSummary | null>(null);
   let loadedFiles: LoadedFiles | null = null;
   let playbackRun = 0;
   let restartPlayback = false;
   let cancelExport = false;
 
+  const PREFS_KEY = 'sono-renderer-browser-prefs-v1';
+
+  const seekMax = $derived.by(() => {
+    const safeFps = Math.max(1, Math.trunc(Number(fps) || 60));
+    const knownSeconds =
+      audioDurationSeconds && Number.isFinite(audioDurationSeconds) && audioDurationSeconds > 0
+        ? audioDurationSeconds
+        : !entireChart && Number.isFinite(Number(exportEnd)) && Number(exportEnd) > 0
+          ? Number(exportEnd)
+          : Number.isFinite(Number(presentationDuration)) && Number(presentationDuration) > 0
+            ? Number(presentationDuration)
+            : 180;
+    const baseMax = Math.max(safeFps, Math.ceil(knownSeconds * safeFps));
+    return Math.min(1_000_000, Math.max(baseMax, validFrame(frameIndex)));
+  });
+
+  function deriveDownloadFilename(ext: string): string {
+    const raw = levelFile?.name ?? '';
+    const stripped = raw
+      .replace(/\.(leveldata\.json|json\.gz|json|gz|zip)$/i, '')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^\.+|\.+$/g, '');
+    const stem = stripped || 'sono-renderer-offline';
+    return `${stem}.${ext}`;
+  }
+
+  function persistRenderSettings() {
+    try {
+      localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({
+          width: Number(width),
+          height: Number(height),
+          fps: Number(fps),
+          backendMode,
+          hudEnabled,
+          watermarkEnabled,
+          animateScore,
+          exportContainer,
+          exportCodec,
+          exportBitrate: Number(exportBitrate),
+          exportAudio,
+          exportAudioBitrate: Number(exportAudioBitrate),
+          exportHardware,
+          exportPipeline,
+          exportCrf: Number(exportCrf),
+          entireChart,
+          bgmVolume: Number(bgmVolume),
+          sfxVolume: Number(sfxVolume),
+          playbackSpeed: Number(playbackSpeed),
+          previewFpsMode,
+          optInDirectPreview,
+          optInRenderPrefetch,
+          optInCompiledFastPath
+        })
+      );
+    } catch { /* Storage can be disabled; the current page setting still works. */ }
+  }
+
   onMount(() => {
+    savePickerSupported = typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function';
+    webCodecsSupported = typeof VideoEncoder !== 'undefined';
+    if (!webCodecsSupported) {
+      exportMode = 'recording';
+    }
     try {
       const saved = localStorage.getItem('sono-renderer-browser-mv-v1');
       if (saved) {
@@ -124,6 +221,35 @@
         if (typeof value.brightness === 'number' && Number.isFinite(value.brightness)) mvBrightness = Math.max(0, Math.min(200, value.brightness));
         if (typeof value.followRuntimeBackground === 'boolean') mvFollowRuntimeBackground = value.followRuntimeBackground;
         if (typeof value.ffmpegInputLimitMiB === 'number' && Number.isInteger(value.ffmpegInputLimitMiB)) ffmpegInputLimitMiB = Math.max(1, Math.min(1024, value.ffmpegInputLimitMiB));
+      }
+    } catch { /* An invalid preference does not prevent the renderer from opening. */ }
+    try {
+      const savedPrefs = localStorage.getItem(PREFS_KEY);
+      if (savedPrefs) {
+        const p = JSON.parse(savedPrefs) as Record<string, unknown>;
+        if (typeof p.width === 'number' && Number.isInteger(p.width) && p.width >= 1 && p.width <= 4096) width = p.width;
+        if (typeof p.height === 'number' && Number.isInteger(p.height) && p.height >= 1 && p.height <= 4096) height = p.height;
+        if (typeof p.fps === 'number' && Number.isInteger(p.fps) && p.fps >= 1 && p.fps <= 240) fps = p.fps;
+        if (p.backendMode === 'auto' || p.backendMode === 'cpu' || p.backendMode === 'webgpu') backendMode = p.backendMode;
+        if (typeof p.hudEnabled === 'boolean') hudEnabled = p.hudEnabled;
+        if (typeof p.watermarkEnabled === 'boolean') watermarkEnabled = p.watermarkEnabled;
+        if (typeof p.animateScore === 'boolean') animateScore = p.animateScore;
+        if (p.exportContainer === 'webm' || p.exportContainer === 'mp4') exportContainer = p.exportContainer;
+        if (p.exportCodec === 'vp9' || p.exportCodec === 'vp8' || p.exportCodec === 'avc') exportCodec = p.exportCodec;
+        if (typeof p.exportBitrate === 'number' && Number.isFinite(p.exportBitrate) && p.exportBitrate >= 100000) exportBitrate = p.exportBitrate;
+        if (typeof p.exportAudio === 'boolean') exportAudio = p.exportAudio;
+        if (typeof p.exportAudioBitrate === 'number' && Number.isFinite(p.exportAudioBitrate)) exportAudioBitrate = p.exportAudioBitrate;
+        if (p.exportHardware === 'no-preference' || p.exportHardware === 'prefer-hardware' || p.exportHardware === 'prefer-software') exportHardware = p.exportHardware;
+        if (p.exportPipeline === 'direct' || p.exportPipeline === 'ffmpeg-remux' || p.exportPipeline === 'ffmpeg-audio' || p.exportPipeline === 'ffmpeg-software') exportPipeline = p.exportPipeline;
+        if (typeof p.exportCrf === 'number' && Number.isInteger(p.exportCrf) && p.exportCrf >= 0 && p.exportCrf <= 51) exportCrf = p.exportCrf;
+        if (typeof p.entireChart === 'boolean') entireChart = p.entireChart;
+        if (typeof p.bgmVolume === 'number' && Number.isFinite(p.bgmVolume)) bgmVolume = Math.max(0, Math.min(1, p.bgmVolume));
+        if (typeof p.sfxVolume === 'number' && Number.isFinite(p.sfxVolume)) sfxVolume = Math.max(0, Math.min(1, p.sfxVolume));
+        if (typeof p.playbackSpeed === 'number' && Number.isFinite(p.playbackSpeed) && p.playbackSpeed >= 0.25 && p.playbackSpeed <= 2) playbackSpeed = p.playbackSpeed;
+        if (p.previewFpsMode === 'display' || p.previewFpsMode === '30' || p.previewFpsMode === '60' || p.previewFpsMode === '120' || p.previewFpsMode === 'uncapped') previewFpsMode = p.previewFpsMode;
+        if (typeof p.optInDirectPreview === 'boolean') optInDirectPreview = p.optInDirectPreview;
+        if (typeof p.optInRenderPrefetch === 'boolean') optInRenderPrefetch = p.optInRenderPrefetch;
+        if (typeof p.optInCompiledFastPath === 'boolean') optInCompiledFastPath = p.optInCompiledFastPath;
       }
     } catch { /* An invalid preference does not prevent the renderer from opening. */ }
     client = new RendererWorkerClient(base);
@@ -146,9 +272,12 @@
       if (job.result) { exportTelemetry = job.result.telemetry; status = `Saved offline ${job.result.extension === 'webm' ? 'WebM' : 'MP4'}: ${job.result.frames} frames, ${job.result.duration.toFixed(3)} seconds.`; }
     });
     const suspended = () => { if (document.hidden) { pausePreview(); if (exportMode === 'recording') cancelExport = true; } };
+    const onFullscreenChange = () => { isFullscreen = Boolean(document.fullscreenElement && document.fullscreenElement === previewContainer); };
     document.addEventListener('visibilitychange', suspended);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => {
       document.removeEventListener('visibilitychange', suspended);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
       unsubscribe();
       pausePreview();
       client?.dispose();
@@ -165,12 +294,15 @@
       engineOptions = [];
       optionValues = [];
       configuredEngineFile = null;
+      engineOptionsLoading = false;
+      engineLoadError = '';
       if (file) void loadSelectedEngineOptions(file, engineSelectionGeneration);
     }
     if (kind === 'level') levelFile = file;
     if (kind === 'resources') resourcesFile = file;
     loadedFiles = null;
     error = '';
+    warning = '';
     summary = null;
   }
 
@@ -207,14 +339,20 @@
       }
     } catch (reason) {
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
-        error = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
+        const message = `The bundled Next SEKAI engine and skin could not be loaded or verified (${messageOf(reason)}). Choose an external engine ZIP to continue.`;
+        engineLoadError = message;
+        error = message;
       }
     }
   }
 
   async function loadSelectedEngineOptions(file: File, selectionGeneration: number) {
-    if (!client) return;
+    if (!client) {
+      engineOptionsLoading = false;
+      return;
+    }
     engineOptionsLoading = true;
+    engineLoadError = '';
     try {
       await client.ready;
       await client.loadEngine(file);
@@ -228,10 +366,12 @@
       if (selectionGeneration === engineSelectionGeneration && engineFile === file) {
         engineOptions = [];
         configuredEngineFile = null;
-        error = `Could not load engine settings (${messageOf(reason)}).`;
+        const message = `Could not load engine settings (${messageOf(reason)}).`;
+        engineLoadError = message;
+        error = message;
       }
     } finally {
-      if (selectionGeneration === engineSelectionGeneration && engineFile === file) engineOptionsLoading = false;
+      if (selectionGeneration === engineSelectionGeneration) engineOptionsLoading = false;
     }
   }
 
@@ -347,18 +487,95 @@
     engineOptions = [];
     optionValues = [];
     configuredEngineFile = null;
+    engineOptionsLoading = false;
+    engineLoadError = '';
     void loadSelectedEngineOptions(bundledEngineFile, engineSelectionGeneration);
     loadedFiles = null;
     error = '';
     summary = null;
   }
 
+  async function resetEngineOptionsToDefaults() {
+    if (!engineOptions.length) return;
+    optionValues = engineOptions.map((option) => option.def);
+    await saveOptionValues();
+    if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame();
+  }
+
+  function resetPresentationOverride() {
+    presentationFile = null;
+    if (presentationInput) presentationInput.value = '';
+  }
+
   function chooseAudio(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     audioFile = input.files?.[0] ?? null;
+    audioDurationSeconds = null;
+    bgmDecodeCache = null;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = audioFile ? URL.createObjectURL(audioFile) : null;
     error = '';
+  }
+
+  async function ensurePreviewCanvasAttached(): Promise<boolean> {
+    if (!optInDirectPreview || !client || backendMode === 'cpu' || !previewCanvas) return false;
+    if (previewCanvasAttached) return true;
+    if (typeof previewCanvas.transferControlToOffscreen !== 'function') return false;
+    if (!previewCanvasTransferred) {
+      try {
+        const offscreen = previewCanvas.transferControlToOffscreen();
+        previewCanvasTransferred = true;
+        const reply = await client.attachPreviewCanvas(offscreen);
+        previewCanvasAttached = reply.attached;
+        if (!reply.attached && reply.reason) backendDiagnostic = reply.reason;
+        return reply.attached;
+      } catch (reason) {
+        backendDiagnostic = `Direct preview canvas unavailable: ${messageOf(reason)}`;
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function updateLiveBgmVolume() {
+    if (audioPlayer) audioPlayer.volume = bgmVolume;
+    if (activeBgmGain) activeBgmGain.gain.value = bgmVolume;
+  }
+
+  function updateLiveSfxVolume() {
+    activeEffectPlayer?.setVolume(sfxVolume);
+  }
+
+  async function toggleFullscreen() {
+    if (!previewContainer) return;
+    try {
+      if (document.fullscreenElement === previewContainer) {
+        await document.exitFullscreen();
+      } else {
+        await previewContainer.requestFullscreen();
+      }
+    } catch (reason) {
+      error = `Fullscreen failed: ${messageOf(reason)}`;
+    }
+  }
+
+  async function restartFromBeginning() {
+    if (engineOptionsLoading) return;
+    const wasPlaying = playing;
+    if (wasPlaying) {
+      restartPlayback = true;
+      playing = false;
+      playbackRun++;
+      client?.cancelPending();
+      frameIndex = 0;
+      summary = null;
+      return;
+    }
+    frameIndex = 0;
+    summary = null;
+    if (engineFile && levelFile && effectiveResourcesFile() && !busy) {
+      await renderFrame();
+    }
   }
 
   function clearResourceOverrides() {
@@ -462,6 +679,7 @@
       loadedPresentation = activePresentation;
     }
     if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration));
+    await client.setWatermarkEnabled(watermarkEnabled);
   }
 
   async function drawFrame(
@@ -477,6 +695,8 @@
     await ensureMvConfigured();
     const generation = frameGeneration;
     client.backend = backendMode;
+    client.diagnostics = !optInCompiledFastPath;
+    usingDirectPreview = false;
     const frame = await client.renderFrame(target, fps, width, height);
     if (generation !== frameGeneration) {
       frame.bitmap?.close();
@@ -519,6 +739,36 @@
     return frame;
   }
 
+  async function presentDirectPreview(
+    target: number,
+    effectPlayer?: WatchEffectPlayer,
+    audioTimeline = target / fps,
+    audioPlaybackRate = 1
+  ): Promise<boolean> {
+    if (!client) return false;
+    client.backend = backendMode;
+    client.diagnostics = !optInCompiledFastPath;
+    const generation = frameGeneration;
+    const result = await client.presentPreviewFrame(target, fps, width, height);
+    if (generation !== frameGeneration) {
+      throw new DOMException('Rendering cancelled.', 'AbortError');
+    }
+    if (!result.presented || !result.summary) {
+      if (result.reason) backendDiagnostic = result.reason;
+      usingDirectPreview = false;
+      return false;
+    }
+    usingDirectPreview = true;
+    frameIndex = result.summary.frame_index;
+    summary = result.summary;
+    presentationState = result.presentationState ?? null;
+    frameTimings = result.timings ? { ...result.timings, presentationMs: 0 } : undefined;
+    backendDiagnostic = `WebGPU direct preview: ${result.adapterInfo ?? 'active'}`;
+    status = `Playing frame ${result.summary.frame_index} at ${result.summary.time_seconds.toFixed(3)} s (direct WebGPU).`;
+    if (effectPlayer && result.audioEvents) await effectPlayer.dispatch(result.audioEvents, audioTimeline, audioPlaybackRate);
+    return true;
+  }
+
   async function renderFrame() {
     if (busy || playing || engineOptionsLoading) return;
     busy = true;
@@ -539,18 +789,47 @@
   }
 
   async function stepFrame(direction: -1 | 1) {
-    if (busy || playing) return;
+    if (busy || playing || engineOptionsLoading) return;
     frameIndex = validFrame(Number(frameIndex) + direction);
     await renderFrame();
   }
 
   function changePlaybackSpeed() {
     if (!playing) return;
-    restartPlayback = true;
-    playing = false;
-    playbackRun++;
-    client?.cancelPending();
-    audioPlayer?.pause();
+    const newRate = Number(playbackSpeed);
+    if (!Number.isFinite(newRate) || newRate < 0.25 || newRate > 2) return;
+    const nowPerf = performance.now();
+    if (wallClockAnchor) {
+      const currentChart = wallClockAnchor.chartTime + ((nowPerf - wallClockAnchor.perfTime) / 1000) * wallClockAnchor.rate;
+      wallClockAnchor = { perfTime: nowPerf, chartTime: currentChart, rate: newRate };
+    }
+    if (liveAudioContext && liveClockAnchor) {
+      const nowCtx = liveAudioContext.currentTime;
+      const currentChart = liveClockAnchor.chartTime + (nowCtx - liveClockAnchor.contextTime) * liveClockAnchor.rate;
+      liveClockAnchor = { contextTime: nowCtx, chartTime: currentChart, rate: newRate };
+      if (activeBgmSource) activeBgmSource.playbackRate.value = newRate;
+    }
+  }
+
+  function currentPlaybackRate(): number {
+    const rate = Number(playbackSpeed);
+    return Number.isFinite(rate) && rate >= 0.25 && rate <= 2 ? rate : 1;
+  }
+
+  function waitNextPreviewTick(lastPresentPerf: number): Promise<void> {
+    if (previewFpsMode === 'uncapped') {
+      return new Promise((resolve) => window.setTimeout(resolve, 0));
+    }
+    if (previewFpsMode === 'display') {
+      return nextAnimationFrame();
+    }
+    const targetFps = Number(previewFpsMode);
+    const periodMs = 1000 / Math.max(1, targetFps);
+    const remaining = periodMs - (performance.now() - lastPresentPerf);
+    if (remaining > 2) {
+      return new Promise((resolve) => window.setTimeout(() => void nextAnimationFrame().then(resolve), remaining - 1));
+    }
+    return nextAnimationFrame();
   }
 
   async function togglePlayback() {
@@ -569,95 +848,141 @@
     }
 
     const run = ++playbackRun;
-    const playbackRate = Number(playbackSpeed);
-    if (!Number.isFinite(playbackRate) || playbackRate < 0.25 || playbackRate > 2) {
-      error = 'Playback speed must be between 0.25× and 2×.';
-      return;
-    }
+    const initialRate = currentPlaybackRate();
     playing = true;
     busy = true;
     error = '';
-    let audioClockActive = false;
-    let audioStart: Promise<void> | undefined;
-    let effectContext: AudioContext | undefined;
+    audioPlayer?.pause();
+    let audioContext: AudioContext | undefined;
     let effectPlayer: WatchEffectPlayer | undefined;
-    let effectStart: Promise<void> | undefined;
-    if (sfxVolume > 0 && typeof AudioContext !== 'undefined') {
+    let bgmSource: AudioBufferSourceNode | undefined;
+    let bgmGain: GainNode | undefined;
+    let contextStart: Promise<void> | undefined;
+    if (typeof AudioContext !== 'undefined' && (sfxVolume > 0 || audioFile)) {
       // Unlock audio in the click handler before asynchronous local file reads.
-      effectContext = new AudioContext();
-      effectStart = effectContext.resume();
-    }
-    if (audioFile && audioPlayer) {
-      audioPlayer.pause();
-      audioPlayer.currentTime = 0;
-      audioPlayer.playbackRate = playbackRate;
-      audioPlayer.muted = true;
-      audioStart = audioPlayer.play().then(() => undefined).catch((reason: unknown) => {
-        error = `Browser audio playback failed: ${messageOf(reason)}`;
-      });
+      audioContext = new AudioContext();
+      liveAudioContext = audioContext;
+      contextStart = audioContext.resume();
     }
     try {
       await ensureFilesLoaded();
+      await ensureMvConfigured();
+      let canDirectPresent = await ensurePreviewCanvasAttached();
       const effectBindings = client ? await client.effectClipBindings() : [];
-      if (sfxVolume > 0 && typeof AudioContext !== 'undefined' && client && effectBindings.some((binding) => binding.available)) {
-        if (!effectContext) throw new Error('The audio device could not be initialized.');
-        await effectStart;
-        effectContext.addEventListener('statechange', () => {
-          if (effectContext?.state === 'suspended' && playing) { cancelWork(); status = 'Playback paused because the audio device was suspended.'; }
+      if (audioContext && contextStart) {
+        await contextStart;
+        audioContext.addEventListener('statechange', () => {
+          if (audioContext?.state === 'suspended' && playing) {
+            cancelWork();
+            status = 'Playback paused because the audio device was suspended.';
+          }
         });
-        effectPlayer = await WatchEffectPlayer.create(client, effectContext, effectContext.destination, (message) => {
+      }
+      if (audioContext && client && effectBindings.some((binding) => binding.available)) {
+        effectPlayer = await WatchEffectPlayer.create(client, audioContext, audioContext.destination, (message) => {
           error = message;
         }, sfxVolume);
+        activeEffectPlayer = effectPlayer;
+        if (effectPlayer && sfxVolume > 0) {
+          status = 'Warming up Watch SFX clips…';
+          await effectPlayer.preload();
+        }
       }
-      if (audioStart) await audioStart;
       const startFrame = validFrame(frameIndex);
-      const startMediaTime = startFrame / fps + bgmOffset;
-      if (audioFile && audioPlayer && startMediaTime >= 0) {
-        audioPlayer.currentTime = startMediaTime;
-        audioPlayer.volume = bgmVolume;
-        audioPlayer.muted = false;
-        audioClockActive = !audioPlayer.paused;
+      const startChartTime = startFrame / fps;
+      let bgmBuffer: AudioBuffer | undefined;
+      if (audioFile && audioContext) {
+        if (bgmDecodeCache && bgmDecodeCache.file === audioFile) {
+          bgmBuffer = bgmDecodeCache.buffer;
+        } else {
+          status = 'Decoding BGM for sample-accurate preview clock…';
+          bgmBuffer = await audioContext.decodeAudioData((await audioFile.arrayBuffer()).slice(0));
+          bgmDecodeCache = { file: audioFile, buffer: bgmBuffer };
+        }
+        if (bgmBuffer.duration > 0 && !Number.isFinite(audioDurationSeconds ?? NaN)) {
+          audioDurationSeconds = bgmBuffer.duration;
+        }
       }
+      if (!playing || playbackRun !== run) return;
+
+      const startRate = currentPlaybackRate();
       // Re-evaluate the starting frame so schedules emitted there are queued
       // even when the user rendered or sought to that frame before playback.
-      await drawFrame(startFrame, effectPlayer, startFrame / fps, playbackRate);
+      if (canDirectPresent) {
+        const presented = await presentDirectPreview(startFrame, effectPlayer, startChartTime, startRate);
+        if (!presented) {
+          canDirectPresent = false;
+          await drawFrame(startFrame, effectPlayer, startChartTime, startRate);
+        }
+      } else {
+        await drawFrame(startFrame, effectPlayer, startChartTime, startRate);
+      }
+      if (!playing || playbackRun !== run) return;
 
-      const startTime = performance.now();
+      if (audioContext && bgmBuffer) {
+        bgmGain = audioContext.createGain();
+        bgmGain.gain.value = bgmVolume;
+        bgmGain.connect(audioContext.destination);
+        bgmSource = audioContext.createBufferSource();
+        bgmSource.buffer = bgmBuffer;
+        bgmSource.playbackRate.value = startRate;
+        bgmSource.connect(bgmGain);
+        const startMediaTime = startChartTime + bgmOffset;
+        const nowCtx = audioContext.currentTime;
+        if (startMediaTime >= 0) {
+          if (startMediaTime < bgmBuffer.duration) bgmSource.start(nowCtx, startMediaTime);
+        } else {
+          bgmSource.start(nowCtx + (-startMediaTime) / startRate, 0);
+        }
+        activeBgmGain = bgmGain;
+        activeBgmSource = bgmSource;
+        liveClockAnchor = { contextTime: nowCtx, chartTime: startChartTime, rate: startRate };
+      } else if (audioContext) {
+        liveClockAnchor = { contextTime: audioContext.currentTime, chartTime: startChartTime, rate: startRate };
+      }
+      wallClockAnchor = { perfTime: performance.now(), chartTime: startChartTime, rate: startRate };
+      let lastPresentPerf = performance.now();
+
       while (playing && playbackRun === run && frameIndex < 1_000_000) {
-        await nextAnimationFrame();
+        await waitNextPreviewTick(lastPresentPerf);
         if (!playing || playbackRun !== run) break;
 
-        const wallTime = startFrame / fps + ((performance.now() - startTime) / 1000) * playbackRate;
-        if (audioFile && audioPlayer && !audioClockActive && wallTime + bgmOffset >= 0) {
-          try {
-            audioPlayer.currentTime = wallTime + bgmOffset;
-            audioPlayer.volume = bgmVolume;
-            audioPlayer.muted = false;
-            if (audioPlayer.paused) await audioPlayer.play();
-            audioClockActive = !audioPlayer.paused;
-          } catch (reason) {
-            error = `Browser audio playback failed: ${messageOf(reason)}`;
+        const rate = currentPlaybackRate();
+        const chartTime = audioContext && liveClockAnchor
+          ? liveClockAnchor.chartTime + (audioContext.currentTime - liveClockAnchor.contextTime) * liveClockAnchor.rate
+          : wallClockAnchor.chartTime + ((performance.now() - wallClockAnchor.perfTime) / 1000) * wallClockAnchor.rate;
+        const target = Math.min(1_000_000, Math.floor(Math.max(startChartTime, chartTime) * fps));
+        if (target > frameIndex) {
+          lastPresentPerf = performance.now();
+          if (canDirectPresent) {
+            const presented = await presentDirectPreview(target, effectPlayer, chartTime, rate);
+            if (!presented) {
+              canDirectPresent = false;
+              await drawFrame(target, effectPlayer, chartTime, rate);
+            }
+          } else {
+            await drawFrame(target, effectPlayer, chartTime, rate);
           }
         }
-
-        const chartTime = audioClockActive && audioPlayer && !audioPlayer.paused && !audioPlayer.ended
-          ? audioPlayer.currentTime - bgmOffset
-          : wallTime;
-        const target = Math.min(1_000_000, Math.floor(Math.max(startFrame / fps, chartTime) * fps));
-        if (target > frameIndex) await drawFrame(target, effectPlayer, chartTime, playbackRate);
       }
+      void initialRate;
     } catch (reason) {
       if (!playing) status = 'Playback paused.';
       else { error = messageOf(reason); status = 'Playback stopped.'; }
     } finally {
       playing = false;
       busy = false;
+      liveClockAnchor = null;
+      wallClockAnchor = null;
+      activeEffectPlayer = undefined;
+      activeBgmGain = undefined;
+      activeBgmSource = undefined;
+      liveAudioContext = undefined;
+      try { bgmSource?.stop(); } catch { /* already ended */ }
       effectPlayer?.stop();
-      if (effectContext && effectContext.state !== 'closed') {
-        await effectContext.close().catch(() => undefined);
+      if (audioContext && audioContext.state !== 'closed') {
+        await audioContext.close().catch(() => undefined);
       }
-      audioPlayer?.pause();
-      if (audioPlayer) audioPlayer.muted = false;
       if (restartPlayback) { restartPlayback = false; void togglePlayback(); }
     }
   }
@@ -688,13 +1013,14 @@
     busy = true;
     exporting = true;
     error = '';
+    warning = '';
     try {
       let fileHandle: FileSystemFileHandle | undefined;
       if (streamToFile && exportPipeline === 'direct') {
         const picker = (window as unknown as { showSaveFilePicker?: (options: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
         if (!picker) throw new Error('Direct file saving is unavailable in this browser. Disable it to use a bounded download.');
         if (exportPipeline !== 'direct') throw new Error('Direct-to-file output requires a direct encoding path.');
-        fileHandle = await picker({ suggestedName: `sono-renderer.${exportContainer}`, types: [{ description: `${exportContainer.toUpperCase()} video`, accept: { [`video/${exportContainer}`]: [`.${exportContainer}`] } }] });
+        fileHandle = await picker({ suggestedName: deriveDownloadFilename(exportContainer), types: [{ description: `${exportContainer.toUpperCase()} video`, accept: { [`video/${exportContainer}`]: [`.${exportContainer}`] } }] });
       }
       validateRenderSettings();
       if (mvEnabled && !mvFile && !mvUrl.trim()) throw new Error('MV is enabled. Choose a local video file or enter a remote CORS-enabled video URL.');
@@ -706,16 +1032,18 @@
       const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: activeResources, skinName: skinName.trim(), nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
-        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, animateScore, presentationDuration,
+        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, watermark: watermarkEnabled, animateScore, presentationDuration,
         entireChart, leadIn: Number(leadIn), tail: Number(endingTail), bgmVolume, sfxVolume, crf: Number(exportCrf),
         mvEnabled, mvBrightness: Number(mvBrightness), mvFollowRuntimeBackground,
         ffmpegInputLimitMiB: Number(ffmpegInputLimitMiB),
+        renderPrefetch: optInRenderPrefetch,
+        compiledFastPath: optInCompiledFastPath,
         backend: backendMode, options: configuredEngineFile === engineFile ? optionValues.map((value, index) => [index, Number(value)]) : []
       }, base, fileHandle);
-      if (!fileHandle) downloadBlob(result.blob, `sono-renderer-offline.${result.extension}`);
+      if (!fileHandle) downloadBlob(result.blob, deriveDownloadFilename(result.extension));
       exportManager.markDelivered(fileHandle ? 'Selected file finalized' : 'Browser download requested', result.blob.size);
       status = `Saved offline ${result.extension === 'webm' ? 'WebM' : 'MP4'}: ${result.frames} frames, ${result.duration.toFixed(3)} seconds, ${result.codec}${result.audio ? ' + audio' : ''}.`;
-      error = result.warnings.join('\n');
+      warning = result.warnings.join('\n');
     } catch (reason) {
       error = messageOf(reason); status = 'Offline export stopped or cancelled.';
     } finally {
@@ -746,22 +1074,29 @@
     let initialFrame: RenderedPixels | undefined;
     try {
       const outputFps = Math.trunc(Number(fps));
-      const seconds = Number(exportSeconds);
       if (!Number.isInteger(outputFps) || outputFps < 1 || outputFps > 240) {
         throw new Error('Frame rate must be between 1 and 240.');
       }
+      const startSeconds = entireChart ? 0 : Math.max(0, Number(exportStart) || 0);
+      const seconds = entireChart
+        ? Number(exportSeconds)
+        : Number.isFinite(Number(exportEnd)) && Number(exportEnd) > startSeconds
+          ? Number(exportEnd) - startSeconds
+          : Number(exportSeconds);
       if (!Number.isFinite(seconds) || seconds <= 0) {
         throw new Error('Export length must be greater than zero.');
       }
       if (seconds > 600) {
         throw new Error('Browser export length is limited to 600 seconds.');
       }
+      const startFrame = Math.floor(startSeconds * outputFps);
       const totalFrames = Math.ceil(seconds * outputFps);
       if (totalFrames > 120_000) {
         throw new Error('This browser export is limited to 120,000 frames. Reduce the duration or frame rate.');
       }
 
       await ensureFilesLoaded();
+      await ensureMvConfigured();
       const effectBindings = client ? await client.effectClipBindings() : [];
       const hasEffectAudio = effectBindings.some((binding) => binding.available);
       if (audioFile || hasEffectAudio) {
@@ -779,7 +1114,7 @@
         }
       }
 
-      initialFrame = await drawFrame(0);
+      initialFrame = await drawFrame(startFrame);
       stream = canvas.captureStream(outputFps);
       const audioTrack = audioDestination?.stream.getAudioTracks()[0];
       if (audioTrack) stream.addTrack(audioTrack);
@@ -802,7 +1137,7 @@
         recorder.onstop = () => resolve(new Blob(chunks, { type: recorder?.mimeType || 'video/webm' }));
       });
       recorder.start(1000);
-      if (effectPlayer && initialFrame) await effectPlayer.dispatch(initialFrame.audioEvents, 0);
+      if (effectPlayer && initialFrame) await effectPlayer.dispatch(initialFrame.audioEvents, startSeconds);
       if (audioBuffer && audioContext && audioDestination) {
         audioSource = audioContext.createBufferSource();
         audioSource.buffer = audioBuffer;
@@ -810,12 +1145,13 @@
         bgmGain.gain.value = bgmVolume;
         audioSource.connect(bgmGain);
         bgmGain.connect(audioDestination);
-        if (bgmOffset >= 0) {
-          if (bgmOffset < audioBuffer.duration) {
-            audioSource.start(audioContext.currentTime, bgmOffset);
+        const startMediaTime = startSeconds + bgmOffset;
+        if (startMediaTime >= 0) {
+          if (startMediaTime < audioBuffer.duration) {
+            audioSource.start(audioContext.currentTime, startMediaTime);
           }
         } else {
-          audioSource.start(audioContext.currentTime - bgmOffset, 0);
+          audioSource.start(audioContext.currentTime - startMediaTime, 0);
         }
       }
 
@@ -824,14 +1160,14 @@
       for (let index = 1; index < totalFrames; index += 1) {
         await waitUntil(start + index * framePeriod);
         if (cancelExport) break;
-        await drawFrame(index, effectPlayer, index / outputFps);
+        await drawFrame(startFrame + index, effectPlayer, (startFrame + index) / outputFps);
         status = `Recording browser WebM: frame ${index + 1} of ${totalFrames}...`;
       }
       if (!cancelExport) await waitUntil(start + totalFrames * framePeriod);
       if (recorder.state !== 'inactive') recorder.stop();
       const blob = await recording;
       if (blob.size === 0) throw new Error('The browser produced an empty WebM file.');
-      downloadBlob(blob, 'sono-renderer.webm');
+      downloadBlob(blob, deriveDownloadFilename('webm'));
       status = cancelExport
         ? 'Saved the partial WebM recording requested by Cancel export.'
         : `Saved a ${seconds.toFixed(1)} second browser WebM recording.`;
@@ -973,7 +1309,15 @@
     <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">renderer by nexint, credit is appreciated</a></p>
 
     <div class="my-8 grid gap-4">
-      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean((engineFile && engineFile !== bundledEngineFile) || updateStatus)}>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="chart-engine" bind:open={chartSectionOpen}>
+        <summary class="cursor-pointer text-lg font-bold">1. Chart &amp; Engine <span class="ml-2 text-sm font-normal text-slate-500">Level, engine, resources, BGM &amp; MV</span></summary>
+        <div class="mt-4 grid gap-4">
+      <label class="grid gap-2 font-semibold">
+        <span>Level</span>
+        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
+        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
+      </label>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="engine-skin" bind:open={engineDetailsOpen}>
         <summary class="cursor-pointer font-semibold">Engine and skin <span class="ml-2 text-sm font-normal text-slate-500">Built-in Next SEKAI ready</span></summary>
         <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Use the bundled setup or choose custom engine files. <a class="underline" href="https://files.nexint.ca/share/mei2S15D">Get Next SEKAI files</a>.</p>
       <label class="grid gap-2 font-semibold">
@@ -1006,12 +1350,7 @@
         <p class="m-0 text-sm text-slate-700 dark:text-slate-300" aria-live="polite">{updateStatus}</p>
       {/if}
       </details>
-      <label class="grid gap-2 font-semibold">
-        <span>Level</span>
-        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
-        <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
-      </label>
-      <details class="rounded-xl border border-cyan-800/40 bg-cyan-50/40 p-4 dark:border-cyan-200/30 dark:bg-cyan-950/20" open={engineOptionsLoading || engineOptions.length > 0}>
+      <details class="rounded-xl border border-cyan-800/40 bg-cyan-50/40 p-4 dark:border-cyan-200/30 dark:bg-cyan-950/20" data-settings-section="engine-settings" bind:open={engineSettingsOpen}>
         <summary class="cursor-pointer font-semibold">Engine settings <span class="ml-2 text-sm font-normal text-slate-500">Note Speed and more</span></summary>
         {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0}
           {@const noteSpeedIndex = engineOptions.findIndex(isNoteSpeedOption)}
@@ -1057,17 +1396,22 @@
               {/each}
             </div>
           </details>
-          <p class="mb-0 mt-3 text-xs text-slate-600 dark:text-slate-300">Changes apply to the next preview render and to export.</p>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p class="m-0 text-xs text-slate-600 dark:text-slate-300">Changes apply to the next preview render and to export.</p>
+            <button type="button" class="rounded-lg border border-slate-400 px-3 py-1.5 text-sm font-semibold disabled:opacity-50" onclick={resetEngineOptionsToDefaults} disabled={busy}>Reset to engine defaults</button>
+          </div>
         {:else if engineOptionsLoading}
           <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300" role="status">Loading selected engine settings. They will be ready before preview or export.</p>
+        {:else if engineLoadError}
+          <p class="mb-0 mt-2 break-words text-sm text-red-700 dark:text-red-300" role="alert">{engineLoadError}</p>
         {:else if engineFile && configuredEngineFile === engineFile}
           <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300">This engine has no named options.</p>
         {:else}
           <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300">The bundled engine is selected automatically; its settings load as soon as the engine is ready.</p>
         {/if}
       </details>
-      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean(resourcesFile || skinName.trim())}>
-        <summary class="cursor-pointer font-semibold">Custom resources and engine options</summary>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="custom-resources" bind:open={resourcesDetailsOpen}>
+        <summary class="cursor-pointer font-semibold">Custom resources</summary>
       <label class="grid gap-2 font-semibold">
         <span>Resource archive (optional override)</span>
         <input bind:this={resourcesInput} class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
@@ -1085,7 +1429,7 @@
         <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept="audio/*" onchange={chooseAudio} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{audioFile?.name ?? 'Optional'}</small>
       </label>
-      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={Boolean(mvFile || mvUrl.trim() || mvEnabled)}>
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="mv" bind:open={mvDetailsOpen}>
         <summary class="cursor-pointer font-semibold">Music video (optional)</summary>
       <section class="mt-3 grid gap-3" aria-label="Music video background">
         <label class="grid gap-2 font-semibold">
@@ -1108,34 +1452,37 @@
         <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Follows chart time. The video’s audio is ignored.</p>
       </section>
       </details>
-      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-        <summary class="cursor-pointer font-semibold">Presentation pack and rendering</summary>
-        <div class="mt-4 grid gap-4 sm:grid-cols-2">
-          <label class="grid gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
-          <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
-          {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={() => { presentationFile = null; }} disabled={busy}>Use bundled/default presentation</button>{/if}
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
-          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
-          <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>
         </div>
       </details>
-      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-        <summary class="cursor-pointer font-semibold">Playback audio</summary>
-      {#if audioUrl}
-        <audio class="w-full" controls bind:this={audioPlayer} src={audioUrl}>
-          Audio playback is not supported by this browser.
-        </audio>
-        <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
-          <span>Music volume</span>
-          <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={bgmVolume} oninput={() => { if (audioPlayer) audioPlayer.volume = bgmVolume; }} aria-label="Background music volume" disabled={busy} />
-          <output>{Math.round(bgmVolume * 100)}%</output>
-        </label>
-      {/if}
-      <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
-        <span>Watch SFX volume</span>
-        <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={sfxVolume} aria-label="Watch sound effects volume" disabled={busy} />
-        <output>{Math.round(sfxVolume * 100)}%</output>
-      </label>
+
+      <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="preview-audio" bind:open={previewSectionOpen}>
+        <summary class="cursor-pointer text-lg font-bold">2. Preview &amp; Audio <span class="ml-2 text-sm font-normal text-slate-500">Backend, volumes, HUD &amp; watermark</span></summary>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <label class="grid gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} onchange={persistRenderSettings} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
+          <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input bind:this={presentationInput} class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
+          {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={resetPresentationOverride} disabled={busy}>Use bundled/default presentation</button>{/if}
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={watermarkEnabled} onchange={() => { persistRenderSettings(); if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame(); }} disabled={busy} />Show attribution watermark</label>
+          <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
+          <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>
+        </div>
+        <div class="mt-4 grid gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          {#if audioUrl}
+            <audio class="w-full" controls bind:this={audioPlayer} src={audioUrl} onloadedmetadata={() => { if (audioPlayer && Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0) audioDurationSeconds = audioPlayer.duration; }}>
+              Audio playback is not supported by this browser.
+            </audio>
+          {/if}
+          <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
+            <span>Music volume</span>
+            <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={bgmVolume} oninput={updateLiveBgmVolume} onchange={persistRenderSettings} aria-label="Background music volume" disabled={busy && !playing} />
+            <output>{Math.round(bgmVolume * 100)}%</output>
+          </label>
+          <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
+            <span>Watch SFX volume</span>
+            <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
+            <output>{Math.round(sfxVolume * 100)}%</output>
+          </label>
+        </div>
       </details>
     </div>
 
@@ -1146,11 +1493,11 @@
       </label>
       <label class="grid gap-2 font-semibold">
         <span>Frame rate</span>
-        <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="240" step="1" bind:value={fps} disabled={busy} />
+        <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="240" step="1" bind:value={fps} onchange={persistRenderSettings} disabled={busy} />
       </label>
       <label class="grid gap-2 font-semibold">
         <span>Playback speed</span>
-        <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={playbackSpeed} onchange={changePlaybackSpeed} disabled={busy && !playing}>
+        <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={playbackSpeed} onchange={() => { changePlaybackSpeed(); persistRenderSettings(); }} disabled={busy && !playing}>
           <option value={0.25}>0.25×</option>
           <option value={0.5}>0.5×</option>
           <option value={0.75}>0.75×</option>
@@ -1163,25 +1510,39 @@
       <div class="grid grid-cols-2 gap-2">
         <label class="grid gap-2 font-semibold">
           <span>Width</span>
-          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={width} disabled={busy} />
+          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={width} onchange={persistRenderSettings} disabled={busy} />
         </label>
         <label class="grid gap-2 font-semibold">
           <span>Height</span>
-          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={height} disabled={busy} />
+          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={height} onchange={persistRenderSettings} disabled={busy} />
         </label>
       </div>
     </div>
-    <input class="mb-4 w-full accent-cyan-800" type="range" min="0" max="1000000" step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
+    <input class="mb-4 w-full accent-cyan-800" type="range" min="0" max={seekMax} step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
 
     <div class="flex flex-wrap items-end gap-3">
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1 frame</button>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={restartFromBeginning} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Restart from frame 0">Restart</button>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1 frame</button>
       <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {busy && !playing ? 'Rendering...' : 'Render frame'}
       </button>
       <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || busy && !playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {playing ? 'Pause' : 'Play'}
       </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1 frame</button>
+      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1 frame</button>
+      <label class="grid gap-1 text-xs font-semibold">
+        <span>Preview FPS</span>
+        <select class="min-h-11 rounded-lg border border-slate-400 bg-white px-2.5 py-2 text-sm dark:bg-slate-900" bind:value={previewFpsMode} onchange={persistRenderSettings} aria-label="Preview presentation FPS mode">
+          <option value="display">Display (rAF)</option>
+          <option value="30">30</option>
+          <option value="60">60</option>
+          <option value="120">120</option>
+          <option value="uncapped">Uncapped</option>
+        </select>
+      </label>
+      <button class="min-h-11 rounded-lg border border-slate-400 px-4 py-2 font-semibold text-slate-900 dark:border-slate-600 dark:text-slate-100" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">
+        {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+      </button>
       <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Level music offset: {bgmOffset.toFixed(3)} s</p>
     </div>
 
@@ -1189,53 +1550,64 @@
       <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || engineOptionsLoading || !engineFile || !levelFile || !effectiveResourcesFile()}>
         {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
       </button>
-      <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportStart}–{exportEnd} s</span>
+      {#if exporting}
+        <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>
+          Cancel export
+        </button>
+      {/if}
+      {#if lastExport && lastExport.blob.size > 0 && !exporting}
+        <button class="min-h-11 rounded-lg border border-slate-400 px-4 py-2 font-semibold" onclick={() => lastExport && downloadBlob(lastExport.blob, deriveDownloadFilename(lastExport.extension))}>Download last export</button>
+      {/if}
+      <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportMode === 'offline' && entireChart ? 'Entire chart' : `${exportStart}–${exportEnd} s`}</span>
+      {#if exporting && exportTelemetry}
+        <div class="w-full pt-2 text-sm" aria-live="polite">
+          <p class="m-0 font-semibold">Exporting: {exportTelemetry.phase} · step {exportTelemetry.workflowStep}/{exportTelemetry.workflowSteps} · frame {exportTelemetry.frames}/{exportTelemetry.totalFrames || 'preparing'}</p>
+          <progress class="mt-1 w-full" value={exportTelemetry.frameProgress} max="1"></progress>
+        </div>
+      {/if}
     </div>
-    <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" bind:open={exportOptionsOpen}>
-      <summary class="cursor-pointer font-semibold">Export options</summary>
+    <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="export" bind:open={exportOptionsOpen}>
+      <summary class="cursor-pointer text-lg font-bold">3. Export <span class="ml-2 text-sm font-normal text-slate-500">Mode, container, range &amp; bitrate</span></summary>
     <div class="export-controls mt-4 flex flex-wrap items-end gap-3">
       <label class="grid gap-2 font-semibold">
         <span>Export mode</span>
         <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportMode} disabled={busy}>
-          <option value="offline">Offline WebCodecs WebM</option>
+          <option value="offline" disabled={!webCodecsSupported}>Offline WebCodecs {exportContainer.toUpperCase()}{!webCodecsSupported ? ' (unavailable)' : ''}</option>
           <option value="recording">Real-time recording fallback</option>
         </select>
       </label>
+      {#if !webCodecsSupported}
+        <p class="m-0 w-full text-sm text-amber-800 dark:text-amber-300">WebCodecs VideoEncoder is unavailable in this browser. Real-time recording fallback is selected.</p>
+      {/if}
       {#if exportMode === 'offline'}
-        <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={applyExportPreset} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
-        <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
-        <label class="grid gap-2 font-semibold"><span>Video codec</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportCodec} disabled={busy}>{#if exportContainer === 'mp4'}<option value="avc">H.264 (capability checked)</option>{:else}<option value="vp9">VP9 with VP8 fallback</option><option value="vp8">VP8</option>{/if}</select></label>
-        <label class="grid gap-2 font-semibold"><span>Encoding path</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportPipeline} disabled={busy}><option value="direct">WebCodecs + direct mux</option><option value="ffmpeg-remux">WebCodecs + FFmpeg remux (no re-encode)</option>{#if exportContainer === 'mp4'}<option value="ffmpeg-audio">WebCodecs H.264 + FFmpeg AAC (video copy)</option><option value="ffmpeg-software">FFmpeg software H.264/AAC compatibility (slower)</option>{/if}</select></label>
+        <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
+        <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; persistRenderSettings(); }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
+        <label class="grid gap-2 font-semibold"><span>Video codec</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportCodec} onchange={persistRenderSettings} disabled={busy}>{#if exportContainer === 'mp4'}<option value="avc">H.264 (capability checked)</option>{:else}<option value="vp9">VP9 with VP8 fallback</option><option value="vp8">VP8</option>{/if}</select></label>
+        <label class="grid gap-2 font-semibold"><span>Encoding path</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportPipeline} onchange={persistRenderSettings} disabled={busy}><option value="direct">WebCodecs + direct mux</option><option value="ffmpeg-remux">WebCodecs + FFmpeg remux (no re-encode)</option>{#if exportContainer === 'mp4'}<option value="ffmpeg-audio">WebCodecs H.264 + FFmpeg AAC (video copy)</option><option value="ffmpeg-software">FFmpeg software H.264/AAC compatibility (slower)</option>{/if}</select></label>
         {#if exportPipeline !== 'direct'}
           <label class="grid gap-2 font-semibold"><span>FFmpeg input ceiling</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={ffmpegInputLimitMiB} onchange={persistMvSettings} disabled={busy}><option value={128}>128 MiB</option><option value={256}>256 MiB</option><option value={512}>512 MiB</option><option value={1024}>1 GiB</option></select></label>
-          <p class="m-0 max-w-3xl text-sm text-amber-800 dark:text-amber-300">This is a configurable input ceiling, up to 1 GiB. FFmpeg/WASM still stages input, output, and MP4 normalization in memory; a separate projected working-set guard can reject a job before rendering to prevent unsafe multi-gigabyte allocations.</p>
+          <p class="m-0 max-w-3xl text-sm text-amber-800 dark:text-amber-300">This encoding path loads the 32 MB FFmpeg WASM module. It is checked before rendering starts so unreachable assets fail fast. Input ceiling is configurable up to 1 GiB; FFmpeg/WASM stages input, output, and MP4 normalization in memory, and a projected working-set guard can reject unsafe allocations before rendering.</p>
         {/if}
-        <label class="grid gap-2 font-semibold"><span>Encoder preference</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportHardware} disabled={busy}><option value="no-preference">Automatic</option><option value="prefer-hardware">Prefer hardware</option><option value="prefer-software">Prefer software</option></select></label>
-        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={entireChart} disabled={busy} />Export Entire Chart</label>
+        <label class="grid gap-2 font-semibold"><span>Encoder preference</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportHardware} onchange={persistRenderSettings} disabled={busy}><option value="no-preference">Automatic</option><option value="prefer-hardware">Prefer hardware</option><option value="prefer-software">Prefer software</option></select></label>
+        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={entireChart} onchange={persistRenderSettings} disabled={busy} />Export Entire Chart</label>
         {#if entireChart}
           <label class="grid w-32 gap-2"><span>Lead-in (seconds)</span><input class="min-w-0 rounded-lg border p-3 dark:bg-slate-900" type="number" min="0" max="30" step="0.1" bind:value={leadIn} disabled={busy} /></label>
           <label class="grid w-32 gap-2"><span>Ending tail (seconds)</span><input class="min-w-0 rounded-lg border p-3 dark:bg-slate-900" type="number" min="0" max="30" step="0.1" bind:value={endingTail} disabled={busy} /></label>
           <p class="m-0 text-sm">Uses proven Watch schedules, decoded audio tails, then the ending tail. Indeterminate engines require a manual end. Lead-in holds the initial frame.</p>
         {/if}
-        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={exportAudio} disabled={busy} />Include audio ({exportContainer === 'mp4' ? 'AAC' : 'Opus'})</label>
-        <label class="grid w-36 gap-2"><span>Audio bitrate</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportAudioBitrate} disabled={busy}><option value={128000}>128 kbps</option><option value={192000}>192 kbps</option><option value={256000}>256 kbps</option></select></label>
-        {#if exportPipeline === 'ffmpeg-software'}<label class="grid w-28 gap-2"><span>H.264 CRF</span><input class="min-w-0 rounded-lg border p-3 dark:bg-slate-900" type="number" min="0" max="51" bind:value={exportCrf} disabled={busy} /></label>{/if}
-        {#if exportPipeline === 'direct'}<label class="flex items-center gap-2"><input type="checkbox" bind:checked={streamToFile} disabled={busy} />Stream to selected file (if supported)</label>{/if}
-        <label class="grid w-32 gap-2 font-semibold"><span>Start (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0" step="0.001" bind:value={exportStart} disabled={busy} /></label>
-        <label class="grid w-32 gap-2 font-semibold"><span>End (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={exportEnd} disabled={busy} /></label>
-        <label class="grid w-40 gap-2 font-semibold"><span>Video bitrate</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportBitrate} disabled={busy}><option value={2000000}>2 Mbps</option><option value={6000000}>6 Mbps</option><option value={12000000}>12 Mbps</option><option value={24000000}>24 Mbps</option></select></label>
+        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={exportAudio} onchange={persistRenderSettings} disabled={busy} />Include audio ({exportContainer === 'mp4' ? 'AAC' : 'Opus'})</label>
+        <label class="grid w-36 gap-2"><span>Audio bitrate</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportAudioBitrate} onchange={persistRenderSettings} disabled={busy}><option value={128000}>128 kbps</option><option value={192000}>192 kbps</option><option value={256000}>256 kbps</option></select></label>
+        {#if exportPipeline === 'ffmpeg-software'}<label class="grid w-28 gap-2"><span>H.264 CRF</span><input class="min-w-0 rounded-lg border p-3 dark:bg-slate-900" type="number" min="0" max="51" bind:value={exportCrf} onchange={persistRenderSettings} disabled={busy} /></label>{/if}
+        {#if exportPipeline === 'direct'}<label class="flex items-center gap-2"><input type="checkbox" bind:checked={streamToFile} disabled={busy || !savePickerSupported} />Stream to selected file{savePickerSupported ? '' : ' (unavailable in this browser)'}</label>{/if}
+        <label class="grid w-32 gap-2 font-semibold"><span>Start (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900 disabled:opacity-50" type="number" min="0" step="0.001" bind:value={exportStart} disabled={busy || entireChart} /></label>
+        <label class="grid w-32 gap-2 font-semibold"><span>End (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900 disabled:opacity-50" type="number" min="0.001" step="0.001" bind:value={exportEnd} disabled={busy || entireChart} /></label>
+        <label class="grid w-40 gap-2 font-semibold"><span>Video bitrate</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportBitrate} onchange={persistRenderSettings} disabled={busy}><option value={2000000}>2 Mbps</option><option value={6000000}>6 Mbps</option><option value={12000000}>12 Mbps</option><option value={24000000}>24 Mbps</option></select></label>
       {:else}
       <label class="grid w-44 gap-2 font-semibold">
         <span>WebM length (seconds)</span>
         <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.1" max="600" step="0.1" bind:value={exportSeconds} disabled={busy} />
       </label>
       {/if}
-      {#if exporting}
-        <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>
-          Cancel export
-        </button>
-      {/if}
-      {#if lastExport && lastExport.blob.size > 0 && !exporting}<button class="min-h-11 rounded-lg border px-4 py-2" onclick={() => lastExport && downloadBlob(lastExport.blob, `sono-renderer-offline.${lastExport.extension}`)}>Download last export</button>{/if}
       {#if width * height >= 8294400 && !streamToFile}<p class="text-sm text-amber-800 dark:text-amber-300">4K output can require substantial browser memory. Direct file saving avoids retaining the whole compressed download; reduce resolution or bitrate if resource limits are reached.</p>{/if}
       <p class="m-0 text-sm text-slate-600 dark:text-slate-300">{exportMode === 'offline' ? 'Offline export keeps frame timing fixed. Reloading the page stops it.' : 'Real-time recording may drop or repeat frames under load.'}</p>
       {#if exportTelemetry}
@@ -1269,6 +1641,33 @@
     </div>
     </details>
 
+    <details class="mt-4 rounded-xl border border-emerald-800/40 bg-emerald-50/30 p-4 dark:border-emerald-300/30 dark:bg-emerald-950/20" data-settings-section="performance" bind:open={perfSectionOpen}>
+      <summary class="cursor-pointer text-lg font-bold">4. Performance (Optimizations) <span class="ml-2 text-sm font-normal text-slate-500">On by default (opt out)</span></summary>
+      <div class="mt-4 grid gap-3">
+        <label class="flex items-start gap-3 rounded-lg border border-slate-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+          <input class="mt-1" type="checkbox" bind:checked={optInCompiledFastPath} onchange={persistRenderSettings} disabled={busy && !playing} />
+          <span class="grid gap-1">
+            <strong class="font-semibold">Watch compiled fast path</strong>
+            <small class="text-sm text-slate-600 dark:text-slate-300">Disables per-node VM accounting so <code>CompiledWatchGraph::eval_compiled</code> executes every frame (~6.5× faster on dense charts like DisplayHolic). Uncheck only for per-node diagnostics.</small>
+          </span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg border border-slate-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+          <input class="mt-1" type="checkbox" bind:checked={optInRenderPrefetch} onchange={persistRenderSettings} disabled={busy && !playing} />
+          <span class="grid gap-1">
+            <strong class="font-semibold">1-frame render prefetch</strong>
+            <small class="text-sm text-slate-600 dark:text-slate-300">Starts rendering the next Watch frame concurrently while WebCodecs encodes the current frame during offline export.</small>
+          </span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg border border-slate-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/60">
+          <input class="mt-1" type="checkbox" bind:checked={optInDirectPreview} onchange={persistRenderSettings} disabled={busy && !playing} />
+          <span class="grid gap-1">
+            <strong class="font-semibold">Direct WebGPU preview</strong>
+            <small class="text-sm text-slate-600 dark:text-slate-300">Presents live WebGPU playback straight to a transferred <code>OffscreenCanvas</code> swapchain with zero <code>ImageBitmap</code>/CPU readback. Uncheck to force the 2D canvas path.</small>
+          </span>
+        </label>
+      </div>
+    </details>
+
     {#if busy && !exporting && !playing}
       <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 text-red-800 dark:text-red-300" onclick={cancelWork}>Cancel rendering</button>
     {/if}
@@ -1278,12 +1677,19 @@
     {#if frameTimings}<p class="text-xs text-slate-500">Watch evaluation: {frameTimings.evaluationMs.toFixed(1)} ms · Rasterization and readback: {frameTimings.rasterMs.toFixed(1)} ms · Canvas presentation: {frameTimings.presentationMs?.toFixed(1)} ms</p>{/if}
     {#if presentationState?.scoring_status}<p class="text-sm text-slate-600 dark:text-slate-300">{presentationState.scoring_status}</p>{/if}
     {#if presentationState?.diagnostics?.length}<p class="text-sm text-amber-800 dark:text-amber-300">{presentationState.diagnostics.join(' · ')}</p>{/if}
+    {#if warning}
+      <p class="whitespace-pre-line break-words rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="status">{warning}</p>
+    {/if}
     {#if error}
-      <p class="break-all rounded-lg bg-red-50 p-4 text-red-800" role="alert">{error}</p>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50 p-4 text-red-800 dark:bg-red-950/40 dark:text-red-200" role="alert">
+        <p class="m-0 break-words">{error}</p>
+        <button type="button" class="rounded-lg border border-red-700 px-3 py-1.5 text-sm font-semibold dark:border-red-400" onclick={() => { error = ''; }}>Dismiss</button>
+      </div>
     {/if}
 
-    <div class="overflow-auto rounded-xl bg-slate-950">
-      <canvas class="block h-auto w-full" bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
+    <div bind:this={previewContainer} class="overflow-auto rounded-xl bg-slate-950">
+      <canvas class="h-auto w-full" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
+      <canvas class="h-auto w-full" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
     </div>
 
     {#if summary}

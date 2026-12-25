@@ -107,7 +107,7 @@ impl ProgressTracker {
             state.emit();
         }
     }
-    fn frame(&self) {
+    pub(crate) fn frame(&self) {
         let mut state = self.0.lock().unwrap();
         state.completed += 1;
         if state.first_frame.is_none() {

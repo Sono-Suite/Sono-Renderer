@@ -32,6 +32,27 @@ refactoring. Never weaken tests, expectations, or licensing. Evaluate lint
 changes for floating-point, NaN, memory-layout, allocation, and platform
 effects instead of applying them mechanically.
 
+## Authoritative runtime and downstream sync
+
+The desktop non-compiled Watch interpreter (`WatchVm::eval` in `src/runtime.rs`)
+is the sole authoritative oracle for Sonolus Watch semantics and fallback.
+`web/crates/renderer-core/src/lib.rs` compiles `src/runtime.rs` (plus
+`watch_block_policy.rs`, `watch_memory_address.rs`, `watch_numeric.rs`, and
+`zip_member.rs`) directly from the repository root, so changes there must keep
+`wasm32` compatibility clean.
+
+When the owner asks to update desktop Sonolus Watch behavior, propagate and
+verify the same semantic change across every downstream implementation:
+
+1. Desktop non-compiled interpreter (`src/runtime.rs::eval`) — authoritative oracle.
+2. Desktop `CompiledWatchGraph::eval_compiled` (`src/runtime.rs`).
+3. Desktop `src/sono_gcc.rs` (when compiled ops, helpers, or ABI are affected).
+4. Mirrored browser runtime files under `web/crates/renderer-core/src/upstream/`.
+5. Browser Watch-to-WASM JIT (`web/crates/renderer-core/src/watch_wasm_jit.rs`).
+6. Fast differential parity tests in `src/runtime.rs` (shared automatically by
+   both desktop and `web/crates/renderer-core`), plus `sono_gcc` / `watch_wasm_jit`
+   parity tests and a WASM rebuild (`npm --prefix web run renderer:wasm`).
+
 ## Validation and releases
 
 Use the CI tier appropriate to the change. Prefer targeted local checks,

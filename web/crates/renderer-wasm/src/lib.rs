@@ -52,6 +52,10 @@ impl RendererSession {
         self.renderer.set_diagnostics_enabled(enabled);
     }
 
+    pub fn set_watermark_enabled(&mut self, enabled: bool) {
+        self.renderer.set_watermark_enabled(enabled);
+    }
+
     pub fn load_resources_with_skin_name(
         &mut self,
         bytes: &[u8],
