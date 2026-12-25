@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const repositoryRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const conformance = await readFile(resolve(repositoryRoot, 'docs/CONFORMANCE.md'), 'utf8');
 const start = conformance.indexOf('| Domain | Version/scope | Status | Current evidence and remaining work |');
-const end = conformance.indexOf('\n## Sonolus 1.1.5 reference-client checkpoint', start);
+const end = conformance.indexOf('\n## Existing evidence and retrieval', start);
 if (start < 0 || end < 0) throw new Error('Could not locate the authoritative current behavior coverage matrix.');
 
 const rows = conformance.slice(start, end).split(/\r?\n/)
