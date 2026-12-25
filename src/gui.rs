@@ -19175,6 +19175,10 @@ impl Desktop {
                         config.parallel_watch_updates,
                         config.watch_workers,
                     )?;
+                    session.enable_checkpoints(
+                        crate::offline::DEFAULT_CHECKPOINT_INTERVAL_FRAMES,
+                        crate::offline::DEFAULT_MAX_CHECKPOINTS,
+                    );
                     let bgm_offset = level.bgm_offset.unwrap_or(0.0);
                     let bgm_path: Option<PathBuf> = if config.layers.bgm {
                         config.music.clone()
@@ -19262,7 +19266,131 @@ impl Desktop {
                         if let Some(seek_t) = pending_seek.take() {
                             let target_frame = (seek_t * fps).ceil().max(0.0) as u64;
                             if target_frame < next_frame {
-                                // Rebuild deterministic Watch session from frame 0 for backward seek
+                                // Try restoring the nearest cached deterministic checkpoint <= target_frame
+                                // before falling back to rebuilding the session from frame 0.
+                                if let Some(restored) =
+                                    session.restore_nearest_checkpoint(target_frame)?
+                                {
+                                    next_frame = restored + 1;
+                                } else {
+                                    session = crate::offline::FrameSession::new_for_preview(
+                                        &package.watch,
+                                        &package.rom,
+                                        &package.configuration,
+                                        &level,
+                                        &config.resources,
+                                        skin,
+                                        config
+                                            .resource_overrides
+                                            .background_name
+                                            .as_deref()
+                                            .or(background),
+                                        config
+                                            .resource_overrides
+                                            .effect_name
+                                            .as_deref()
+                                            .or(effects),
+                                        config
+                                            .resource_overrides
+                                            .particle_name
+                                            .as_deref()
+                                            .or(particles),
+                                        config.width,
+                                        config.height,
+                                        config.fps,
+                                        &options,
+                                        config.layers.particles,
+                                        config.ui.clone(),
+                                        config.start_time,
+                                        config.duration,
+                                        config.backend,
+                                        false,
+                                        false,
+                                        &config.resource_overrides,
+                                        config.watermark.clone(),
+                                        bundled_skin_path.as_deref(),
+                                    )?;
+                                    session.set_apply_engine_background_rotation(
+                                        config.apply_engine_background_rotation,
+                                    );
+                                    session.set_execution_mode_with_compile_policy(
+                                        config.execution_mode,
+                                        config.compile_sono_gcc_on_demand,
+                                    );
+                                    session.set_watch_compatibility(
+                                        config.watch_compatibility_policy,
+                                        config.watch_random_seed,
+                                    )?;
+                                    session.set_parallel_updates(
+                                        config.parallel_watch_updates,
+                                        config.watch_workers,
+                                    )?;
+                                    session.enable_checkpoints(
+                                        crate::offline::DEFAULT_CHECKPOINT_INTERVAL_FRAMES,
+                                        crate::offline::DEFAULT_MAX_CHECKPOINTS,
+                                    );
+                                    next_frame = 0;
+                                }
+                            }
+                            if target_frame >= next_frame {
+                                if target_frame > next_frame {
+                                    let _ = session.advance_watch_only(target_frame - 1);
+                                }
+                                let (_rep, ui_state) = session
+                                    .render_global_frame_to_preview_texture(
+                                        target_frame,
+                                        &gpu,
+                                        &preview_tex,
+                                    )?;
+                                current_frame = target_frame;
+                                next_frame = target_frame + 1;
+                                anchor_wall = Instant::now();
+                                anchor_watch = current_frame as f64 / fps;
+                                if playing {
+                                    let speed = worker_clock.speed();
+                                    if (speed - 1.0).abs() < 0.01 {
+                                        if let Some(ref p) = bgm_path {
+                                            audio_handle = start_preview_bgm_audio(
+                                                p,
+                                                anchor_watch + bgm_offset,
+                                                worker_clock.clone(),
+                                            );
+                                            audio_started_at =
+                                                audio_handle.as_ref().map(|_| anchor_watch);
+                                        }
+                                    } else {
+                                        audio_handle = None;
+                                        audio_started_at = None;
+                                    }
+                                }
+                                frame_seq += 1;
+                                if let Ok(mut s) = worker_snap.lock() {
+                                    s.time = anchor_watch;
+                                    s.frame_index = current_frame;
+                                    s.frame_seq = frame_seq;
+                                    s.ui_state = Some(ui_state);
+                                    s.playing = playing;
+                                    s.error = None;
+                                }
+                                worker_ctx.request_repaint();
+                                continue;
+                            }
+                            // Exact checkpoint hit (target_frame == restored): step from restored directly
+                            // by restoring the previous checkpoint or rebuilding once? Wait: restored
+                            // frame is already evaluated; re-render via restore or advance_watch_only(target_frame).
+                            let (_rep, ui_state) = if let Some(prev) = target_frame
+                                .checked_sub(1)
+                                .and_then(|p| session.restore_nearest_checkpoint(p).ok().flatten())
+                            {
+                                if target_frame > prev + 1 {
+                                    let _ = session.advance_watch_only(target_frame - 1);
+                                }
+                                session.render_global_frame_to_preview_texture(
+                                    target_frame,
+                                    &gpu,
+                                    &preview_tex,
+                                )?
+                            } else {
                                 session = crate::offline::FrameSession::new_for_preview(
                                     &package.watch,
                                     &package.rom,
@@ -19311,16 +19439,19 @@ impl Desktop {
                                     config.parallel_watch_updates,
                                     config.watch_workers,
                                 )?;
-                                next_frame = 0;
-                            }
-                            if target_frame > next_frame {
-                                let _ = session.advance_watch_only(target_frame - 1);
-                            }
-                            let (_rep, ui_state) = session.render_global_frame_to_preview_texture(
-                                target_frame,
-                                &gpu,
-                                &preview_tex,
-                            )?;
+                                session.enable_checkpoints(
+                                    crate::offline::DEFAULT_CHECKPOINT_INTERVAL_FRAMES,
+                                    crate::offline::DEFAULT_MAX_CHECKPOINTS,
+                                );
+                                if target_frame > 0 {
+                                    let _ = session.advance_watch_only(target_frame - 1);
+                                }
+                                session.render_global_frame_to_preview_texture(
+                                    target_frame,
+                                    &gpu,
+                                    &preview_tex,
+                                )?
+                            };
                             current_frame = target_frame;
                             next_frame = target_frame + 1;
                             anchor_wall = Instant::now();
