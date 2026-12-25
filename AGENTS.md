@@ -64,4 +64,5 @@ stable releases are manual owner decisions. Keep third-party provenance and
 `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
 
 Supported native/web Rust workspace commands and validation tiers are in
-`docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`.
+`docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`. If any GitHub Actions task
+has been running for more than 1 hour without a known cause, investigate why.

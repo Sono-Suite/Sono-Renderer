@@ -1272,7 +1272,13 @@ mod tests {
 
     #[test]
     fn nvenc_dll_loads_and_initializes_function_list() {
-        let lib = NvencLibrary::load().expect("nvEncodeAPI64.dll should load");
+        let lib = match NvencLibrary::load() {
+            Ok(lib) => lib,
+            Err(err) => {
+                println!("skipping nvenc_dll test: {err:#}");
+                return;
+            }
+        };
         assert!(lib.max_version.major >= 12);
     }
 
@@ -1281,18 +1287,35 @@ mod tests {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        }))
-        .expect("DX12 adapter should be available");
+        let adapter =
+            match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+                apply_limit_buckets: false,
+            })) {
+                Ok(adapter) => adapter,
+                Err(err) => {
+                    println!("skipping live NVENC test: no DX12 adapter ({err})");
+                    return;
+                }
+            };
         let info = adapter.get_info();
         println!(
             "DX12 adapter: {} (vendor={:#x}, backend={:?})",
             info.name, info.vendor, info.backend
         );
+        if info.vendor != 0x10de {
+            println!(
+                "skipping live NVENC test: non-NVIDIA adapter (vendor={:#x})",
+                info.vendor
+            );
+            return;
+        }
+        if NvencLibrary::load().is_err() {
+            println!("skipping live NVENC test: nvEncodeAPI64.dll unavailable on this host");
+            return;
+        }
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("nvenc_d3d12 live test"),

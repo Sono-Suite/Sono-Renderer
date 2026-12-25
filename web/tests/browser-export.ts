@@ -38,8 +38,18 @@ async function setup() {
         const { blob, ...metadata } = value; result = { ...metadata, bytes: content.size, requestToBlobMs, encoded };
         let browserDecode: { width: number; height: number; duration: number; checkpointMae?: number; checkpointSeconds: number; earlyRoundedSeek: boolean } | undefined;
         if (!overrides.skipBrowserDecode) {
-        const video = document.createElement('video'); video.muted = true; video.preload = 'auto'; document.body.append(video); const url = URL.createObjectURL(content); video.src = url;
-        await new Promise<void>((resolve, reject) => { const timeout=setTimeout(()=>reject(new Error('Browser artifact decode timed out.')),10000);video.onloadeddata=()=>{clearTimeout(timeout);resolve();};video.onerror=()=>{clearTimeout(timeout);reject(new Error('Browser cannot decode exported artifact.'));}; });
+        const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.preload = 'auto'; document.body.append(video); const url = URL.createObjectURL(content);
+        const mediaEvents: string[] = [];
+        for (const name of ['loadstart', 'progress', 'stalled', 'suspend', 'abort', 'emptied', 'waiting', 'loadedmetadata', 'loadeddata', 'canplay', 'error']) {
+          video.addEventListener(name, () => mediaEvents.push(name));
+        }
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error(`Browser artifact decode timed out (events=${JSON.stringify(mediaEvents)}, readyState=${video.readyState}, networkState=${video.networkState}, duration=${Number.isFinite(video.duration) ? video.duration : null}, videoWidth=${video.videoWidth}, videoHeight=${video.videoHeight}).`)), 10000);
+          video.addEventListener('loadeddata', () => { clearTimeout(timeout); resolve(); }, { once: true });
+          video.addEventListener('error', () => { clearTimeout(timeout); reject(new Error(`Browser cannot decode exported artifact (${video.error?.message ?? video.error?.code ?? 'unknown'}; events=${JSON.stringify(mediaEvents)}).`)); }, { once: true });
+          video.src = url;
+          video.load();
+        });
         video.currentTime = 0.5;
         await new Promise<void>((resolve,reject) => { const timeout=setTimeout(()=>reject(new Error('Browser artifact seek timed out.')),10000);video.onseeked=()=>{clearTimeout(timeout);resolve();}; });
         const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d')!;
