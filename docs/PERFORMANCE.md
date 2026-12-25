@@ -756,3 +756,38 @@ fresh CDP tab (`Target.createTarget`) in `web/scripts/browser-export-check.mjs`
 via HTTP Range-enabled `/__export__/artifact`. **3/3 consecutive 2,400f
 `1080p@60fps` Horizon WebGPU exports passed** (`decodeTabMs: 601, 469, 440 ms`).
 `npm --prefix web run check`: 0/0; `npm --prefix web test`: 43/43 pass.
+
+## Dense Entity Memory Slab (`block 4000`) & Legacy Oracle (2026-12-25)
+
+Replaced `BTreeMap` storage for `ENTITY_MEMORY_BLOCK` (`4000`, slots
+`< DENSE_ENTITY_MEM_CAP = 4096`) with contiguous `Memory.entity_mem:
+Option<Arc<Vec<f64>>>` inside `src/runtime.rs` (inherited automatically by
+`web/crates/renderer-core` on `wasm32`), added `Memory::callback_view_owned`
+(zero CoW clone on sequential `invoke_entity` in both desktop and browser
+`watch_runtime.rs`), O(1) `into_watch_entity_parts` / `differs_outside_overlay`
+fast paths when `!values_dirty`, dense preservation in `retain_only` /
+`compact_if_deep`, and wired `WatchMemView.entity_mem` directly in
+`execute_sono_gcc_callback`.
+
+- **Correctness oracles:**
+  - `src/legacy_memory_oracle.rs` (test-only verbatim pre-migration `BTreeMap`
+    oracle from `e19098c`): **2/2 passed in `0.17 s`** (step-by-step + 5 seeds ×
+    400 random ops = 2,000 steps bit-exact). Caught & fixed two real bugs before
+    commit (`Memory::get` returning `0.0` when `entity_mem` is `None` after
+    compaction, and `entity_mem_set` masking / skipping `+0.0` overwrite of
+    non-zero parent `base` entries).
+  - `memory_partition_tests`: **10/10 passed**; `sono_gcc::`: **31/31 passed**;
+    `renderer-core`: check passed; all 3 chart RGB SHA-1 hashes bit-exact
+    (`a879d3c5...`, `a8ac6724...`, `c7c36d67...`).
+- **Paired `1080p@60fps` `direct_nvenc` results** (`sono-gcc-v15-entity-slab-bench.json`,
+  measured *concurrently* with the `target/ref-vm-oracle` full compile):
+  - **Horizon (2,400f):** `interp` `8.851 s` (`271.1 fps`, `producer Watch 1,708.0 ms`)
+    vs `gcc` **`8.689 s` (`276.2 fps`, `1.019×`, `producer Watch 1,696.3 ms`)**.
+  - **Larp (600f):** `interp` `6.015 s` (`99.8 fps`) vs `gcc` `6.415 s` (`93.5 fps`, `0.938×`).
+  - **DisplayHolic (2,400f):** `interp` `22.600 s` (`106.2 fps`, `producer Watch 30.25 s`)
+    vs `gcc` `25.410 s` (`94.5 fps`, `0.889×`, `producer Watch 33.20 s`, `511,308` cuts).
+- **Remaining identified bottleneck for future work:** Inside `sono_cb_*`,
+  row-indexed `entity_data` (`4001`) and `entity_shared_memory` (`4002`) are
+  not yet exposed as direct slab pointers in `WatchMemView`, and `CfgEmitter`
+  still emits dynamic `watch_int`/`watch_idx` + `Result<f64, i32>` checking on
+  every constant-block memory access.

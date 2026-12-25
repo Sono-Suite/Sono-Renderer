@@ -2555,7 +2555,8 @@ impl<'a> WatchRuntime<'a> {
             self.frame_profile.callback_context_setup += start.elapsed();
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
-        vm.memory = Memory::callback_view(&self.global_memory, &self.entities[id].memory);
+        let owned_entity_mem = std::mem::take(&mut self.entities[id].memory);
+        vm.memory = Memory::callback_view_owned(&self.global_memory, owned_entity_mem);
         vm.memory.retain_other_than(TEMPORARY_MEMORY);
         if let Some(start) = phase_start {
             self.frame_profile.callback_memory_setup += start.elapsed();

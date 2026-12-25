@@ -2661,8 +2661,14 @@ fn sprite_color(id: u32) -> [u8; 3] {
     ]
 }
 
+const ENTITY_MEMORY_BLOCK: i64 = 4000;
+const DENSE_ENTITY_MEM_CAP: usize = 4096;
+
 #[derive(Debug, Clone, Default)]
 pub struct Memory {
+    /// Dense contiguous slab for `ENTITY_MEMORY_BLOCK` (4000), slots `< DENSE_ENTITY_MEM_CAP`.
+    /// Authoritative storage for those slots; never duplicated into `values`.
+    entity_mem: Option<Arc<Vec<f64>>>,
     /// Entries written in this layer. Runtime snapshots and callback-local
     /// changes share immutable maps; a Set copies only the current layer.
     values: Arc<BTreeMap<(i64, usize), f64>>,
@@ -2675,13 +2681,146 @@ pub struct Memory {
     copied_entries: u64,
     /// Original entity layer, reused at commit when the callback leaves it intact.
     entity_baseline: Option<Arc<BTreeMap<(i64, usize), f64>>>,
+    /// Tracks whether any entry in `values` was mutated in this layer.
+    values_dirty: bool,
 }
 
 impl Memory {
     pub fn new() -> Self {
         Self::default()
     }
+
+    #[inline]
+    pub(crate) fn entity_mem_set(&mut self, index: usize, value: f64) -> bool {
+        if index >= DENSE_ENTITY_MEM_CAP {
+            return false;
+        }
+        let value = watch_single(value);
+        let is_pos_zero = value == 0.0 && value.is_sign_positive();
+        let base_is_pos_zero = |m: &Memory| {
+            m.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK)
+                || m.base.as_ref().is_none_or(|b| {
+                    b.get(ENTITY_MEMORY_BLOCK, index).to_bits() == 0.0_f64.to_bits()
+                })
+        };
+        if let Some(em) = &self.entity_mem {
+            if index < em.len() && em[index].to_bits() == value.to_bits() {
+                return true;
+            }
+            if index >= em.len() && is_pos_zero && base_is_pos_zero(self) {
+                return true;
+            }
+        } else if is_pos_zero && base_is_pos_zero(self) {
+            return true;
+        }
+        let base_copy =
+            if self.entity_mem.is_none() && !self.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+                self.base
+                    .as_ref()
+                    .map(|b| b.entries_for_block(ENTITY_MEMORY_BLOCK))
+            } else {
+                None
+            };
+        let em = self.entity_mem.get_or_insert_with(|| {
+            let mut cap = (index + 1)
+                .next_power_of_two()
+                .clamp(16, DENSE_ENTITY_MEM_CAP);
+            if let Some(entries) = &base_copy {
+                if let Some((max_idx, _)) = entries
+                    .iter()
+                    .rev()
+                    .find(|(idx, _)| *idx < DENSE_ENTITY_MEM_CAP)
+                {
+                    cap = cap.max(
+                        (*max_idx + 1)
+                            .next_power_of_two()
+                            .clamp(16, DENSE_ENTITY_MEM_CAP),
+                    );
+                }
+            }
+            let mut vec = vec![0.0; cap];
+            if let Some(entries) = &base_copy {
+                for &(slot, v) in entries {
+                    if slot < vec.len() {
+                        vec[slot] = v;
+                    }
+                }
+            }
+            Arc::new(vec)
+        });
+        if Arc::strong_count(em) > 1 {
+            self.copied_entries += em.len() as u64;
+        }
+        let vec = Arc::make_mut(em);
+        if index >= vec.len() {
+            let new_len = (index + 1)
+                .next_power_of_two()
+                .clamp(16, DENSE_ENTITY_MEM_CAP);
+            let old_len = vec.len();
+            vec.resize(new_len, 0.0);
+            if !self.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+                if let Some(base) = &self.base {
+                    for (slot, v) in base.entries_for_block(ENTITY_MEMORY_BLOCK) {
+                        if slot >= old_len && slot < vec.len() {
+                            vec[slot] = v;
+                        }
+                    }
+                }
+            }
+        }
+        vec[index] = value;
+        true
+    }
+
+    /// Ensure the dense entity memory slab exists and is uniquely owned, returning
+    /// a raw mutable pointer and valid length capped to `max_len` (for `WatchMemView`).
+    #[cfg(windows)]
+    #[inline]
+    pub(crate) fn ensure_entity_mem_mut_view(
+        &mut self,
+        max_len: Option<usize>,
+    ) -> (*mut f64, usize) {
+        let target_cap = max_len
+            .map_or(64, |m| m.min(DENSE_ENTITY_MEM_CAP))
+            .clamp(0, DENSE_ENTITY_MEM_CAP);
+        if target_cap == 0 {
+            return (core::ptr::null_mut(), 0);
+        }
+        let em = self
+            .entity_mem
+            .get_or_insert_with(|| Arc::new(vec![0.0; target_cap]));
+        if Arc::strong_count(em) > 1 {
+            self.copied_entries += em.len() as u64;
+        }
+        let vec = Arc::make_mut(em);
+        if vec.len() < target_cap {
+            vec.resize(target_cap, 0.0);
+        }
+        let len = max_len.map_or(vec.len(), |m| vec.len().min(m));
+        (vec.as_mut_ptr(), len)
+    }
+
+    #[inline]
     pub fn get(&self, block: i64, index: usize) -> f64 {
+        if block == ENTITY_MEMORY_BLOCK && index < DENSE_ENTITY_MEM_CAP {
+            if let Some(em) = &self.entity_mem {
+                if index < em.len() {
+                    return em[index];
+                }
+                if self.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) || self.base.is_none() {
+                    return 0.0;
+                }
+            }
+            if let Some(&value) = self.values.get(&(block, index)) {
+                return value;
+            }
+            if !self.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+                if let Some(base) = &self.base {
+                    return base.get(block, index);
+                }
+            }
+            return 0.0;
+        }
         self.values
             .get(&(block, index))
             .copied()
@@ -2714,7 +2853,11 @@ impl Memory {
                 .count()
     }
 
+    #[inline]
     pub fn set(&mut self, block: i64, index: usize, value: f64) {
+        if block == ENTITY_MEMORY_BLOCK && self.entity_mem_set(index, value) {
+            return;
+        }
         let value = watch_single(value);
         if self
             .values
@@ -2727,6 +2870,7 @@ impl Memory {
             self.copied_entries += self.values.len() as u64;
         }
         Arc::make_mut(&mut self.values).insert((block, index), value);
+        self.values_dirty = true;
     }
 
     pub(crate) fn copied_entries(&self) -> u64 {
@@ -2746,10 +2890,22 @@ impl Memory {
                 .range((block, 0)..=(block, usize::MAX))
                 .map(|(&(_, index), &value)| (index, value)),
         );
+        if block == ENTITY_MEMORY_BLOCK {
+            if let Some(em) = &self.entity_mem {
+                for (index, &value) in em.iter().enumerate() {
+                    if value != 0.0 || value.is_sign_negative() {
+                        entries.insert(index, value);
+                    }
+                }
+            }
+        }
         entries.into_iter().collect()
     }
 
     pub fn retain_other_than(&mut self, block: i64) {
+        if block == ENTITY_MEMORY_BLOCK {
+            self.entity_mem = None;
+        }
         if self
             .values
             .range((block, 0)..=(block, usize::MAX))
@@ -2760,6 +2916,7 @@ impl Memory {
                 self.copied_entries += self.values.len() as u64;
             }
             Arc::make_mut(&mut self.values).retain(|(key, _), _| *key != block);
+            self.values_dirty = true;
         }
         if self.base.is_some() {
             self.hidden_blocks.insert(block);
@@ -2767,12 +2924,33 @@ impl Memory {
     }
 
     pub fn retain_only(&mut self, block: i64) {
-        let values = self
-            .materialize()
-            .into_iter()
-            .filter(|((key, _), _)| *key == block)
-            .collect();
+        let materialized = self.materialize();
+        let mut entity_mem: Option<Vec<f64>> = None;
+        let mut values = BTreeMap::new();
+        for ((key, index), value) in materialized {
+            if key != block {
+                continue;
+            }
+            if key == ENTITY_MEMORY_BLOCK && index < DENSE_ENTITY_MEM_CAP {
+                let vec = entity_mem.get_or_insert_with(|| {
+                    let cap = (index + 1)
+                        .next_power_of_two()
+                        .clamp(16, DENSE_ENTITY_MEM_CAP);
+                    vec![0.0; cap]
+                });
+                if index >= vec.len() {
+                    let new_len = (index + 1)
+                        .next_power_of_two()
+                        .clamp(16, DENSE_ENTITY_MEM_CAP);
+                    vec.resize(new_len, 0.0);
+                }
+                vec[index] = value;
+            } else {
+                values.insert((key, index), value);
+            }
+        }
         *self = Self {
+            entity_mem: entity_mem.map(Arc::new),
             values: Arc::new(values),
             ..Self::default()
         };
@@ -2780,17 +2958,19 @@ impl Memory {
 
     pub fn overlay(&mut self, source: &Memory) {
         let base = Arc::new(self.clone());
-        let values = if source.base.is_none() && source.hidden_blocks.is_empty() {
-            source.values.clone()
+        let (entity_mem, values) = if source.base.is_none() && source.hidden_blocks.is_empty() {
+            (source.entity_mem.clone(), source.values.clone())
         } else {
-            Arc::new(source.materialize())
+            (None, Arc::new(source.materialize()))
         };
         *self = Self {
+            entity_mem,
             values,
             base: Some(base),
             hidden_blocks: BTreeSet::new(),
             copied_entries: 0,
             entity_baseline: None,
+            values_dirty: false,
         };
     }
 
@@ -2806,18 +2986,40 @@ impl Memory {
     /// Place per-entity memory over the frame's shared global memory without
     /// copying either map. Callback writes are isolated in the entity layer.
     pub(crate) fn callback_view(global: &Memory, entity: &Memory) -> Self {
-        let values = if entity.base.is_none() && entity.hidden_blocks.is_empty() {
-            entity.values.clone()
+        let (entity_mem, values) = if entity.base.is_none() && entity.hidden_blocks.is_empty() {
+            (entity.entity_mem.clone(), entity.values.clone())
         } else {
-            Arc::new(entity.materialize())
+            (None, Arc::new(entity.materialize()))
         };
         let entity_baseline = Some(Arc::clone(&values));
         Self {
+            entity_mem,
             values,
             base: Some(Arc::new(global.clone())),
             hidden_blocks: BTreeSet::new(),
             copied_entries: 0,
             entity_baseline,
+            values_dirty: false,
+        }
+    }
+
+    /// Take-ownership variant of `callback_view` that drops the duplicate `Arc`
+    /// reference so sequential entity callbacks mutate `entity_mem` in place!
+    pub(crate) fn callback_view_owned(global: &Memory, entity: Memory) -> Self {
+        let (entity_mem, values) = if entity.base.is_none() && entity.hidden_blocks.is_empty() {
+            (entity.entity_mem, entity.values)
+        } else {
+            (None, Arc::new(entity.materialize()))
+        };
+        let entity_baseline = Some(Arc::clone(&values));
+        Self {
+            entity_mem,
+            values,
+            base: Some(Arc::new(global.clone())),
+            hidden_blocks: BTreeSet::new(),
+            copied_entries: 0,
+            entity_baseline,
+            values_dirty: false,
         }
     }
 
@@ -2828,6 +3030,9 @@ impl Memory {
         original_overlay: &Memory,
         allowed_blocks: &[i64],
     ) -> bool {
+        if !self.values_dirty && allowed_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+            return false;
+        }
         let before = original_overlay.materialize();
         let after = &self.values;
         before
@@ -2841,6 +3046,7 @@ impl Memory {
     /// parent map. Callers may discard temporary blocks before committing.
     pub(crate) fn into_global_memory(self, excluded_blocks: &[i64]) -> Self {
         let Self {
+            entity_mem,
             values,
             base,
             mut hidden_blocks,
@@ -2854,27 +3060,36 @@ impl Memory {
             .filter(|((block, _), _)| !hidden_blocks.contains(block))
             .map(|(key, value)| (*key, *value))
             .collect::<BTreeMap<_, _>>();
+        let entity_mem = if hidden_blocks.contains(&ENTITY_MEMORY_BLOCK) {
+            None
+        } else {
+            entity_mem
+        };
         match base {
             None => Self {
+                entity_mem,
                 values: Arc::new(local_values),
                 base: None,
                 hidden_blocks: BTreeSet::new(),
                 copied_entries: 0,
                 entity_baseline: None,
+                values_dirty: false,
             },
             Some(base) => {
                 let hides_existing = hidden_blocks
                     .iter()
                     .any(|block| base.block_len(*block) != 0);
-                if local_values.is_empty() && !hides_existing {
+                if entity_mem.is_none() && local_values.is_empty() && !hides_existing {
                     return (*base).clone();
                 }
                 Self {
+                    entity_mem,
                     values: Arc::new(local_values),
                     base: Some(base),
                     hidden_blocks,
                     copied_entries: 0,
                     entity_baseline: None,
+                    values_dirty: false,
                 }
                 .compact_if_deep()
             }
@@ -2893,22 +3108,67 @@ impl Memory {
             let mut later = entity_and_later.split_off(&(entity_memory_block.saturating_add(1), 0));
             later.retain(|(block, _), _| !excluded_global_blocks.contains(block));
             values.append(&mut later);
+            let entity_mem = if entity_memory_block == ENTITY_MEMORY_BLOCK {
+                self.entity_mem.take()
+            } else {
+                None
+            };
             return (
                 Self {
+                    entity_mem: if entity_memory_block == ENTITY_MEMORY_BLOCK {
+                        None
+                    } else {
+                        self.entity_mem
+                    },
                     values: Arc::new(values),
                     ..Self::default()
                 },
                 Self {
+                    entity_mem,
                     values: Arc::new(entity_and_later),
                     ..Self::default()
                 },
             );
         }
 
+        // Fast path: only dense `entity_mem` (block 4000) was touched — zero BTreeMap work!
         let entity_baseline = self.entity_baseline.take();
         let entity_unchanged = entity_baseline
             .as_ref()
             .is_some_and(|baseline| Arc::ptr_eq(baseline, &self.values));
+        if entity_memory_block == ENTITY_MEMORY_BLOCK && !self.values_dirty && entity_unchanged {
+            let base = self.base.take().expect("checked above");
+            let mut hidden_blocks = self.hidden_blocks;
+            hidden_blocks.insert(entity_memory_block);
+            hidden_blocks.extend(excluded_global_blocks.iter().copied());
+            let hides_existing = hidden_blocks
+                .iter()
+                .any(|block| base.block_len(*block) != 0);
+            let global = if !hides_existing {
+                (*base).clone()
+            } else {
+                Self {
+                    entity_mem: None,
+                    values: Arc::new(BTreeMap::new()),
+                    base: Some(base),
+                    hidden_blocks,
+                    copied_entries: 0,
+                    entity_baseline: None,
+                    values_dirty: false,
+                }
+                .compact_if_deep()
+            };
+            let entity_values = entity_baseline.unwrap_or_else(|| self.values);
+            return (
+                global,
+                Self {
+                    entity_mem: self.entity_mem,
+                    values: entity_values,
+                    ..Self::default()
+                },
+            );
+        }
+
         let mut global_values = BTreeMap::new();
         let mut entity_values = BTreeMap::new();
         for (&(block, index), &value) in self.values.iter() {
@@ -2934,11 +3194,13 @@ impl Memory {
             (*base).clone()
         } else {
             Self {
+                entity_mem: None,
                 values: Arc::new(global_values),
                 base: Some(base),
                 hidden_blocks,
                 copied_entries: 0,
                 entity_baseline: None,
+                values_dirty: false,
             }
             .compact_if_deep()
         };
@@ -2950,6 +3212,11 @@ impl Memory {
         (
             global,
             Self {
+                entity_mem: if entity_memory_block == ENTITY_MEMORY_BLOCK {
+                    self.entity_mem
+                } else {
+                    None
+                },
                 values: entity_values,
                 ..Self::default()
             },
@@ -2957,6 +3224,13 @@ impl Memory {
     }
 
     fn contains(&self, block: i64, index: usize) -> bool {
+        if block == ENTITY_MEMORY_BLOCK && index < DENSE_ENTITY_MEM_CAP {
+            if let Some(em) = &self.entity_mem {
+                if index < em.len() && (em[index] != 0.0 || em[index].is_sign_negative()) {
+                    return true;
+                }
+            }
+        }
         self.values.contains_key(&(block, index))
             || (!self.hidden_blocks.contains(&block)
                 && self
@@ -2972,6 +3246,23 @@ impl Memory {
         } else {
             self.base.as_ref().map_or(0, |base| base.block_len(block))
         };
+        let dense_local = if block == ENTITY_MEMORY_BLOCK {
+            self.entity_mem.as_ref().map_or(0, |em| {
+                em.iter()
+                    .enumerate()
+                    .filter(|(idx, v)| {
+                        (**v != 0.0 || v.is_sign_negative())
+                            && (hidden
+                                || self
+                                    .base
+                                    .as_ref()
+                                    .is_none_or(|base| !base.contains(ENTITY_MEMORY_BLOCK, *idx)))
+                    })
+                    .count()
+            })
+        } else {
+            0
+        };
         let local = self
             .values
             .range((block, 0)..=(block, usize::MAX))
@@ -2983,7 +3274,7 @@ impl Memory {
                         .is_none_or(|base| !base.contains(*key, *index))
             })
             .count();
-        base_len + local
+        base_len + dense_local + local
     }
 
     fn materialize(&self) -> BTreeMap<(i64, usize), f64> {
@@ -2993,6 +3284,13 @@ impl Memory {
             .map_or_else(BTreeMap::new, |base| base.materialize());
         if !self.hidden_blocks.is_empty() {
             values.retain(|(block, _), _| !self.hidden_blocks.contains(block));
+        }
+        if let Some(em) = &self.entity_mem {
+            for (index, &value) in em.iter().enumerate() {
+                if value != 0.0 || value.is_sign_negative() {
+                    values.insert((ENTITY_MEMORY_BLOCK, index), value);
+                }
+            }
         }
         values.extend(self.values.iter().map(|(key, value)| (*key, *value)));
         values
@@ -3009,8 +3307,31 @@ impl Memory {
         if depth <= MAX_MEMORY_LAYER_DEPTH {
             self
         } else {
+            let materialized = self.materialize();
+            let mut entity_mem: Option<Vec<f64>> = None;
+            let mut values = BTreeMap::new();
+            for ((key, index), value) in materialized {
+                if key == ENTITY_MEMORY_BLOCK && index < DENSE_ENTITY_MEM_CAP {
+                    let vec = entity_mem.get_or_insert_with(|| {
+                        let cap = (index + 1)
+                            .next_power_of_two()
+                            .clamp(16, DENSE_ENTITY_MEM_CAP);
+                        vec![0.0; cap]
+                    });
+                    if index >= vec.len() {
+                        let new_len = (index + 1)
+                            .next_power_of_two()
+                            .clamp(16, DENSE_ENTITY_MEM_CAP);
+                        vec.resize(new_len, 0.0);
+                    }
+                    vec[index] = value;
+                } else {
+                    values.insert((key, index), value);
+                }
+            }
             Self {
-                values: Arc::new(self.materialize()),
+                entity_mem: entity_mem.map(Arc::new),
+                values: Arc::new(values),
                 ..Self::default()
             }
         }
@@ -6322,6 +6643,16 @@ impl<'a> WatchVm<'a> {
         {
             return self.temp_fast.get(slot).copied().unwrap_or(0.0);
         }
+        if block == ENTITY_MEMORY_BLOCK && slot < DENSE_ENTITY_MEM_CAP {
+            if self
+                .context
+                .entity_memory_length
+                .is_some_and(|length| slot >= length)
+            {
+                return 0.0;
+            }
+            return self.memory.get(ENTITY_MEMORY_BLOCK, slot);
+        }
         if block == ENTITY_DATA_ARRAY_BLOCK {
             if let Some(slice) = refs.entity_data_array {
                 return slice.get(slot).copied().unwrap_or(0.0);
@@ -6419,6 +6750,23 @@ impl<'a> WatchVm<'a> {
             }
             return Ok(());
         }
+        if block == ENTITY_MEMORY_BLOCK && slot < DENSE_ENTITY_MEM_CAP {
+            if watch_block_write_allowed(ENTITY_MEMORY_BLOCK, self.context.lifecycle_stage)
+                == Some(false)
+            {
+                bail!("Memory block {block} is read-only in this Watch lifecycle stage");
+            }
+            if self
+                .context
+                .entity_memory_length
+                .is_some_and(|length| slot >= length)
+            {
+                return Ok(());
+            }
+            if self.memory.entity_mem_set(slot, value) {
+                return Ok(());
+            }
+        }
         self.memory_set_untraced(block, slot, value, node)
     }
 
@@ -6485,7 +6833,7 @@ impl<'a> WatchVm<'a> {
             value: f64,
         ) -> i32 {
             let state = &mut *(host_ptr as *mut CfgHostState<'_, '_, '_>);
-            match state.vm.memory_set_untraced(block, slot, value, 0) {
+            match state.vm.memory_set_fast(block, slot, value, 0) {
                 Ok(()) => 0,
                 Err(err) => {
                     state.last_error = Some(err);
@@ -6494,6 +6842,15 @@ impl<'a> WatchVm<'a> {
             }
         }
 
+        let (entity_mem_ptr, entity_mem_len) =
+            if watch_block_write_allowed(ENTITY_MEMORY_BLOCK, self.context.lifecycle_stage)
+                == Some(false)
+            {
+                (core::ptr::null_mut(), 0)
+            } else {
+                self.memory
+                    .ensure_entity_mem_mut_view(self.context.entity_memory_length)
+            };
         let mem = crate::sono_gcc::WatchMemView {
             temp: if self.temp_fast_enabled {
                 self.temp_fast.as_mut_ptr()
@@ -6505,9 +6862,13 @@ impl<'a> WatchVm<'a> {
             } else {
                 0
             },
-            entity_mem: core::ptr::null_mut(),
-            entity_mem_len: 0,
-            entity_mem_block: i64::MIN,
+            entity_mem: entity_mem_ptr,
+            entity_mem_len,
+            entity_mem_block: if entity_mem_ptr.is_null() {
+                i64::MIN
+            } else {
+                ENTITY_MEMORY_BLOCK
+            },
             entity_data: refs
                 .entity_data_array
                 .map_or(core::ptr::null(), |s| s.as_ptr()),
@@ -8327,6 +8688,10 @@ mod background_transform_tests {
 }
 
 #[cfg(test)]
+#[path = "legacy_memory_oracle.rs"]
+mod legacy_memory_oracle;
+
+#[cfg(test)]
 mod memory_partition_tests {
     use super::Memory;
 
@@ -8372,8 +8737,177 @@ mod memory_partition_tests {
 
         let (actual_global, actual_entity) =
             input.into_watch_entity_parts(4000, &[4001, 4002, 10000]);
-        assert_eq!(actual_global.values, expected_global.values);
-        assert_eq!(actual_entity.values, expected_entity.values);
+        assert_eq!(actual_global.materialize(), expected_global.materialize());
+        assert_eq!(actual_entity.materialize(), expected_entity.materialize());
+    }
+
+    #[test]
+    fn entity_mem_boundary_slots_and_sparse_fallback() {
+        let mut mem = Memory::new();
+        mem.set(4000, 0, 1.25);
+        mem.set(4000, 4095, -2.5);
+        mem.set(4000, 4096, 9.0);
+        mem.set(4000, 5000, 11.0);
+        assert_eq!(mem.entity_mem.as_ref().unwrap().len(), 4096);
+        assert!(!mem.values.contains_key(&(4000, 0)));
+        assert!(!mem.values.contains_key(&(4000, 4095)));
+        assert_eq!(mem.values.get(&(4000, 4096)), Some(&9.0));
+        assert_eq!(mem.values.get(&(4000, 5000)), Some(&11.0));
+        assert_eq!(mem.get(4000, 0), 1.25);
+        assert_eq!(mem.get(4000, 4095), -2.5);
+        assert_eq!(mem.get(4000, 4096), 9.0);
+        assert_eq!(mem.get(4000, 5000), 11.0);
+        assert_eq!(
+            mem.entries_for_block(4000),
+            vec![(0, 1.25), (4095, -2.5), (4096, 9.0), (5000, 11.0)]
+        );
+    }
+
+    #[test]
+    fn entity_mem_preserves_negative_zero_and_skips_positive_zero_alloc() {
+        let mut mem = Memory::new();
+        mem.set(4000, 3, 0.0);
+        assert!(mem.entity_mem.is_none());
+        assert_eq!(mem.get(4000, 3).to_bits(), 0.0_f64.to_bits());
+
+        mem.set(4000, 3, -0.0);
+        assert!(mem.entity_mem.is_some());
+        assert_eq!(mem.get(4000, 3).to_bits(), (-0.0_f64).to_bits());
+        assert!(mem.contains(4000, 3));
+        assert_eq!(mem.block_len(4000), 1);
+
+        mem.set(4000, 3, 0.0);
+        assert_eq!(mem.get(4000, 3).to_bits(), 0.0_f64.to_bits());
+        assert!(!mem.contains(4000, 3));
+        assert!(mem.entries_for_block(4000).is_empty());
+        assert_eq!(mem.block_len(4000), 0);
+
+        mem.set(4000, 0, 1.0);
+        let len_before = mem.entity_mem.as_ref().unwrap().len();
+        mem.set(4000, 100, 0.0);
+        assert_eq!(mem.entity_mem.as_ref().unwrap().len(), len_before);
+    }
+
+    #[test]
+    fn callback_view_owned_mutates_entity_mem_in_place_without_cow_copy() {
+        let mut global = Memory::new();
+        global.set(20, 0, 1.0);
+        let mut entity = Memory::new();
+        entity.set(4000, 0, 2.0);
+
+        let mut view = Memory::callback_view_owned(&global, entity);
+        view.set(4000, 0, 9.0);
+        view.set(4000, 5, 10.0);
+        assert_eq!(view.copied_entries(), 0);
+        assert_eq!(view.get(4000, 0), 9.0);
+        assert_eq!(view.get(4000, 5), 10.0);
+        assert_eq!(view.get(20, 0), 1.0);
+
+        let mut shared_entity = Memory::new();
+        shared_entity.set(4000, 0, 2.0);
+        let mut shared_view = Memory::callback_view(&global, &shared_entity);
+        shared_view.set(4000, 0, 99.0);
+        assert!(shared_view.copied_entries() > 0);
+        assert_eq!(shared_entity.get(4000, 0), 2.0);
+    }
+
+    #[test]
+    fn into_watch_entity_parts_fast_and_mixed_paths() {
+        let mut global = Memory::new();
+        global.set(20, 0, 1.0);
+        let mut entity = Memory::new();
+        entity.set(4000, 0, 2.0);
+
+        let mut view = Memory::callback_view_owned(&global, entity);
+        view.set(4000, 1, 4.0);
+        assert!(!view.values_dirty);
+        let (next_global, next_entity) = view.into_watch_entity_parts(4000, &[10000]);
+        assert!(next_entity.entity_mem.is_some());
+        assert!(next_entity.values.is_empty());
+        assert_eq!(next_entity.get(4000, 1), 4.0);
+        assert_eq!(next_global.get(4000, 1), 0.0);
+        assert_eq!(next_global.get(20, 0), 1.0);
+
+        let mut mixed = Memory::callback_view_owned(&global, next_entity);
+        mixed.set(4000, 1, 5.0);
+        mixed.set(4000, 4096, 8.0);
+        mixed.set(20, 2, 3.0);
+        mixed.set(10000, 0, 99.0);
+        assert!(mixed.values_dirty);
+        let (mg, me) = mixed.into_watch_entity_parts(4000, &[10000]);
+        assert!(me.entity_mem.is_some());
+        assert_eq!(me.get(4000, 1), 5.0);
+        assert_eq!(me.get(4000, 4096), 8.0);
+        assert_eq!(me.get(20, 2), 0.0);
+        assert_eq!(mg.get(20, 2), 3.0);
+        assert_eq!(mg.get(10000, 0), 0.0);
+        assert_eq!(mg.get(4000, 1), 0.0);
+    }
+
+    #[test]
+    fn differs_outside_overlay_short_circuits_for_block_4000_only() {
+        let mut global = Memory::new();
+        global.set(20, 0, 1.0);
+        let mut entity = Memory::new();
+        entity.set(4000, 0, 2.0);
+
+        let mut view = Memory::callback_view(&global, &entity);
+        view.set(4000, 0, 42.0);
+        assert!(!view.values_dirty);
+        assert!(!view.differs_outside_overlay(&entity, &[4000, 10000]));
+
+        view.set(20, 0, 77.0);
+        assert!(view.values_dirty);
+        assert!(view.differs_outside_overlay(&entity, &[4000, 10000]));
+
+        let mut sparse_view = Memory::callback_view(&global, &entity);
+        sparse_view.set(4000, 4096, 5.0);
+        assert!(sparse_view.values_dirty);
+        assert!(!sparse_view.differs_outside_overlay(&entity, &[4000, 10000]));
+    }
+
+    #[test]
+    fn compact_if_deep_preserves_entity_mem_values() {
+        let mut mem = Memory::new();
+        mem.set(4000, 0, 1.5);
+        mem.set(4000, 4095, -3.25);
+        mem.set(4000, 4096, 6.0);
+        mem.set(20, 1, 8.0);
+        for step in 0..17 {
+            let mut layer = Memory::fork(&mem);
+            layer.set(20, 2, step as f64);
+            mem = layer.into_global_memory(&[]);
+        }
+        assert!(mem.base.is_none());
+        assert_eq!(mem.get(4000, 0), 1.5);
+        assert_eq!(mem.get(4000, 4095), -3.25);
+        assert_eq!(mem.get(4000, 4096), 6.0);
+        assert_eq!(mem.get(20, 1), 8.0);
+    }
+
+    #[test]
+    fn entity_mem_isolation_and_checkpoint_cow_pinning() {
+        let global = Memory::new();
+        let mut e1 = Memory::new();
+        let e2 = Memory::new();
+        e1.set(4000, 0, 1.0);
+        let mut v1 = Memory::callback_view(&global, &e1);
+        v1.set(4000, 0, 2.0);
+        let (next_global, _) = v1.into_watch_entity_parts(4000, &[10000]);
+        assert_eq!(next_global.get(4000, 0), 0.0);
+        assert_eq!(e2.get(4000, 0), 0.0);
+
+        let mut live = Memory::new();
+        live.set(4000, 0, 1.0);
+        let checkpoint = live.clone();
+        live.set(4000, 0, 2.0);
+        let copied_after_first_write = live.copied_entries();
+        assert!(copied_after_first_write > 0);
+        assert_eq!(checkpoint.get(4000, 0), 1.0);
+        assert_eq!(live.get(4000, 0), 2.0);
+        live.set(4000, 0, 3.0);
+        assert_eq!(live.copied_entries(), copied_after_first_write);
+        assert_eq!(checkpoint.get(4000, 0), 1.0);
     }
 
     #[test]
