@@ -58,10 +58,6 @@ jobs:
           source_commit="$(git rev-parse "refs/tags/$tag^{commit}")"
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then test "$source_commit" = "$GITHUB_EVENT_COMMIT"; fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then test "$source_commit" = "${{ inputs.commit }}"; fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$source_commit" == "$(git rev-parse origin/main)" ]]; then
-            echo "Manual publication from main requires the release tag to be the main commit; use the tag push trigger otherwise." >&2
-            exit 1
-          fi
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
           if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-(preview|alpha|beta|rc)\.([0-9]+)$ ]]; then
             test "v${BASH_REMATCH[1]}" = "v$version"
