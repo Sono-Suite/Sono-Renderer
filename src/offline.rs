@@ -88,6 +88,87 @@ pub fn audio_window(level_start: f64, bgm_offset: f64) -> Result<AudioWindow> {
     })
 }
 
+pub(crate) const DEFAULT_CHECKPOINT_INTERVAL_FRAMES: u64 = 300;
+pub(crate) const DEFAULT_MAX_CHECKPOINTS: usize = 12;
+
+#[derive(Clone)]
+struct WatchFrameCheckpoint {
+    frame_index: u64,
+    runtime: crate::watch_runtime::WatchRuntimeCheckpoint,
+    stepper_last_frame_index: Option<u64>,
+    ui_event_index: usize,
+    ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
+    last_used: u64,
+}
+
+/// Bounded LRU ring of deterministic Watch frame checkpoints for fast
+/// backward/forward seek and non-zero start jumps.
+struct WatchCheckpointCache {
+    interval_frames: u64,
+    max_entries: usize,
+    clock: u64,
+    entries: Vec<WatchFrameCheckpoint>,
+}
+
+impl WatchCheckpointCache {
+    fn new(interval_frames: u64, max_entries: usize) -> Self {
+        Self {
+            interval_frames: interval_frames.max(1),
+            max_entries: max_entries.max(1),
+            clock: 0,
+            entries: Vec::new(),
+        }
+    }
+
+    fn should_capture(&self, frame_index: u64) -> bool {
+        frame_index % self.interval_frames == 0
+            && !self.entries.iter().any(|e| e.frame_index == frame_index)
+    }
+
+    fn insert(&mut self, mut cp: WatchFrameCheckpoint) {
+        self.clock = self.clock.wrapping_add(1);
+        cp.last_used = self.clock;
+        if let Some(existing) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.frame_index == cp.frame_index)
+        {
+            *existing = cp;
+            return;
+        }
+        if self.entries.len() >= self.max_entries {
+            if let Some((evict_idx, _)) = self
+                .entries
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.last_used)
+            {
+                self.entries.swap_remove(evict_idx);
+            }
+        }
+        self.entries.push(cp);
+    }
+
+    fn nearest_le(&mut self, target_frame: u64) -> Option<&WatchFrameCheckpoint> {
+        let best_idx = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.frame_index <= target_frame)
+            .max_by_key(|(_, e)| e.frame_index)
+            .map(|(idx, _)| idx)?;
+        self.clock = self.clock.wrapping_add(1);
+        let entry = &mut self.entries[best_idx];
+        entry.last_used = self.clock;
+        Some(entry)
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.clock = 0;
+    }
+}
+
 pub struct FrameSession<'a> {
     stepper: WatchFrameStepper<'a>,
     mv: Option<crate::export_mv::MvDecoder>,
@@ -99,6 +180,7 @@ pub struct FrameSession<'a> {
     ui_event_index: usize,
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
     particle_scratch: Vec<crate::runtime::ParticleEffectInstance>,
+    checkpoints: Option<WatchCheckpointCache>,
 }
 
 /// Immutable renderer inputs shared with the render worker. Watch state is
@@ -314,6 +396,14 @@ impl<'a> WatchFrameStepper<'a> {
     }
 
     pub fn advance_to(&mut self, frame_index: u64) -> Result<FrameReport> {
+        self.advance_to_with_hook(frame_index, &mut |_, _| Ok(()))
+    }
+
+    pub(crate) fn advance_to_with_hook(
+        &mut self,
+        frame_index: u64,
+        on_frame: &mut dyn FnMut(u64, &WatchRuntime<'a>) -> Result<()>,
+    ) -> Result<FrameReport> {
         if self
             .last_frame_index
             .is_some_and(|previous| frame_index <= previous)
@@ -341,6 +431,7 @@ impl<'a> WatchFrameStepper<'a> {
             scheduled_looped_effect_stops
                 .extend(report.scheduled_looped_effect_stops.iter().cloned());
             self.last_frame_index = Some(index);
+            on_frame(index, &self.runtime)?;
             if index == frame_index {
                 report.audio_events = audio_events.clone();
                 report.scheduled_effects = scheduled_effects.clone();
@@ -1078,7 +1169,39 @@ impl<'a> FrameSession<'a> {
             ui_event_index: 0,
             ui_gameplay_state,
             particle_scratch: Vec::new(),
+            checkpoints: None,
         })
+    }
+
+    pub(crate) fn enable_checkpoints(&mut self, interval_frames: u64, max_entries: usize) {
+        self.checkpoints = Some(WatchCheckpointCache::new(interval_frames, max_entries));
+    }
+
+    pub(crate) fn checkpoint_count(&self) -> usize {
+        self.checkpoints.as_ref().map_or(0, |c| c.entries.len())
+    }
+
+    pub(crate) fn clear_checkpoints(&mut self) {
+        if let Some(cache) = &mut self.checkpoints {
+            cache.clear();
+        }
+    }
+
+    /// Restore the latest cached checkpoint with `frame_index <= target_frame`.
+    /// Returns `Some(restored_frame_index)` if a checkpoint was restored so the
+    /// caller only steps `restored_frame_index + 1 ..= target_frame`.
+    pub(crate) fn restore_nearest_checkpoint(&mut self, target_frame: u64) -> Result<Option<u64>> {
+        let Some(cache) = &mut self.checkpoints else {
+            return Ok(None);
+        };
+        let Some(cp) = cache.nearest_le(target_frame).cloned() else {
+            return Ok(None);
+        };
+        self.stepper.runtime.restore_checkpoint(&cp.runtime)?;
+        self.stepper.last_frame_index = cp.stepper_last_frame_index;
+        self.ui_event_index = cp.ui_event_index;
+        self.ui_gameplay_state = cp.ui_gameplay_state;
+        Ok(Some(cp.frame_index))
     }
 
     pub(crate) fn set_mv_background(&mut self, percent: f64) {
@@ -1415,7 +1538,61 @@ impl<'a> FrameSession<'a> {
     pub(crate) fn prepare_global_frame(&mut self, frame_index: u64) -> Result<PreparedFrame> {
         let total_start = self.profile.then(std::time::Instant::now);
         let vm_start = self.profile.then(std::time::Instant::now);
-        let report = self.stepper.advance_to(frame_index)?;
+        let fps = f64::from(self.stepper.fps);
+        let report = if self.checkpoints.is_some() {
+            let ui_ref = &self.render.ui;
+            let mut ui_event_index = self.ui_event_index;
+            let mut ui_gameplay_state = self.ui_gameplay_state.clone();
+            let cache = self.checkpoints.as_mut().unwrap();
+            let mut hook = |index: u64, runtime: &WatchRuntime<'a>| -> Result<()> {
+                let t = index as f64 / fps;
+                match ui_ref.resolved_scoring_source() {
+                    crate::render_ui::UiScoringSource::EventTrack
+                        if !ui_ref.animate_score_count =>
+                    {
+                        if let (Some(scoring), Some(gameplay)) =
+                            (&ui_ref.scoring, &mut ui_gameplay_state)
+                        {
+                            while let Some(event) = ui_ref.loaded_events.get(ui_event_index) {
+                                if event.time > t {
+                                    break;
+                                }
+                                gameplay.apply(scoring, event)?;
+                                ui_event_index += 1;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if cache.should_capture(index) {
+                    let cp_ui_state = match ui_ref.resolved_scoring_source() {
+                        crate::render_ui::UiScoringSource::EventTrack
+                            if ui_ref.animate_score_count =>
+                        {
+                            ui_ref.gameplay_state_at_with_frame_rate(t, fps)?
+                        }
+                        crate::render_ui::UiScoringSource::EventTrack => ui_gameplay_state.clone(),
+                        crate::render_ui::UiScoringSource::SonoOverlay => {
+                            ui_ref.gameplay_state_at_with_frame_rate(t, fps)?
+                        }
+                        crate::render_ui::UiScoringSource::Disabled
+                        | crate::render_ui::UiScoringSource::Automatic => None,
+                    };
+                    cache.insert(WatchFrameCheckpoint {
+                        frame_index: index,
+                        runtime: runtime.capture_checkpoint()?,
+                        stepper_last_frame_index: Some(index),
+                        ui_event_index,
+                        ui_gameplay_state: cp_ui_state,
+                        last_used: 0,
+                    });
+                }
+                Ok(())
+            };
+            self.stepper.advance_to_with_hook(frame_index, &mut hook)?
+        } else {
+            self.stepper.advance_to(frame_index)?
+        };
         let vm = vm_start.map(|t| t.elapsed()).unwrap_or_default();
         let preparation_start = self.profile.then(std::time::Instant::now);
         let execution_trace = self.stepper.runtime_mut().context.execution_trace.clone();
@@ -2385,6 +2562,128 @@ mod tests {
             frame.debug_events.as_slice(),
             [crate::runtime::DebugEvent::Log { value, .. }] if *value == f64::from(10.8f32)
         ));
+    }
+
+    #[test]
+    fn watch_checkpoint_cache_restores_bit_exact_state_and_evicts_lru() {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name": "Stage",
+                "updateParallel": {"index": 6}
+            }],
+            "nodes": [
+                {"value": 1000}, {"value": 0},
+                {"func": "Get", "args": [0, 1]},
+                {"value": 1.0},
+                {"func": "Add", "args": [2, 3]},
+                {"func": "Set", "args": [0, 1, 4]},
+                {"func": "DebugLog", "args": [4]}
+            ]
+        }))
+        .unwrap();
+        let level: formats::LevelData = serde_json::from_value(serde_json::json!({
+            "bgmOffset": 0.0,
+            "entities": [{"archetype": "Stage", "data": []}]
+        }))
+        .unwrap();
+        let configuration = serde_json::json!({ "options": [] });
+        // Step sequentially from frame 0 with checkpoints enabled every 4 frames, max 3 entries.
+        let mut stepper_ref = WatchFrameStepper::new_with_engine_options(
+            &watch,
+            &[],
+            &configuration,
+            &level,
+            60,
+            &[],
+        )
+        .unwrap();
+        let mut stepper_cp = WatchFrameStepper::new_with_engine_options(
+            &watch,
+            &[],
+            &configuration,
+            &level,
+            60,
+            &[],
+        )
+        .unwrap();
+        let mut cache = WatchCheckpointCache::new(4, 3);
+        let mut ref_reports = std::collections::BTreeMap::new();
+        let mut ref_global_mem = std::collections::BTreeMap::new();
+        for f in 0u64..=16 {
+            let r = stepper_ref.advance_to(f).unwrap();
+            ref_reports.insert(f, r);
+            ref_global_mem.insert(f, stepper_ref.runtime.global_memory.entries_for_block(1000));
+            stepper_cp
+                .advance_to_with_hook(f, &mut |idx, rt| {
+                    if cache.should_capture(idx) {
+                        cache.insert(WatchFrameCheckpoint {
+                            frame_index: idx,
+                            runtime: rt.capture_checkpoint()?,
+                            stepper_last_frame_index: Some(idx),
+                            ui_event_index: 0,
+                            ui_gameplay_state: None,
+                            last_used: 0,
+                        });
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+        // Max 3 entries retained (LRU evicted oldest: 0 and 4 evicted; 8, 12, 16 kept).
+        assert_eq!(cache.entries.len(), 3);
+        assert!(cache.nearest_le(7).is_none());
+        let cp12 = cache.nearest_le(13).unwrap().clone();
+        assert_eq!(cp12.frame_index, 12);
+
+        // Restore frame 12 and step to 15 -> must match sequential frame 15 bit-for-bit.
+        stepper_cp
+            .runtime
+            .restore_checkpoint(&cp12.runtime)
+            .unwrap();
+        stepper_cp.last_frame_index = cp12.stepper_last_frame_index;
+        let restored_15 = stepper_cp.advance_to(15).unwrap();
+        let expected_15 = &ref_reports[&15];
+        assert_eq!(restored_15.timeline, expected_15.timeline);
+        assert_eq!(restored_15.runtime_update, expected_15.runtime_update);
+        assert_eq!(
+            restored_15.runtime_entity_count,
+            expected_15.runtime_entity_count
+        );
+        assert_eq!(
+            restored_15.active_entity_count,
+            expected_15.active_entity_count
+        );
+        assert_eq!(restored_15.display_list, expected_15.display_list);
+        assert_eq!(
+            restored_15.scheduled_life_changes,
+            expected_15.scheduled_life_changes
+        );
+        assert_eq!(
+            restored_15.audio_events.len(),
+            expected_15.audio_events.len()
+        );
+        assert_eq!(
+            stepper_cp.runtime.global_memory.entries_for_block(1000),
+            ref_global_mem[&15]
+        );
+
+        // Non-zero start seek: restore frame 8 and step to 10.
+        let cp8 = cache.nearest_le(10).unwrap().clone();
+        assert_eq!(cp8.frame_index, 8);
+        stepper_cp.runtime.restore_checkpoint(&cp8.runtime).unwrap();
+        stepper_cp.last_frame_index = cp8.stepper_last_frame_index;
+        let restored_10 = stepper_cp.advance_to(10).unwrap();
+        let expected_10 = &ref_reports[&10];
+        assert_eq!(restored_10.timeline, expected_10.timeline);
+        assert_eq!(restored_10.display_list, expected_10.display_list);
+        assert_eq!(
+            restored_10.audio_events.len(),
+            expected_10.audio_events.len()
+        );
+        assert_eq!(
+            stepper_cp.runtime.global_memory.entries_for_block(1000),
+            ref_global_mem[&10]
+        );
     }
 }
 

@@ -913,7 +913,7 @@ impl DebugEvent {
 }
 
 /// Shared particle instance allocator and live-instance table for a Watch run.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ParticleEffectState {
     next_instance_id: i64,
     instances: BTreeMap<i64, ParticleEffectInstance>,

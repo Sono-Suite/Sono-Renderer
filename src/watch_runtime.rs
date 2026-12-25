@@ -796,7 +796,133 @@ pub struct WatchRuntime<'a> {
     frame_profile: FrameRuntimeProfile,
 }
 
+/// Deterministic snapshot of all mutable Watch runtime state at a frame boundary.
+/// Enables exact backward/forward seeking from a cached checkpoint without
+/// re-simulating from frame 0.
+#[derive(Clone)]
+pub(crate) struct WatchRuntimeCheckpoint {
+    entities: Vec<WatchEntity>,
+    global_memory: Memory,
+    pending: Vec<usize>,
+    active_entity_ids: BTreeSet<usize>,
+    active_update_sequential: Vec<usize>,
+    active_update_parallel: Vec<usize>,
+    preprocessed: bool,
+    scheduled_life_changes: Vec<ScheduledLifeChange>,
+    last_frame_time: Option<f64>,
+    callback_log: Vec<CallbackRecord>,
+    ctx_time: f64,
+    ctx_beat: f64,
+    ctx_timescale: f64,
+    ctx_starting_time: f64,
+    ctx_starting_beat: f64,
+    runtime_background: [f64; 8],
+    particle_instances: crate::runtime::ParticleEffectState,
+    next_looped_effect_id: i64,
+    streams: BTreeMap<(i64, i64), Vec<(f64, f64)>>,
+    stream_entry_count: usize,
+    random_state: u64,
+}
+
 impl<'a> WatchRuntime<'a> {
+    pub(crate) fn capture_checkpoint(&self) -> Result<WatchRuntimeCheckpoint> {
+        let runtime_background = *self
+            .context
+            .runtime_background
+            .read()
+            .map_err(|_| anyhow::anyhow!("runtime background lock was poisoned"))?;
+        let particle_instances = self
+            .context
+            .particle_instances
+            .read()
+            .map_err(|_| anyhow::anyhow!("particle instance lock was poisoned"))?
+            .clone();
+        let streams = self
+            .context
+            .streams
+            .read()
+            .map_err(|_| anyhow::anyhow!("stream store lock was poisoned"))?
+            .clone();
+        Ok(WatchRuntimeCheckpoint {
+            entities: self.entities.clone(),
+            global_memory: self.global_memory.clone(),
+            pending: self.pending.clone(),
+            active_entity_ids: self.active_entity_ids.clone(),
+            active_update_sequential: self.active_update_sequential.clone(),
+            active_update_parallel: self.active_update_parallel.clone(),
+            preprocessed: self.preprocessed,
+            scheduled_life_changes: self.scheduled_life_changes.clone(),
+            last_frame_time: self.last_frame_time,
+            callback_log: self.callback_log.clone(),
+            ctx_time: self.context.time,
+            ctx_beat: self.context.beat,
+            ctx_timescale: self.context.timescale,
+            ctx_starting_time: self.context.starting_time,
+            ctx_starting_beat: self.context.starting_beat,
+            runtime_background,
+            particle_instances,
+            next_looped_effect_id: self
+                .context
+                .next_looped_effect_id
+                .load(std::sync::atomic::Ordering::SeqCst),
+            streams,
+            stream_entry_count: self
+                .context
+                .stream_entry_count
+                .load(std::sync::atomic::Ordering::SeqCst),
+            random_state: self
+                .context
+                .random_state
+                .load(std::sync::atomic::Ordering::SeqCst),
+        })
+    }
+
+    pub(crate) fn restore_checkpoint(&mut self, cp: &WatchRuntimeCheckpoint) -> Result<()> {
+        self.entities = cp.entities.clone();
+        self.global_memory = cp.global_memory.clone();
+        self.pending = cp.pending.clone();
+        self.active_entity_ids = cp.active_entity_ids.clone();
+        self.active_update_sequential = cp.active_update_sequential.clone();
+        self.active_update_parallel = cp.active_update_parallel.clone();
+        self.preprocessed = cp.preprocessed;
+        self.scheduled_life_changes = cp.scheduled_life_changes.clone();
+        self.last_frame_time = cp.last_frame_time;
+        self.callback_log = cp.callback_log.clone();
+        self.context.time = cp.ctx_time;
+        self.context.beat = cp.ctx_beat;
+        self.context.timescale = cp.ctx_timescale;
+        self.context.starting_time = cp.ctx_starting_time;
+        self.context.starting_beat = cp.ctx_starting_beat;
+        *self
+            .context
+            .runtime_background
+            .write()
+            .map_err(|_| anyhow::anyhow!("runtime background lock was poisoned"))? =
+            cp.runtime_background;
+        *self
+            .context
+            .particle_instances
+            .write()
+            .map_err(|_| anyhow::anyhow!("particle instance lock was poisoned"))? =
+            cp.particle_instances.clone();
+        self.context.next_looped_effect_id.store(
+            cp.next_looped_effect_id,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        *self
+            .context
+            .streams
+            .write()
+            .map_err(|_| anyhow::anyhow!("stream store lock was poisoned"))? = cp.streams.clone();
+        self.context
+            .stream_entry_count
+            .store(cp.stream_entry_count, std::sync::atomic::Ordering::SeqCst);
+        self.context
+            .random_state
+            .store(cp.random_state, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
     /// Attach optional replay streams before preprocessing or executing any
     /// callback. The replay payload only supplies immutable stream input;
     /// replay absence leaves the normal Watch context unchanged.
