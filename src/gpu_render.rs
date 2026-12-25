@@ -1104,6 +1104,34 @@ impl GpuRenderer {
         })
     }
 
+    pub(crate) fn from_existing(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        adapter_info: wgpu::AdapterInfo,
+    ) -> Result<Self> {
+        let gpu = gpu_from_parts(device, queue, adapter_info)?;
+        Ok(Self {
+            adapter: format!(
+                "{} / {:?} / {:?}",
+                gpu.adapter_info.name, gpu.adapter_info.backend, gpu.adapter_info.device_type
+            ),
+            gpu,
+            atlases: Mutex::new(HashMap::new()),
+            streaming_mv: Mutex::new(None),
+            ui_textures: Mutex::new(HashMap::new()),
+            scratch: Mutex::new(FrameScratch::default()),
+            atlas_clock: std::sync::atomic::AtomicU64::new(1),
+        })
+    }
+
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.gpu.device
+    }
+
+    pub(crate) fn adapter_info(&self) -> &wgpu::AdapterInfo {
+        &self.gpu.adapter_info
+    }
+
     fn ui_texture(
         &self,
         tex: &crate::render_ui::UiGpuTexture,
@@ -1489,6 +1517,14 @@ fn gpu() -> Result<Gpu> {
         ..Default::default()
     }))
     .context("requesting wgpu device")?;
+    gpu_from_parts(device, queue, adapter_info)
+}
+
+fn gpu_from_parts(
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    adapter_info: wgpu::AdapterInfo,
+) -> Result<Gpu> {
     let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Sonolus sprite raster shader"),
@@ -2254,6 +2290,7 @@ enum FrameSubmitResult<'a> {
     Pending(PendingGpuFrame<'a>),
     #[cfg(windows)]
     Encoded(GpuFrameProfile),
+    Previewed(GpuFrameProfile),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2285,6 +2322,7 @@ fn submit_frame<'a>(
         FrameSubmitResult::Pending(pending) => Ok(pending),
         #[cfg(windows)]
         FrameSubmitResult::Encoded(_) => unreachable!("direct NVENC was not requested"),
+        FrameSubmitResult::Previewed(_) => unreachable!("preview destination was not requested"),
     }
 }
 
@@ -2306,6 +2344,42 @@ fn submit_frame_inner<'a>(
         u64,
     )>,
     #[cfg(not(windows))] direct_nvenc: Option<()>,
+) -> Result<FrameSubmitResult<'a>> {
+    submit_frame_inner_ext(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        ui_plan,
+        collect_profile,
+        draw_preparation,
+        direct_nvenc,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_frame_inner_ext<'a>(
+    renderer: &'a GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    collect_profile: bool,
+    draw_preparation: std::time::Duration,
+    #[cfg(windows)] direct_nvenc: Option<(
+        &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+        &mut dyn std::io::Write,
+        u64,
+    )>,
+    #[cfg(not(windows))] direct_nvenc: Option<()>,
+    preview_dst: Option<&wgpu::Texture>,
 ) -> Result<FrameSubmitResult<'a>> {
     let gpu = &renderer.gpu;
     let mut frame_profile = GpuFrameProfile {
@@ -2360,6 +2434,7 @@ fn submit_frame_inner<'a>(
         && allow_packed_backend
         && !capture_rgba_active
         && direct_nvenc.is_none()
+        && preview_dst.is_none()
         && width % 4 == 0
         && width_quads > 0
         && rgb_bytes <= gpu.max_storage_binding
@@ -2427,67 +2502,68 @@ fn submit_frame_inner<'a>(
         }
     }
     let readback_setup_start = collect_profile.then(std::time::Instant::now);
-    if use_packed_readback {
-        let reuse_compute = current_slot
-            .packed_compute
-            .as_ref()
-            .is_some_and(|p| p.width == width && p.height == height && p.rgb_bytes == rgb_bytes);
-        if !reuse_compute {
-            let gpu_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("packed RGB compute output"),
-                size: rgb_bytes,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
+    if preview_dst.is_none() {
+        if use_packed_readback {
+            let reuse_compute = current_slot.packed_compute.as_ref().is_some_and(|p| {
+                p.width == width && p.height == height && p.rgb_bytes == rgb_bytes
             });
-            let (_, _, _, view) = current_slot.framebuffer.as_ref().unwrap();
-            let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("GPU RGBA-to-RGB pack bind group"),
-                layout: &gpu.pack_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: gpu_buf.as_entire_binding(),
-                    },
-                ],
-            });
-            current_slot.packed_compute = Some(PackedCompute {
-                width,
-                height,
-                rgb_bytes,
-                gpu_buf,
-                bind_group,
-            });
-        }
-        let reuse_buf = current_slot
-            .packed_buf
-            .as_ref()
-            .is_some_and(|(size, _)| *size == rgb_bytes);
-        if !reuse_buf {
-            let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("packed RGB framebuffer readback"),
-                size: rgb_bytes,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            current_slot.packed_buf = Some((rgb_bytes, readback_buf));
-        }
-    } else {
-        let reuse_rb = current_slot
-            .readback
-            .as_ref()
-            .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
-        if !reuse_rb {
-            let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("framebuffer readback"),
-                size: u64::from(padded) * u64::from(height),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            current_slot.readback = Some((width, height, padded, readback));
+            if !reuse_compute {
+                let gpu_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("packed RGB compute output"),
+                    size: rgb_bytes,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+                let (_, _, _, view) = current_slot.framebuffer.as_ref().unwrap();
+                let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GPU RGBA-to-RGB pack bind group"),
+                    layout: &gpu.pack_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: gpu_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                current_slot.packed_compute = Some(PackedCompute {
+                    width,
+                    height,
+                    rgb_bytes,
+                    gpu_buf,
+                    bind_group,
+                });
+            }
+            let reuse_buf = current_slot
+                .packed_buf
+                .as_ref()
+                .is_some_and(|(size, _)| *size == rgb_bytes);
+            if !reuse_buf {
+                let readback_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("packed RGB framebuffer readback"),
+                    size: rgb_bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                current_slot.packed_buf = Some((rgb_bytes, readback_buf));
+            }
+        } else {
+            let reuse_rb = current_slot
+                .readback
+                .as_ref()
+                .is_some_and(|(w, h, p, _)| *w == width && *h == height && *p == padded);
+            if !reuse_rb {
+                let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("framebuffer readback"),
+                    size: u64::from(padded) * u64::from(height),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                current_slot.readback = Some((width, height, padded, readback));
+            }
         }
     }
     if let Some(start) = readback_setup_start {
@@ -2806,6 +2882,38 @@ fn submit_frame_inner<'a>(
         }
         return Ok(FrameSubmitResult::Encoded(frame_profile));
     }
+    if let Some(dst) = preview_dst {
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: dst,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit(Some(encoder.finish()));
+        if let Ok(mut scratch) = renderer.scratch.lock() {
+            if scratch.idle_slots.len() < MAX_IDLE_GPU_SLOTS {
+                scratch.idle_slots.push(current_slot);
+            }
+        }
+        if let Some(start) = encode_start {
+            frame_profile.encode_submit = start.elapsed();
+            frame_profile.readback_bytes = 0;
+        }
+        return Ok(FrameSubmitResult::Previewed(frame_profile));
+    }
     let readback_buf = if use_packed_readback {
         let packed = current_slot.packed_compute.as_ref().unwrap();
         let (_, dst_buf) = current_slot.packed_buf.as_ref().unwrap();
@@ -2938,7 +3046,69 @@ pub(crate) fn encode_display_list_to_nvenc(
         Some((nvenc, out, frame_idx)),
     )? {
         FrameSubmitResult::Encoded(profile) => Ok(profile),
-        FrameSubmitResult::Pending(_) => unreachable!("direct NVENC was requested"),
+        FrameSubmitResult::Pending(_) => unreachable!("direct NVENC was not expected"),
+        FrameSubmitResult::Previewed(_) => unreachable!("preview destination was not requested"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_display_list_to_preview_texture(
+    renderer: &GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    collect_profile: bool,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+    preview_dst: &wgpu::Texture,
+) -> Result<GpuFrameProfile> {
+    let draw_prep_start = collect_profile.then(std::time::Instant::now);
+    let (atlases, base, draws) = prepare_draw_list(
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        skin_mode,
+    )?;
+    let draw_preparation = draw_prep_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
+    match submit_frame_inner_ext(
+        renderer,
+        &atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        ui_plan,
+        collect_profile,
+        draw_preparation,
+        None,
+        Some(preview_dst),
+    )? {
+        FrameSubmitResult::Previewed(profile) => Ok(profile),
+        _ => unreachable!("preview destination was requested"),
     }
 }
 

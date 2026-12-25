@@ -546,7 +546,7 @@ impl RenderConfig {
         Ok(())
     }
 
-    fn materialized_config(&self) -> Result<Self> {
+    pub(crate) fn materialized_config(&self) -> Result<Self> {
         let mut config = self.clone();
         config.ui.prepare_for_render()?;
         if config.watermark.enabled
