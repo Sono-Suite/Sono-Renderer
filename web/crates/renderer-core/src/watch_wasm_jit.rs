@@ -28,42 +28,94 @@ const EXPORT_GLOBAL: u8 = 0x03;
 const BLOCK_VOID: u8 = 0x40;
 const BLOCK_F32: u8 = 0x7d;
 
-// Host import indices (all under module "env")
+// Watch memory block IDs (matching src/runtime.rs)
+const BLOCK_ENGINE_ROM: i64 = 3000;
+const BLOCK_ENTITY_MEMORY: i64 = 4000;
+const BLOCK_ENTITY_DATA_ARRAY: i64 = 4101;
+const BLOCK_ENTITY_SHARED_MEMORY_ARRAY: i64 = 4102;
+const BLOCK_TEMPORARY_MEMORY: i64 = 10000;
+
+// Host function import indices (all under module "env", plus env.memory)
 // Type 0: (f32) -> f32
 // Type 1: (f32, f32) -> f32
 // Type 2: (f32, f32, f32) -> f32
 // Type 3: () -> i32
 // Type 4: (f32, f32, f32, f32) -> f32
 // Type 5: (f32, f32, f32, f32, f32) -> f32
-const IMP_ROUND: u32 = 0; // (f32) -> f32
-const IMP_POW: u32 = 1; // (f32, f32) -> f32
-const IMP_MOD: u32 = 2; // (f32, f32) -> f32
-const IMP_REM: u32 = 3; // (f32, f32) -> f32
-const IMP_MEM_GET: u32 = 4; // (f32, f32) -> f32
-const IMP_MEM_SET: u32 = 5; // (f32, f32, f32) -> f32
-const IMP_MEM_GET_SHIFTED: u32 = 6; // (f32, f32, f32) -> f32
-const IMP_MEM_SET_SHIFTED: u32 = 7; // (f32, f32, f32, f32) -> f32
-const IMP_SIN: u32 = 8; // (f32) -> f32
-const IMP_COS: u32 = 9; // (f32) -> f32
-const IMP_TAN: u32 = 10; // (f32) -> f32
-const IMP_LOG: u32 = 11; // (f32) -> f32
-const IMP_SIGN: u32 = 12; // (f32) -> f32
-const IMP_FRAC: u32 = 13; // (f32) -> f32
-const IMP_LERP: u32 = 14; // (f32, f32, f32) -> f32
-const IMP_LERP_CLAMPED: u32 = 15; // (f32, f32, f32) -> f32
-const IMP_UNLERP: u32 = 16; // (f32, f32, f32) -> f32
-const IMP_UNLERP_CLAMPED: u32 = 17; // (f32, f32, f32) -> f32
-const IMP_REMAP: u32 = 18; // (f32, f32, f32, f32, f32) -> f32
-const IMP_REMAP_CLAMPED: u32 = 19; // (f32, f32, f32, f32, f32) -> f32
-const IMP_HOST_CALL: u32 = 20; // (f32, f32, f32) -> f32  (generic runtime bridge: op_id, node_idx, arg_count)
+const IMP_POW: u32 = 0; // (f32, f32) -> f32
+const IMP_MEM_GET: u32 = 1; // (f32, f32) -> f32
+const IMP_MEM_SET: u32 = 2; // (f32, f32, f32) -> f32
+const IMP_MEM_GET_SHIFTED: u32 = 3; // (f32, f32, f32) -> f32
+const IMP_MEM_SET_SHIFTED: u32 = 4; // (f32, f32, f32, f32) -> f32
+const IMP_SIN: u32 = 5; // (f32) -> f32
+const IMP_COS: u32 = 6; // (f32) -> f32
+const IMP_TAN: u32 = 7; // (f32) -> f32
+const IMP_LOG: u32 = 8; // (f32) -> f32
+const IMP_HOST_CALL: u32 = 9; // (f32, f32, f32) -> f32  (generic runtime bridge: op_id, node_idx, arg_count)
 
-const NUM_IMPORTS: u32 = 21;
+const NUM_IMPORTS: u32 = 10;
 
 // Global indices
 const GLOBAL_RESULT: u32 = 0; // mut f32
 const GLOBAL_EVALS: u32 = 1; // mut i32
 const GLOBAL_EVAL_LIMIT: u32 = 2; // mut i32
 const GLOBAL_STATUS: u32 = 3; // mut i32 (0 = ok, 2 = eval limit)
+
+// Linear memory slab globals (mut i32: byte base offset, f32 element length).
+// Defaults are 0 (disabled -> falls back cleanly to host_mem_get / host_mem_set).
+const GLOBAL_SLAB_TEMP_BASE: u32 = 4;
+const GLOBAL_SLAB_TEMP_LEN: u32 = 5;
+const GLOBAL_SLAB_ENTITY_MEM_BASE: u32 = 6;
+const GLOBAL_SLAB_ENTITY_MEM_LEN: u32 = 7;
+const GLOBAL_SLAB_ENTITY_DATA_BASE: u32 = 8;
+const GLOBAL_SLAB_ENTITY_DATA_LEN: u32 = 9;
+const GLOBAL_SLAB_ENTITY_SHARED_BASE: u32 = 10;
+const GLOBAL_SLAB_ENTITY_SHARED_LEN: u32 = 11;
+const GLOBAL_SLAB_ROM_BASE: u32 = 12;
+const GLOBAL_SLAB_ROM_LEN: u32 = 13;
+
+const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
+    (
+        BLOCK_TEMPORARY_MEMORY,
+        "slab_temp_base",
+        "slab_temp_len",
+        GLOBAL_SLAB_TEMP_BASE,
+        GLOBAL_SLAB_TEMP_LEN,
+        true,
+    ),
+    (
+        BLOCK_ENTITY_MEMORY,
+        "slab_entity_mem_base",
+        "slab_entity_mem_len",
+        GLOBAL_SLAB_ENTITY_MEM_BASE,
+        GLOBAL_SLAB_ENTITY_MEM_LEN,
+        true,
+    ),
+    (
+        BLOCK_ENTITY_DATA_ARRAY,
+        "slab_entity_data_base",
+        "slab_entity_data_len",
+        GLOBAL_SLAB_ENTITY_DATA_BASE,
+        GLOBAL_SLAB_ENTITY_DATA_LEN,
+        true,
+    ),
+    (
+        BLOCK_ENTITY_SHARED_MEMORY_ARRAY,
+        "slab_entity_shared_base",
+        "slab_entity_shared_len",
+        GLOBAL_SLAB_ENTITY_SHARED_BASE,
+        GLOBAL_SLAB_ENTITY_SHARED_LEN,
+        true,
+    ),
+    (
+        BLOCK_ENGINE_ROM,
+        "slab_rom_base",
+        "slab_rom_len",
+        GLOBAL_SLAB_ROM_BASE,
+        GLOBAL_SLAB_ROM_LEN,
+        false,
+    ),
+];
 
 // Return status codes for exported cb_<node>() -> i32
 pub const STATUS_OK: i32 = 0;
@@ -613,8 +665,8 @@ impl<'a> FuncCompiler<'a> {
             "Multiply" => self.emit_variadic_fold(&node.args, 1.0, 0x94),
             "Divide" => self.emit_divide(&node.args),
             "Power" => self.emit_variadic_import(&node.args, 1.0, IMP_POW),
-            "Mod" => self.emit_variadic_import(&node.args, 0.0, IMP_MOD),
-            "Rem" => self.emit_variadic_import(&node.args, 0.0, IMP_REM),
+            "Mod" => self.emit_variadic_mod(&node.args),
+            "Rem" => self.emit_variadic_rem(&node.args),
 
             "Negate" => self.emit_unary_op(&node.args, 0x8c),
             "Abs" => self.emit_unary_op(&node.args, 0x8b),
@@ -622,13 +674,13 @@ impl<'a> FuncCompiler<'a> {
             "Floor" => self.emit_unary_op(&node.args, 0x8e),
             "Trunc" => self.emit_unary_op(&node.args, 0x8f),
             "Sqrt" => self.emit_unary_op(&node.args, 0x91),
-            "Round" => self.emit_unary_import(&node.args, IMP_ROUND),
+            "Round" => self.emit_round(&node.args),
             "Sin" => self.emit_unary_import(&node.args, IMP_SIN),
             "Cos" => self.emit_unary_import(&node.args, IMP_COS),
             "Tan" => self.emit_unary_import(&node.args, IMP_TAN),
             "Log" => self.emit_unary_import(&node.args, IMP_LOG),
-            "Sign" => self.emit_unary_import(&node.args, IMP_SIGN),
-            "Frac" => self.emit_unary_import(&node.args, IMP_FRAC),
+            "Sign" => self.emit_sign(&node.args),
+            "Frac" => self.emit_frac(&node.args),
 
             "Min" => self.emit_variadic_fold(&node.args, f32::INFINITY, 0x96),
             "Max" => self.emit_variadic_fold(&node.args, f32::NEG_INFINITY, 0x97),
@@ -645,12 +697,12 @@ impl<'a> FuncCompiler<'a> {
                 self.op(0x96); // f32.min
                 Ok(())
             }
-            "Lerp" => self.emit_nary_import(&node.args, 3, IMP_LERP),
-            "LerpClamped" => self.emit_nary_import(&node.args, 3, IMP_LERP_CLAMPED),
-            "Unlerp" => self.emit_nary_import(&node.args, 3, IMP_UNLERP),
-            "UnlerpClamped" => self.emit_nary_import(&node.args, 3, IMP_UNLERP_CLAMPED),
-            "Remap" => self.emit_nary_import(&node.args, 5, IMP_REMAP),
-            "RemapClamped" => self.emit_nary_import(&node.args, 5, IMP_REMAP_CLAMPED),
+            "Lerp" => self.emit_lerp(&node.args, false),
+            "LerpClamped" => self.emit_lerp(&node.args, true),
+            "Unlerp" => self.emit_unlerp(&node.args, false),
+            "UnlerpClamped" => self.emit_unlerp(&node.args, true),
+            "Remap" => self.emit_remap(&node.args, false),
+            "RemapClamped" => self.emit_remap(&node.args, true),
 
             "Equal" => self.emit_cmp(&node.args, 0x5b),
             "NotEqual" => self.emit_cmp(&node.args, 0x5c),
@@ -692,13 +744,15 @@ impl<'a> FuncCompiler<'a> {
             "Get" => {
                 let id = self.req_arg(&node.args, 0)?;
                 let idx = self.req_arg(&node.args, 1)?;
-                self.emit_expr(id)?;
-                self.emit_expr(idx)?;
-                self.call(IMP_MEM_GET);
-                Ok(())
+                self.emit_mem_get(id, idx)
             }
             "GetShifted" => self.emit_nary_import(&node.args, 3, IMP_MEM_GET_SHIFTED),
-            "Set" => self.emit_nary_import(&node.args, 3, IMP_MEM_SET),
+            "Set" => {
+                let id = self.req_arg(&node.args, 0)?;
+                let idx = self.req_arg(&node.args, 1)?;
+                let val = self.req_arg(&node.args, 2)?;
+                self.emit_mem_set(id, idx, val)
+            }
             "SetShifted" => self.emit_nary_import(&node.args, 4, IMP_MEM_SET_SHIFTED),
 
             "SetAdd" => self.emit_compound_set(&node.args, false, CompoundOp::Add),
@@ -878,12 +932,14 @@ impl<'a> FuncCompiler<'a> {
                 self.op(0x0b);
             }
             CompoundOp::Mod => {
-                self.local_get(val_l);
-                self.call(IMP_MOD);
+                let lhs_l = self.alloc_f32_local();
+                self.local_set(lhs_l);
+                self.emit_mod_locals(lhs_l, val_l);
             }
             CompoundOp::Rem => {
-                self.local_get(val_l);
-                self.call(IMP_REM);
+                let lhs_l = self.alloc_f32_local();
+                self.local_set(lhs_l);
+                self.emit_rem_locals(lhs_l, val_l);
             }
             CompoundOp::Pow => {
                 self.local_get(val_l);
@@ -1080,6 +1136,384 @@ impl<'a> FuncCompiler<'a> {
         let a = self.req_arg(args, 0)?;
         self.emit_expr(a)?;
         self.op(opcode);
+        Ok(())
+    }
+
+    fn constant_slab_block(&self, node_idx: usize) -> Option<(i64, u32, u32, bool)> {
+        let v = self.nodes.get(node_idx)?.value.as_ref()?.as_f64()?;
+        if !v.is_finite() || v.fract() != 0.0 {
+            return None;
+        }
+        let block = v as i64;
+        SLAB_GLOBALS
+            .iter()
+            .find(|(id, _, _, _, _, _)| *id == block)
+            .map(|(id, _, _, base, len, writable)| (*id, *base, *len, *writable))
+    }
+
+    fn emit_mem_get(&mut self, id_node: usize, idx_node: usize) -> Result<(), String> {
+        if let Some((block_id, base_g, len_g, _)) = self.constant_slab_block(id_node) {
+            let idx_l = self.alloc_f32_local();
+            self.emit_expr(idx_node)?;
+            self.local_set(idx_l);
+            self.emit_slab_get_local(block_id, base_g, len_g, idx_l);
+            return Ok(());
+        }
+        self.emit_expr(id_node)?;
+        self.emit_expr(idx_node)?;
+        self.call(IMP_MEM_GET);
+        Ok(())
+    }
+
+    fn emit_mem_set(
+        &mut self,
+        id_node: usize,
+        idx_node: usize,
+        val_node: usize,
+    ) -> Result<(), String> {
+        if let Some((block_id, base_g, len_g, true)) = self.constant_slab_block(id_node) {
+            let idx_l = self.alloc_f32_local();
+            let val_l = self.alloc_f32_local();
+            self.emit_expr(idx_node)?;
+            self.local_set(idx_l);
+            self.emit_expr(val_node)?;
+            self.local_set(val_l);
+            self.emit_slab_set_local(block_id, base_g, len_g, idx_l, val_l);
+            return Ok(());
+        }
+        self.emit_expr(id_node)?;
+        self.emit_expr(idx_node)?;
+        self.emit_expr(val_node)?;
+        self.call(IMP_MEM_SET);
+        Ok(())
+    }
+
+    fn emit_valid_nonneg_i32_cond(&mut self, idx_l: u32) {
+        self.local_get(idx_l);
+        self.f32_const(0.0);
+        self.op(0x60); // f32.ge
+        self.local_get(idx_l);
+        self.local_get(idx_l);
+        self.op(0x8f); // f32.trunc
+        self.op(0x5b); // f32.eq
+        self.op(0x71); // i32.and
+        self.local_get(idx_l);
+        self.f32_const(2_147_483_648.0);
+        self.op(0x5d); // f32.lt
+        self.op(0x71); // i32.and
+    }
+
+    fn emit_slab_get_local(&mut self, block_id: i64, base_g: u32, len_g: u32, idx_l: u32) {
+        self.emit_valid_nonneg_i32_cond(idx_l);
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        // Inner bounds check against slab length global
+        self.local_get(idx_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.op(0x23);
+        write_u32_leb(&mut self.code, len_g);
+        self.op(0x49); // i32.lt_u
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.op(0x23);
+        write_u32_leb(&mut self.code, base_g);
+        self.local_get(idx_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.i32_const(2);
+        self.op(0x74); // i32.shl (* 4)
+        self.op(0x6a); // i32.add
+        self.op(0x2a); // f32.load
+        self.code.push(0x02); // align=4
+        write_u32_leb(&mut self.code, 0);
+        self.op(0x05);
+        self.f32_const(block_id as f32);
+        self.local_get(idx_l);
+        self.call(IMP_MEM_GET);
+        self.op(0x0b);
+        self.op(0x05);
+        self.f32_const(block_id as f32);
+        self.local_get(idx_l);
+        self.call(IMP_MEM_GET);
+        self.op(0x0b);
+    }
+
+    fn emit_slab_set_local(
+        &mut self,
+        block_id: i64,
+        base_g: u32,
+        len_g: u32,
+        idx_l: u32,
+        val_l: u32,
+    ) {
+        self.emit_valid_nonneg_i32_cond(idx_l);
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.local_get(idx_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.op(0x23);
+        write_u32_leb(&mut self.code, len_g);
+        self.op(0x49); // i32.lt_u
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.op(0x23);
+        write_u32_leb(&mut self.code, base_g);
+        self.local_get(idx_l);
+        self.op(0xa8); // i32.trunc_f32_s
+        self.i32_const(2);
+        self.op(0x74); // i32.shl (* 4)
+        self.op(0x6a); // i32.add
+        self.local_get(val_l);
+        self.op(0x38); // f32.store
+        self.code.push(0x02); // align=4
+        write_u32_leb(&mut self.code, 0);
+        self.local_get(val_l);
+        self.op(0x05);
+        self.f32_const(block_id as f32);
+        self.local_get(idx_l);
+        self.local_get(val_l);
+        self.call(IMP_MEM_SET);
+        self.op(0x0b);
+        self.op(0x05);
+        self.f32_const(block_id as f32);
+        self.local_get(idx_l);
+        self.local_get(val_l);
+        self.call(IMP_MEM_SET);
+        self.op(0x0b);
+    }
+
+    fn emit_round(&mut self, args: &[Value]) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let x_l = self.alloc_f32_local();
+        let t_l = self.alloc_f32_local();
+        self.emit_expr(a)?;
+        self.local_tee(x_l);
+        self.op(0x8f); // f32.trunc
+        self.local_set(t_l);
+        self.local_get(x_l);
+        self.local_get(t_l);
+        self.op(0x93); // f32.sub
+        self.op(0x8b); // f32.abs
+        self.f32_const(0.5);
+        self.op(0x60); // f32.ge (tie away from zero)
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.local_get(t_l);
+        self.f32_const(1.0);
+        self.local_get(x_l);
+        self.op(0x98); // f32.copysign
+        self.op(0x92); // f32.add
+        self.op(0x05);
+        self.local_get(t_l);
+        self.op(0x0b);
+        Ok(())
+    }
+
+    fn emit_sign(&mut self, args: &[Value]) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let x_l = self.alloc_f32_local();
+        self.emit_expr(a)?;
+        self.local_tee(x_l);
+        self.local_get(x_l);
+        self.op(0x5c); // f32.ne (true iff NaN)
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(f32::NAN);
+        self.op(0x05);
+        self.f32_const(1.0);
+        self.local_get(x_l);
+        self.op(0x98); // f32.copysign (matches Rust f32::signum)
+        self.op(0x0b);
+        Ok(())
+    }
+
+    fn emit_frac(&mut self, args: &[Value]) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let x_l = self.alloc_f32_local();
+        self.emit_expr(a)?;
+        self.local_tee(x_l);
+        self.local_get(x_l);
+        self.op(0x8f); // f32.trunc (matches src/runtime.rs: value - value.trunc())
+        self.op(0x93); // f32.sub
+        Ok(())
+    }
+
+    fn emit_div_locals(&mut self, lhs_l: u32, rhs_l: u32) {
+        self.local_get(rhs_l);
+        self.f32_const(0.0);
+        self.op(0x5b); // f32.eq
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(f32::NAN);
+        self.op(0x05);
+        self.local_get(lhs_l);
+        self.local_get(rhs_l);
+        self.op(0x95); // f32.div
+        self.op(0x0b);
+    }
+
+    fn emit_rem_locals(&mut self, lhs_l: u32, rhs_l: u32) {
+        self.local_get(rhs_l);
+        self.f32_const(0.0);
+        self.op(0x5b); // f32.eq
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(f32::NAN);
+        self.op(0x05);
+        self.local_get(lhs_l);
+        self.local_get(lhs_l);
+        self.local_get(rhs_l);
+        self.op(0x95); // f32.div
+        self.op(0x8f); // f32.trunc
+        self.local_get(rhs_l);
+        self.op(0x94); // f32.mul
+        self.op(0x93); // f32.sub
+        self.op(0x0b);
+    }
+
+    fn emit_mod_locals(&mut self, lhs_l: u32, rhs_l: u32) {
+        let r_l = self.alloc_f32_local();
+        self.emit_rem_locals(lhs_l, rhs_l);
+        self.local_get(rhs_l);
+        self.op(0x92); // f32.add (r + rhs)
+        self.local_set(r_l);
+        self.emit_rem_locals(r_l, rhs_l);
+    }
+
+    fn emit_variadic_rem(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let lhs_l = self.alloc_f32_local();
+            let rhs_l = self.alloc_f32_local();
+            self.local_set(lhs_l);
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(next)?;
+            self.local_set(rhs_l);
+            self.emit_rem_locals(lhs_l, rhs_l);
+        }
+        Ok(())
+    }
+
+    fn emit_variadic_mod(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let lhs_l = self.alloc_f32_local();
+            let rhs_l = self.alloc_f32_local();
+            self.local_set(lhs_l);
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(next)?;
+            self.local_set(rhs_l);
+            self.emit_mod_locals(lhs_l, rhs_l);
+        }
+        Ok(())
+    }
+
+    fn emit_lerp(&mut self, args: &[Value], clamped: bool) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let b = self.req_arg(args, 1)?;
+        let t = self.req_arg(args, 2)?;
+        let a_l = self.alloc_f32_local();
+        let b_l = self.alloc_f32_local();
+        let t_l = self.alloc_f32_local();
+        self.emit_expr(a)?;
+        self.local_set(a_l);
+        self.emit_expr(b)?;
+        self.local_set(b_l);
+        self.emit_expr(t)?;
+        if clamped {
+            self.f32_const(0.0);
+            self.op(0x97); // f32.max
+            self.f32_const(1.0);
+            self.op(0x96); // f32.min
+        }
+        self.local_set(t_l);
+        self.local_get(a_l);
+        self.local_get(b_l);
+        self.local_get(a_l);
+        self.op(0x93); // b - a
+        self.local_get(t_l);
+        self.op(0x94); // (b - a) * t
+        self.op(0x92); // a + ...
+        Ok(())
+    }
+
+    fn emit_unlerp(&mut self, args: &[Value], clamped: bool) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let b = self.req_arg(args, 1)?;
+        let x = self.req_arg(args, 2)?;
+        let a_l = self.alloc_f32_local();
+        let num_l = self.alloc_f32_local();
+        let den_l = self.alloc_f32_local();
+        self.emit_expr(a)?;
+        self.local_set(a_l);
+        self.emit_expr(b)?;
+        self.local_get(a_l);
+        self.op(0x93); // b - a
+        self.local_set(den_l);
+        self.emit_expr(x)?;
+        self.local_get(a_l);
+        self.op(0x93); // x - a
+        self.local_set(num_l);
+        self.emit_div_locals(num_l, den_l);
+        if clamped {
+            self.f32_const(0.0);
+            self.op(0x97);
+            self.f32_const(1.0);
+            self.op(0x96);
+        }
+        Ok(())
+    }
+
+    fn emit_remap(&mut self, args: &[Value], clamped: bool) -> Result<(), String> {
+        let from_min = self.req_arg(args, 0)?;
+        let from_max = self.req_arg(args, 1)?;
+        let to_min = self.req_arg(args, 2)?;
+        let to_max = self.req_arg(args, 3)?;
+        let x = self.req_arg(args, 4)?;
+        let a_l = self.alloc_f32_local();
+        let den_l = self.alloc_f32_local();
+        let c_l = self.alloc_f32_local();
+        let d_l = self.alloc_f32_local();
+        let num_l = self.alloc_f32_local();
+        let t_l = self.alloc_f32_local();
+        self.emit_expr(from_min)?;
+        self.local_set(a_l);
+        self.emit_expr(from_max)?;
+        self.local_get(a_l);
+        self.op(0x93); // from_max - from_min
+        self.local_set(den_l);
+        self.emit_expr(to_min)?;
+        self.local_set(c_l);
+        self.emit_expr(to_max)?;
+        self.local_set(d_l);
+        self.emit_expr(x)?;
+        self.local_get(a_l);
+        self.op(0x93); // x - from_min
+        self.local_set(num_l);
+        self.emit_div_locals(num_l, den_l);
+        if clamped {
+            self.f32_const(0.0);
+            self.op(0x97);
+            self.f32_const(1.0);
+            self.op(0x96);
+        }
+        self.local_set(t_l);
+        self.local_get(c_l);
+        self.local_get(d_l);
+        self.local_get(c_l);
+        self.op(0x93); // to_max - to_min
+        self.local_get(t_l);
+        self.op(0x94);
+        self.op(0x92);
         Ok(())
     }
 
@@ -1456,14 +1890,11 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     write_func_type(&mut type_sec, &[], &[VAL_F32]);
     write_section(&mut out, SEC_TYPE, &type_sec);
 
-    // Section 2: Import (21 host imports)
+    // Section 2: Import (10 host func imports + env.memory)
     let mut import_sec = Vec::new();
-    write_u32_leb(&mut import_sec, NUM_IMPORTS);
+    write_u32_leb(&mut import_sec, NUM_IMPORTS + 1);
     for (name, ty) in [
-        ("host_round", 0u32),
-        ("host_pow", 1),
-        ("host_mod", 1),
-        ("host_rem", 1),
+        ("host_pow", 1u32),
         ("host_mem_get", 1),
         ("host_mem_set", 2),
         ("host_mem_get_shifted", 2),
@@ -1472,14 +1903,6 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
         ("host_cos", 0),
         ("host_tan", 0),
         ("host_log", 0),
-        ("host_sign", 0),
-        ("host_frac", 0),
-        ("host_lerp", 2),
-        ("host_lerp_clamped", 2),
-        ("host_unlerp", 2),
-        ("host_unlerp_clamped", 2),
-        ("host_remap", 5),
-        ("host_remap_clamped", 5),
         ("host_call", 2),
     ] {
         write_str(&mut import_sec, "env");
@@ -1487,6 +1910,12 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
         import_sec.push(0x00);
         write_u32_leb(&mut import_sec, ty);
     }
+    // Linear memory import: env.memory (min 1 page = 64 KiB, growable)
+    write_str(&mut import_sec, "env");
+    write_str(&mut import_sec, "memory");
+    import_sec.push(0x02);
+    import_sec.push(0x00);
+    write_u32_leb(&mut import_sec, 1);
     write_section(&mut out, SEC_IMPORT, &import_sec);
 
     // Section 3: Function (callbacks use type 3, outlined helpers use type 6)
@@ -1497,9 +1926,10 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     }
     write_section(&mut out, SEC_FUNCTION, &func_sec);
 
-    // Section 6: Global
+    // Section 6: Global (4 runtime globals + 5 slab base/len pairs = 14 globals)
     let mut global_sec = Vec::new();
-    write_u32_leb(&mut global_sec, 4);
+    let total_globals = 4 + (SLAB_GLOBALS.len() as u32) * 2;
+    write_u32_leb(&mut global_sec, total_globals);
     global_sec.push(VAL_F32);
     global_sec.push(0x01);
     global_sec.push(0x43);
@@ -1521,12 +1951,20 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     global_sec.push(0x41);
     write_i32_leb(&mut global_sec, 0);
     global_sec.push(0x0b);
+    // 4..13: slab base/len pairs (mut i32 = 0)
+    for _ in 0..(SLAB_GLOBALS.len() * 2) {
+        global_sec.push(VAL_I32);
+        global_sec.push(0x01);
+        global_sec.push(0x41);
+        write_i32_leb(&mut global_sec, 0);
+        global_sec.push(0x0b);
+    }
     write_section(&mut out, SEC_GLOBAL, &global_sec);
 
     // Section 7: Export (only export globals + cb_* callbacks, keep helpers internal)
     let exported_cbs: Vec<_> = bodies.iter().filter(|(_, _, ty, _)| *ty == 3).collect();
     let mut export_sec = Vec::new();
-    write_u32_leb(&mut export_sec, 4 + exported_cbs.len() as u32);
+    write_u32_leb(&mut export_sec, total_globals + exported_cbs.len() as u32);
     write_str(&mut export_sec, "result");
     export_sec.push(EXPORT_GLOBAL);
     write_u32_leb(&mut export_sec, GLOBAL_RESULT);
@@ -1539,6 +1977,14 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     write_str(&mut export_sec, "status");
     export_sec.push(EXPORT_GLOBAL);
     write_u32_leb(&mut export_sec, GLOBAL_STATUS);
+    for &(_, base_name, len_name, base_g, len_g, _) in SLAB_GLOBALS {
+        write_str(&mut export_sec, base_name);
+        export_sec.push(EXPORT_GLOBAL);
+        write_u32_leb(&mut export_sec, base_g);
+        write_str(&mut export_sec, len_name);
+        export_sec.push(EXPORT_GLOBAL);
+        write_u32_leb(&mut export_sec, len_g);
+    }
     for (func_idx, name, _, _) in exported_cbs {
         write_str(&mut export_sec, name);
         export_sec.push(EXPORT_FUNC);
@@ -1782,6 +2228,44 @@ mod tests {
             op("If", vec![37, 0, 4]),                   // 38: if < 3 -> 0 (jump to branch 0), else 7 (exit)
             op("JumpLoop", vec![35, 38]),               // 39: loops 0->1->0, exits returning 7
             op("Execute", vec![32, 39]),                // 40: returns 7 (mem[0][1] == 3)
+            // Phase 6: slab f32.load / f32.store + out-of-bounds fallback + inlined math ops
+            lit(10000.0),                               // 41: BLOCK_TEMPORARY_MEMORY
+            lit(42.5),                                  // 42: 42.5
+            op("Set", vec![41, 2, 42]),                 // 43: slab[2] = 42.5
+            op("Get", vec![41, 2]),                     // 44: slab[2] -> 42.5
+            op("Execute", vec![43, 44]),                // 45: slab_rw -> 42.5
+            lit(999.0),                                 // 46: OOB index
+            op("Get", vec![41, 46]),                    // 47: slab_oob -> falls back to host_mem_get(10000, 999)
+            lit(0.5),                                   // 48
+            lit(-0.5),                                  // 49
+            lit(2.5),                                   // 50
+            lit(-2.5),                                  // 51
+            lit(0.49999997),                            // 52
+            op("Round", vec![48]),                      // 53: 1.0
+            op("Round", vec![49]),                      // 54: -1.0
+            op("Round", vec![50]),                      // 55: 3.0
+            op("Round", vec![51]),                      // 56: -3.0
+            op("Round", vec![52]),                      // 57: 0.0
+            op("Mod", vec![6, 0]),                      // 58: Mod(5, 0) = NaN
+            lit(-2.0),                                  // 59
+            op("Sign", vec![59]),                       // 60: -1.0
+            op("Sign", vec![0]),                        // 61: 1.0
+            op("Sign", vec![7]),                        // 62: NaN
+            lit(-3.75),                                 // 63
+            op("Frac", vec![63]),                       // 64: -0.75
+            lit(10.0),                                  // 65
+            lit(20.0),                                  // 66
+            lit(1.5),                                   // 67
+            op("Lerp", vec![65, 66, 67]),               // 68: 25.0
+            op("LerpClamped", vec![65, 66, 67]),        // 69: 20.0
+            lit(15.0),                                  // 70
+            op("Unlerp", vec![65, 66, 70]),             // 71: 0.5
+            lit(25.0),                                  // 72
+            op("UnlerpClamped", vec![65, 66, 72]),      // 73: 1.0
+            lit(100.0),                                 // 74
+            lit(200.0),                                 // 75
+            op("Remap", vec![65, 66, 74, 75, 72]),      // 76: 250.0
+            op("RemapClamped", vec![65, 66, 74, 75, 72]), // 77: 200.0
         ];
         let targets = vec![
             ("add".to_owned(), 6),
@@ -1798,6 +2282,24 @@ mod tests {
             ("inc_pre_post".to_owned(), 25),
             ("dag_outlined".to_owned(), 31),
             ("jumploop".to_owned(), 40),
+            ("slab_rw".to_owned(), 45),
+            ("slab_oob".to_owned(), 47),
+            ("round_pos_half".to_owned(), 53),
+            ("round_neg_half".to_owned(), 54),
+            ("round_2_5".to_owned(), 55),
+            ("round_neg_2_5".to_owned(), 56),
+            ("round_below_half".to_owned(), 57),
+            ("mod_zero".to_owned(), 58),
+            ("sign_neg".to_owned(), 60),
+            ("sign_zero".to_owned(), 61),
+            ("sign_nan".to_owned(), 62),
+            ("frac_neg".to_owned(), 64),
+            ("lerp".to_owned(), 68),
+            ("lerp_clamped".to_owned(), 69),
+            ("unlerp".to_owned(), 71),
+            ("unlerp_clamped".to_owned(), 73),
+            ("remap".to_owned(), 76),
+            ("remap_clamped".to_owned(), 77),
         ];
         let compiled = compile_targets(&nodes, &targets, CompileMode::PureCompute);
         assert_eq!(
