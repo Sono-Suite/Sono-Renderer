@@ -22,12 +22,21 @@ Consult the implementations before changing callback ownership, memory
 layout, evaluation order, or error propagation: those details are semantic.
 
 The VM memory representation and engine-provided arrays are handled alongside
-`WatchVm` in `src/runtime.rs` and shared renderer-core upstream modules. Exact
-arity, evaluation order, numerical edge behavior, and declared clip/resource
-bindings are observable behavior. The browser `RendererSession` in
-`web/crates/renderer-wasm/src/lib.rs` owns a renderer-core session and exposes
-the generated `wasm-bindgen` interface, frame results, diagnostics, and audio
-event JSON to JavaScript.
+`WatchVm` in `src/runtime.rs` (compiled directly by
+`web/crates/renderer-core/src/lib.rs`, so `wasm32` inherits changes
+automatically). Entity memory (`ENTITY_MEMORY_BLOCK = 4000`, slots below
+`DENSE_ENTITY_MEM_CAP = 4096`) uses a contiguous `Option<Arc<Vec<f64>>>` slab
+(`Memory.entity_mem`) as its single authoritative storage, with slots at or
+above `4096` and all sparse blocks remaining in `values` (`Arc<BTreeMap<...>>`).
+Sequential `invoke_entity` calls use `Memory::callback_view_owned` so unique
+entities mutate `entity_mem` in place with zero copy-on-write cloning, and
+`into_watch_entity_parts` takes an O(1) fast path whenever `values_dirty` is
+false. `differs_outside_overlay` short-circuits in O(1) under the same
+condition. Exact arity, evaluation order, numerical edge behavior, and declared
+clip/resource bindings are observable behavior. The browser `RendererSession`
+in `web/crates/renderer-wasm/src/lib.rs` owns a renderer-core session and
+exposes the generated `wasm-bindgen` interface, frame results, diagnostics, and
+audio event JSON to JavaScript.
 
 ## Native rendering
 
@@ -73,11 +82,13 @@ lifetimes; see the focused historical evidence available from
 
 ## Sono-GCC
 
-Sono-GCC is an optimization path in the Watch/runtime implementation, with
-source and coverage in `src/` and historical design/performance evidence
-listed by the archive index. It is not a standing optimization target.
-Preserve Watch semantics and compare performance against measured baselines
-before any separately authorized change.
+Sono-GCC is an optimization path in the Watch/runtime implementation (`src/sono_gcc.rs`),
+emitting both scalar micro-regions and whole-callback CFG functions backed by
+`WatchMemView` (including a direct mutable pointer to the dense `entity_mem`
+slab for block `4000`, plus `temp_fast`, `entity_data`, `entity_info`,
+`entity_shared`, `engine_rom`, and `runtime_bg`). Preserve Watch semantics and
+compare performance against measured baselines before any separately authorized
+change.
 
 ## Resources and configuration
 
