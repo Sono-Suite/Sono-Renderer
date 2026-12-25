@@ -3943,6 +3943,58 @@ fn render_isolated_ui_group(
     Ok(())
 }
 
+fn element_raster_effect_padding(
+    element: &UiElement,
+    effect_world: UiMatrix,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> i32 {
+    if element.raster_effects.is_empty() {
+        return 0;
+    }
+    let glyph_scale = match &element.kind {
+        UiElementKind::Counter {
+            font_size,
+            font: Some(font),
+            ..
+        }
+        | UiElementKind::Text {
+            font_size,
+            font: Some(font),
+            ..
+        } => config
+            .fonts
+            .get(font)
+            .map_or(1.0, |font| font_size / f64::from(font.glyph_height)),
+        _ => 1.0,
+    };
+    let source_pixel_scale = glyph_scale
+        * (effect_world.a * effect_world.d - effect_world.b * effect_world.c)
+            .abs()
+            .sqrt();
+    element
+        .raster_effects
+        .iter()
+        .filter_map(|effect| {
+            let (strength, sigma) = match effect {
+                UiRasterEffect::Glow { strength, blur } => {
+                    (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
+                }
+                UiRasterEffect::Light {
+                    strength,
+                    backlight: true,
+                } => (strength, UI_BACKLIGHT_SIGMA),
+                _ => return None,
+            };
+            (evaluate_expression(strength, config, state)
+                .unwrap_or(0.0)
+                .clamp(0.0, 100.0)
+                > 0.0)
+                .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
+        })
+        .sum()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_element_output_bounds(
     element: &UiElement,
@@ -3966,6 +4018,7 @@ fn collect_element_output_bounds(
         output_bounds,
         None,
         depth,
+        true,
     );
 }
 
@@ -3981,6 +4034,7 @@ fn collect_element_output_bounds_inner(
     output_bounds: &mut Option<(i32, i32, i32, i32)>,
     flow_pos: Option<(f64, f64)>,
     depth: usize,
+    include_self_effects: bool,
 ) {
     if depth > 32
         || !element.enabled
@@ -4007,7 +4061,60 @@ fn collect_element_output_bounds_inner(
         style_opacity,
         flow_pos,
     );
-    if let Some((left, top, right, bottom)) = transformed_bounds(world, rect, width, height) {
+    let mut subtree_bounds = transformed_bounds(world, rect, width, height);
+    if !element.children.is_empty() {
+        let pad = element.layout.padding;
+        let child_parent = UiRect {
+            x: pad[0] * rect.width,
+            y: pad[1] * rect.height,
+            width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
+            height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
+        };
+        let mut children: Vec<_> = element.children.iter().collect();
+        children.sort_by_key(|child| child.z_index);
+        let mut flow_cursor = 0.0;
+        for child in children {
+            let child_flow = element
+                .layout
+                .flow
+                .as_ref()
+                .map(|flow| match flow.direction {
+                    UiFlowDirection::Row => {
+                        let x = flow_cursor;
+                        flow_cursor += child.layout.width + flow.gap;
+                        (x, child.layout.y)
+                    }
+                    UiFlowDirection::Column => {
+                        let y = flow_cursor;
+                        flow_cursor += child.layout.height + flow.gap;
+                        (child.layout.x, y)
+                    }
+                });
+            collect_element_output_bounds_inner(
+                child,
+                child_parent,
+                world,
+                config,
+                state,
+                width,
+                height,
+                &mut subtree_bounds,
+                child_flow,
+                depth + 1,
+                true,
+            );
+        }
+    }
+    if let Some((mut left, mut top, mut right, mut bottom)) = subtree_bounds {
+        if include_self_effects {
+            let effect_pad = element_raster_effect_padding(element, world, config, state);
+            if effect_pad > 0 {
+                left = (left - effect_pad).max(0);
+                top = (top - effect_pad).max(0);
+                right = (right + effect_pad).min(width as i32);
+                bottom = (bottom + effect_pad).min(height as i32);
+            }
+        }
         *output_bounds = Some(match *output_bounds {
             Some((min_x, min_y, max_x, max_y)) => (
                 min_x.min(left),
@@ -4017,49 +4124,6 @@ fn collect_element_output_bounds_inner(
             ),
             None => (left, top, right, bottom),
         });
-    }
-    if element.children.is_empty() {
-        return;
-    }
-    let pad = element.layout.padding;
-    let child_parent = UiRect {
-        x: pad[0] * rect.width,
-        y: pad[1] * rect.height,
-        width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
-        height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
-    };
-    let mut children: Vec<_> = element.children.iter().collect();
-    children.sort_by_key(|child| child.z_index);
-    let mut flow_cursor = 0.0;
-    for child in children {
-        let child_flow = element
-            .layout
-            .flow
-            .as_ref()
-            .map(|flow| match flow.direction {
-                UiFlowDirection::Row => {
-                    let x = flow_cursor;
-                    flow_cursor += child.layout.width + flow.gap;
-                    (x, child.layout.y)
-                }
-                UiFlowDirection::Column => {
-                    let y = flow_cursor;
-                    flow_cursor += child.layout.height + flow.gap;
-                    (child.layout.x, y)
-                }
-            });
-        collect_element_output_bounds_inner(
-            child,
-            child_parent,
-            world,
-            config,
-            state,
-            width,
-            height,
-            output_bounds,
-            child_flow,
-            depth + 1,
-        );
     }
 }
 
@@ -4724,6 +4788,7 @@ fn render_element_inner(
         &mut bounds,
         flow_pos,
         depth,
+        false,
     );
     let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
         return Ok(());
@@ -4787,11 +4852,13 @@ fn render_element_inner(
                     } => (strength, UI_BACKLIGHT_SIGMA),
                     _ => return None,
                 };
-                (evaluate_expression(strength, config, state).unwrap_or(0.0) > 0.0)
+                (evaluate_expression(strength, config, state)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 100.0)
+                    > 0.0)
                     .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
             })
-            .max()
-            .unwrap_or(0)
+            .sum()
     } else {
         0
     };
@@ -8438,6 +8505,7 @@ fn append_element_gpu(
             &mut bounds,
             flow_pos,
             depth,
+            false,
         );
         let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
             return;
@@ -8496,7 +8564,7 @@ fn append_element_gpu(
                         let sigma =
                             (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
                         let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
-                        max_pad = max_pad.max(radius as i32);
+                        max_pad = max_pad.saturating_add(radius as i32);
                         effects.push(UiGpuEffect::Glow {
                             sigma: sigma as f32,
                             radius,
@@ -8515,7 +8583,7 @@ fn append_element_gpu(
                         if *backlight {
                             let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
                             let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
-                            max_pad = max_pad.max(radius as i32);
+                            max_pad = max_pad.saturating_add(radius as i32);
                             effects.push(UiGpuEffect::Backlight {
                                 sigma: sigma as f32,
                                 radius,
@@ -12867,5 +12935,199 @@ mod tests {
         render_gameplay_ui(&mut a, 320, 180, &valid_legacy, &state).unwrap();
         render_gameplay_ui_validated(&mut b, 320, 180, &valid_legacy, &state).unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn combo_glow_and_backlight_outer_bounds_never_clip_across_digits_and_resolutions() {
+        let mut group = UiElement {
+            id: "combo-group".into(),
+            enabled: true,
+            layout: UiLayout {
+                x: 0.35,
+                y: 0.35,
+                width: 0.30,
+                height: 0.20,
+                ..UiLayout::default()
+            },
+            ..UiElement::default()
+        };
+        let child = UiElement {
+            id: "combo-glow".into(),
+            enabled: true,
+            layout: UiLayout {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+                ..UiLayout::default()
+            },
+            kind: UiElementKind::Rectangle {
+                color: [255, 255, 255, 255],
+                border: None,
+                radius: 0.0,
+            },
+            raster_effects: vec![
+                UiRasterEffect::Glow {
+                    strength: UiExpression::Constant { value: 100.0 },
+                    blur: 40.0,
+                },
+                UiRasterEffect::Light {
+                    strength: UiExpression::Constant { value: 100.0 },
+                    backlight: true,
+                },
+            ],
+            ..UiElement::default()
+        };
+        group.children.push(child);
+
+        for (w, h) in [(1920u32, 1080u32), (1280, 720), (1080, 1920)] {
+            for combo in [1i64, 42, 2545, 12345] {
+                let mut config = RendererUiConfig {
+                    mode: GameplayUiMode::Custom,
+                    enabled: true,
+                    design_size: [w, h],
+                    elements: vec![group.clone()],
+                    ..RendererUiConfig::default()
+                };
+                config.prepare_for_render().unwrap();
+                let state = UiFrameState {
+                    gameplay: Some(UiGameplayState {
+                        combo,
+                        ..UiGameplayState::default()
+                    }),
+                    ..UiFrameState::default()
+                };
+                let screen = UiRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: f64::from(w),
+                    height: f64::from(h),
+                };
+                let identity = UiMatrix {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    tx: 0.0,
+                    ty: 0.0,
+                    opacity: 1.0,
+                    blend_mode: UiBlendMode::Normal,
+                };
+                let mut group_no_fx = group.clone();
+                group_no_fx.children[0].raster_effects.clear();
+                let mut raw_bounds = None;
+                collect_element_output_bounds_inner(
+                    &group_no_fx,
+                    screen,
+                    identity,
+                    &config,
+                    &state,
+                    w,
+                    h,
+                    &mut raw_bounds,
+                    None,
+                    0,
+                    false,
+                );
+                let (unpadded_left, unpadded_top, unpadded_right, unpadded_bottom) =
+                    raw_bounds.expect("unpadded bounds must exist");
+
+                let mut padded_bounds = None;
+                collect_element_output_bounds(
+                    &group,
+                    screen,
+                    identity,
+                    &config,
+                    &state,
+                    w,
+                    h,
+                    &mut padded_bounds,
+                    0,
+                );
+                let (pl, pt, pr, pb) = padded_bounds.expect("padded bounds must exist");
+                let expected_pad = (40.0 * UI_GLOW_SIGMA_PER_BLUR * 4.0).ceil() as i32
+                    + (UI_BACKLIGHT_SIGMA * 4.0).ceil() as i32;
+                assert!(
+                    pl <= (unpadded_left - expected_pad).max(0),
+                    "{w}x{h} combo={combo}: left {pl} did not expand by {expected_pad} past {unpadded_left}"
+                );
+                assert!(
+                    pt <= (unpadded_top - expected_pad).max(0),
+                    "{w}x{h} combo={combo}: top {pt} did not expand by {expected_pad} past {unpadded_top}"
+                );
+                assert!(
+                    pr >= (unpadded_right + expected_pad).min(w as i32),
+                    "{w}x{h} combo={combo}: right {pr} did not expand by {expected_pad} past {unpadded_right}"
+                );
+                assert!(
+                    pb >= (unpadded_bottom + expected_pad).min(h as i32),
+                    "{w}x{h} combo={combo}: bottom {pb} did not expand by {expected_pad} past {unpadded_bottom}"
+                );
+
+                // GPU plan outer BeginLayer must match the exact padded bounds so the
+                // child glow layer is never clipped against a tight parent container.
+                let mut plan = UiGpuPlan::new(w, h);
+                append_gameplay_ui_gpu_plan(&mut plan, &config, &state).unwrap();
+                let outer_bounds = plan.commands.iter().find_map(|cmd| match cmd {
+                    UiGpuCommand::BeginLayer { bounds, .. } => Some(*bounds),
+                    _ => None,
+                });
+                assert_eq!(outer_bounds, Some([pl, pt, pr, pb]));
+
+                // CPU render: outer glow must extend past the unpadded rect and decay
+                // smoothly to zero (black) at the padded outer edge with no hard cutoff.
+                let mut rgb = vec![0u8; w as usize * h as usize * 3];
+                render_gameplay_ui(&mut rgb, w, h, &config, &state).unwrap();
+                let sample_r = |x: i32, y: i32| -> u8 {
+                    let x = x.clamp(0, w as i32 - 1) as usize;
+                    let y = y.clamp(0, h as i32 - 1) as usize;
+                    rgb[(y * w as usize + x) * 3]
+                };
+                let mid_x = (unpadded_left + unpadded_right) / 2;
+                let mid_y = (unpadded_top + unpadded_bottom) / 2;
+                // Glow must actually be visible outside the unpadded rect on all 4 sides.
+                assert!(
+                    sample_r(unpadded_left - 4, mid_y) > 0,
+                    "{w}x{h} combo={combo}: left glow missing"
+                );
+                assert!(
+                    sample_r(unpadded_right + 4, mid_y) > 0,
+                    "{w}x{h} combo={combo}: right glow missing"
+                );
+                assert!(
+                    sample_r(mid_x, unpadded_top - 4) > 0,
+                    "{w}x{h} combo={combo}: top glow missing"
+                );
+                assert!(
+                    sample_r(mid_x, unpadded_bottom + 4) > 0,
+                    "{w}x{h} combo={combo}: bottom glow missing"
+                );
+                // At the far padded border (when not touching screen edge), glow has decayed to ~0.
+                if pl > 0 {
+                    assert!(
+                        sample_r(pl, mid_y) <= 2,
+                        "{w}x{h} combo={combo}: hard cutoff at left edge pl={pl}"
+                    );
+                }
+                if pr < w as i32 {
+                    assert!(
+                        sample_r(pr - 1, mid_y) <= 2,
+                        "{w}x{h} combo={combo}: hard cutoff at right edge pr={pr}"
+                    );
+                }
+                if pt > 0 {
+                    assert!(
+                        sample_r(mid_x, pt) <= 2,
+                        "{w}x{h} combo={combo}: hard cutoff at top edge pt={pt}"
+                    );
+                }
+                if pb < h as i32 {
+                    assert!(
+                        sample_r(mid_x, pb - 1) <= 2,
+                        "{w}x{h} combo={combo}: hard cutoff at bottom edge pb={pb}"
+                    );
+                }
+            }
+        }
     }
 }

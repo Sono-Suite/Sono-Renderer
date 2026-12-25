@@ -3328,6 +3328,58 @@ fn render_isolated_ui_group(
     Ok(())
 }
 
+fn element_raster_effect_padding(
+    element: &UiElement,
+    effect_world: UiMatrix,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> i32 {
+    if element.raster_effects.is_empty() {
+        return 0;
+    }
+    let glyph_scale = match &element.kind {
+        UiElementKind::Counter {
+            font_size,
+            font: Some(font),
+            ..
+        }
+        | UiElementKind::Text {
+            font_size,
+            font: Some(font),
+            ..
+        } => config
+            .fonts
+            .get(font)
+            .map_or(1.0, |font| font_size / f64::from(font.glyph_height)),
+        _ => 1.0,
+    };
+    let source_pixel_scale = glyph_scale
+        * (effect_world.a * effect_world.d - effect_world.b * effect_world.c)
+            .abs()
+            .sqrt();
+    element
+        .raster_effects
+        .iter()
+        .filter_map(|effect| {
+            let (strength, sigma) = match effect {
+                UiRasterEffect::Glow { strength, blur } => {
+                    (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
+                }
+                UiRasterEffect::Light {
+                    strength,
+                    backlight: true,
+                } => (strength, UI_BACKLIGHT_SIGMA),
+                _ => return None,
+            };
+            (evaluate_expression(strength, config, state)
+                .unwrap_or(0.0)
+                .clamp(0.0, 100.0)
+                > 0.0)
+                .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
+        })
+        .sum()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_element_output_bounds(
     element: &UiElement,
@@ -3351,6 +3403,7 @@ fn collect_element_output_bounds(
         output_bounds,
         None,
         depth,
+        true,
     );
 }
 
@@ -3366,6 +3419,7 @@ fn collect_element_output_bounds_inner(
     output_bounds: &mut Option<(i32, i32, i32, i32)>,
     flow_pos: Option<(f64, f64)>,
     depth: usize,
+    include_self_effects: bool,
 ) {
     if depth > 32
         || !element.enabled
@@ -3392,7 +3446,60 @@ fn collect_element_output_bounds_inner(
         style_opacity,
         flow_pos,
     );
-    if let Some((left, top, right, bottom)) = transformed_bounds(world, rect, width, height) {
+    let mut subtree_bounds = transformed_bounds(world, rect, width, height);
+    if !element.children.is_empty() {
+        let pad = element.layout.padding;
+        let child_parent = UiRect {
+            x: pad[0] * rect.width,
+            y: pad[1] * rect.height,
+            width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
+            height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
+        };
+        let mut children: Vec<_> = element.children.iter().collect();
+        children.sort_by_key(|child| child.z_index);
+        let mut flow_cursor = 0.0;
+        for child in children {
+            let child_flow = element
+                .layout
+                .flow
+                .as_ref()
+                .map(|flow| match flow.direction {
+                    UiFlowDirection::Row => {
+                        let x = flow_cursor;
+                        flow_cursor += child.layout.width + flow.gap;
+                        (x, child.layout.y)
+                    }
+                    UiFlowDirection::Column => {
+                        let y = flow_cursor;
+                        flow_cursor += child.layout.height + flow.gap;
+                        (child.layout.x, y)
+                    }
+                });
+            collect_element_output_bounds_inner(
+                child,
+                child_parent,
+                world,
+                config,
+                state,
+                width,
+                height,
+                &mut subtree_bounds,
+                child_flow,
+                depth + 1,
+                true,
+            );
+        }
+    }
+    if let Some((mut left, mut top, mut right, mut bottom)) = subtree_bounds {
+        if include_self_effects {
+            let effect_pad = element_raster_effect_padding(element, world, config, state);
+            if effect_pad > 0 {
+                left = (left - effect_pad).max(0);
+                top = (top - effect_pad).max(0);
+                right = (right + effect_pad).min(width as i32);
+                bottom = (bottom + effect_pad).min(height as i32);
+            }
+        }
         *output_bounds = Some(match *output_bounds {
             Some((min_x, min_y, max_x, max_y)) => (
                 min_x.min(left),
@@ -3402,49 +3509,6 @@ fn collect_element_output_bounds_inner(
             ),
             None => (left, top, right, bottom),
         });
-    }
-    if element.children.is_empty() {
-        return;
-    }
-    let pad = element.layout.padding;
-    let child_parent = UiRect {
-        x: pad[0] * rect.width,
-        y: pad[1] * rect.height,
-        width: (1.0 - pad[0] - pad[2]).max(0.0) * rect.width,
-        height: (1.0 - pad[1] - pad[3]).max(0.0) * rect.height,
-    };
-    let mut children: Vec<_> = element.children.iter().collect();
-    children.sort_by_key(|child| child.z_index);
-    let mut flow_cursor = 0.0;
-    for child in children {
-        let child_flow = element
-            .layout
-            .flow
-            .as_ref()
-            .map(|flow| match flow.direction {
-                UiFlowDirection::Row => {
-                    let x = flow_cursor;
-                    flow_cursor += child.layout.width + flow.gap;
-                    (x, child.layout.y)
-                }
-                UiFlowDirection::Column => {
-                    let y = flow_cursor;
-                    flow_cursor += child.layout.height + flow.gap;
-                    (child.layout.x, y)
-                }
-            });
-        collect_element_output_bounds_inner(
-            child,
-            child_parent,
-            world,
-            config,
-            state,
-            width,
-            height,
-            output_bounds,
-            child_flow,
-            depth + 1,
-        );
     }
 }
 
@@ -4109,6 +4173,7 @@ fn render_element_inner(
         &mut bounds,
         flow_pos,
         depth,
+        false,
     );
     let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
         return Ok(());
@@ -4172,11 +4237,13 @@ fn render_element_inner(
                     } => (strength, UI_BACKLIGHT_SIGMA),
                     _ => return None,
                 };
-                (evaluate_expression(strength, config, state).unwrap_or(0.0) > 0.0)
+                (evaluate_expression(strength, config, state)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 100.0)
+                    > 0.0)
                     .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
             })
-            .max()
-            .unwrap_or(0)
+            .sum()
     } else {
         0
     };
@@ -7825,6 +7892,7 @@ fn append_element_gpu(
             &mut bounds,
             flow_pos,
             depth,
+            false,
         );
         let Some((mut left, mut top, mut right, mut bottom)) = bounds else {
             return;
@@ -7883,7 +7951,7 @@ fn append_element_gpu(
                         let sigma =
                             (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
                         let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
-                        max_pad = max_pad.max(radius as i32);
+                        max_pad = max_pad.saturating_add(radius as i32);
                         effects.push(UiGpuEffect::Glow {
                             sigma: sigma as f32,
                             radius,
@@ -7902,7 +7970,7 @@ fn append_element_gpu(
                         if *backlight {
                             let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
                             let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
-                            max_pad = max_pad.max(radius as i32);
+                            max_pad = max_pad.saturating_add(radius as i32);
                             effects.push(UiGpuEffect::Backlight {
                                 sigma: sigma as f32,
                                 radius,
