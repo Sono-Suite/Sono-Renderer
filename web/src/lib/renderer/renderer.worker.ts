@@ -22,6 +22,7 @@ type RendererWorkerRequest = {
   animate?: boolean;
   duration?: number;
   source?: File | string;
+  canvas?: OffscreenCanvas;
   brightnessPercent?: number;
   followRuntimeBackground?: boolean;
   mediaOffsetSeconds?: number;
@@ -60,6 +61,7 @@ type RendererSession = {
   clear_mv_frame(): void;
   set_mv_follow_runtime_background(enabled: boolean): void;
   set_diagnostics_enabled(enabled: boolean): void;
+  set_watermark_enabled(enabled: boolean): void;
 };
 
 type RendererBindings = {
@@ -84,6 +86,7 @@ let lastFrame: number | undefined;
 let lastFps = 0;
 let lastAspect = 0;
 let gpu: WebGpuRenderer | undefined;
+let previewCanvas: OffscreenCanvas | undefined;
 let gpuFailure: string | undefined;
 let presentationEnabled = false;
 let displayCanvas: OffscreenCanvas | undefined;
@@ -185,6 +188,93 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         presentationEnabled = request.enabled ?? false;
         result = true;
         break;
+      case 'set_watermark_enabled':
+        requireSession().set_watermark_enabled(request.enabled ?? true);
+        result = true;
+        break;
+      case 'attach_preview_canvas':
+        previewCanvas = request.canvas;
+        if (gpu) {
+          try {
+            gpu.setDirectCanvas(previewCanvas);
+          } catch (error) {
+            previewCanvas = undefined;
+            result = { attached: false, reason: error instanceof Error ? error.message : String(error) };
+            break;
+          }
+        }
+        result = { attached: Boolean(previewCanvas) };
+        break;
+      case 'present_preview': {
+        if (!previewCanvas) {
+          result = { presented: false, fallback: true, reason: 'No preview OffscreenCanvas is attached.' };
+          break;
+        }
+        if (request.backend === 'cpu') {
+          result = { presented: false, fallback: true, reason: 'CPU renderer selected.' };
+          break;
+        }
+        if (gpuFailure) {
+          result = { presented: false, fallback: true, reason: `WebGPU fallback: ${gpuFailure}` };
+          break;
+        }
+        const renderer = requireSession();
+        renderer.set_diagnostics_enabled(request.diagnostics === true);
+        const width = request.width ?? 0;
+        const height = request.height ?? 0;
+        const started = performance.now();
+        let mvDecodeMs = 0, mvCompositeMs = 0, mvFrameBytes = 0;
+        let mvGpu: MvGpuUpload | undefined;
+        if (mvEnabled) {
+          const mv = await mvSource.applyAt(
+            (request.frameIndex ?? 0) / (request.fps ?? 60), width, height, mvBrightness, mvMediaOffsetSeconds, renderer,
+            () => requestedEpoch === epoch, true, false
+          );
+          mvDecodeMs = mv.decodeMs; mvCompositeMs = mv.compositeMs; mvFrameBytes = mv.frameBytes;
+          if (mv.gpuCanvas) mvGpu = { canvas: mv.gpuCanvas, brightnessPercent: mvBrightness };
+          mvFrameActive = mv.present;
+        } else if (mvFrameActive) {
+          renderer.clear_mv_frame();
+          mvFrameActive = false;
+        }
+        const audioEvents = await advance(request, requestedEpoch);
+        const evaluated = performance.now();
+        try {
+          gpu ??= await WebGpuRenderer.create();
+          gpu.setDirectCanvas(previewCanvas);
+          gpu.setDebugValidation(false);
+          gpu.setExperimentalBlurMode('baseline');
+          const prepared = prepareBinaryGpuFrame(renderer, false, Boolean(mvGpu));
+          const gpuFrame = prepared.frame;
+          if (presentationEnabled && !gpuFrame.ui) {
+            result = { presented: false, fallback: true, reason: 'Presentation HUD requires CPU fallback.' };
+            break;
+          }
+          await gpu.render(gpuFrame, prepared.source, true, false, mvGpu, true);
+        } catch (error) {
+          gpuFailure = error instanceof Error ? error.message : String(error);
+          gpu?.destroy(); gpu = undefined;
+          result = { presented: false, fallback: true, reason: `WebGPU fallback: ${gpuFailure}` };
+          break;
+        }
+        if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
+        const summary = JSON.parse(renderer.frame_summary_json());
+        summary.unsupported = summary.unsupported.filter((feature: string) => feature !== 'web_gpu');
+        const scheduledLifeChanges = JSON.parse(renderer.frame_scheduled_life_changes_json());
+        result = {
+          presented: true,
+          width,
+          height,
+          summary,
+          audioEvents,
+          scheduledLifeChanges,
+          backend: 'webgpu',
+          adapterInfo: gpu?.adapterInfo,
+          timings: { evaluationMs: evaluated - started - mvDecodeMs - mvCompositeMs, rasterMs: performance.now() - evaluated, mvDecodeMs, mvCompositeMs, mvFrameBytes },
+          presentationState: JSON.parse(renderer.presentation_state_json())
+        };
+        break;
+      }
       case 'lose_device':
         gpu?.destroy();
         gpuFailure = 'WebGPU device was destroyed for the recovery test.';

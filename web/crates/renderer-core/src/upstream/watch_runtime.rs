@@ -748,6 +748,7 @@ pub struct WatchRuntime {
     pub entities: Vec<WatchEntity>,
     pub global_memory: Memory,
     pending: Vec<usize>,
+    schedules_dirty: bool,
     active_entity_ids: BTreeSet<usize>,
     active_update_sequential: Vec<usize>,
     active_update_parallel: Vec<usize>,
@@ -1123,6 +1124,7 @@ impl WatchRuntime {
             entities: Vec::with_capacity(level.entities.len()),
             global_memory: Memory::new(),
             pending: Vec::with_capacity(level.entities.len()),
+            schedules_dirty: true,
             active_entity_ids: BTreeSet::new(),
             active_update_sequential: Vec::with_capacity(level.entities.len()),
             active_update_parallel: Vec::with_capacity(level.entities.len()),
@@ -1639,12 +1641,15 @@ impl WatchRuntime {
                 leaving.push(id);
             }
         }
-        for id in leaving {
-            self.invoke_entity(id, LifecycleStage::Terminate)?;
-            self.set_entity_active(id, false);
-            self.set_entity_info_active(id, false);
-            self.entities[id].initialized = false;
-            self.pending.push(id);
+        for id in &leaving {
+            self.invoke_entity(*id, LifecycleStage::Terminate)?;
+            self.set_entity_active_flag(*id, false);
+            self.set_entity_info_active(*id, false);
+            self.entities[*id].initialized = false;
+            self.pending.push(*id);
+        }
+        if !leaving.is_empty() {
+            self.remove_from_active_caches(&leaving);
         }
 
         let mut entering = Vec::new();
@@ -1753,12 +1758,19 @@ impl WatchRuntime {
     }
 
     fn compute_schedules(&mut self) -> Result<()> {
+        if !self.schedules_dirty {
+            return Ok(());
+        }
         let unscheduled: Vec<usize> = self
             .pending
             .iter()
             .copied()
             .filter(|&id| self.entities[id].schedule.is_none())
             .collect();
+        if unscheduled.is_empty() {
+            self.schedules_dirty = false;
+            return Ok(());
+        }
         let mut spawn_order = unscheduled.clone();
         spawn_order.sort_by_key(|&id| {
             callback_order(
@@ -1799,6 +1811,7 @@ impl WatchRuntime {
             }
             self.entities[id].schedule = Some((start, end));
         }
+        self.schedules_dirty = false;
         Ok(())
     }
 
@@ -1833,12 +1846,34 @@ impl WatchRuntime {
         result
     }
 
-    fn set_entity_active(&mut self, id: usize, active: bool) {
+    fn set_entity_active_flag(&mut self, id: usize, active: bool) {
         self.entities[id].active = active;
         if active {
             self.active_entity_ids.insert(id);
         } else {
             self.active_entity_ids.remove(&id);
+        }
+    }
+
+    fn remove_from_active_caches(&mut self, ids: &[usize]) {
+        if ids.len() == 1 {
+            let removed = ids[0];
+            self.active_update_sequential
+                .retain(|&active_id| active_id != removed);
+            self.active_update_parallel
+                .retain(|&active_id| active_id != removed);
+            return;
+        }
+        let removed: BTreeSet<usize> = ids.iter().copied().collect();
+        self.active_update_sequential
+            .retain(|active_id| !removed.contains(active_id));
+        self.active_update_parallel
+            .retain(|active_id| !removed.contains(active_id));
+    }
+
+    fn set_entity_active(&mut self, id: usize, active: bool) {
+        self.set_entity_active_flag(id, active);
+        if !active {
             self.active_update_sequential
                 .retain(|&active_id| active_id != id);
             self.active_update_parallel
@@ -1855,6 +1890,8 @@ impl WatchRuntime {
         if active_ids.is_empty() {
             return;
         }
+        let entities = &self.entities;
+        let archetypes = &self.archetype_defs;
         for (stage, ordered) in [
             (
                 LifecycleStage::UpdateSequential,
@@ -1865,19 +1902,7 @@ impl WatchRuntime {
                 &mut self.active_update_parallel,
             ),
         ] {
-            let mut activated = active_ids.clone();
-            activated.sort_by_key(|&id| {
-                (
-                    callback_order(callback_ref(
-                        &self.archetype_defs[self.entities[id].archetype_index],
-                        stage,
-                    )),
-                    id,
-                )
-            });
-            ordered.extend(activated);
-            let entities = &self.entities;
-            let archetypes = &self.archetype_defs;
+            ordered.extend_from_slice(&active_ids);
             ordered.sort_by_key(|&id| {
                 (
                     callback_order(callback_ref(
@@ -2363,21 +2388,22 @@ impl WatchRuntime {
             .context("entity id out of range")?
             .archetype_index;
         let archetype = &self.archetype_defs[archetype_index];
-        let archetype_name = archetype.name.clone();
-        let Some(value) = callback_ref(archetype, stage).cloned() else {
+        let Some(value) = callback_ref(archetype, stage) else {
             if stage == LifecycleStage::Initialize {
                 self.entities[id].initialized = true;
             }
             return Ok(0.0);
         };
-        let node = callback_index(&value)
-            .with_context(|| format!("invalid {stage:?} callback for {archetype_name}"))?;
-        let record = CallbackRecord {
+        let node = callback_index(value)
+            .with_context(|| format!("invalid {stage:?} callback for {}", archetype.name))?;
+        let track_callback = self.collect_vm_accounting || self.profiling;
+        let record = track_callback.then(|| CallbackRecord {
             entity_id: Some(id),
-            archetype: archetype_name.clone(),
+            archetype: archetype.name.clone(),
             stage,
             node,
-        };
+        });
+        let archetype_name = archetype.name.as_str();
         if self.profiling {
             self.frame_profile.callbacks += 1;
         }
@@ -2408,9 +2434,9 @@ impl WatchRuntime {
         match &mut vm.context.entity_archetype {
             Some(existing) => {
                 existing.clear();
-                existing.push_str(&archetype_name);
+                existing.push_str(archetype_name);
             }
-            None => vm.context.entity_archetype = Some(archetype_name.clone()),
+            None => vm.context.entity_archetype = Some(archetype_name.to_owned()),
         }
         let stage_str = stage_name(stage);
         match &mut vm.context.callback_name {
@@ -2464,7 +2490,7 @@ impl WatchRuntime {
             self.profiling,
             &mut self.frame_profile,
             stage,
-            &archetype_name,
+            archetype_name,
             SonoGccCallbackMetrics::from_vm(&vm),
         );
         if self.profiling {
@@ -2519,7 +2545,9 @@ impl WatchRuntime {
         // Entity Memory is the only per-entity persistent block. The split
         // keeps the next callback from reapplying this entity's global snapshot.
         self.entities[id].memory = entity_memory;
-        self.callback_log.push(record);
+        if let Some(record) = record {
+            self.callback_log.push(record);
+        }
         self.frame_display_list
             .sprites
             .extend(vm.display_list.sprites);
@@ -2697,6 +2725,7 @@ impl WatchRuntime {
             initialized: false,
         });
         self.pending.push(id);
+        self.schedules_dirty = true;
         Ok(id)
     }
 

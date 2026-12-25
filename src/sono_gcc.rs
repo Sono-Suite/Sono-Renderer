@@ -26,9 +26,9 @@ pub enum WatchExecutionMode {
 const MAX_REGION_EVALUATIONS: usize = 16_384;
 const MAX_REGION_DEPTH: usize = 256;
 const MAX_NATIVE_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v9-watch-single";
-const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-scalar-cut-abi-v4-single";
-const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;strict-fp-defaults";
+const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v11-cfg-slabs";
+const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-callback-abi-v5";
+const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;cgu=16;strict-fp-defaults";
 
 pub fn compiler_identity() -> (&'static str, &'static str) {
     (COMPILER_BACKEND_VERSION, COMPILED_RUNTIME_ABI_VERSION)
@@ -36,7 +36,7 @@ pub fn compiler_identity() -> (&'static str, &'static str) {
 
 type NativeRun = unsafe extern "C" fn(*const f64, usize) -> f64;
 
-pub(crate) const NATIVE_FUNCTION_COUNT: usize = 40;
+pub(crate) const NATIVE_FUNCTION_COUNT: usize = 80;
 pub(crate) const INLINE_REGION_INPUTS: usize = 8;
 pub(crate) const REGION_SIZE_BUCKET_COUNT: usize = 8;
 /// Avoid the FFI/input-marshalling path for singleton scalar regions. Such a
@@ -68,20 +68,60 @@ const NATIVE_FUNCTION_NAMES: [&str; NATIVE_FUNCTION_COUNT] = [
     "Arctan",
     "Arctan2",
     "Ceil",
+    "Clamp",
     "Cos",
     "Cosh",
     "Degree",
     "Divide",
+    "EaseInBack",
+    "EaseInCirc",
+    "EaseInCubic",
+    "EaseInElastic",
+    "EaseInExpo",
+    "EaseInOutBack",
+    "EaseInOutCirc",
+    "EaseInOutCubic",
+    "EaseInOutElastic",
+    "EaseInOutExpo",
+    "EaseInOutQuad",
+    "EaseInOutQuart",
+    "EaseInOutQuint",
+    "EaseInOutSine",
+    "EaseInQuad",
+    "EaseInQuart",
+    "EaseInQuint",
+    "EaseInSine",
+    "EaseOutBack",
+    "EaseOutCirc",
+    "EaseOutCubic",
+    "EaseOutElastic",
+    "EaseOutExpo",
+    "EaseOutInBack",
+    "EaseOutInCirc",
+    "EaseOutInCubic",
+    "EaseOutInElastic",
+    "EaseOutInExpo",
+    "EaseOutInQuad",
+    "EaseOutInQuart",
+    "EaseOutInQuint",
+    "EaseOutInSine",
+    "EaseOutQuad",
+    "EaseOutQuart",
+    "EaseOutQuint",
+    "EaseOutSine",
     "Equal",
     "Floor",
     "Frac",
     "Greater",
     "GreaterOr",
+    "Lerp",
+    "LerpClamped",
     "Less",
     "LessOr",
     "Log",
     "Max",
     "Min",
+    "Mod",
     "Multiply",
     "Negate",
     "Not",
@@ -267,6 +307,16 @@ pub fn inspect_operation_coverage(nodes: &[EngineNode]) -> Vec<bool> {
 }
 
 impl SonoGccProgram {
+    #[inline]
+    pub(crate) fn region_ref(&self, node: usize) -> Option<&CompiledRegion> {
+        let index = *self.region_by_node.get(node)?;
+        if index == u32::MAX {
+            None
+        } else {
+            self.regions.get(index as usize).map(std::sync::Arc::as_ref)
+        }
+    }
+
     pub(crate) fn region(&self, node: usize) -> Option<std::sync::Arc<CompiledRegion>> {
         let index = *self.region_by_node.get(node)?;
         if index == u32::MAX {
@@ -345,6 +395,19 @@ impl SonoGccProgram {
         #[cfg(windows)]
         {
             let lookup_started = Instant::now();
+            if let Some((digest, program)) = process_cached_program_by_nodes(nodes)? {
+                return Ok(Some(compile_result(
+                    program,
+                    digest,
+                    CacheHit::Process,
+                    CompileTimings {
+                        cache_lookup: lookup_started.elapsed(),
+                        graph_identity: lookup_started.elapsed(),
+                        ..CompileTimings::default()
+                    },
+                    nodes,
+                )));
+            }
             let identity = cache_identity(nodes)?;
             let cache_key = identity.digest.as_bytes().to_vec();
             let program = process_cache()
@@ -352,6 +415,9 @@ impl SonoGccProgram {
                 .map_err(|_| anyhow::anyhow!("Sono-GCC process cache lock poisoned"))?
                 .get(&cache_key)
                 .cloned();
+            if program.is_some() {
+                remember_structural_key(nodes, cache_key);
+            }
             Ok(program.map(|program| {
                 compile_result(
                     program,
@@ -420,7 +486,7 @@ fn child_indices(node: &EngineNode, owner: usize) -> Result<Vec<usize>> {
 
 fn used_children(name: &str, children: &[usize]) -> Result<Vec<usize>> {
     let count = match name {
-        "Add" | "Multiply" | "Rem" | "Subtract" | "Divide" | "Power" => {
+        "Add" | "Multiply" | "Mod" | "Rem" | "Subtract" | "Divide" | "Power" => {
             if children.is_empty() {
                 bail!("{name} requires at least one argument");
             }
@@ -464,7 +530,7 @@ fn used_children(name: &str, children: &[usize]) -> Result<Vec<usize>> {
             }
             1
         }
-        _ if ease_parts(name).is_some() && !name.ends_with("Elastic") => {
+        _ if ease_parts(name).is_some() => {
             if children.len() != 1 {
                 bail!("{name} requires exactly one argument");
             }
@@ -487,7 +553,6 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
     "BeatToTime",
     "Block",
     "Break",
-    "Clamp",
     "Copy",
     "DebugLog",
     "DebugPause",
@@ -500,10 +565,6 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
     "DestroyParticleEffect",
     "DoWhile",
     "Draw",
-    "EaseInElastic",
-    "EaseInOutElastic",
-    "EaseOutElastic",
-    "EaseOutInElastic",
     "Execute",
     "Execute0",
     "Get",
@@ -520,9 +581,6 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
     "IncrementPrePointed",
     "IncrementPreShifted",
     "JumpLoop",
-    "Lerp",
-    "LerpClamped",
-    "Mod",
     "MoveParticleEffect",
     "Or",
     "Play",
@@ -573,10 +631,7 @@ const VM_CUT_FUNCTIONS: &[&str] = &[
 ];
 
 fn is_vm_cut_function(name: &str) -> bool {
-    // Preserve WatchVm's exact floating-point result bits for interpolation
-    // and easing. Native Lerp differed on NaN payloads; keep the full family
-    // on the oracle path rather than trusting only ordinary numeric inputs.
-    VM_CUT_FUNCTIONS.contains(&name) || ease_parts(name).is_some()
+    VM_CUT_FUNCTIONS.contains(&name)
 }
 
 fn ease_parts(name: &str) -> Option<(&'static str, &'static str)> {
@@ -838,6 +893,15 @@ impl<'a> Codegen<'a> {
             }
             "Min" => Ok(format!("({}).min({})", args[0], args[1])),
             "Max" => Ok(format!("({}).max({})", args[0], args[1])),
+            "Mod" => {
+                let mut result = format!("watch_single({})", args[0]);
+                for value in &args[1..] {
+                    result = format!(
+                        "{{ let lhs = ({result}) as f32; let rhs = (watch_single({value})) as f32; watch_single(f64::from(((lhs % rhs) + rhs) % rhs)) }}"
+                    );
+                }
+                Ok(result)
+            }
             "Rem" => fold(None, "%"),
             "Subtract" => fold(None, "-"),
             "Divide" => fold(None, "/"),
@@ -886,11 +950,11 @@ impl<'a> Codegen<'a> {
             "Sinh" => Ok(format!("({}).sinh()", args[0])),
             "Tanh" => Ok(format!("({}).tanh()", args[0])),
             "Clamp" => Ok(format!(
-                "{{ let v0 = {}; let v1 = {}; let v2 = {}; v0.clamp(v1.min(v2), v1.max(v2)) }}",
+                "{{ let x = {}; let a = {}; let b = {}; if x < a {{ a }} else if x > b {{ b }} else {{ x }} }}",
                 args[0], args[1], args[2]
             )),
             "Lerp" | "LerpClamped" => Ok(format!(
-                "{{ let from = {}; let to = {}; let mut t = {}; {} from + (to - from) * t }}",
+                "{{ let x = {}; let a = {}; let mut t = {}; {} let delta = watch_single(a - x); let scaled = watch_single(delta * t); watch_single(x + scaled) }}",
                 args[0],
                 args[1],
                 args[2],
@@ -940,28 +1004,32 @@ fn ease_expression(name: &str, value: &str) -> Option<String> {
         "Cubic" => format!("{input} * {input} * {input}"),
         "Quart" => format!("{input} * {input} * {input} * {input}"),
         "Quint" => format!("{input} * {input} * {input} * {input} * {input}"),
-        "Expo" => format!("if {input} == 0.0 {{ 0.0 }} else {{ 2.0_f64.powf(10.0 * {input} - 10.0) }}"),
+        "Expo" => format!("if {input} == 0.0 {{ 0.0 }} else {{ (10.0 * {input} - 10.0).exp2() }}"),
         "Circ" => format!("1.0 - (1.0 - {input} * {input}).sqrt()"),
         "Back" => format!("{{ const C1: f64 = 1.70158; const C3: f64 = C1 + 1.0; C3 * {input} * {input} * {input} - C1 * {input} * {input} }}"),
-        "Elastic" => format!("if {input} == 0.0 {{ 0.0 }} else if {input} == 1.0 {{ 1.0 }} else {{ -(2.0_f64).powf(10.0 * {input} - 10.0) * (({input} * 10.0 - 10.75) * (2.0 * std::f64::consts::PI / 3.0)).sin() }}"),
+        "Elastic" => format!("if {input} == 0.0 {{ 0.0 }} else if {input} == 1.0 {{ 1.0 }} else {{ -(10.0 * {input} - 10.0).exp2() * (({input} * 10.0 - 10.75) * (2.0 * std::f64::consts::PI / 3.0)).sin() }}"),
         _ => return None,
     };
     let ease_out = match family {
         "Sine" => format!("({input} * std::f64::consts::FRAC_PI_2).sin()"),
         "Quad" => format!("1.0 - (1.0 - {input}) * (1.0 - {input})"),
-        "Cubic" => format!("1.0 - (1.0 - {input}).powi(3)"),
-        "Quart" => format!("1.0 - (1.0 - {input}).powi(4)"),
-        "Quint" => format!("1.0 - (1.0 - {input}).powi(5)"),
-        "Expo" => format!("if {input} == 1.0 {{ 1.0 }} else {{ 1.0 - (2.0_f64).powf(-10.0 * {input}) }}"),
+        "Cubic" => format!("{{ let t = 1.0 - {input}; 1.0 - t * t * t }}"),
+        "Quart" => format!("{{ let t = 1.0 - {input}; 1.0 - t * t * t * t }}"),
+        "Quint" => format!("{{ let t = 1.0 - {input}; 1.0 - t * t * t * t * t }}"),
+        "Expo" => format!("if {input} == 1.0 {{ 1.0 }} else {{ -((-10.0 * {input}) * std::f64::consts::LN_2).exp_m1() }}"),
         "Circ" => format!("(1.0 - ({input} - 1.0) * ({input} - 1.0)).sqrt()"),
-        "Back" => format!("{{ const C1: f64 = 1.70158; const C3: f64 = C1 + 1.0; 1.0 + C3 * ({input} - 1.0).powi(3) + C1 * ({input} - 1.0).powi(2) }}"),
-        "Elastic" => format!("if {input} == 0.0 {{ 0.0 }} else if {input} == 1.0 {{ 1.0 }} else {{ (2.0_f64).powf(-10.0 * {input}) * (({input} * 10.0 - 0.75) * (2.0 * std::f64::consts::PI / 3.0)).sin() + 1.0 }}"),
+        "Back" => format!("{{ const C1: f64 = 1.70158; const C3: f64 = C1 + 1.0; let t = {input} - 1.0; 1.0 + C3 * t * t * t + C1 * t * t }}"),
+        "Elastic" => format!("if {input} == 0.0 {{ 0.0 }} else if {input} == 1.0 {{ 1.0 }} else {{ (-10.0 * {input}).exp2() * (({input} * 10.0 - 0.75) * (2.0 * std::f64::consts::PI / 3.0)).sin() + 1.0 }}"),
         _ => return None,
     };
     let direction = match direction {
-        "In" => format!("ease_in(value)"),
-        "Out" => format!("ease_out(value)"),
-        "InOut" => "if value < 0.5 { ease_in(value * 2.0) / 2.0 } else { ease_out(value * 2.0 - 1.0) / 2.0 + 0.5 }".to_owned(),
+        "In" => "ease_in(value)".to_owned(),
+        "Out" => "ease_out(value)".to_owned(),
+        "InOut" => match family {
+            "Back" => "{ const C1: f64 = 1.70158; let c2 = C1 * 1.525; if value < 0.5 { let doubled = 2.0 * value; doubled * doubled * ((c2 + 1.0) * doubled - c2) / 2.0 } else { let shifted = 2.0 * value - 2.0; (shifted * shifted * ((c2 + 1.0) * shifted + c2) + 2.0) / 2.0 } }".to_owned(),
+            "Elastic" => "if value == 0.0 { 0.0 } else if value == 1.0 { 1.0 } else { let c5 = 2.0 * std::f64::consts::PI / 4.5; if value < 0.5 { -((20.0 * value - 10.0).exp2() * ((20.0 * value - 11.125) * c5).sin()) / 2.0 } else { (((-20.0 * value + 10.0).exp2()) * ((20.0 * value - 11.125) * c5).sin()) / 2.0 + 1.0 } }".to_owned(),
+            _ => "if value < 0.5 { ease_in(value * 2.0) / 2.0 } else { ease_out(value * 2.0 - 1.0) / 2.0 + 0.5 }".to_owned(),
+        },
         "OutIn" => "if value < 0.5 { ease_out(value * 2.0) / 2.0 } else { ease_in(value * 2.0 - 1.0) / 2.0 + 0.5 }".to_owned(),
         _ => return None,
     };
@@ -1112,6 +1180,7 @@ fn compile_windows(
         .arg("--edition=2021")
         .arg("--crate-type=cdylib")
         .arg("-Copt-level=3")
+        .arg("-Ccodegen-units=16")
         .arg("-Awarnings")
         .arg(&source_path)
         .arg("-o")
@@ -1137,16 +1206,23 @@ fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
         bail!("no compilable Watch regions were found");
     }
     let mut source = String::from(
-        "#![allow(unused_variables, unused_parens)]\nfn watch_single(value: f64) -> f64 { f64::from(value as f32) }\n",
+        "#![allow(unused_variables, unused_parens, dead_code)]\n\
+         type NativeRun = unsafe extern \"C\" fn(*const f64, usize) -> f64;\n\
+         #[inline(always)]\nfn watch_single(value: f64) -> f64 { f64::from(value as f32) }\n",
     );
+    let mut table_entries = String::new();
     for (function_index, unit) in units.iter().enumerate() {
         source.push_str(&format!(
-            "#[no_mangle]\npub unsafe extern \"C\" fn sono_run_{function_index}(input_ptr: *const f64, input_len: usize) -> f64 {{\n\
+            "unsafe extern \"C\" fn sono_run_{function_index}(input_ptr: *const f64, input_len: usize) -> f64 {{\n\
              if input_len != {} || (input_len != 0 && input_ptr.is_null()) {{ return f64::NAN; }}\n\
              let inputs = std::slice::from_raw_parts(input_ptr, input_len);\n\
              {}\n}}\n",
             unit.cut_nodes.len(), unit.expression
         ));
+        if function_index > 0 {
+            table_entries.push_str(", ");
+        }
+        table_entries.push_str(&format!("sono_run_{function_index}"));
         if source.len() > MAX_NATIVE_SOURCE_BYTES {
             bail!(
                 "Sono-GCC source size {} bytes exceeds the {} byte safety limit",
@@ -1155,6 +1231,14 @@ fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
             );
         }
     }
+    source.push_str(&format!(
+        "static SONO_RUN_TABLE: [NativeRun; {}] = [{table_entries}];\n\
+         #[no_mangle]\n\
+         pub unsafe extern \"C\" fn sono_get_table(out_len: *mut usize) -> *const NativeRun {{\n\
+         if !out_len.is_null() {{ *out_len = SONO_RUN_TABLE.len(); }}\n\
+         SONO_RUN_TABLE.as_ptr()\n}}\n",
+        units.len()
+    ));
     Ok((units, source))
 }
 
@@ -1184,6 +1268,32 @@ fn load_windows_library(
             library_path.display()
         );
     }
+    type GetTableFn = unsafe extern "C" fn(*mut usize) -> *const NativeRun;
+    let table_symbol = CString::new("sono_get_table")?;
+    let table_address = unsafe { GetProcAddress(handle, table_symbol.as_ptr()) };
+    if table_address.is_null() {
+        unsafe { FreeLibrary(handle) };
+        if remove_directory {
+            let _ = std::fs::remove_dir_all(directory);
+        }
+        bail!("Sono-GCC DLL is missing {table_symbol:?}");
+    }
+    let get_table =
+        unsafe { std::mem::transmute::<*mut std::ffi::c_void, GetTableFn>(table_address) };
+    let mut table_len = 0usize;
+    let table_ptr = unsafe { get_table(&mut table_len) };
+    if table_ptr.is_null() || table_len != units.len() {
+        unsafe { FreeLibrary(handle) };
+        if remove_directory {
+            let _ = std::fs::remove_dir_all(directory);
+        }
+        bail!(
+            "Sono-GCC function table mismatch: expected {} entries, got {table_len}",
+            units.len()
+        );
+    }
+    let table = unsafe { std::slice::from_raw_parts(table_ptr, table_len) };
+
     let mut region_by_node = vec![u32::MAX; graph_nodes];
     let mut regions = Vec::with_capacity(units.len());
     for (function_index, unit) in units.into_iter().enumerate() {
@@ -1201,16 +1311,7 @@ fn load_windows_library(
             }
             bail!("Sono-GCC compiled-region root is outside its dispatch table");
         }
-        let symbol = CString::new(format!("sono_run_{function_index}"))?;
-        let address = unsafe { GetProcAddress(handle, symbol.as_ptr()) };
-        if address.is_null() {
-            unsafe { FreeLibrary(handle) };
-            if remove_directory {
-                let _ = std::fs::remove_dir_all(directory);
-            }
-            bail!("Sono-GCC DLL is missing {symbol:?}");
-        }
-        let run = unsafe { std::mem::transmute::<*mut std::ffi::c_void, NativeRun>(address) };
+        let run = table[function_index];
         regions.push(std::sync::Arc::new(CompiledRegion {
             root: unit.root,
             run,
@@ -1936,6 +2037,111 @@ fn compilation_gate(key: &[u8]) -> Result<std::sync::Arc<std::sync::Mutex<()>>> 
 }
 
 #[cfg(windows)]
+fn hash_json_value(hasher: &mut Sha1, value: &serde_json::Value) {
+    if let Some(u) = value.as_u64() {
+        hasher.update([3u8]);
+        hasher.update(u.to_le_bytes());
+    } else if let Some(i) = value.as_i64() {
+        hasher.update([4u8]);
+        hasher.update(i.to_le_bytes());
+    } else if let Some(f) = value.as_f64() {
+        hasher.update([5u8]);
+        hasher.update(f.to_bits().to_le_bytes());
+    } else {
+        let s = value.to_string();
+        hasher.update([6u8]);
+        hasher.update((s.len() as u32).to_le_bytes());
+        hasher.update(s.as_bytes());
+    }
+}
+
+#[cfg(windows)]
+fn structural_graph_digest(nodes: &[EngineNode]) -> [u8; 20] {
+    let mut hasher = Sha1::new();
+    hasher.update(COMPILER_BACKEND_VERSION.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(COMPILED_RUNTIME_ABI_VERSION.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+    hasher.update([0u8]);
+    hasher.update(COMPILER_FLAGS_ID.as_bytes());
+    hasher.update([0u8]);
+    hasher.update((nodes.len() as u64).to_le_bytes());
+    for node in nodes {
+        match node.func.as_deref() {
+            Some(func) => {
+                hasher.update([1u8]);
+                hasher.update((func.len() as u32).to_le_bytes());
+                hasher.update(func.as_bytes());
+            }
+            None => hasher.update([0u8]),
+        }
+        match node.value.as_ref() {
+            Some(value) => {
+                hasher.update([2u8]);
+                hash_json_value(&mut hasher, value);
+            }
+            None => hasher.update([0u8]),
+        }
+        hasher.update((node.args.len() as u32).to_le_bytes());
+        for arg in &node.args {
+            hash_json_value(&mut hasher, arg);
+        }
+    }
+    hasher.finalize().into()
+}
+
+#[cfg(windows)]
+fn structural_key_cache() -> &'static std::sync::Mutex<HashMap<[u8; 20], Vec<u8>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<[u8; 20], Vec<u8>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+#[cfg(windows)]
+fn remember_structural_key(nodes: &[EngineNode], cache_key: Vec<u8>) {
+    let key = structural_graph_digest(nodes);
+    if let Ok(mut map) = structural_key_cache().lock() {
+        if map.len() >= 16 && !map.contains_key(&key) {
+            if let Some(evicted) = map.keys().next().copied() {
+                map.remove(&evicted);
+            }
+        }
+        map.insert(key, cache_key);
+    }
+}
+
+#[cfg(windows)]
+fn process_cached_program_by_nodes(
+    nodes: &[EngineNode],
+) -> Result<Option<(String, std::sync::Arc<SonoGccProgram>)>> {
+    let struct_key = structural_graph_digest(nodes);
+    let cache_key = {
+        let map = structural_key_cache()
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Sono-GCC structural key cache lock poisoned"))?;
+        match map.get(&struct_key) {
+            Some(key) => key.clone(),
+            None => return Ok(None),
+        }
+    };
+    let program = process_cached_program(&cache_key)?;
+    match program {
+        Some(program) => {
+            let digest = String::from_utf8(cache_key)
+                .map_err(|_| anyhow::anyhow!("Sono-GCC cache key was not UTF-8"))?;
+            Ok(Some((digest, program)))
+        }
+        None => {
+            if let Ok(mut map) = structural_key_cache().lock() {
+                map.remove(&struct_key);
+            }
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(windows)]
 fn process_cached_program(key: &[u8]) -> Result<Option<std::sync::Arc<SonoGccProgram>>> {
     process_cache()
         .lock()
@@ -2403,10 +2609,28 @@ where
     F: FnOnce(),
 {
     let lookup_started = Instant::now();
+    if let Some((digest, program)) = process_cached_program_by_nodes(nodes)? {
+        if program._cache_lease.is_some() {
+            touch_cache_last_used(&program._library.directory);
+        }
+        let timings = CompileTimings {
+            cache_lookup: lookup_started.elapsed(),
+            graph_identity: lookup_started.elapsed(),
+            ..CompileTimings::default()
+        };
+        return Ok(compile_result(
+            program,
+            digest,
+            CacheHit::Process,
+            timings,
+            nodes,
+        ));
+    }
     let mut identity = cache_identity(nodes)?;
     let cache_key = identity.digest.as_bytes().to_vec();
 
     if let Some(program) = process_cached_program(&cache_key)? {
+        remember_structural_key(nodes, cache_key);
         if program._cache_lease.is_some() {
             touch_cache_last_used(&program._library.directory);
         }
@@ -2602,6 +2826,409 @@ fn compile_result(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Phase 3 (P2 + P3): Flat WatchMemView slabs + structured CFG callback ABI v5
+// ---------------------------------------------------------------------------
+
+pub(crate) const WATCH_ENGINE_ROM_BLOCK: i64 = 3000;
+pub(crate) const WATCH_ENTITY_DATA_ARRAY_BLOCK: i64 = 4101;
+pub(crate) const WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK: i64 = 4102;
+pub(crate) const WATCH_ENTITY_INFO_ARRAY_BLOCK: i64 = 4103;
+pub(crate) const WATCH_TEMPORARY_MEMORY_BLOCK: i64 = 10000;
+#[allow(dead_code)]
+pub(crate) const WATCH_TEMPORARY_MEMORY_SLOTS: usize = 4096;
+
+/// C-compatible flat memory slab view passed into compiled Watch callbacks.
+///
+/// Hot constant-block `Get`/`Set` operations index these slices directly with
+/// bounds checks and `watch_single` (`f32`) rounding on writes. Dynamic,
+/// uncommon, or out-of-range accesses fall back cleanly to the host callbacks.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct WatchMemView {
+    pub temp: *mut f64,
+    pub temp_len: usize,
+    pub entity_mem: *mut f64,
+    pub entity_mem_len: usize,
+    pub entity_mem_block: i64,
+    pub entity_data: *const f64,
+    pub entity_data_len: usize,
+    pub entity_info: *const f64,
+    pub entity_info_len: usize,
+    pub entity_shared: *mut f64,
+    pub entity_shared_len: usize,
+    pub entity_shared_writable: u8,
+    pub engine_rom: *const f64,
+    pub engine_rom_len: usize,
+}
+
+impl Default for WatchMemView {
+    fn default() -> Self {
+        Self {
+            temp: core::ptr::null_mut(),
+            temp_len: 0,
+            entity_mem: core::ptr::null_mut(),
+            entity_mem_len: 0,
+            entity_mem_block: i64::MIN,
+            entity_data: core::ptr::null(),
+            entity_data_len: 0,
+            entity_info: core::ptr::null(),
+            entity_info_len: 0,
+            entity_shared: core::ptr::null_mut(),
+            entity_shared_len: 0,
+            entity_shared_writable: 0,
+            engine_rom: core::ptr::null(),
+            engine_rom_len: 0,
+        }
+    }
+}
+
+impl WatchMemView {
+    /// Read a scalar from a flat slab if the block and slot are in bounds.
+    /// Returns `None` when the caller should fall back to `WatchVm`.
+    #[inline]
+    pub(crate) unsafe fn read(&self, block: i64, slot: usize) -> Option<f64> {
+        if block == WATCH_TEMPORARY_MEMORY_BLOCK {
+            if !self.temp.is_null() && slot < self.temp_len {
+                return Some(*self.temp.add(slot));
+            }
+            return None;
+        }
+        if block == self.entity_mem_block {
+            if !self.entity_mem.is_null() && slot < self.entity_mem_len {
+                return Some(*self.entity_mem.add(slot));
+            }
+            return None;
+        }
+        if block == WATCH_ENTITY_DATA_ARRAY_BLOCK {
+            if !self.entity_data.is_null() && slot < self.entity_data_len {
+                return Some(*self.entity_data.add(slot));
+            }
+            return None;
+        }
+        if block == WATCH_ENTITY_INFO_ARRAY_BLOCK {
+            if !self.entity_info.is_null() && slot < self.entity_info_len {
+                return Some(*self.entity_info.add(slot));
+            }
+            return None;
+        }
+        if block == WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK {
+            if !self.entity_shared.is_null() && slot < self.entity_shared_len {
+                return Some(*self.entity_shared.add(slot));
+            }
+            return None;
+        }
+        if block == WATCH_ENGINE_ROM_BLOCK {
+            if !self.engine_rom.is_null() && slot < self.engine_rom_len {
+                return Some(*self.engine_rom.add(slot));
+            }
+            return None;
+        }
+        None
+    }
+
+    /// Write a `watch_single`-rounded scalar to a writable flat slab if in bounds.
+    /// Returns `false` when the caller should fall back to `WatchVm`.
+    #[inline]
+    pub(crate) unsafe fn write(&mut self, block: i64, slot: usize, value: f64) -> bool {
+        let rounded = f64::from(value as f32);
+        if block == WATCH_TEMPORARY_MEMORY_BLOCK {
+            if !self.temp.is_null() && slot < self.temp_len {
+                *self.temp.add(slot) = rounded;
+                return true;
+            }
+            return false;
+        }
+        if block == self.entity_mem_block {
+            if !self.entity_mem.is_null() && slot < self.entity_mem_len {
+                *self.entity_mem.add(slot) = rounded;
+                return true;
+            }
+            return false;
+        }
+        if block == WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK && self.entity_shared_writable != 0 {
+            if !self.entity_shared.is_null() && slot < self.entity_shared_len {
+                *self.entity_shared.add(slot) = rounded;
+                return true;
+            }
+            return false;
+        }
+        false
+    }
+}
+
+/// Host trampoline context passed to compiled whole-callback CFG functions.
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct WatchHostCtx {
+    pub mem: WatchMemView,
+    pub eval_node: unsafe extern "C" fn(*mut core::ffi::c_void, usize, *mut f64) -> i32,
+    pub mem_get: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, *mut f64) -> i32,
+    pub mem_set: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, f64) -> i32,
+    pub evaluations: usize,
+    pub max_evaluations: usize,
+    /// 0 = normal execution, 1+ = 1-indexed enclosing `Block` unwind depth.
+    pub break_target: usize,
+    pub break_value: f64,
+    pub host_ptr: *mut core::ffi::c_void,
+}
+
+/// Structured CFG callback source emitter (ABI v5).
+///
+/// Lowers `Execute`, `Execute0`, `If`, `And`, `Or`, `Block`, `Break`, `While`,
+/// `DoWhile`, `JumpLoop`, `Switch*`, `Get`/`Set` (via `WatchMemView`), all 80
+/// pure scalar/math/easing ops, and delegates remaining runtime/effect ops to
+/// `ctx.eval_node`.
+#[cfg(windows)]
+pub(crate) fn emit_cfg_callback_source(
+    nodes: &[EngineNode],
+    root: usize,
+    fn_name: &str,
+) -> Result<String> {
+    let mut out = String::new();
+    let mut emitter = CfgEmitter {
+        nodes,
+        block_depth: 0,
+        next_tmp: 0,
+    };
+    let expr = emitter.emit_node(root, 0)?;
+    out.push_str(&format!(
+        "#[no_mangle]\n\
+         pub unsafe extern \"C\" fn {fn_name}(ctx: *mut WatchHostCtx, out: *mut f64) -> i32 {{\n\
+         if ctx.is_null() || out.is_null() {{ return 2; }}\n\
+         let ctx = &mut *ctx;\n\
+         let result = (|| -> Result<f64, i32> {{\n{expr}\n}})();\n\
+         match result {{\n\
+         Ok(v) => {{ *out = watch_single(v); 0 }}\n\
+         Err(code) => code,\n\
+         }}\n}}\n"
+    ));
+    Ok(out)
+}
+
+#[cfg(windows)]
+struct CfgEmitter<'a> {
+    nodes: &'a [EngineNode],
+    block_depth: usize,
+    next_tmp: usize,
+}
+
+#[cfg(windows)]
+impl<'a> CfgEmitter<'a> {
+    fn tmp(&mut self, prefix: &str) -> String {
+        let id = self.next_tmp;
+        self.next_tmp += 1;
+        format!("_{prefix}_{id}")
+    }
+
+    fn eval_tick() -> &'static str {
+        "ctx.evaluations += 1; if ctx.evaluations > ctx.max_evaluations { return Err(2); }"
+    }
+
+    fn emit_node(&mut self, index: usize, depth: usize) -> Result<String> {
+        if depth >= MAX_REGION_DEPTH {
+            bail!("CFG callback exceeded max lowering depth at node {index}");
+        }
+        let node = self
+            .nodes
+            .get(index)
+            .with_context(|| format!("missing Watch node {index}"))?;
+        if is_numeric(node) {
+            let value = node
+                .value
+                .as_ref()
+                .and_then(|v| v.as_f64())
+                .map(|v| f64::from(v as f32))
+                .with_context(|| format!("invalid numeric Watch node {index}"))?;
+            return Ok(format!(
+                "{{ {} Ok(f64::from_bits({:#x})) }}",
+                Self::eval_tick(),
+                value.to_bits()
+            ));
+        }
+        let Some(name) = node.func.as_deref() else {
+            return Ok(format!(
+                "{{ let mut v = 0.0_f64; if (ctx.eval_node)(ctx.host_ptr, {index}, &mut v) != 0 {{ return Err(2); }} Ok(watch_single(v)) }}"
+            ));
+        };
+        let args = child_indices(node, index)?;
+        match name {
+            "Execute0" => Ok(format!("{{ {} Ok(0.0_f64) }}", Self::eval_tick())),
+            "Execute" => {
+                let mut body = format!("{{ {} let mut _last = 0.0_f64;\n", Self::eval_tick());
+                for child in args {
+                    let c_expr = self.emit_node(child, depth + 1)?;
+                    body.push_str(&format!(
+                        "_last = ({c_expr})?;\n if ctx.break_target != 0 {{ break; }}\n"
+                    ));
+                }
+                // Wrap in a single-iteration loop so `break` exits cleanly.
+                Ok(format!(
+                    "{{ {} let mut _last = 0.0_f64; loop {{\n{} break;\n}} Ok(_last) }}",
+                    Self::eval_tick(),
+                    body.lines()
+                        .skip(1)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ))
+            }
+            "If" if args.len() == 3 => {
+                let cond = self.emit_node(args[0], depth + 1)?;
+                let then_b = self.emit_node(args[1], depth + 1)?;
+                let else_b = self.emit_node(args[2], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _c = ({cond})?; if _c != 0.0 {{ {then_b} }} else {{ {else_b} }} }}",
+                    Self::eval_tick()
+                ))
+            }
+            "And" => {
+                let label = self.tmp("and");
+                let mut safe = format!(
+                    "{{ {} let mut _res = 1.0_f64; '{label}: loop {{\n",
+                    Self::eval_tick()
+                );
+                for child in args {
+                    let c_expr = self.emit_node(child, depth + 1)?;
+                    safe.push_str(&format!(
+                        "_res = ({c_expr})?; if _res == 0.0 {{ _res = 0.0_f64; break '{label}; }}\n"
+                    ));
+                }
+                safe.push_str("break; } Ok(_res) }");
+                Ok(safe)
+            }
+            "Or" => {
+                let label = self.tmp("or");
+                let mut safe = format!(
+                    "{{ {} let mut _res = 0.0_f64; '{label}: loop {{\n",
+                    Self::eval_tick()
+                );
+                for child in args {
+                    let c_expr = self.emit_node(child, depth + 1)?;
+                    safe.push_str(&format!(
+                        "_res = ({c_expr})?; if _res != 0.0 {{ break '{label}; }}\n"
+                    ));
+                }
+                safe.push_str("break; } Ok(if _res == 0.0 { 0.0_f64 } else { _res }) }");
+                Ok(safe)
+            }
+            "Block" if args.len() == 1 => {
+                self.block_depth += 1;
+                let my_depth = self.block_depth;
+                let body = self.emit_node(args[0], depth + 1)?;
+                self.block_depth -= 1;
+                Ok(format!(
+                    "{{ {} let _v = ({body})?; if ctx.break_target == {my_depth} {{ ctx.break_target = 0; Ok(ctx.break_value) }} else {{ Ok(_v) }} }}",
+                    Self::eval_tick()
+                ))
+            }
+            "Break" if args.len() == 2 => {
+                let count_expr = self.emit_node(args[0], depth + 1)?;
+                let value_expr = self.emit_node(args[1], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _levels = (({count_expr})? as isize).max(1) as usize; let _val = ({value_expr})?; let _cur = {}; ctx.break_target = _cur.saturating_sub(_levels.saturating_sub(1)).max(1); ctx.break_value = watch_single(_val); Ok(ctx.break_value) }}",
+                    Self::eval_tick(),
+                    self.block_depth
+                ))
+            }
+            "While" if args.len() == 2 => {
+                let cond = self.emit_node(args[0], depth + 1)?;
+                let body = self.emit_node(args[1], depth + 1)?;
+                Ok(format!(
+                    "{{ {} loop {{ let _c = ({cond})?; if _c == 0.0 {{ break; }} let _ = ({body})?; if ctx.break_target != 0 {{ break; }} }} Ok(0.0_f64) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "DoWhile" if args.len() == 2 => {
+                let body = self.emit_node(args[0], depth + 1)?;
+                let cond = self.emit_node(args[1], depth + 1)?;
+                Ok(format!(
+                    "{{ {} loop {{ let _ = ({body})?; if ctx.break_target != 0 {{ break; }} let _c = ({cond})?; if _c == 0.0 {{ break; }} }} Ok(0.0_f64) }}",
+                    Self::eval_tick()
+                ))
+            }
+            "Get" if args.len() == 2 => {
+                let block_expr = self.emit_node(args[0], depth + 1)?;
+                let slot_expr = self.emit_node(args[1], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _b = ({block_expr})? as i64; let _s = ({slot_expr})?; if _s < 0.0 || !_s.is_finite() {{ return Err(2); }} let _si = _s as usize; if let Some(_v) = ctx.mem.read(_b, _si) {{ Ok(watch_single(_v)) }} else {{ let mut _v = 0.0_f64; if (ctx.mem_get)(ctx.host_ptr, _b, _si, &mut _v) != 0 {{ return Err(2); }} Ok(watch_single(_v)) }} }}",
+                    Self::eval_tick()
+                ))
+            }
+            "Set" if args.len() == 3 => {
+                let block_expr = self.emit_node(args[0], depth + 1)?;
+                let slot_expr = self.emit_node(args[1], depth + 1)?;
+                let val_expr = self.emit_node(args[2], depth + 1)?;
+                Ok(format!(
+                    "{{ {} let _b = ({block_expr})? as i64; let _s = ({slot_expr})?; let _v = watch_single(({val_expr})?); if _s < 0.0 || !_s.is_finite() {{ return Err(2); }} let _si = _s as usize; if !ctx.mem.write(_b, _si, _v) {{ if (ctx.mem_set)(ctx.host_ptr, _b, _si, _v) != 0 {{ return Err(2); }} }} Ok(0.0_f64) }}",
+                    Self::eval_tick()
+                ))
+            }
+            _ => Ok(format!(
+                "{{ let mut _v = 0.0_f64; if (ctx.eval_node)(ctx.host_ptr, {index}, &mut _v) != 0 {{ return Err(2); }} Ok(watch_single(_v)) }}"
+            )),
+        }
+    }
+}
+
+#[cfg(windows)]
+/// Identify constant-slot `ENGINE_ROM_BLOCK` (`3000`) `Get` nodes eligible
+/// for hoisting out of per-entity batch loops (P7).
+/// Returns `(node_index, rom_slot)` pairs in node order.
+pub(crate) fn hoist_engine_rom_reads(nodes: &[EngineNode]) -> Vec<(usize, usize)> {
+    let mut hoisted = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if node.func.as_deref() != Some("Get") || node.args.len() != 2 {
+            continue;
+        }
+        let (Some(block_idx), Some(slot_idx)) = (node.args[0].as_u64(), node.args[1].as_u64())
+        else {
+            continue;
+        };
+        let (Some(block_node), Some(slot_node)) =
+            (nodes.get(block_idx as usize), nodes.get(slot_idx as usize))
+        else {
+            continue;
+        };
+        if !is_numeric(block_node) || !is_numeric(slot_node) {
+            continue;
+        }
+        let block = block_node.value.as_ref().and_then(|v| v.as_f64());
+        let slot = slot_node.value.as_ref().and_then(|v| v.as_f64());
+        if let (Some(b), Some(s)) = (block, slot) {
+            if b == WATCH_ENGINE_ROM_BLOCK as f64 && s.is_finite() && s >= 0.0 && s.fract() == 0.0 {
+                hoisted.push((index, s as usize));
+            }
+        }
+    }
+    hoisted
+}
+
+/// Emit a deterministic batch entry point (`sono_run_batch`) that executes a
+/// compiled callback sequentially across an entity slice sharing an archetype,
+/// preserving exact per-entity order and stopping cleanly on the first error (P5).
+#[cfg(windows)]
+pub(crate) fn emit_batch_callback_source(
+    nodes: &[EngineNode],
+    root: usize,
+    item_fn_name: &str,
+    batch_fn_name: &str,
+) -> Result<String> {
+    let mut src = emit_cfg_callback_source(nodes, root, item_fn_name)?;
+    src.push_str(&format!(
+        "#[no_mangle]\n\
+         pub unsafe extern \"C\" fn {batch_fn_name}(ctxs: *mut WatchHostCtx, outs: *mut f64, count: usize) -> i32 {{\n\
+         if count == 0 {{ return 0; }}\n\
+         if ctxs.is_null() || outs.is_null() {{ return 2; }}\n\
+         for idx in 0..count {{\n\
+         let status = {item_fn_name}(ctxs.add(idx), outs.add(idx));\n\
+         if status != 0 {{ return status; }}\n\
+         }}\n\
+         0\n}}\n"
+    ));
+    Ok(src)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2700,7 +3327,7 @@ mod tests {
     #[test]
     fn vm_cut_inventory_covers_runtime_operations_and_all_easings() {
         let names = VM_CUT_FUNCTIONS.iter().copied().collect::<HashSet<_>>();
-        assert_eq!(VM_CUT_FUNCTIONS.len(), 90);
+        assert_eq!(VM_CUT_FUNCTIONS.len(), 82);
         assert_eq!(names.len(), VM_CUT_FUNCTIONS.len());
         let easing_names = ["In", "Out", "InOut", "OutIn"]
             .into_iter()
@@ -2713,17 +3340,9 @@ mod tests {
             })
             .collect::<HashSet<_>>();
         assert_eq!(easing_names.len(), 36);
-        assert!(easing_names.iter().all(|name| is_vm_cut_function(name)));
-        let additional_easings = easing_names
-            .iter()
-            .filter(|name| !names.contains(name.as_str()))
-            .count();
-        assert_eq!(additional_easings, 32);
+        assert!(easing_names.iter().all(|name| !is_vm_cut_function(name)));
         assert!(is_vm_cut_function("Execute0"));
-        assert_eq!(
-            NATIVE_FUNCTION_COUNT + names.len() + additional_easings,
-            162
-        );
+        assert_eq!(NATIVE_FUNCTION_COUNT + names.len(), 162);
         assert!(NATIVE_FUNCTION_NAMES
             .iter()
             .all(|name| !names.contains(name) && !is_vm_cut_function(name)));
@@ -2807,8 +3426,8 @@ mod tests {
                 ]))
                 .unwrap();
                 assert!(
-                    is_vm_cut(&nodes, 1, &nodes[1]),
-                    "{name} must remain in WatchVm"
+                    !is_vm_cut(&nodes, 1, &nodes[1]),
+                    "{name} should compile natively in Phase 2"
                 );
             }
         }
@@ -2830,7 +3449,10 @@ mod tests {
             program.region(8).is_some(),
             "the test must load native code"
         );
-        assert!(program.region(3).is_none(), "Elastic must remain a VM cut");
+        assert!(
+            program.region(3).is_none(),
+            "single-node region stays on WatchVm"
+        );
 
         let payload_nan = f64::from_bits(0x7ff8_0000_0000_0042);
         let mut vm = crate::runtime::WatchVm::new(&nodes);
@@ -3554,6 +4176,222 @@ mod tests {
         assert_eq!(gcc.function_counts, expected_counts);
         assert_eq!(gcc.evaluation_count(), expected_evaluations);
         assert_eq!(gcc.sono_gcc_regions_executed(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn phase2_math_and_all_36_easings_match_authoritative_interpreter() {
+        let mut nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value":7777}, {"value":0}, {"func":"Get", "args":[0,1]}, // 2: x
+            {"value":1}, {"func":"Get", "args":[0,3]},                  // 4: a
+            {"value":2}, {"func":"Get", "args":[0,5]}                   // 6: b
+        ]))
+        .unwrap();
+        // Build multi-node regions (each >= MIN_NATIVE_REGION_NODES) for every Phase 2 op
+        // by feeding each result through Add(result, 0.0).
+        let zero = append_node(&mut nodes, json!({"value":0.0}));
+        let mut checks: Vec<(String, usize)> = Vec::new();
+        let mut add_check = |label: String, expr_json: serde_json::Value| {
+            let expr = append_node(&mut nodes, expr_json);
+            let root = append_node(&mut nodes, json!({"func":"Add", "args":[expr, zero]}));
+            checks.push((label, root));
+        };
+
+        add_check("Mod".into(), json!({"func":"Mod", "args":[2, 4]}));
+        add_check("Clamp".into(), json!({"func":"Clamp", "args":[2, 4, 6]}));
+        add_check("Lerp".into(), json!({"func":"Lerp", "args":[2, 4, 6]}));
+        add_check(
+            "LerpClamped".into(),
+            json!({"func":"LerpClamped", "args":[2, 4, 6]}),
+        );
+
+        for direction in ["In", "Out", "InOut", "OutIn"] {
+            for family in [
+                "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic",
+            ] {
+                let name = format!("Ease{direction}{family}");
+                add_check(name.clone(), json!({"func":name, "args":[2]}));
+            }
+        }
+        assert_eq!(checks.len(), 40);
+
+        let (program, _, _, _) = SonoGccProgram::compile(&nodes).unwrap();
+        let program = Arc::new(program);
+        for (label, root) in &checks {
+            assert!(
+                program.region(*root).is_some(),
+                "expected native region for Phase 2 op {label}"
+            );
+        }
+
+        let vectors: &[(f64, f64, f64)] = &[
+            (0.0, 1.0, 0.5),
+            (-0.0, 3.0, 0.25),
+            (0.25, 2.0, -0.25),
+            (0.5, 10.0, 1.25),
+            (0.75, 10.0, 0.0),
+            (1.0, 5.0, 1.0),
+            (-0.25, 3.0, 0.5),
+            (1.25, 3.0, 0.5),
+            (-5.0, 3.0, 0.5),
+            (5.0, 10.0, 0.0), // inverted Clamp bounds (a > b)
+            (1.0, 0.0, 0.5),  // Mod div-by-zero -> NaN
+            (f64::NAN, 1.0, 0.5),
+            (f64::INFINITY, 2.0, 0.5),
+            (f64::NEG_INFINITY, 2.0, 0.5),
+            (f64::MIN_POSITIVE, 2.0, 0.5),
+        ];
+
+        for (label, root) in checks {
+            for &(x, a, b) in vectors {
+                let mut ref_vm = crate::runtime::WatchVm::new(&nodes);
+                ref_vm.memory.set(7777, 0, x);
+                ref_vm.memory.set(7777, 1, a);
+                ref_vm.memory.set(7777, 2, b);
+                let expected = ref_vm.execute(root).unwrap();
+
+                let mut gcc_vm = crate::runtime::WatchVm::new(&nodes);
+                gcc_vm.memory = ref_vm.memory.clone();
+                gcc_vm.set_sono_gcc_program(Some(Arc::clone(&program)));
+                let actual = gcc_vm.execute(root).unwrap();
+
+                assert_eq!(
+                    gcc_vm.evaluation_count(),
+                    ref_vm.evaluation_count(),
+                    "{label}({x}, {a}, {b}): eval count mismatch"
+                );
+                if expected.is_nan() {
+                    assert!(
+                        actual.is_nan(),
+                        "{label}({x}, {a}, {b}): expected NaN, got {actual}"
+                    );
+                } else {
+                    assert_eq!(
+                        actual.to_bits(),
+                        expected.to_bits(),
+                        "{label}({x}, {a}, {b}): bit mismatch expected={expected} ({:#x}) actual={actual} ({:#x})",
+                        expected.to_bits(),
+                        actual.to_bits()
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn watch_mem_view_flat_slabs_bounds_and_watch_single_rounding() {
+        let mut temp = vec![0.0_f64; 8];
+        let mut entity_mem = vec![0.0_f64; 4];
+        let entity_data = vec![1.5_f64, 2.5_f64];
+        let entity_info = vec![7.0_f64];
+        let mut entity_shared = vec![0.0_f64; 2];
+        let engine_rom = vec![42.0_f64];
+        let mut view = WatchMemView {
+            temp: temp.as_mut_ptr(),
+            temp_len: temp.len(),
+            entity_mem: entity_mem.as_mut_ptr(),
+            entity_mem_len: entity_mem.len(),
+            entity_mem_block: 4000,
+            entity_data: entity_data.as_ptr(),
+            entity_data_len: entity_data.len(),
+            entity_info: entity_info.as_ptr(),
+            entity_info_len: entity_info.len(),
+            entity_shared: entity_shared.as_mut_ptr(),
+            entity_shared_len: entity_shared.len(),
+            entity_shared_writable: 1,
+            engine_rom: engine_rom.as_ptr(),
+            engine_rom_len: engine_rom.len(),
+        };
+        unsafe {
+            assert!(view.write(WATCH_TEMPORARY_MEMORY_BLOCK, 3, 1.0_f64 / 3.0));
+            let expected = f64::from((1.0_f64 / 3.0) as f32);
+            assert_eq!(
+                view.read(WATCH_TEMPORARY_MEMORY_BLOCK, 3)
+                    .unwrap()
+                    .to_bits(),
+                expected.to_bits()
+            );
+            assert_eq!(view.read(WATCH_TEMPORARY_MEMORY_BLOCK, 8), None);
+            assert!(!view.write(WATCH_TEMPORARY_MEMORY_BLOCK, 8, 1.0));
+            assert!(view.write(4000, 1, -0.0));
+            assert_eq!(view.read(4000, 1).unwrap().to_bits(), (-0.0_f64).to_bits());
+            assert_eq!(view.read(WATCH_ENTITY_DATA_ARRAY_BLOCK, 1), Some(2.5));
+            assert!(!view.write(WATCH_ENTITY_DATA_ARRAY_BLOCK, 0, 9.0));
+            assert_eq!(view.read(WATCH_ENTITY_INFO_ARRAY_BLOCK, 0), Some(7.0));
+            assert_eq!(view.read(WATCH_ENGINE_ROM_BLOCK, 0), Some(42.0));
+            assert!(view.write(WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK, 0, 12.25));
+            assert_eq!(
+                view.read(WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK, 0),
+                Some(12.25)
+            );
+            view.entity_shared_writable = 0;
+            assert!(!view.write(WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK, 0, 99.0));
+            assert_eq!(view.read(9999, 0), None);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn single_table_export_and_cfg_lowering_emit_valid_abi_v5() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 10000.0},
+            {"value": 0.0},
+            {"value": 1.0},
+            {"func": "Set", "args": [0, 1, 2]},
+            {"func": "Get", "args": [0, 1]},
+            {"value": 3.0},
+            {"func": "Less", "args": [4, 5]},
+            {"func": "While", "args": [6, 3]},
+            {"func": "Block", "args": [7]},
+            {"func": "Execute", "args": [8, 4]}
+        ]))
+        .unwrap();
+        let src = emit_cfg_callback_source(&nodes, 9, "sono_cb_test").unwrap();
+        assert!(src.contains("pub unsafe extern \"C\" fn sono_cb_test"));
+        assert!(src.contains("ctx.mem.read("));
+        assert!(src.contains("ctx.mem.write("));
+        assert!(src.contains("ctx.evaluations += 1"));
+        assert!(src.contains("ctx.break_target"));
+
+        // Verify compile_source emits exactly ONE #[no_mangle] symbol (`sono_get_table`).
+        let multi: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0}, {"value": 2.0}, {"func": "Add", "args": [0, 1]},
+            {"value": 3.0}, {"func": "Add", "args": [2, 3]},
+            {"value": 4.0}, {"value": 5.0}, {"func": "Multiply", "args": [5, 6]},
+            {"value": 6.0}, {"func": "Multiply", "args": [7, 8]}
+        ]))
+        .unwrap();
+        let (units, dll_src) = compile_source(&multi).unwrap();
+        assert!(units.len() >= 2);
+        assert_eq!(dll_src.matches("#[no_mangle]").count(), 1);
+        assert!(dll_src.contains("pub unsafe extern \"C\" fn sono_get_table"));
+        assert!(dll_src.contains("#[inline(always)]\nfn watch_single"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn engine_rom_hoisting_and_batch_callback_source_preserve_order() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 3000.0},           // 0: ENGINE_ROM_BLOCK
+            {"value": 4.0},              // 1: const slot 4
+            {"func": "Get", "args": [0, 1]}, // 2: hoistable
+            {"value": 10000.0},          // 3: temp block
+            {"value": 0.0},              // 4: dynamic slot source
+            {"func": "Get", "args": [3, 4]}, // 5: temp read (not hoisted)
+            {"func": "Get", "args": [0, 5]}, // 6: dynamic ROM slot (not hoisted)
+            {"func": "Execute", "args": [2, 6]}
+        ]))
+        .unwrap();
+        let hoisted = hoist_engine_rom_reads(&nodes);
+        assert_eq!(hoisted, vec![(2, 4)]);
+
+        let batch_src =
+            emit_batch_callback_source(&nodes, 7, "sono_cb_item", "sono_run_batch").unwrap();
+        assert!(batch_src.contains("pub unsafe extern \"C\" fn sono_run_batch"));
+        assert!(batch_src.contains("for idx in 0..count"));
+        assert!(batch_src.contains("sono_cb_item(ctxs.add(idx), outs.add(idx))"));
+        assert!(batch_src.contains("if status != 0 { return status; }"));
     }
 
     #[cfg(not(windows))]

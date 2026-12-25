@@ -2633,6 +2633,8 @@ dependencies = [
  "tokio-stream",
  "tower",
  "wgpu",
+ "wgpu-hal",
+ "windows",
  "windows-sys 0.61.2",
  "winit",
  "zip",

@@ -15,6 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_FRAME_INDEX: u32 = 1_000_000;
 const MAX_DIMENSION: u32 = 4096;
 const MAX_PIXELS: u64 = 16_777_216;
+const WATERMARK_BADGE_PNG: &[u8] = include_bytes!("../../../../assets/watermark-attribution.png");
+const WATERMARK_TEXTURE_ID: u32 = 1_000_001;
+const WATERMARK_FONT_SIZE: f64 = 27.0;
+const WATERMARK_OPACITY: f64 = 0.72;
+const WATERMARK_MARGIN: f64 = 10.0;
+const WATERMARK_COLOR: [u8; 4] = [255, 255, 255, 255];
+const WATERMARK_ROTATION_DEGREES: f64 = 0.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,6 +97,7 @@ pub struct BrowserRenderer {
     mv_background_revision: u64,
     mv_follow_runtime_background: bool,
     diagnostics_enabled: bool,
+    watermark_enabled: bool,
     skin_rgba_sha1: Option<String>,
     background_rgba_sha1: Option<String>,
     particle_rgba_sha1: Option<String>,
@@ -160,6 +168,7 @@ impl BrowserRenderer {
             assets,
             width as f64 / height as f64,
             &self.option_overrides,
+            self.diagnostics_enabled,
         )?;
         crate::browser_export_end::evidence(&mut runtime, &engine.watch)
     }
@@ -182,6 +191,7 @@ impl BrowserRenderer {
             mv_background_revision: 0,
             mv_follow_runtime_background: false,
             diagnostics_enabled: false,
+            watermark_enabled: true,
             skin_rgba_sha1: None,
             background_rgba_sha1: None,
             particle_rgba_sha1: None,
@@ -314,9 +324,19 @@ impl BrowserRenderer {
             skin_name_override,
             self.bundled_nse_skin.as_ref(),
         )?;
-        self.skin_rgba_sha1 = Some(sha1_hex(&assets.skin.rgba));
-        self.background_rgba_sha1 = assets.background.as_ref().map(|background| sha1_hex(&background.rgba));
-        self.particle_rgba_sha1 = assets.particles.as_ref().map(|particles| sha1_hex(&particles.rgba));
+        self.skin_rgba_sha1 = self.diagnostics_enabled.then(|| sha1_hex(&assets.skin.rgba));
+        self.background_rgba_sha1 = self.diagnostics_enabled.then(|| {
+            assets
+                .background
+                .as_ref()
+                .map(|background| sha1_hex(&background.rgba))
+        }).flatten();
+        self.particle_rgba_sha1 = self.diagnostics_enabled.then(|| {
+            assets
+                .particles
+                .as_ref()
+                .map(|particles| sha1_hex(&particles.rgba))
+        }).flatten();
         self.assets = Some(assets);
         self.reset_runtime();
         self.last_summary = None;
@@ -329,6 +349,13 @@ impl BrowserRenderer {
 
     pub fn set_diagnostics_enabled(&mut self, enabled: bool) {
         self.diagnostics_enabled = enabled;
+        if let Some(runtime) = &mut self.runtime {
+            runtime.set_vm_accounting(enabled);
+        }
+    }
+
+    pub fn set_watermark_enabled(&mut self, enabled: bool) {
+        self.watermark_enabled = enabled;
     }
 
     pub fn load_presentation(&mut self, bytes: &[u8]) -> Result<()> {
@@ -493,8 +520,14 @@ impl BrowserRenderer {
                 .runtime_last_frame
                 .is_some_and(|last| frame_index <= last);
         if must_reset {
-            let runtime =
-                create_runtime(engine, level, assets, aspect_ratio, &self.option_overrides)?;
+            let runtime = create_runtime(
+                engine,
+                level,
+                assets,
+                aspect_ratio,
+                &self.option_overrides,
+                self.diagnostics_enabled,
+            )?;
             self.runtime = Some(runtime);
             self.runtime_fps = Some(fps);
             self.runtime_aspect_ratio = Some(aspect_ratio);
@@ -533,11 +566,12 @@ impl BrowserRenderer {
             }
         };
         self.runtime_last_frame = Some(frame_index);
-        let report = report.context("Watch runtime returned no frame")?;
+        let mut report = report.context("Watch runtime returned no frame")?;
         let time_seconds = f64::from(frame_index) / f64::from(fps);
         let background_quad = report.runtime_background_quad;
         let runtime_skin_transform = report.runtime_skin_transform;
         let runtime_particle_transform = report.runtime_particle_transform;
+        let display_list = std::mem::take(&mut report.display_list);
         let particle_bindings = assets
             .particles
             .as_ref()
@@ -586,7 +620,7 @@ impl BrowserRenderer {
         let mut packet = FramePacket {
             frame_index,
             time_seconds,
-            display_list: report.display_list.clone(),
+            display_list,
             particle_draws,
             layers,
             runtime_skin_transform,
@@ -722,6 +756,9 @@ impl BrowserRenderer {
                 state,
             )?;
         }
+        if self.watermark_enabled {
+            render_browser_watermark(rgb, width, height);
+        }
         Ok(())
     }
 
@@ -748,7 +785,7 @@ impl BrowserRenderer {
             background,
         )?;
         if let (Some(presentation), Some(state)) = (&self.presentation, &packet.ui_state) {
-            if let Some(plan) = crate::render_ui::build_gameplay_ui_gpu_plan(
+            if let Some(mut plan) = crate::render_ui::build_gameplay_ui_gpu_plan(
                 width,
                 height,
                 &presentation.config,
@@ -776,8 +813,26 @@ impl BrowserRenderer {
                     }
                 }
                 if all_mapped {
+                    if self.watermark_enabled {
+                        append_browser_watermark(&mut plan, width, height);
+                        let badge = watermark_badge();
+                        for tex in plan.textures.iter().skip(texture_ids.len()) {
+                            if std::sync::Arc::ptr_eq(&badge.rgba, &tex.rgba) {
+                                texture_ids.push(WATERMARK_TEXTURE_ID);
+                            }
+                        }
+                    }
                     frame.ui = Some(crate::browser_gpu::PreparedGpuUi { texture_ids, plan });
                 }
+            }
+        } else if self.watermark_enabled {
+            let mut plan = crate::render_ui::UiGpuPlan::new(width, height);
+            append_browser_watermark(&mut plan, width, height);
+            if !plan.is_empty() {
+                frame.ui = Some(crate::browser_gpu::PreparedGpuUi {
+                    texture_ids: vec![WATERMARK_TEXTURE_ID],
+                    plan,
+                });
             }
         }
         Ok(frame)
@@ -823,10 +878,22 @@ impl BrowserRenderer {
                 }
             }
         }
+        if self.watermark_enabled {
+            let badge = watermark_badge();
+            info.push(crate::TextureInfo {
+                id: WATERMARK_TEXTURE_ID,
+                width: badge.width,
+                height: badge.height,
+                revision: 0,
+            });
+        }
         Ok(info)
     }
 
     pub fn texture_bytes(&self, id: u32) -> Result<&[u8]> {
+        if id == WATERMARK_TEXTURE_ID {
+            return Ok(watermark_badge().rgba.as_slice());
+        }
         let assets = self.assets.as_ref().context("load resources first")?;
         match id {
             0 => Ok(&assets.skin.rgba),
@@ -911,9 +978,11 @@ fn create_runtime(
     assets: &BrowserAssets,
     aspect_ratio: f64,
     option_overrides: &[(usize, f64)],
+    diagnostics_enabled: bool,
 ) -> Result<WatchRuntime> {
     let mut runtime = WatchRuntime::new(&engine.watch, level)?;
     runtime.set_parallel_updates(false, None)?;
+    runtime.set_vm_accounting(diagnostics_enabled);
     runtime.set_screen_aspect_ratio(aspect_ratio)?;
     runtime.bind_engine_rom(&engine.rom)?;
     if engine.configuration.get("options").is_some() {
@@ -1068,9 +1137,119 @@ fn unsupported_features() -> Vec<UnsupportedFeature> {
     ]
 }
 
+fn watermark_badge() -> &'static crate::render_ui::UiBitmap {
+    static BADGE: std::sync::OnceLock<crate::render_ui::UiBitmap> = std::sync::OnceLock::new();
+    BADGE.get_or_init(|| {
+        let decoded = image::load_from_memory_with_format(
+            WATERMARK_BADGE_PNG,
+            image::ImageFormat::Png,
+        )
+        .expect("embedded watermark attribution PNG must decode")
+        .into_rgba8();
+        let (width, height) = decoded.dimensions();
+        crate::render_ui::UiBitmap {
+            width,
+            height,
+            rgba: std::sync::Arc::new(decoded.into_raw()),
+        }
+    })
+}
+
+fn browser_watermark_layout(
+    width: u32,
+    height: u32,
+    badge: &crate::render_ui::UiBitmap,
+) -> ([f64; 2], [f64; 2]) {
+    let [w, h] = [f64::from(width), f64::from(height)];
+    let margin = WATERMARK_MARGIN.min(w * 0.25).min(h * 0.25);
+    let aspect = f64::from(badge.width) / f64::from(badge.height).max(1.0);
+    let target_h = WATERMARK_FONT_SIZE;
+    let target_w = target_h * aspect;
+    let scale = 1.0_f64
+        .min((w - margin * 2.0).max(0.1) / target_w.max(0.1))
+        .min((h - margin * 2.0).max(0.1) / target_h.max(0.1));
+    let size = [target_w * scale, target_h * scale];
+    let center = [margin + size[0] * 0.5, h - margin - size[1] * 0.5];
+    (center, size)
+}
+
+fn render_browser_watermark(rgb: &mut [u8], width: u32, height: u32) {
+    let badge = watermark_badge();
+    let (center, size) = browser_watermark_layout(width, height, badge);
+    crate::render_ui::render_watermark_image(
+        rgb,
+        width,
+        height,
+        badge,
+        [0, 0, badge.width, badge.height],
+        WATERMARK_COLOR,
+        center,
+        size,
+        WATERMARK_ROTATION_DEGREES,
+        WATERMARK_OPACITY,
+    );
+}
+
+fn append_browser_watermark(plan: &mut crate::render_ui::UiGpuPlan, width: u32, height: u32) {
+    let badge = watermark_badge();
+    let (center, size) = browser_watermark_layout(width, height, badge);
+    plan.append_watermark_image(
+        badge,
+        [0, 0, badge.width, badge.height],
+        WATERMARK_COLOR,
+        center,
+        size,
+        WATERMARK_ROTATION_DEGREES,
+        WATERMARK_OPACITY,
+    );
+}
+
 #[cfg(test)]
 mod mv_browser_tests {
     use super::BrowserRenderer;
+
+    #[test]
+    fn watermark_renders_by_default_and_can_be_disabled() {
+        let badge = super::watermark_badge();
+        assert_eq!((badge.width, badge.height), (1434, 98));
+
+        let width = 640u32;
+        let height = 180u32;
+        let packet = super::FramePacket {
+            frame_index: 0,
+            time_seconds: 0.0,
+            display_list: crate::runtime::DisplayList::default(),
+            particle_draws: Vec::new(),
+            layers: Vec::new(),
+            runtime_skin_transform: [0.0; 16],
+            runtime_particle_transform: [0.0; 16],
+            runtime_background_quad: [0.0; 8],
+            report: crate::watch_runtime::FrameReport::default(),
+            ui_state: None,
+        };
+
+        let mut renderer = BrowserRenderer::new();
+        assert!(renderer.watermark_enabled);
+
+        let mut with_watermark = vec![0u8; (width * height * 3) as usize];
+        renderer
+            .composite_presentation(&packet, width, height, &mut with_watermark)
+            .unwrap();
+        assert!(
+            with_watermark.iter().any(|&v| v > 0),
+            "expected attribution watermark badge pixels to be drawn by default"
+        );
+
+        renderer.set_watermark_enabled(false);
+        let mut without_watermark = vec![0u8; (width * height * 3) as usize];
+        renderer
+            .composite_presentation(&packet, width, height, &mut without_watermark)
+            .unwrap();
+        assert!(
+            without_watermark.iter().all(|&v| v == 0),
+            "expected watermark badge to be suppressed when disabled"
+        );
+    }
 
     #[test]
     fn mv_brightness_only_scales_rgb_and_forces_an_opaque_background() {

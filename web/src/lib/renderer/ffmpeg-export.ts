@@ -4,6 +4,34 @@ import type { ExportPhase, ExportStageUpdate, FFmpegInitializationEvent } from '
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
 
 const FFMPEG_INITIALIZATION_TIMEOUT_MS = 90_000;
+const FFMPEG_PREFLIGHT_TIMEOUT_MS = 10_000;
+
+/** Fast preflight check so a missing or blocked 32 MB FFmpeg WASM asset fails before rendering. */
+export async function preflightFfmpeg(base: string, signal: AbortSignal, progress: (update: ExportStageUpdate) => void): Promise<void> {
+  signal.throwIfAborted();
+  const started = performance.now();
+  const coreURL = new URL(`${base}/ffmpeg/ffmpeg-core.js`, self.location.origin).href;
+  const wasmURL = new URL(`${base}/ffmpeg/ffmpeg-core.wasm`, self.location.origin).href;
+  const classWorkerURL = new URL(ffmpegWorkerUrl, self.location.origin).href;
+  const report = (stage: string, values: Omit<FFmpegInitializationEvent, 'stage' | 'elapsedMs'> = {}) => {
+    const event: FFmpegInitializationEvent = { stage, elapsedMs: performance.now() - started, workerUrl: classWorkerURL, ...values };
+    progress({ phase: 'preparation', message: `FFmpeg preflight: ${stage}.`, ffmpegStatus: stage, ffmpegInitializationEvent: event });
+  };
+  const timeoutController = new AbortController();
+  const onAbort = () => timeoutController.abort(signal.reason);
+  signal.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => timeoutController.abort(new Error(`FFmpeg preflight timed out after ${FFMPEG_PREFLIGHT_TIMEOUT_MS / 1000} seconds. Check that the 32 MB ffmpeg-core.wasm asset is reachable before rendering.`)), FFMPEG_PREFLIGHT_TIMEOUT_MS);
+  try {
+    await probeFfmpegAsset(coreURL, 'core JavaScript', timeoutController.signal, report);
+    await probeFfmpegAsset(wasmURL, 'WASM module', timeoutController.signal, report);
+  } catch (error) {
+    if (signal.aborted) throw signal.reason ?? error;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+  }
+}
 
 function traceWorkerInitialization(started: number, progress: (update: ExportStageUpdate) => void, workerUrl?: string) {
   let latestStage = 'worker-creation-requested';
@@ -159,7 +187,7 @@ async function normalizeMp4Presentation(blob: Blob, duration: number, signal: Ab
   // Final edit-list duration must be known when preserving FFmpeg AAC priming.
   // The selected input ceiling is configurable; the preflight working-set
   // budget accounts for MEMFS, output readback, and this second MP4 container.
-  const target = new BufferTarget(), output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target });
+  const target = new BufferTarget(), output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   try {
     const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
     if (!video || video.codec !== 'avc' || (audio && audio.codec !== 'aac')) throw new Error('FFmpeg produced incompatible MP4 tracks.');

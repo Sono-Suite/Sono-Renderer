@@ -1462,8 +1462,12 @@ pub(crate) fn clear_atlas_cache() -> usize {
 }
 
 fn gpu() -> Result<Gpu> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    #[cfg(windows)]
+    if crate::nvenc_d3d12::direct_nvenc_requested() {
+        desc.backends = wgpu::Backends::DX12;
+    }
+    let instance = wgpu::Instance::new(desc);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
@@ -2229,6 +2233,29 @@ fn build_ui_execution_steps(
     current_items
 }
 
+#[cfg(windows)]
+impl GpuRenderer {
+    pub(crate) fn create_direct_nvenc_encoder(
+        &self,
+        config: crate::nvenc_d3d12::NvencEncoderConfig,
+    ) -> Result<crate::nvenc_d3d12::NvencD3d12Encoder> {
+        if self.gpu.adapter_info.vendor != 0x10de {
+            anyhow::bail!(
+                "direct NVENC requires an NVIDIA adapter, got {} (vendor={:#x})",
+                self.gpu.adapter_info.name,
+                self.gpu.adapter_info.vendor
+            );
+        }
+        crate::nvenc_d3d12::NvencD3d12Encoder::new(&self.gpu.device, &self.gpu.queue, config)
+    }
+}
+
+enum FrameSubmitResult<'a> {
+    Pending(PendingGpuFrame<'a>),
+    #[cfg(windows)]
+    Encoded(GpuFrameProfile),
+}
+
 #[allow(clippy::too_many_arguments)]
 fn submit_frame<'a>(
     renderer: &'a GpuRenderer,
@@ -2242,6 +2269,44 @@ fn submit_frame<'a>(
     collect_profile: bool,
     draw_preparation: std::time::Duration,
 ) -> Result<PendingGpuFrame<'a>> {
+    match submit_frame_inner(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        ui_plan,
+        collect_profile,
+        draw_preparation,
+        None,
+    )? {
+        FrameSubmitResult::Pending(pending) => Ok(pending),
+        #[cfg(windows)]
+        FrameSubmitResult::Encoded(_) => unreachable!("direct NVENC was not requested"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_frame_inner<'a>(
+    renderer: &'a GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    collect_profile: bool,
+    draw_preparation: std::time::Duration,
+    #[cfg(windows)] direct_nvenc: Option<(
+        &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+        &mut dyn std::io::Write,
+        u64,
+    )>,
+    #[cfg(not(windows))] direct_nvenc: Option<()>,
+) -> Result<FrameSubmitResult<'a>> {
     let gpu = &renderer.gpu;
     let mut frame_profile = GpuFrameProfile {
         draw_preparation,
@@ -2277,8 +2342,13 @@ fn submit_frame<'a>(
     let allow_packed_backend = {
         static EXPERIMENTAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let experimental = *EXPERIMENTAL.get_or_init(|| {
-            std::env::var_os("SONO_WGPU_EXPERIMENTAL_PACKED_READBACK")
-                .is_some_and(|value| value == "1")
+            match std::env::var("SONO_WGPU_EXPERIMENTAL_PACKED_READBACK") {
+                Ok(value) => !matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "off" | "no"
+                ),
+                Err(_) => true,
+            }
         });
         allow_packed_readback_backend(
             gpu.adapter_info.backend,
@@ -2289,6 +2359,7 @@ fn submit_frame<'a>(
     let use_packed_readback = cfg!(target_endian = "little")
         && allow_packed_backend
         && !capture_rgba_active
+        && direct_nvenc.is_none()
         && width % 4 == 0
         && width_quads > 0
         && rgb_bytes <= gpu.max_storage_binding
@@ -2305,7 +2376,7 @@ fn submit_frame<'a>(
             fb_usage |= wgpu::TextureUsages::COPY_DST;
         }
     }
-    if use_packed_readback {
+    if use_packed_readback || direct_nvenc.is_some() {
         fb_usage |= wgpu::TextureUsages::TEXTURE_BINDING;
     }
     let reuse_fb = current_slot
@@ -2718,6 +2789,23 @@ fn submit_frame<'a>(
             );
         }
     }
+    #[cfg(windows)]
+    if let Some((nvenc, out_writer, frame_idx)) = direct_nvenc {
+        let bytes = nvenc.swizzle_and_encode(
+            &gpu.device,
+            &gpu.queue,
+            encoder,
+            view,
+            frame_idx,
+            out_writer,
+        )?;
+        let _ = bytes;
+        if let Some(start) = encode_start {
+            frame_profile.encode_submit = start.elapsed();
+            frame_profile.readback_bytes = 0;
+        }
+        return Ok(FrameSubmitResult::Encoded(frame_profile));
+    }
     let readback_buf = if use_packed_readback {
         let packed = current_slot.packed_compute.as_ref().unwrap();
         let (_, dst_buf) = current_slot.packed_buf.as_ref().unwrap();
@@ -2772,7 +2860,7 @@ fn submit_frame<'a>(
             u64::from(padded) * u64::from(height)
         };
     }
-    Ok(PendingGpuFrame {
+    Ok(FrameSubmitResult::Pending(PendingGpuFrame {
         renderer,
         slot: Some(current_slot),
         readback_buf,
@@ -2788,7 +2876,70 @@ fn submit_frame<'a>(
         is_mapped: false,
         finished: false,
         profile: frame_profile,
-    })
+    }))
+}
+
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn encode_display_list_to_nvenc(
+    renderer: &GpuRenderer,
+    list: &crate::runtime::DisplayList,
+    width: u32,
+    height: u32,
+    aspect: f64,
+    skin: &crate::formats::SkinAssets,
+    skin_identity: AtlasIdentity,
+    bindings: &std::collections::BTreeMap<u32, String>,
+    runtime: &[f64; 16],
+    background: Option<(
+        &crate::formats::BackgroundAssets,
+        [[f64; 2]; 4],
+        AtlasIdentity,
+    )>,
+    particles: Option<(
+        &crate::formats::ParticleAssets,
+        &[crate::particles::ParticleSpriteDraw],
+        &[f64; 16],
+        AtlasIdentity,
+    )>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    collect_profile: bool,
+    skin_mode: crate::skin_render_mode::SkinRenderMode,
+    nvenc: &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+    out: &mut dyn std::io::Write,
+    frame_idx: u64,
+) -> Result<GpuFrameProfile> {
+    let draw_prep_start = collect_profile.then(std::time::Instant::now);
+    let (atlases, base, draws) = prepare_draw_list(
+        list,
+        width,
+        height,
+        aspect,
+        skin,
+        skin_identity,
+        bindings,
+        runtime,
+        background,
+        particles,
+        skin_mode,
+    )?;
+    let draw_preparation = draw_prep_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
+    match submit_frame_inner(
+        renderer,
+        &atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        ui_plan,
+        collect_profile,
+        draw_preparation,
+        Some((nvenc, out, frame_idx)),
+    )? {
+        FrameSubmitResult::Encoded(profile) => Ok(profile),
+        FrameSubmitResult::Pending(_) => unreachable!("direct NVENC was requested"),
+    }
 }
 
 #[cfg(test)]

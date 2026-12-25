@@ -1560,7 +1560,7 @@ impl Default for PresentationStudioView {
 const SETTINGS_SEARCH_TARGETS: &[(&str, &str, usize)] = &[
     ("engine options chart options watch", "Engine options", 1),
     (
-        "gcc interpreter fps resolution backend video",
+        "performance nvenc gpu readback threads optimization gcc interpreter fps resolution backend video audio sfx bgm",
         "Render / video settings",
         2,
     ),
@@ -12628,6 +12628,7 @@ impl Desktop {
             || self.config.skin.is_some()
             || self.config.resource_overrides.particle_name.is_some();
         egui::CollapsingHeader::new("Custom engine / skin overrides (optional)")
+            .id_salt("custom_engine_skin_overrides")
             .default_open(has_custom_overrides)
             .show(ui, |ui| {
                 ui.label("Leave blank to use the active built-in/updated Next SEKAI Engine & Skin. Any custom file you choose here always overrides the default.");
@@ -12732,80 +12733,16 @@ impl Desktop {
         ui.add_space(16.0);
         ui.heading("Video");
         ui.horizontal(|ui| {
-            ui.label("Watch execution").on_hover_text("Sono VM / Interpreter is the default compatibility path. Sono-GCC optionally compiles eligible regions; unsupported regions continue in the interpreter. A speedup is not guaranteed.");
-            ui.selectable_value(
-                &mut self.config.execution_mode,
-                crate::sono_gcc::WatchExecutionMode::Interpreter,
-                "Sono VM / Interpreter",
-            );
-            ui.selectable_value(
-                &mut self.config.execution_mode,
-                crate::sono_gcc::WatchExecutionMode::SonoGcc,
-                "Sono-GCC",
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label("Approximate Watch operations")
-                .on_hover_text("Stack operations, Random/RandomInteger, and StreamSet use bounded compatibility behavior whose exact Sonolus-client parity is unverified.");
-            egui::ComboBox::from_id_salt("watch_compatibility_policy")
-                .selected_text(match self.config.watch_compatibility_policy {
-                    crate::runtime::WatchCompatibilityPolicy::Permissive => "Permissive",
-                    crate::runtime::WatchCompatibilityPolicy::Strict => "Strict",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut self.config.watch_compatibility_policy,
-                        crate::runtime::WatchCompatibilityPolicy::Permissive,
-                        "Permissive (warn once per render)",
-                    );
-                    ui.selectable_value(
-                        &mut self.config.watch_compatibility_policy,
-                        crate::runtime::WatchCompatibilityPolicy::Strict,
-                        "Strict (fail if used)",
-                    );
-                });
-        });
-        ui.label(match self.config.watch_compatibility_policy {
-            crate::runtime::WatchCompatibilityPolicy::Permissive => {
-                "Permissive uses deterministic bounded behavior and records a compatibility warning in the render diagnostics."
-            }
-            crate::runtime::WatchCompatibilityPolicy::Strict => {
-                "Strict rejects these operations before their arguments execute."
-            }
-        });
-        if self.config.execution_mode == crate::sono_gcc::WatchExecutionMode::SonoGcc {
-            ui.label("Sono-GCC compiles eligible scalar regions; other paths use Sono VM.");
-            ui.checkbox(
-                &mut self.config.compile_sono_gcc_on_demand,
-                "Allow compilation on demand during export",
-            );
-            ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use Sono VM.");
-        }
-        ui.checkbox(
-            &mut self.config.parallel_watch_updates,
-            "Parallel Watch callback scheduling",
-        );
-        ui.horizontal(|ui| {
-            let mut limited = self.config.watch_workers.is_some();
-            ui.checkbox(&mut limited, "Limit Watch workers");
-            if limited {
-                let mut workers = self.config.watch_workers.unwrap_or(4).clamp(1, 256);
-                ui.add(egui::DragValue::new(&mut workers).range(1..=256));
-                self.config.watch_workers = Some(workers);
-            } else {
-                self.config.watch_workers = None;
-            }
-        });
-        if !self.config.parallel_watch_updates {
-            ui.label("Uses ordered single-thread Watch execution for compatibility/debugging.");
-        }
-        ui.horizontal(|ui| {
             ui.label("Width");
             ui.add(egui::DragValue::new(&mut self.config.width).range(2..=8192));
             ui.label("Height");
             ui.add(egui::DragValue::new(&mut self.config.height).range(2..=8192));
             ui.label("FPS");
             ui.add(egui::DragValue::new(&mut self.config.fps).range(1..=240));
+        });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.config.backend, RenderBackend::Wgpu, "WGPU");
+            ui.selectable_value(&mut self.config.backend, RenderBackend::Cpu, "CPU");
         });
         ui.heading("MP4 encoding");
         ui.horizontal(|ui| {
@@ -12835,11 +12772,28 @@ impl Desktop {
                     }
                 });
         });
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.config.backend, RenderBackend::Wgpu, "WGPU");
-            ui.selectable_value(&mut self.config.backend, RenderBackend::Cpu, "CPU");
-            ui.checkbox(&mut self.config.frame_pipeline, "Frame pipeline");
-        });
+        ui.add_space(16.0);
+        ui.heading("Audio & Layers");
+        ui.checkbox(&mut self.config.layers.particles, "Particles");
+        egui::Grid::new("layers_audio_volume_grid")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.checkbox(&mut self.config.layers.sfx, "SFX");
+                ui.add_enabled(
+                    self.config.layers.sfx,
+                    egui::Slider::new(&mut self.config.sfx_volume, 0.0..=1.0)
+                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                );
+                ui.end_row();
+                ui.checkbox(&mut self.config.layers.bgm, "BGM");
+                ui.add_enabled(
+                    self.config.layers.bgm,
+                    egui::Slider::new(&mut self.config.bgm_volume, 0.0..=1.0)
+                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                );
+                ui.end_row();
+            });
         ui.add_space(16.0);
         ui.heading("MV background");
         ui.add_enabled(
@@ -12869,25 +12823,113 @@ impl Desktop {
             "Presentation brightness is applied before gameplay. When enabled, the engine's Runtime Background transform also affects selected MV footage; gameplay, HUD, and watermark stay in screen space.",
         );
         ui.add_space(16.0);
-        ui.heading("Layers");
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.config.layers.particles, "Particles");
-            ui.checkbox(&mut self.config.layers.sfx, "SFX");
-            ui.checkbox(&mut self.config.layers.bgm, "BGM");
-        });
-        ui.collapsing("Validation", |ui| {
-            ui.checkbox(
-                &mut self.config.validate_determinism,
-                "Full determinism preflight (additional Watch playback)",
-            );
-            ui.checkbox(
-                &mut self.config.profile,
-                "Collect pipeline and workload diagnostics",
-            );
-            ui.add_enabled_ui(self.config.profile, |ui| {
-                ui.checkbox(&mut self.config.profile_frames, "Log each profiled frame");
+        egui::CollapsingHeader::new("Performance (Optimizations)")
+            .id_salt("settings_performance_optimizations")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.label("Optimizations default to ON. Uncheck any option to opt out or troubleshoot.");
+                ui.checkbox(
+                    &mut self.config.direct_gpu_encode,
+                    "Direct GPU-resident video encode (DX12 NVENC on NVIDIA)",
+                )
+                .on_hover_text("Keeps frames on GPU VRAM from rasterization through NVENC encoding on Windows/NVIDIA. Intel/AMD D3D12 Video Encode is unvalidated and falls back safely to FFmpeg; any init/encode error warns and completes via FFmpeg.");
+                ui.checkbox(
+                    &mut self.config.packed_gpu_readback,
+                    "Packed GPU RGB readback (FFmpeg fallback on NVIDIA Vulkan)",
+                );
+                ui.checkbox(
+                    &mut self.config.ffmpeg_filter_threads,
+                    "Multithreaded FFmpeg filter graph (FFmpeg fallback)",
+                );
+                ui.checkbox(&mut self.config.frame_pipeline, "Frame pipeline overlap");
+                ui.checkbox(
+                    &mut self.config.parallel_watch_updates,
+                    "Parallel Watch callback scheduling",
+                );
+                ui.horizontal(|ui| {
+                    let mut limited = self.config.watch_workers.is_some();
+                    ui.checkbox(&mut limited, "Limit Watch workers");
+                    if limited {
+                        let mut workers = self.config.watch_workers.unwrap_or(4).clamp(1, 256);
+                        ui.add(egui::DragValue::new(&mut workers).range(1..=256));
+                        self.config.watch_workers = Some(workers);
+                    } else {
+                        self.config.watch_workers = None;
+                    }
+                });
+                if !self.config.parallel_watch_updates {
+                    ui.label("Uses ordered single-thread Watch execution for compatibility/debugging.");
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Watch execution").on_hover_text("Sono VM / Interpreter is the default compatibility path. Sono-GCC optionally compiles eligible regions; unsupported regions continue in the interpreter. A speedup is not guaranteed.");
+                    ui.selectable_value(
+                        &mut self.config.execution_mode,
+                        crate::sono_gcc::WatchExecutionMode::Interpreter,
+                        "Sono VM / Interpreter",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.execution_mode,
+                        crate::sono_gcc::WatchExecutionMode::SonoGcc,
+                        "Sono-GCC",
+                    );
+                });
+                if self.config.execution_mode == crate::sono_gcc::WatchExecutionMode::SonoGcc {
+                    ui.label("Sono-GCC compiles eligible scalar regions; other paths use Sono VM.");
+                    ui.checkbox(
+                        &mut self.config.compile_sono_gcc_on_demand,
+                        "Allow compilation on demand during export",
+                    );
+                    ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use Sono VM.");
+                }
             });
+        ui.add_space(16.0);
+        ui.heading("Compatibility");
+        ui.horizontal(|ui| {
+            ui.label("Approximate Watch operations")
+                .on_hover_text("Stack operations, Random/RandomInteger, and StreamSet use bounded compatibility behavior whose exact Sonolus-client parity is unverified.");
+            egui::ComboBox::from_id_salt("watch_compatibility_policy")
+                .selected_text(match self.config.watch_compatibility_policy {
+                    crate::runtime::WatchCompatibilityPolicy::Permissive => "Permissive",
+                    crate::runtime::WatchCompatibilityPolicy::Strict => "Strict",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.config.watch_compatibility_policy,
+                        crate::runtime::WatchCompatibilityPolicy::Permissive,
+                        "Permissive (warn once per render)",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.watch_compatibility_policy,
+                        crate::runtime::WatchCompatibilityPolicy::Strict,
+                        "Strict (fail if used)",
+                    );
+                });
         });
+        ui.label(match self.config.watch_compatibility_policy {
+            crate::runtime::WatchCompatibilityPolicy::Permissive => {
+                "Permissive uses deterministic bounded behavior and records a compatibility warning in the render diagnostics."
+            }
+            crate::runtime::WatchCompatibilityPolicy::Strict => {
+                "Strict rejects these operations before their arguments execute."
+            }
+        });
+        ui.add_space(8.0);
+        egui::CollapsingHeader::new("Validation")
+            .id_salt("settings_validation")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.checkbox(
+                    &mut self.config.validate_determinism,
+                    "Full determinism preflight (additional Watch playback)",
+                );
+                ui.checkbox(
+                    &mut self.config.profile,
+                    "Collect pipeline and workload diagnostics",
+                );
+                ui.add_enabled_ui(self.config.profile, |ui| {
+                    ui.checkbox(&mut self.config.profile_frames, "Log each profiled frame");
+                });
+            });
         ui.collapsing("Compiler cache", |ui| {
             ui.label("Sono-GCC's persistent cache is reusable compiled output. Clearing it does not change render results; later use recompiles it.");
             ui.label("For entry details, integrity validation, size retention, and process-memory caches, use the Cache manager tab.");

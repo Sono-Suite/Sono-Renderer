@@ -1,0 +1,1811 @@
+//! Phase 2 browser-native Watch-to-WASM JIT compiler.
+//!
+//! Compiles eligible `EngineNode` subtrees and callbacks directly into a single
+//! self-contained WebAssembly MVP binary (`f32` semantics matching
+//! `watch_numeric.rs`). Zero external crates are used.
+
+use crate::watch::{EngineNode, WatchData};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+const WASM_HEADER: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+
+const SEC_TYPE: u8 = 1;
+const SEC_IMPORT: u8 = 2;
+const SEC_FUNCTION: u8 = 3;
+const SEC_GLOBAL: u8 = 6;
+const SEC_EXPORT: u8 = 7;
+const SEC_CODE: u8 = 10;
+
+const VAL_I32: u8 = 0x7f;
+const VAL_F32: u8 = 0x7d;
+
+const FUNC_TYPE: u8 = 0x60;
+const EXPORT_FUNC: u8 = 0x00;
+const EXPORT_GLOBAL: u8 = 0x03;
+
+const BLOCK_VOID: u8 = 0x40;
+const BLOCK_F32: u8 = 0x7d;
+
+// Host import indices (all under module "env")
+// Type 0: (f32) -> f32
+// Type 1: (f32, f32) -> f32
+// Type 2: (f32, f32, f32) -> f32
+// Type 3: () -> i32
+// Type 4: (f32, f32, f32, f32) -> f32
+// Type 5: (f32, f32, f32, f32, f32) -> f32
+const IMP_ROUND: u32 = 0; // (f32) -> f32
+const IMP_POW: u32 = 1; // (f32, f32) -> f32
+const IMP_MOD: u32 = 2; // (f32, f32) -> f32
+const IMP_REM: u32 = 3; // (f32, f32) -> f32
+const IMP_MEM_GET: u32 = 4; // (f32, f32) -> f32
+const IMP_MEM_SET: u32 = 5; // (f32, f32, f32) -> f32
+const IMP_MEM_GET_SHIFTED: u32 = 6; // (f32, f32, f32) -> f32
+const IMP_MEM_SET_SHIFTED: u32 = 7; // (f32, f32, f32, f32) -> f32
+const IMP_SIN: u32 = 8; // (f32) -> f32
+const IMP_COS: u32 = 9; // (f32) -> f32
+const IMP_TAN: u32 = 10; // (f32) -> f32
+const IMP_LOG: u32 = 11; // (f32) -> f32
+const IMP_SIGN: u32 = 12; // (f32) -> f32
+const IMP_FRAC: u32 = 13; // (f32) -> f32
+const IMP_LERP: u32 = 14; // (f32, f32, f32) -> f32
+const IMP_LERP_CLAMPED: u32 = 15; // (f32, f32, f32) -> f32
+const IMP_UNLERP: u32 = 16; // (f32, f32, f32) -> f32
+const IMP_UNLERP_CLAMPED: u32 = 17; // (f32, f32, f32) -> f32
+const IMP_REMAP: u32 = 18; // (f32, f32, f32, f32, f32) -> f32
+const IMP_REMAP_CLAMPED: u32 = 19; // (f32, f32, f32, f32, f32) -> f32
+const IMP_HOST_CALL: u32 = 20; // (f32, f32, f32) -> f32  (generic runtime bridge: op_id, node_idx, arg_count)
+
+const NUM_IMPORTS: u32 = 21;
+
+// Global indices
+const GLOBAL_RESULT: u32 = 0; // mut f32
+const GLOBAL_EVALS: u32 = 1; // mut i32
+const GLOBAL_EVAL_LIMIT: u32 = 2; // mut i32
+const GLOBAL_STATUS: u32 = 3; // mut i32 (0 = ok, 2 = eval limit)
+
+// Return status codes for exported cb_<node>() -> i32
+pub const STATUS_OK: i32 = 0;
+pub const STATUS_BAIL: i32 = 1;
+pub const STATUS_EVAL_LIMIT: i32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompileMode {
+    /// Only pure scalar/control-flow/memory callbacks (no Draw/Play/Spawn/BeatToTime).
+    PureCompute,
+    /// Allow runtime host bridge calls for Draw/Play/Spawn/time/particle queries.
+    WithHostImports,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompiledEntry {
+    pub name: String,
+    pub node_index: usize,
+    pub export_name: String,
+    pub fully_compiled: bool,
+    pub unsupported_op: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CompileReport {
+    pub total_callbacks: usize,
+    pub compiled_callbacks: usize,
+    pub fallback_callbacks: usize,
+    pub total_nodes_in_callbacks: usize,
+    pub compiled_nodes: usize,
+    pub unsupported_ops: BTreeMap<String, usize>,
+    pub entries: Vec<CompiledEntry>,
+    pub wasm_bytes_len: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledWasmModule {
+    pub wasm_bytes: Vec<u8>,
+    pub report: CompileReport,
+}
+
+/// Compile all eligible Watch callbacks into a single WebAssembly MVP module.
+pub fn compile_watch_callbacks(watch: &WatchData) -> CompiledWasmModule {
+    compile_watch_callbacks_with_mode(watch, CompileMode::PureCompute)
+}
+
+/// Compile all eligible Watch callbacks with explicit compile mode.
+pub fn compile_watch_callbacks_with_mode(
+    watch: &WatchData,
+    mode: CompileMode,
+) -> CompiledWasmModule {
+    let mut targets: Vec<(String, usize)> = Vec::new();
+    let mut seen_nodes = BTreeSet::new();
+
+    for arch in &watch.archetypes {
+        for (stage, opt) in [
+            ("preprocess", &arch.preprocess),
+            ("spawnTime", &arch.spawn_time),
+            ("despawnTime", &arch.despawn_time),
+            ("initialize", &arch.initialize),
+            ("updateSequential", &arch.update_sequential),
+            ("updateParallel", &arch.update_parallel),
+            ("terminate", &arch.terminate),
+        ] {
+            if let Some(node_idx) = callback_index(opt.as_ref()) {
+                if node_idx < watch.nodes.len() && seen_nodes.insert(node_idx) {
+                    targets.push((format!("{}.{stage}", arch.name), node_idx));
+                }
+            }
+        }
+    }
+
+    compile_targets(&watch.nodes, &targets, mode)
+}
+
+/// Compile a single root node into a standalone WebAssembly MVP module.
+pub fn compile_single_node(nodes: &[EngineNode], root: usize) -> CompiledWasmModule {
+    let targets = if root < nodes.len() {
+        vec![(format!("node_{root}"), root)]
+    } else {
+        Vec::new()
+    };
+    compile_targets(nodes, &targets, CompileMode::PureCompute)
+}
+
+const OUTLINE_MIN_SUBTREE_SIZE: usize = 4;
+const OUTLINE_LARGE_SUBTREE_SIZE: usize = 32;
+
+fn analyze_outline_candidates(
+    nodes: &[EngineNode],
+    targets: &[(String, usize)],
+) -> Vec<usize> {
+    let target_roots: BTreeSet<usize> = targets.iter().map(|(_, r)| *r).collect();
+    let mut visited: BTreeSet<usize> = BTreeSet::new();
+    let mut in_degree: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut stack: Vec<usize> = targets.iter().map(|(_, r)| *r).collect();
+
+    while let Some(idx) = stack.pop() {
+        if idx >= nodes.len() || !visited.insert(idx) {
+            continue;
+        }
+        for arg in &nodes[idx].args {
+            if let Some(child) = node_arg_index(arg) {
+                if child < nodes.len() {
+                    *in_degree.entry(child).or_default() += 1;
+                    if !visited.contains(&child) {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+    }
+
+    // Memoized capped subtree size (avoids exponential DAG traversal).
+    let mut size_memo: BTreeMap<usize, usize> = BTreeMap::new();
+    fn subtree_size(
+        nodes: &[EngineNode],
+        idx: usize,
+        memo: &mut BTreeMap<usize, usize>,
+        active: &mut BTreeSet<usize>,
+    ) -> usize {
+        if idx >= nodes.len() {
+            return 0;
+        }
+        if let Some(&s) = memo.get(&idx) {
+            return s;
+        }
+        if !active.insert(idx) {
+            return 1;
+        }
+        let mut total = 1usize;
+        for arg in &nodes[idx].args {
+            if let Some(child) = node_arg_index(arg) {
+                total = total.saturating_add(subtree_size(nodes, child, memo, active));
+                if total >= OUTLINE_LARGE_SUBTREE_SIZE {
+                    break;
+                }
+            }
+        }
+        active.remove(&idx);
+        memo.insert(idx, total);
+        total
+    }
+
+    // Check whether subtree contains a Break escaping above its own Block depth.
+    fn has_escaping_break(
+        nodes: &[EngineNode],
+        idx: usize,
+        local_block_depth: usize,
+        memo: &mut BTreeMap<(usize, usize), bool>,
+        active: &mut BTreeSet<(usize, usize)>,
+    ) -> bool {
+        let Some(node) = nodes.get(idx) else {
+            return false;
+        };
+        let key = (idx, local_block_depth);
+        if let Some(&v) = memo.get(&key) {
+            return v;
+        }
+        if !active.insert(key) {
+            return false;
+        }
+        let func = node.func.as_deref().unwrap_or("");
+        let escapes = if func == "Break" {
+            let count = node
+                .args
+                .first()
+                .and_then(node_arg_index)
+                .and_then(|n| nodes.get(n))
+                .and_then(|n| n.value.as_ref())
+                .and_then(Value::as_f64);
+            match count {
+                Some(c) if c.is_finite() && c >= 1.0 && c.trunc() == c => {
+                    (c as usize) > local_block_depth
+                }
+                _ => true,
+            }
+        } else {
+            let next_depth = if func == "Block" {
+                local_block_depth + 1
+            } else {
+                local_block_depth
+            };
+            node.args.iter().any(|arg| {
+                node_arg_index(arg)
+                    .is_some_and(|c| has_escaping_break(nodes, c, next_depth, memo, active))
+            })
+        };
+        active.remove(&key);
+        memo.insert(key, escapes);
+        escapes
+    }
+
+    let mut active_sz = BTreeSet::new();
+    let mut break_memo = BTreeMap::new();
+    let mut active_br = BTreeSet::new();
+    let mut candidates: Vec<usize> = Vec::new();
+    for (&idx, &deg) in &in_degree {
+        if target_roots.contains(&idx) {
+            continue;
+        }
+        let sz = subtree_size(nodes, idx, &mut size_memo, &mut active_sz);
+        let should_outline = (deg > 1 && sz >= OUTLINE_MIN_SUBTREE_SIZE) || sz >= OUTLINE_LARGE_SUBTREE_SIZE;
+        if !should_outline {
+            continue;
+        }
+        if has_escaping_break(nodes, idx, 0, &mut break_memo, &mut active_br) {
+            continue;
+        }
+        candidates.push(idx);
+    }
+    candidates.sort_unstable();
+    candidates
+}
+
+fn compile_targets(
+    nodes: &[EngineNode],
+    targets: &[(String, usize)],
+    mode: CompileMode,
+) -> CompiledWasmModule {
+    let mut report = CompileReport {
+        total_callbacks: targets.len(),
+        ..CompileReport::default()
+    };
+
+    // Pre-assign helper function indices only for shared nodes that actually compile.
+    let raw_candidates = analyze_outline_candidates(nodes, targets);
+    let mut valid_helpers: Vec<usize> = Vec::new();
+    let empty_helpers = BTreeMap::new();
+    for &idx in &raw_candidates {
+        let mut probe = FuncCompiler::new(nodes, mode, &empty_helpers, true, Some(idx));
+        if probe.compile_helper(idx).is_ok() {
+            valid_helpers.push(idx);
+        }
+    }
+
+    let mut helper_map: BTreeMap<usize, u32> = BTreeMap::new();
+    let mut next_func_index = NUM_IMPORTS;
+
+    let mut callback_bodies: Vec<(u32, String, u32, Vec<u8>)> = Vec::new();
+    let mut compiled_target_count = 0usize;
+    for (_, root) in targets {
+        let mut c = FuncCompiler::new(nodes, mode, &empty_helpers, false, None);
+        if c.compile_callback(*root).is_ok() {
+            compiled_target_count += 1;
+        }
+    }
+    let _ = compiled_target_count;
+
+    // First pass: check which targets succeed with outlining enabled.
+    // Assign func indices: callbacks first (type 3), then helpers (type 6).
+    let mut pending_targets: Vec<(&String, usize)> = Vec::new();
+    let mut temp_helper_map: BTreeMap<usize, u32> = BTreeMap::new();
+    for &idx in &valid_helpers {
+        temp_helper_map.insert(idx, 0); // dummy for probe
+    }
+    for (name, root) in targets {
+        let mut reachable = BTreeSet::new();
+        count_reachable(nodes, *root, &mut reachable, 0);
+        report.total_nodes_in_callbacks += reachable.len();
+
+        let mut probe = FuncCompiler::new(nodes, mode, &temp_helper_map, false, None);
+        match probe.compile_callback(*root) {
+            Ok(_) => {
+                report.compiled_callbacks += 1;
+                report.compiled_nodes += reachable.len();
+                report.entries.push(CompiledEntry {
+                    name: name.clone(),
+                    node_index: *root,
+                    export_name: format!("cb_{root}"),
+                    fully_compiled: true,
+                    unsupported_op: None,
+                });
+                pending_targets.push((name, *root));
+            }
+            Err(op) => {
+                report.fallback_callbacks += 1;
+                *report.unsupported_ops.entry(op.clone()).or_default() += 1;
+                report.entries.push(CompiledEntry {
+                    name: name.clone(),
+                    node_index: *root,
+                    export_name: format!("cb_{root}"),
+                    fully_compiled: false,
+                    unsupported_op: Some(op),
+                });
+            }
+        }
+    }
+
+    // Reserve function indices for compiled callbacks first, then valid helpers.
+    let cb_base = next_func_index;
+    next_func_index += pending_targets.len() as u32;
+    for &idx in &valid_helpers {
+        helper_map.insert(idx, next_func_index);
+        next_func_index += 1;
+    }
+
+    // Emit final callback bodies (with real helper function indices).
+    for (i, (_, root)) in pending_targets.iter().enumerate() {
+        let mut compiler = FuncCompiler::new(nodes, mode, &helper_map, false, None);
+        let body = compiler.compile_callback(*root).expect("probed callback must compile");
+        callback_bodies.push((cb_base + i as u32, format!("cb_{root}"), 3, body));
+    }
+
+    // Emit final helper bodies (type 6: () -> f32).
+    let mut all_bodies = callback_bodies;
+    for &idx in &valid_helpers {
+        let mut compiler = FuncCompiler::new(nodes, mode, &helper_map, true, Some(idx));
+        let body = compiler.compile_helper(idx).expect("probed helper must compile");
+        all_bodies.push((helper_map[&idx], format!("fn_sub_{idx}"), 6, body));
+    }
+
+    let wasm_bytes = emit_module(&all_bodies);
+    report.wasm_bytes_len = wasm_bytes.len();
+    CompiledWasmModule { wasm_bytes, report }
+}
+
+fn callback_index(value: Option<&Value>) -> Option<usize> {
+    let obj = value?.as_object()?;
+    let idx = obj.get("index")?.as_u64()?;
+    usize::try_from(idx).ok()
+}
+
+fn node_arg_index(value: &Value) -> Option<usize> {
+    value.as_u64().and_then(|v| usize::try_from(v).ok())
+}
+
+fn count_reachable(nodes: &[EngineNode], idx: usize, seen: &mut BTreeSet<usize>, depth: usize) {
+    if depth > 512 || idx >= nodes.len() || !seen.insert(idx) {
+        return;
+    }
+    for arg in &nodes[idx].args {
+        if let Some(child) = node_arg_index(arg) {
+            count_reachable(nodes, child, seen, depth + 1);
+        }
+    }
+}
+
+fn host_bridge_op_id(func: &str) -> Option<f32> {
+    match func {
+        "Draw" => Some(1.0),
+        "Play" => Some(2.0),
+        "PlayScheduled" => Some(3.0),
+        "PlayLooped" => Some(4.0),
+        "PlayLoopedScheduled" => Some(5.0),
+        "StopLooped" => Some(6.0),
+        "StopLoopedScheduled" => Some(7.0),
+        "Spawn" => Some(8.0),
+        "SpawnParticleEffect" => Some(9.0),
+        "MoveParticleEffect" => Some(10.0),
+        "DestroyParticleEffect" => Some(11.0),
+        "BeatToTime" => Some(12.0),
+        "BeatToStartingTime" => Some(13.0),
+        "BeatToStartingScaledTime" => Some(14.0),
+        "BeatToTimeScale" => Some(15.0),
+        "TimeToScaledTime" => Some(16.0),
+        "TimeToStartingTime" => Some(17.0),
+        "TimeToStartingScaledTime" => Some(18.0),
+        "TimeToTimeScale" => Some(19.0),
+        "HasSkinSprite" => Some(20.0),
+        "HasEffectClip" => Some(21.0),
+        "HasParticleEffect" => Some(22.0),
+        "StreamHas" => Some(23.0),
+        "StreamGetNextKey" => Some(24.0),
+        "StreamGetPreviousKey" => Some(25.0),
+        "StreamGetValue" => Some(26.0),
+        "Random" => Some(27.0),
+        "RandomInteger" => Some(28.0),
+        "DebugLog" => Some(29.0),
+        "DebugPause" => Some(30.0),
+        "GetPointed" => Some(31.0),
+        "SetPointed" => Some(32.0),
+        "BeatToBPM" => Some(33.0),
+        "Arcsin" | "Arccos" | "Arctan" | "Arctan2" | "Sinh" | "Cosh" | "Tanh" => Some(35.0),
+        "EaseInQuad" | "EaseOutQuad" | "EaseInOutQuad" | "EaseOutInQuad"
+        | "EaseInCubic" | "EaseOutCubic" | "EaseInOutCubic" | "EaseOutInCubic"
+        | "EaseInQuart" | "EaseOutQuart" | "EaseInOutQuart" | "EaseOutInQuart"
+        | "EaseInQuint" | "EaseOutQuint" | "EaseInOutQuint" | "EaseOutInQuint"
+        | "EaseInSine" | "EaseOutSine" | "EaseInOutSine" | "EaseOutInSine"
+        | "EaseInExpo" | "EaseOutExpo" | "EaseInOutExpo" | "EaseOutInExpo"
+        | "EaseInCirc" | "EaseOutCirc" | "EaseInOutCirc" | "EaseOutInCirc"
+        | "EaseInBack" | "EaseOutBack" | "EaseInOutBack" | "EaseOutInBack"
+        | "EaseInElastic" | "EaseOutElastic" | "EaseInOutElastic" | "EaseOutInElastic"
+        | "EaseInBounce" | "EaseOutBounce" | "EaseInOutBounce" | "EaseOutInBounce" => Some(34.0),
+        _ => None,
+    }
+}
+
+struct FuncCompiler<'a> {
+    nodes: &'a [EngineNode],
+    mode: CompileMode,
+    helpers: &'a BTreeMap<usize, u32>,
+    is_helper: bool,
+    self_root: Option<usize>,
+    code: Vec<u8>,
+    next_f32_local: u32,
+    /// Active breakable targets (`Block` only, 1-indexed for `Break`).
+    block_stack: Vec<(usize, u32)>,
+    control_depth: usize,
+    recursion_depth: usize,
+}
+
+impl<'a> FuncCompiler<'a> {
+    fn new(
+        nodes: &'a [EngineNode],
+        mode: CompileMode,
+        helpers: &'a BTreeMap<usize, u32>,
+        is_helper: bool,
+        self_root: Option<usize>,
+    ) -> Self {
+        Self {
+            nodes,
+            mode,
+            helpers,
+            is_helper,
+            self_root,
+            code: Vec::with_capacity(512),
+            next_f32_local: 0,
+            block_stack: Vec::new(),
+            control_depth: 0,
+            recursion_depth: 0,
+        }
+    }
+
+    fn alloc_f32_local(&mut self) -> u32 {
+        let idx = self.next_f32_local;
+        self.next_f32_local += 1;
+        idx
+    }
+
+    fn finalize_body(&self) -> Vec<u8> {
+        let mut body = Vec::with_capacity(self.code.len() + 16);
+        if self.next_f32_local > 0 {
+            write_u32_leb(&mut body, 1);
+            write_u32_leb(&mut body, self.next_f32_local);
+            body.push(VAL_F32);
+        } else {
+            write_u32_leb(&mut body, 0);
+        }
+        body.extend_from_slice(&self.code);
+        body
+    }
+
+    fn compile_callback(&mut self, root: usize) -> Result<Vec<u8>, String> {
+        // Reset status = 0 at entry and check budget once per callback entry.
+        self.i32_const(STATUS_OK);
+        self.op(0x24);
+        write_u32_leb(&mut self.code, GLOBAL_STATUS);
+        self.emit_eval_tick();
+
+        self.emit_expr(root)?;
+        self.op(0x24); // global.set GLOBAL_RESULT
+        write_u32_leb(&mut self.code, GLOBAL_RESULT);
+        self.i32_const(STATUS_OK);
+        self.op(0x0b); // end function
+        Ok(self.finalize_body())
+    }
+
+    fn compile_helper(&mut self, root: usize) -> Result<Vec<u8>, String> {
+        self.emit_eval_tick();
+        self.emit_expr(root)?;
+        self.op(0x0b); // end function (returns f32)
+        Ok(self.finalize_body())
+    }
+
+    fn emit_eval_tick(&mut self) {
+        self.op(0x23);
+        write_u32_leb(&mut self.code, GLOBAL_EVALS);
+        self.i32_const(1);
+        self.op(0x6a); // i32.add
+        self.op(0x24);
+        write_u32_leb(&mut self.code, GLOBAL_EVALS);
+
+        self.op(0x23);
+        write_u32_leb(&mut self.code, GLOBAL_EVALS);
+        self.op(0x23);
+        write_u32_leb(&mut self.code, GLOBAL_EVAL_LIMIT);
+        self.op(0x4b); // i32.gt_u
+        self.op(0x04); // if void
+        self.code.push(BLOCK_VOID);
+        self.i32_const(STATUS_EVAL_LIMIT);
+        self.op(0x24);
+        write_u32_leb(&mut self.code, GLOBAL_STATUS);
+        if self.is_helper {
+            self.f32_const(0.0);
+        } else {
+            self.i32_const(STATUS_EVAL_LIMIT);
+        }
+        self.op(0x0f); // return
+        self.op(0x0b); // end if
+    }
+
+    fn emit_expr(&mut self, idx: usize) -> Result<(), String> {
+        if self.self_root != Some(idx) {
+            if let Some(&helper_func_idx) = self.helpers.get(&idx) {
+                self.call(helper_func_idx);
+                // Propagate eval-limit abort cleanly.
+                self.op(0x23);
+                write_u32_leb(&mut self.code, GLOBAL_STATUS);
+                self.op(0x04); // if status != 0
+                self.code.push(BLOCK_VOID);
+                if self.is_helper {
+                    self.f32_const(0.0);
+                } else {
+                    self.op(0x23);
+                    write_u32_leb(&mut self.code, GLOBAL_STATUS);
+                }
+                self.op(0x0f); // return
+                self.op(0x0b); // end if
+                return Ok(());
+            }
+        }
+        if self.recursion_depth > 512 {
+            return Err("RecursionLimit".to_owned());
+        }
+        let node = self
+            .nodes
+            .get(idx)
+            .ok_or_else(|| "InvalidNodeIndex".to_owned())?;
+        self.recursion_depth += 1;
+        let res = self.emit_node(idx, node);
+        self.recursion_depth -= 1;
+        res
+    }
+
+    fn emit_node(&mut self, node_idx: usize, node: &EngineNode) -> Result<(), String> {
+        if let Some(value) = &node.value {
+            let v = value
+                .as_f64()
+                .ok_or_else(|| "NonNumericLiteral".to_owned())?;
+            self.f32_const(v as f32);
+            return Ok(());
+        }
+
+        let func = node
+            .func
+            .as_deref()
+            .ok_or_else(|| "MissingFunc".to_owned())?;
+
+        match func {
+            "Copy" => {
+                let a = self.req_arg(&node.args, 0)?;
+                self.emit_expr(a)
+            }
+            "Add" => self.emit_variadic_fold(&node.args, 0.0, 0x92),
+            "Subtract" => self.emit_variadic_fold(&node.args, 0.0, 0x93),
+            "Multiply" => self.emit_variadic_fold(&node.args, 1.0, 0x94),
+            "Divide" => self.emit_divide(&node.args),
+            "Power" => self.emit_variadic_import(&node.args, 1.0, IMP_POW),
+            "Mod" => self.emit_variadic_import(&node.args, 0.0, IMP_MOD),
+            "Rem" => self.emit_variadic_import(&node.args, 0.0, IMP_REM),
+
+            "Negate" => self.emit_unary_op(&node.args, 0x8c),
+            "Abs" => self.emit_unary_op(&node.args, 0x8b),
+            "Ceil" => self.emit_unary_op(&node.args, 0x8d),
+            "Floor" => self.emit_unary_op(&node.args, 0x8e),
+            "Trunc" => self.emit_unary_op(&node.args, 0x8f),
+            "Sqrt" => self.emit_unary_op(&node.args, 0x91),
+            "Round" => self.emit_unary_import(&node.args, IMP_ROUND),
+            "Sin" => self.emit_unary_import(&node.args, IMP_SIN),
+            "Cos" => self.emit_unary_import(&node.args, IMP_COS),
+            "Tan" => self.emit_unary_import(&node.args, IMP_TAN),
+            "Log" => self.emit_unary_import(&node.args, IMP_LOG),
+            "Sign" => self.emit_unary_import(&node.args, IMP_SIGN),
+            "Frac" => self.emit_unary_import(&node.args, IMP_FRAC),
+
+            "Min" => self.emit_variadic_fold(&node.args, f32::INFINITY, 0x96),
+            "Max" => self.emit_variadic_fold(&node.args, f32::NEG_INFINITY, 0x97),
+
+            "Clamp" => {
+                // Clamp(x, a, b) = min(max(x, a), b)
+                let x = self.req_arg(&node.args, 0)?;
+                let a = self.req_arg(&node.args, 1)?;
+                let b = self.req_arg(&node.args, 2)?;
+                self.emit_expr(x)?;
+                self.emit_expr(a)?;
+                self.op(0x97); // f32.max
+                self.emit_expr(b)?;
+                self.op(0x96); // f32.min
+                Ok(())
+            }
+            "Lerp" => self.emit_nary_import(&node.args, 3, IMP_LERP),
+            "LerpClamped" => self.emit_nary_import(&node.args, 3, IMP_LERP_CLAMPED),
+            "Unlerp" => self.emit_nary_import(&node.args, 3, IMP_UNLERP),
+            "UnlerpClamped" => self.emit_nary_import(&node.args, 3, IMP_UNLERP_CLAMPED),
+            "Remap" => self.emit_nary_import(&node.args, 5, IMP_REMAP),
+            "RemapClamped" => self.emit_nary_import(&node.args, 5, IMP_REMAP_CLAMPED),
+
+            "Equal" => self.emit_cmp(&node.args, 0x5b),
+            "NotEqual" => self.emit_cmp(&node.args, 0x5c),
+            "Less" => self.emit_cmp(&node.args, 0x5d),
+            "Greater" => self.emit_cmp(&node.args, 0x5e),
+            "LessOr" => self.emit_cmp(&node.args, 0x5f),
+            "GreaterOr" => self.emit_cmp(&node.args, 0x60),
+
+            "Not" => {
+                let a = self.req_arg(&node.args, 0)?;
+                self.emit_expr(a)?;
+                self.f32_const(0.0);
+                self.op(0x5b); // f32.eq
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.f32_const(1.0);
+                self.op(0x05);
+                self.f32_const(0.0);
+                self.op(0x0b);
+                Ok(())
+            }
+            "And" => self.emit_and(&node.args),
+            "Or" => self.emit_or(&node.args),
+
+            "Execute" => self.emit_execute(&node.args, false),
+            "Execute0" => self.emit_execute(&node.args, true),
+
+            "If" => self.emit_if(&node.args),
+            "Switch" => self.emit_switch(&node.args, false),
+            "SwitchWithDefault" => self.emit_switch(&node.args, true),
+            "SwitchInteger" => self.emit_switch_integer(&node.args, false),
+            "SwitchIntegerWithDefault" => self.emit_switch_integer(&node.args, true),
+            "JumpLoop" => self.emit_jump_loop(&node.args),
+            "While" => self.emit_while(&node.args, false),
+            "DoWhile" => self.emit_while(&node.args, true),
+            "Block" => self.emit_block(&node.args),
+            "Break" => self.emit_break(&node.args),
+
+            "Get" => {
+                let id = self.req_arg(&node.args, 0)?;
+                let idx = self.req_arg(&node.args, 1)?;
+                self.emit_expr(id)?;
+                self.emit_expr(idx)?;
+                self.call(IMP_MEM_GET);
+                Ok(())
+            }
+            "GetShifted" => self.emit_nary_import(&node.args, 3, IMP_MEM_GET_SHIFTED),
+            "Set" => self.emit_nary_import(&node.args, 3, IMP_MEM_SET),
+            "SetShifted" => self.emit_nary_import(&node.args, 4, IMP_MEM_SET_SHIFTED),
+
+            "SetAdd" => self.emit_compound_set(&node.args, false, CompoundOp::Add),
+            "SetSubtract" => self.emit_compound_set(&node.args, false, CompoundOp::Sub),
+            "SetMultiply" => self.emit_compound_set(&node.args, false, CompoundOp::Mul),
+            "SetDivide" => self.emit_compound_set(&node.args, false, CompoundOp::Div),
+            "SetMod" => self.emit_compound_set(&node.args, false, CompoundOp::Mod),
+            "SetRem" => self.emit_compound_set(&node.args, false, CompoundOp::Rem),
+            "SetPower" => self.emit_compound_set(&node.args, false, CompoundOp::Pow),
+
+            "SetAddShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Add),
+            "SetSubtractShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Sub),
+            "SetMultiplyShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Mul),
+            "SetDivideShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Div),
+            "SetModShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Mod),
+            "SetRemShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Rem),
+            "SetPowerShifted" => self.emit_compound_set(&node.args, true, CompoundOp::Pow),
+
+            "IncrementPre" => self.emit_inc_dec(&node.args, false, true, 1.0),
+            "IncrementPost" => self.emit_inc_dec(&node.args, false, false, 1.0),
+            "DecrementPre" => self.emit_inc_dec(&node.args, false, true, -1.0),
+            "DecrementPost" => self.emit_inc_dec(&node.args, false, false, -1.0),
+            "IncrementPreShifted" => self.emit_inc_dec(&node.args, true, true, 1.0),
+            "IncrementPostShifted" => self.emit_inc_dec(&node.args, true, false, 1.0),
+            "DecrementPreShifted" => self.emit_inc_dec(&node.args, true, true, -1.0),
+            "DecrementPostShifted" => self.emit_inc_dec(&node.args, true, false, -1.0),
+
+            other => {
+                if self.mode == CompileMode::WithHostImports {
+                    if let Some(op_id) = host_bridge_op_id(other) {
+                        for arg in &node.args {
+                            let child = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+                            self.emit_expr(child)?;
+                            self.op(0x1a); // drop (host reads node args cleanly by node_idx)
+                        }
+                        self.f32_const(op_id);
+                        self.f32_const(node_idx as f32);
+                        self.f32_const(node.args.len() as f32);
+                        self.call(IMP_HOST_CALL);
+                        return Ok(());
+                    }
+                }
+                Err(other.to_owned())
+            }
+        }
+    }
+
+    fn emit_inc_dec(
+        &mut self,
+        args: &[Value],
+        shifted: bool,
+        is_pre: bool,
+        delta: f32,
+    ) -> Result<(), String> {
+        let id = self.req_arg(args, 0)?;
+        let idx = self.req_arg(args, 1)?;
+        let shift_opt = shifted.then(|| self.req_arg(args, 2)).transpose()?;
+        let id_l = self.alloc_f32_local();
+        let idx_l = self.alloc_f32_local();
+        let shift_l = shift_opt.map(|_| self.alloc_f32_local());
+        let old_l = self.alloc_f32_local();
+        let new_l = self.alloc_f32_local();
+
+        self.emit_expr(id)?;
+        self.local_set(id_l);
+        self.emit_expr(idx)?;
+        self.local_set(idx_l);
+        if let (Some(shift_node), Some(sl)) = (shift_opt, shift_l) {
+            self.emit_expr(shift_node)?;
+            self.local_set(sl);
+        }
+
+        // Load old
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        if let Some(sl) = shift_l {
+            self.local_get(sl);
+            self.call(IMP_MEM_GET_SHIFTED);
+        } else {
+            self.call(IMP_MEM_GET);
+        }
+        self.local_tee(old_l);
+        self.f32_const(delta);
+        self.op(0x92); // f32.add
+        self.local_set(new_l);
+
+        // Store new
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        if let Some(sl) = shift_l {
+            self.local_get(sl);
+            self.local_get(new_l);
+            self.call(IMP_MEM_SET_SHIFTED);
+        } else {
+            self.local_get(new_l);
+            self.call(IMP_MEM_SET);
+        }
+        self.op(0x1a); // drop return value of set
+
+        self.local_get(if is_pre { new_l } else { old_l });
+        Ok(())
+    }
+
+    fn emit_compound_set(
+        &mut self,
+        args: &[Value],
+        shifted: bool,
+        op: CompoundOp,
+    ) -> Result<(), String> {
+        let id = self.req_arg(args, 0)?;
+        let idx = self.req_arg(args, 1)?;
+        let (shift_opt, val) = if shifted {
+            (Some(self.req_arg(args, 2)?), self.req_arg(args, 3)?)
+        } else {
+            (None, self.req_arg(args, 2)?)
+        };
+        let id_l = self.alloc_f32_local();
+        let idx_l = self.alloc_f32_local();
+        let shift_l = shift_opt.map(|_| self.alloc_f32_local());
+        let val_l = self.alloc_f32_local();
+
+        self.emit_expr(id)?;
+        self.local_set(id_l);
+        self.emit_expr(idx)?;
+        self.local_set(idx_l);
+        if let (Some(shift_node), Some(sl)) = (shift_opt, shift_l) {
+            self.emit_expr(shift_node)?;
+            self.local_set(sl);
+        }
+        self.emit_expr(val)?;
+        self.local_set(val_l);
+
+        // Prepare args for final set: (id, idx, [shift], new_val)
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        if let Some(sl) = shift_l {
+            self.local_get(sl);
+        }
+
+        // Load current value
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        if let Some(sl) = shift_l {
+            self.local_get(sl);
+            self.call(IMP_MEM_GET_SHIFTED);
+        } else {
+            self.call(IMP_MEM_GET);
+        }
+
+        // Combine with rhs
+        match op {
+            CompoundOp::Add => {
+                self.local_get(val_l);
+                self.op(0x92);
+            }
+            CompoundOp::Sub => {
+                self.local_get(val_l);
+                self.op(0x93);
+            }
+            CompoundOp::Mul => {
+                self.local_get(val_l);
+                self.op(0x94);
+            }
+            CompoundOp::Div => {
+                let lhs_l = self.alloc_f32_local();
+                self.local_set(lhs_l);
+                self.local_get(val_l);
+                self.f32_const(0.0);
+                self.op(0x5b);
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.f32_const(f32::NAN);
+                self.op(0x05);
+                self.local_get(lhs_l);
+                self.local_get(val_l);
+                self.op(0x95);
+                self.op(0x0b);
+            }
+            CompoundOp::Mod => {
+                self.local_get(val_l);
+                self.call(IMP_MOD);
+            }
+            CompoundOp::Rem => {
+                self.local_get(val_l);
+                self.call(IMP_REM);
+            }
+            CompoundOp::Pow => {
+                self.local_get(val_l);
+                self.call(IMP_POW);
+            }
+        }
+
+        if shift_l.is_some() {
+            self.call(IMP_MEM_SET_SHIFTED);
+        } else {
+            self.call(IMP_MEM_SET);
+        }
+        Ok(())
+    }
+
+    fn emit_switch(&mut self, args: &[Value], has_default: bool) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let disc_idx = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        let disc_l = self.alloc_f32_local();
+        self.emit_expr(disc_idx)?;
+        self.local_set(disc_l);
+
+        let rest = &args[1..];
+        let pairs = if has_default {
+            rest.len().saturating_sub(1) / 2
+        } else {
+            rest.len() / 2
+        };
+        let mut depth = 0usize;
+        for p in 0..pairs {
+            let test_idx = node_arg_index(&rest[p * 2]).ok_or_else(|| "BadArg".to_owned())?;
+            let cons_idx = node_arg_index(&rest[p * 2 + 1]).ok_or_else(|| "BadArg".to_owned())?;
+            self.local_get(disc_l);
+            self.emit_expr(test_idx)?;
+            self.op(0x5b); // f32.eq
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.control_depth += 1;
+            self.emit_expr(cons_idx)?;
+            self.op(0x05); // else
+            depth += 1;
+        }
+        if has_default && !rest.is_empty() {
+            let def_idx = node_arg_index(rest.last().unwrap()).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(def_idx)?;
+        } else {
+            self.f32_const(0.0);
+        }
+        for _ in 0..depth {
+            self.control_depth -= 1;
+            self.op(0x0b); // end
+        }
+        Ok(())
+    }
+
+    fn emit_switch_integer(&mut self, args: &[Value], has_default: bool) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let disc_idx = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        let disc_l = self.alloc_f32_local();
+        self.emit_expr(disc_idx)?;
+        self.local_set(disc_l);
+
+        let branches = if has_default {
+            if args.len() < 2 {
+                return Err("BadSwitchIntegerWithDefault".to_owned());
+            }
+            &args[1..args.len() - 1]
+        } else {
+            &args[1..]
+        };
+        let default_node = has_default.then(|| args[args.len() - 1].clone());
+
+        if branches.is_empty() {
+            return match default_node.as_ref().and_then(node_arg_index) {
+                Some(def_idx) => self.emit_expr(def_idx),
+                None => {
+                    self.f32_const(0.0);
+                    Ok(())
+                }
+            };
+        }
+
+        // Exact non-negative integer branch check using nested if/else ladder
+        // (avoids mixed i32/f32 local indexing bugs and stays compact/verifiable).
+        let mut depth = 0usize;
+        for (i, branch_val) in branches.iter().enumerate() {
+            let b_idx = node_arg_index(branch_val).ok_or_else(|| "BadArg".to_owned())?;
+            self.local_get(disc_l);
+            self.f32_const(i as f32);
+            self.op(0x5b); // f32.eq
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.control_depth += 1;
+            self.emit_expr(b_idx)?;
+            self.op(0x05);
+            depth += 1;
+        }
+        if let Some(def_idx) = default_node.as_ref().and_then(node_arg_index) {
+            self.emit_expr(def_idx)?;
+        } else {
+            self.f32_const(0.0);
+        }
+        for _ in 0..depth {
+            self.control_depth -= 1;
+            self.op(0x0b);
+        }
+        Ok(())
+    }
+
+    fn emit_jump_loop(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let sel_l = self.alloc_f32_local();
+        let res_l = self.alloc_f32_local();
+        self.f32_const(0.0);
+        self.local_set(sel_l);
+
+        // block void (exit)
+        //   loop void (dispatch)
+        //     sel == 0 -> branch 0 ... else -> br exit
+        //     sel = next
+        //     if (next is exact integer in 0..args.len()) br loop
+        //   end loop
+        // end block
+        // local.get res_l
+        self.op(0x02);
+        self.code.push(BLOCK_VOID);
+        self.op(0x03);
+        self.code.push(BLOCK_VOID);
+        self.control_depth += 2;
+        self.emit_eval_tick();
+
+        let mut depth = 0usize;
+        for (i, arg) in args.iter().enumerate() {
+            let b_idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.local_get(sel_l);
+            self.f32_const(i as f32);
+            self.op(0x5b); // f32.eq
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.control_depth += 1;
+            self.emit_expr(b_idx)?;
+            self.op(0x05);
+            depth += 1;
+        }
+        // Fallback unreachable exit if sel out of range
+        self.f32_const(f32::NAN);
+        for _ in 0..depth {
+            self.control_depth -= 1;
+            self.op(0x0b);
+        }
+        self.local_tee(res_l);
+        self.local_set(sel_l);
+
+        // Check exact integer in [0, args.len()):
+        // (sel >= 0.0) && (sel < len) && (trunc(sel) == sel)
+        self.local_get(sel_l);
+        self.f32_const(0.0);
+        self.op(0x60); // f32.ge
+        self.local_get(sel_l);
+        self.f32_const(args.len() as f32);
+        self.op(0x5d); // f32.lt
+        self.op(0x71); // i32.and
+        self.local_get(sel_l);
+        self.local_get(sel_l);
+        self.op(0x8f); // f32.trunc
+        self.op(0x5b); // f32.eq
+        self.op(0x71); // i32.and
+        self.op(0x0d); // br_if 0 (continue loop)
+        write_u32_leb(&mut self.code, 0);
+
+        self.control_depth -= 2;
+        self.op(0x0b); // end loop
+        self.op(0x0b); // end block
+        self.local_get(res_l);
+        Ok(())
+    }
+
+    fn req_arg(&self, args: &[Value], index: usize) -> Result<usize, String> {
+        args.get(index)
+            .and_then(node_arg_index)
+            .ok_or_else(|| format!("MissingArg{index}"))
+    }
+
+    fn emit_unary_op(&mut self, args: &[Value], opcode: u8) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        self.emit_expr(a)?;
+        self.op(opcode);
+        Ok(())
+    }
+
+    fn emit_unary_import(&mut self, args: &[Value], import_idx: u32) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        self.emit_expr(a)?;
+        self.call(import_idx);
+        Ok(())
+    }
+
+    fn emit_nary_import(
+        &mut self,
+        args: &[Value],
+        count: usize,
+        import_idx: u32,
+    ) -> Result<(), String> {
+        for i in 0..count {
+            let a = self.req_arg(args, i)?;
+            self.emit_expr(a)?;
+        }
+        self.call(import_idx);
+        Ok(())
+    }
+
+    fn emit_variadic_fold(
+        &mut self,
+        args: &[Value],
+        identity: f32,
+        opcode: u8,
+    ) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(identity);
+            return Ok(());
+        }
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(next)?;
+            self.op(opcode);
+        }
+        Ok(())
+    }
+
+    fn emit_variadic_import(
+        &mut self,
+        args: &[Value],
+        identity: f32,
+        import_idx: u32,
+    ) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(identity);
+            return Ok(());
+        }
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(next)?;
+            self.call(import_idx);
+        }
+        Ok(())
+    }
+
+    fn emit_divide(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(1.0);
+            return Ok(());
+        }
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let lhs_local = self.alloc_f32_local();
+            let rhs_local = self.alloc_f32_local();
+            self.local_set(lhs_local);
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(next)?;
+            self.local_tee(rhs_local);
+            self.f32_const(0.0);
+            self.op(0x5b); // f32.eq
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.f32_const(f32::NAN);
+            self.op(0x05);
+            self.local_get(lhs_local);
+            self.local_get(rhs_local);
+            self.op(0x95); // f32.div
+            self.op(0x0b);
+        }
+        Ok(())
+    }
+
+    fn emit_cmp(&mut self, args: &[Value], opcode: u8) -> Result<(), String> {
+        let a = self.req_arg(args, 0)?;
+        let b = self.req_arg(args, 1)?;
+        self.emit_expr(a)?;
+        self.emit_expr(b)?;
+        self.op(opcode);
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.f32_const(1.0);
+        self.op(0x05);
+        self.f32_const(0.0);
+        self.op(0x0b);
+        Ok(())
+    }
+
+    fn emit_truthy(&mut self, node_idx: usize) -> Result<(), String> {
+        self.emit_expr(node_idx)?;
+        self.f32_const(0.0);
+        self.op(0x5c); // f32.ne (NaN is truthy)
+        Ok(())
+    }
+
+    fn emit_and(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(1.0);
+            return Ok(());
+        }
+        let mut depth = 0usize;
+        for (i, arg) in args.iter().enumerate() {
+            let idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_truthy(idx)?;
+            if i + 1 < args.len() {
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.control_depth += 1;
+                depth += 1;
+            } else {
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.f32_const(1.0);
+                self.op(0x05);
+                self.f32_const(0.0);
+                self.op(0x0b);
+            }
+        }
+        for _ in 0..depth {
+            self.op(0x05);
+            self.f32_const(0.0);
+            self.control_depth -= 1;
+            self.op(0x0b);
+        }
+        Ok(())
+    }
+
+    fn emit_or(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        let mut depth = 0usize;
+        for (i, arg) in args.iter().enumerate() {
+            let idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_truthy(idx)?;
+            if i + 1 < args.len() {
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.f32_const(1.0);
+                self.op(0x05);
+                self.control_depth += 1;
+                depth += 1;
+            } else {
+                self.op(0x04);
+                self.code.push(BLOCK_F32);
+                self.f32_const(1.0);
+                self.op(0x05);
+                self.f32_const(0.0);
+                self.op(0x0b);
+            }
+        }
+        for _ in 0..depth {
+            self.control_depth -= 1;
+            self.op(0x0b);
+        }
+        Ok(())
+    }
+
+    fn emit_execute(&mut self, args: &[Value], zero: bool) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        for (i, arg) in args.iter().enumerate() {
+            let idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(idx)?;
+            if zero || i + 1 < args.len() {
+                self.op(0x1a);
+            }
+        }
+        if zero {
+            self.f32_const(0.0);
+        }
+        Ok(())
+    }
+
+    fn emit_if(&mut self, args: &[Value]) -> Result<(), String> {
+        let cond = self.req_arg(args, 0)?;
+        let then_branch = self.req_arg(args, 1)?;
+        self.emit_truthy(cond)?;
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.control_depth += 1;
+        self.emit_expr(then_branch)?;
+        self.op(0x05);
+        if let Some(else_val) = args.get(2) {
+            let else_branch = node_arg_index(else_val).ok_or_else(|| "BadArg".to_owned())?;
+            self.emit_expr(else_branch)?;
+        } else {
+            self.f32_const(0.0);
+        }
+        self.control_depth -= 1;
+        self.op(0x0b);
+        Ok(())
+    }
+
+    fn emit_while(&mut self, args: &[Value], do_while: bool) -> Result<(), String> {
+        let cond = self.req_arg(args, 0)?;
+        let body = self.req_arg(args, 1)?;
+
+        self.op(0x02); // block void (exit)
+        self.code.push(BLOCK_VOID);
+        self.op(0x03); // loop void
+        self.code.push(BLOCK_VOID);
+        self.control_depth += 2;
+
+        if do_while {
+            self.emit_eval_tick();
+            self.emit_expr(body)?;
+            self.op(0x1a);
+            self.emit_truthy(cond)?;
+            self.op(0x0d);
+            write_u32_leb(&mut self.code, 0);
+        } else {
+            self.emit_eval_tick();
+            self.emit_truthy(cond)?;
+            self.op(0x45); // i32.eqz
+            self.op(0x0d);
+            write_u32_leb(&mut self.code, 1);
+            self.emit_expr(body)?;
+            self.op(0x1a);
+            self.op(0x0c);
+            write_u32_leb(&mut self.code, 0);
+        }
+
+        self.control_depth -= 2;
+        self.op(0x0b);
+        self.op(0x0b);
+        self.f32_const(0.0);
+        Ok(())
+    }
+
+    fn emit_block(&mut self, args: &[Value]) -> Result<(), String> {
+        let body = self.req_arg(args, 0)?;
+        let res_local = self.alloc_f32_local();
+        self.f32_const(0.0);
+        self.local_set(res_local);
+
+        let depth_at_entry = self.control_depth;
+        self.op(0x02);
+        self.code.push(BLOCK_VOID);
+        self.control_depth += 1;
+        self.block_stack.push((depth_at_entry, res_local));
+
+        self.emit_expr(body)?;
+        self.local_set(res_local);
+
+        self.block_stack.pop();
+        self.control_depth -= 1;
+        self.op(0x0b);
+        self.local_get(res_local);
+        Ok(())
+    }
+
+    fn emit_break(&mut self, args: &[Value]) -> Result<(), String> {
+        let levels = self.req_arg(args, 0)?;
+        let level_node = self
+            .nodes
+            .get(levels)
+            .and_then(|n| n.value.as_ref())
+            .and_then(Value::as_f64)
+            .filter(|&v| v.is_finite() && v >= 0.0 && v.trunc() == v)
+            .ok_or_else(|| "DynamicBreak".to_owned())? as usize;
+        // Sonolus Break(count, value) is 1-indexed over enclosing Block nodes.
+        if level_node == 0 || level_node > self.block_stack.len() {
+            return Err("BreakOutOfRange".to_owned());
+        }
+        let target_idx = self.block_stack.len() - level_node;
+        let (block_entry_depth, res_local) = self.block_stack[target_idx];
+        let br_depth = (self.control_depth - 1 - block_entry_depth) as u32;
+        let val = self.req_arg(args, 1)?;
+        self.emit_expr(val)?;
+        self.local_set(res_local);
+        self.op(0x0c);
+        write_u32_leb(&mut self.code, br_depth);
+        self.f32_const(0.0);
+        Ok(())
+    }
+
+    fn op(&mut self, byte: u8) {
+        self.code.push(byte);
+    }
+
+    fn i32_const(&mut self, v: i32) {
+        self.code.push(0x41);
+        write_i32_leb(&mut self.code, v);
+    }
+
+    fn f32_const(&mut self, v: f32) {
+        self.code.push(0x43);
+        self.code.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn local_get(&mut self, idx: u32) {
+        self.code.push(0x20);
+        write_u32_leb(&mut self.code, idx);
+    }
+
+    fn local_set(&mut self, idx: u32) {
+        self.code.push(0x21);
+        write_u32_leb(&mut self.code, idx);
+    }
+
+    fn local_tee(&mut self, idx: u32) {
+        self.code.push(0x22);
+        write_u32_leb(&mut self.code, idx);
+    }
+
+    fn call(&mut self, func_idx: u32) {
+        self.code.push(0x10);
+        write_u32_leb(&mut self.code, func_idx);
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CompoundOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Rem,
+    Pow,
+}
+
+fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4096);
+    out.extend_from_slice(&WASM_HEADER);
+
+    // Section 1: Type
+    // 0: (f32) -> f32
+    // 1: (f32, f32) -> f32
+    // 2: (f32, f32, f32) -> f32
+    // 3: () -> i32
+    // 4: (f32, f32, f32, f32) -> f32
+    // 5: (f32, f32, f32, f32, f32) -> f32
+    // 6: () -> f32 (outlined DAG helpers)
+    let mut type_sec = Vec::new();
+    write_u32_leb(&mut type_sec, 7);
+    write_func_type(&mut type_sec, &[VAL_F32], &[VAL_F32]);
+    write_func_type(&mut type_sec, &[VAL_F32, VAL_F32], &[VAL_F32]);
+    write_func_type(&mut type_sec, &[VAL_F32, VAL_F32, VAL_F32], &[VAL_F32]);
+    write_func_type(&mut type_sec, &[], &[VAL_I32]);
+    write_func_type(
+        &mut type_sec,
+        &[VAL_F32, VAL_F32, VAL_F32, VAL_F32],
+        &[VAL_F32],
+    );
+    write_func_type(
+        &mut type_sec,
+        &[VAL_F32, VAL_F32, VAL_F32, VAL_F32, VAL_F32],
+        &[VAL_F32],
+    );
+    write_func_type(&mut type_sec, &[], &[VAL_F32]);
+    write_section(&mut out, SEC_TYPE, &type_sec);
+
+    // Section 2: Import (21 host imports)
+    let mut import_sec = Vec::new();
+    write_u32_leb(&mut import_sec, NUM_IMPORTS);
+    for (name, ty) in [
+        ("host_round", 0u32),
+        ("host_pow", 1),
+        ("host_mod", 1),
+        ("host_rem", 1),
+        ("host_mem_get", 1),
+        ("host_mem_set", 2),
+        ("host_mem_get_shifted", 2),
+        ("host_mem_set_shifted", 4),
+        ("host_sin", 0),
+        ("host_cos", 0),
+        ("host_tan", 0),
+        ("host_log", 0),
+        ("host_sign", 0),
+        ("host_frac", 0),
+        ("host_lerp", 2),
+        ("host_lerp_clamped", 2),
+        ("host_unlerp", 2),
+        ("host_unlerp_clamped", 2),
+        ("host_remap", 5),
+        ("host_remap_clamped", 5),
+        ("host_call", 2),
+    ] {
+        write_str(&mut import_sec, "env");
+        write_str(&mut import_sec, name);
+        import_sec.push(0x00);
+        write_u32_leb(&mut import_sec, ty);
+    }
+    write_section(&mut out, SEC_IMPORT, &import_sec);
+
+    // Section 3: Function (callbacks use type 3, outlined helpers use type 6)
+    let mut func_sec = Vec::new();
+    write_u32_leb(&mut func_sec, bodies.len() as u32);
+    for (_, _, ty, _) in bodies {
+        write_u32_leb(&mut func_sec, *ty);
+    }
+    write_section(&mut out, SEC_FUNCTION, &func_sec);
+
+    // Section 6: Global
+    let mut global_sec = Vec::new();
+    write_u32_leb(&mut global_sec, 4);
+    global_sec.push(VAL_F32);
+    global_sec.push(0x01);
+    global_sec.push(0x43);
+    global_sec.extend_from_slice(&0.0f32.to_le_bytes());
+    global_sec.push(0x0b);
+    global_sec.push(VAL_I32);
+    global_sec.push(0x01);
+    global_sec.push(0x41);
+    write_i32_leb(&mut global_sec, 0);
+    global_sec.push(0x0b);
+    global_sec.push(VAL_I32);
+    global_sec.push(0x01);
+    global_sec.push(0x41);
+    write_i32_leb(&mut global_sec, 1_000_000);
+    global_sec.push(0x0b);
+    // 3: status (mut i32 = 0)
+    global_sec.push(VAL_I32);
+    global_sec.push(0x01);
+    global_sec.push(0x41);
+    write_i32_leb(&mut global_sec, 0);
+    global_sec.push(0x0b);
+    write_section(&mut out, SEC_GLOBAL, &global_sec);
+
+    // Section 7: Export (only export globals + cb_* callbacks, keep helpers internal)
+    let exported_cbs: Vec<_> = bodies.iter().filter(|(_, _, ty, _)| *ty == 3).collect();
+    let mut export_sec = Vec::new();
+    write_u32_leb(&mut export_sec, 4 + exported_cbs.len() as u32);
+    write_str(&mut export_sec, "result");
+    export_sec.push(EXPORT_GLOBAL);
+    write_u32_leb(&mut export_sec, GLOBAL_RESULT);
+    write_str(&mut export_sec, "evals");
+    export_sec.push(EXPORT_GLOBAL);
+    write_u32_leb(&mut export_sec, GLOBAL_EVALS);
+    write_str(&mut export_sec, "eval_limit");
+    export_sec.push(EXPORT_GLOBAL);
+    write_u32_leb(&mut export_sec, GLOBAL_EVAL_LIMIT);
+    write_str(&mut export_sec, "status");
+    export_sec.push(EXPORT_GLOBAL);
+    write_u32_leb(&mut export_sec, GLOBAL_STATUS);
+    for (func_idx, name, _, _) in exported_cbs {
+        write_str(&mut export_sec, name);
+        export_sec.push(EXPORT_FUNC);
+        write_u32_leb(&mut export_sec, *func_idx);
+    }
+    write_section(&mut out, SEC_EXPORT, &export_sec);
+
+    // Section 10: Code
+    let mut code_sec = Vec::new();
+    write_u32_leb(&mut code_sec, bodies.len() as u32);
+    for (_, _, _, body) in bodies {
+        write_u32_leb(&mut code_sec, body.len() as u32);
+        code_sec.extend_from_slice(body);
+    }
+    write_section(&mut out, SEC_CODE, &code_sec);
+
+    out
+}
+
+fn write_func_type(out: &mut Vec<u8>, params: &[u8], results: &[u8]) {
+    out.push(FUNC_TYPE);
+    write_u32_leb(out, params.len() as u32);
+    out.extend_from_slice(params);
+    write_u32_leb(out, results.len() as u32);
+    out.extend_from_slice(results);
+}
+
+fn write_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
+    out.push(id);
+    write_u32_leb(out, payload.len() as u32);
+    out.extend_from_slice(payload);
+}
+
+fn write_str(out: &mut Vec<u8>, s: &str) {
+    write_u32_leb(out, s.len() as u32);
+    out.extend_from_slice(s.as_bytes());
+}
+
+pub fn write_u32_leb(out: &mut Vec<u8>, mut value: u32) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        out.push(byte);
+        if value == 0 {
+            break;
+        }
+    }
+}
+
+pub fn write_i32_leb(out: &mut Vec<u8>, mut value: i32) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        let done = (value == 0 && (byte & 0x40) == 0) || (value == -1 && (byte & 0x40) != 0);
+        if !done {
+            byte |= 0x80;
+        }
+        out.push(byte);
+        if done {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn lit(v: f64) -> EngineNode {
+        EngineNode {
+            func: None,
+            args: Vec::new(),
+            value: Some(json!(v)),
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn op(name: &str, args: Vec<usize>) -> EngineNode {
+        EngineNode {
+            func: Some(name.to_owned()),
+            args: args.into_iter().map(|i| json!(i)).collect(),
+            value: None,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn leb128_encoding_matches_wasm_spec() {
+        let mut u = Vec::new();
+        write_u32_leb(&mut u, 0);
+        assert_eq!(u, [0x00]);
+        u.clear();
+        write_u32_leb(&mut u, 624485);
+        assert_eq!(u, [0xe5, 0x8e, 0x26]);
+
+        let mut s = Vec::new();
+        write_i32_leb(&mut s, 0);
+        assert_eq!(s, [0x00]);
+        s.clear();
+        write_i32_leb(&mut s, -1);
+        assert_eq!(s, [0x7f]);
+        s.clear();
+        write_i32_leb(&mut s, -123456);
+        assert_eq!(s, [0xc0, 0xbb, 0x78]);
+    }
+
+    #[test]
+    fn compiles_scalar_jumploop_switch_and_shifted_ops() {
+        let nodes = vec![
+            lit(0.0),                         // 0
+            lit(1.0),                         // 1
+            lit(2.0),                         // 2
+            op("SwitchIntegerWithDefault", vec![0, 1, 2, 0]), // 3
+            op("JumpLoop", vec![3, 2]),       // 4
+            op("Clamp", vec![4, 0, 2]),       // 5
+            op("Lerp", vec![0, 2, 5]),        // 6
+            op("GetShifted", vec![0, 1, 2]),  // 7
+            op("SetAdd", vec![0, 1, 6]),      // 8
+            op("Copy", vec![8]),              // 9
+        ];
+        let compiled = compile_single_node(&nodes, 9);
+        assert_eq!(&compiled.wasm_bytes[..8], &WASM_HEADER);
+        assert_eq!(compiled.report.compiled_callbacks, 1);
+        assert_eq!(compiled.report.fallback_callbacks, 0);
+    }
+
+    #[test]
+    fn unsupported_op_falls_back_cleanly_and_reports_reason() {
+        let nodes = vec![lit(1.0), op("Draw", vec![0])];
+        let compiled = compile_single_node(&nodes, 1);
+        assert_eq!(&compiled.wasm_bytes[..8], &WASM_HEADER);
+        assert_eq!(compiled.report.compiled_callbacks, 0);
+        assert_eq!(compiled.report.fallback_callbacks, 1);
+        assert_eq!(compiled.report.unsupported_ops.get("Draw"), Some(&1));
+    }
+
+    #[test]
+    fn emits_and_reports_phase2_coverage_for_horizon_and_nse() {
+        let out_dir = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../artifacts/native-export-cycle/browser-vm-profile"
+        ));
+        std::fs::create_dir_all(&out_dir).ok();
+
+        for (label, rel) in [
+            ("horizon", "/../../../TestingSuite/Horizon/Horizon.zip"),
+            ("nse", "/../../static/nse/next-sekai-engine.zip"),
+        ] {
+            let zip_path = format!("{}{}", env!("CARGO_MANIFEST_DIR"), rel);
+            if !std::path::Path::new(&zip_path).exists() {
+                continue;
+            }
+            let bytes = std::fs::read(&zip_path).unwrap();
+            let pkg = crate::browser_formats::load_engine(&bytes).unwrap();
+
+            let pure = compile_watch_callbacks_with_mode(&pkg.watch, CompileMode::PureCompute);
+            let with_host =
+                compile_watch_callbacks_with_mode(&pkg.watch, CompileMode::WithHostImports);
+
+            assert_eq!(&pure.wasm_bytes[..8], &WASM_HEADER);
+            assert_eq!(&with_host.wasm_bytes[..8], &WASM_HEADER);
+
+            std::fs::write(out_dir.join(format!("{label}-pure.wasm")), &pure.wasm_bytes).ok();
+            std::fs::write(
+                out_dir.join(format!("{label}-host.wasm")),
+                &with_host.wasm_bytes,
+            )
+            .ok();
+
+            println!(
+                "[{label}] PURE: {}/{} callbacks ({} bytes) | unsupported: {:?}",
+                pure.report.compiled_callbacks,
+                pure.report.total_callbacks,
+                pure.report.wasm_bytes_len,
+                pure.report.unsupported_ops
+            );
+            println!(
+                "[{label}] WITH_HOST: {}/{} callbacks ({} bytes) | unsupported: {:?}",
+                with_host.report.compiled_callbacks,
+                with_host.report.total_callbacks,
+                with_host.report.wasm_bytes_len,
+                with_host.report.unsupported_ops
+            );
+        }
+    }
+
+    #[test]
+    fn emits_live_execution_parity_test_module() {
+        let out_dir = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../artifacts/native-export-cycle/browser-vm-profile"
+        ));
+        std::fs::create_dir_all(&out_dir).ok();
+
+        // Build test cases exercising every core semantic corner case.
+        let nodes = vec![
+            lit(0.0),                                   // 0: 0.0
+            lit(1.0),                                   // 1: 1.0
+            lit(2.0),                                   // 2: 2.0
+            lit(3.0),                                   // 3: 3.0
+            lit(7.0),                                   // 4: 7.0
+            lit(-1.0),                                  // 5: -1.0
+            op("Add", vec![2, 3]),                      // 6: 2 + 3 = 5
+            op("Divide", vec![6, 0]),                   // 7: 5 / 0 = NaN
+            op("Not", vec![7]),                         // 8: Not(NaN) = 0
+            op("If", vec![7, 4, 2]),                    // 9: If(NaN, 7, 2) = 7
+            op("Mod", vec![5, 3]),                      // 10: Mod(-1, 3) = 2
+            op("Rem", vec![5, 3]),                      // 11: Rem(-1, 3) = -1
+            op("SwitchIntegerWithDefault", vec![2, 0, 1, 4, 3]), // 12: disc=2 -> branch 2 -> 4
+            op("Break", vec![1, 4]),                    // 13: Break(1, 7)
+            op("Execute", vec![13, 2]),                 // 14: Break skips 2 -> returns 7
+            op("Block", vec![14]),                      // 15: 7
+            op("Break", vec![2, 3]),                    // 16: Break(2, 3)
+            op("Block", vec![16]),                      // 17: inner block
+            op("Block", vec![17]),                      // 18: outer block -> 3
+            op("NotEqual", vec![1, 1]),                 // 19: 0
+            op("While", vec![19, 4]),                   // 20: 0
+            op("DoWhile", vec![19, 4]),                 // 21: 0
+            op("Set", vec![0, 0, 0]),                   // 22: mem[0][0] = 0
+            op("IncrementPost", vec![0, 0]),            // 23: returns 0, mem[0][0]=1
+            op("IncrementPre", vec![0, 0]),             // 24: returns 2, mem[0][0]=2
+            op("Execute", vec![22, 23, 24]),            // 25: returns 2
+            // Shared DAG subtree (>= 6 nodes) referenced twice + JumpLoop counter
+            op("Add", vec![1, 2]),                      // 26: 1+2=3
+            op("Add", vec![26, 2]),                     // 27: 5
+            op("Add", vec![27, 2]),                     // 28: 7
+            op("Add", vec![28, 2]),                     // 29: 9
+            op("Add", vec![29, 2]),                     // 30: 11 (size >= 6)
+            op("Add", vec![30, 30]),                    // 31: 22 (in_degree[30] == 2 -> outlined!)
+            // JumpLoop: branch 0 increments mem[0][1], returns 1 if < 3 else 99
+            op("Set", vec![0, 1, 0]),                   // 32: mem[0][1] = 0
+            op("IncrementPre", vec![0, 1]),             // 33: ++mem[0][1]
+            op("Less", vec![33, 3]),                    // 34: mem[0][1] < 3
+            op("If", vec![34, 1, 4]),                   // 35: if < 3 -> 1 (jump to branch 1), else 7 (exit)
+            op("IncrementPre", vec![0, 1]),             // 36: branch 1: ++mem[0][1]
+            op("Less", vec![36, 3]),                    // 37: < 3
+            op("If", vec![37, 0, 4]),                   // 38: if < 3 -> 0 (jump to branch 0), else 7 (exit)
+            op("JumpLoop", vec![35, 38]),               // 39: loops 0->1->0, exits returning 7
+            op("Execute", vec![32, 39]),                // 40: returns 7 (mem[0][1] == 3)
+        ];
+        let targets = vec![
+            ("add".to_owned(), 6),
+            ("div_zero".to_owned(), 7),
+            ("not_nan".to_owned(), 8),
+            ("if_nan".to_owned(), 9),
+            ("mod_neg".to_owned(), 10),
+            ("rem_neg".to_owned(), 11),
+            ("switch_int".to_owned(), 12),
+            ("block_break1".to_owned(), 15),
+            ("block_break2".to_owned(), 18),
+            ("while_false".to_owned(), 20),
+            ("dowhile_false".to_owned(), 21),
+            ("inc_pre_post".to_owned(), 25),
+            ("dag_outlined".to_owned(), 31),
+            ("jumploop".to_owned(), 40),
+        ];
+        let compiled = compile_targets(&nodes, &targets, CompileMode::PureCompute);
+        assert_eq!(
+            compiled.report.compiled_callbacks,
+            targets.len(),
+            "parity test unsupported: {:?}",
+            compiled.report.unsupported_ops
+        );
+        std::fs::write(out_dir.join("parity-test.wasm"), &compiled.wasm_bytes).unwrap();
+    }
+}

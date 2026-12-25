@@ -15,6 +15,8 @@ pub mod tempo_analysis;
 pub mod timeline_playback;
 pub use content_hash::sha256_file;
 pub mod app_log;
+#[cfg(windows)]
+pub mod d3d12_video_encode;
 pub mod export_end;
 pub mod export_media;
 mod export_mv;
@@ -30,6 +32,8 @@ pub mod localization;
 pub mod media_acquisition;
 pub mod notifications;
 pub mod nse_updater;
+#[cfg(windows)]
+pub mod nvenc_d3d12;
 pub mod offline;
 mod onboarding;
 pub mod particles;

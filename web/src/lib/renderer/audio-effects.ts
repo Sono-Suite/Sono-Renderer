@@ -117,6 +117,12 @@ export class WatchEffectPlayer {
     if (this.output) this.output.gain.value = clampVolume(volume);
   }
 
+  /** Pre-decode all available Watch SFX clips before playback starts to avoid first-hit stutter. */
+  async preload(): Promise<void> {
+    const names = [...new Set([...this.bindings.values()].filter((binding) => binding.available).map((binding) => binding.name))];
+    await Promise.allSettled(names.map((name) => this.decode(name)));
+  }
+
   private async play(
     clipId: number,
     startTime: number,

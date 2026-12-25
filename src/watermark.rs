@@ -10,12 +10,56 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 pub const ATTRIBUTION_TEXT: &str = "\u{203b}Made with\u{300c}Sono-Renderer\u{300d}by Nexint.";
+const ATTRIBUTION_BADGE_PNG: &[u8] = include_bytes!("../assets/watermark-attribution.png");
 const WATERMARK_PROFILE_FORMAT: &str = "sono-renderer-watermark-profile";
 const WATERMARK_PROFILE_SCHEMA_VERSION: u32 = 1;
+
+fn attribution_badge_bitmap() -> &'static Arc<UiBitmap> {
+    static BADGE: OnceLock<Arc<UiBitmap>> = OnceLock::new();
+    BADGE.get_or_init(|| {
+        let image =
+            image::load_from_memory_with_format(ATTRIBUTION_BADGE_PNG, image::ImageFormat::Png)
+                .expect("embedded attribution watermark PNG must decode")
+                .to_rgba8();
+        let (width, height) = image.dimensions();
+        Arc::new(UiBitmap {
+            width,
+            height,
+            rgba: Arc::new(image.into_raw()),
+        })
+    })
+}
+
+fn attribution_badge_layout(
+    width: u32,
+    height: u32,
+    config: &WatermarkConfig,
+) -> ([f64; 2], [f64; 2], [u32; 4]) {
+    let bitmap = attribution_badge_bitmap();
+    let [width_f, height_f] = [f64::from(width), f64::from(height)];
+    let margin = config
+        .attribution
+        .margin
+        .min(width_f * 0.25)
+        .min(height_f * 0.25);
+    let available_width = (width_f - margin * 2.0).max(0.1);
+    let available_height = (height_f - margin * 2.0).max(0.1);
+    let aspect = f64::from(bitmap.width) / f64::from(bitmap.height.max(1));
+    let target_h = config.attribution.font_size;
+    let target_w = target_h * aspect;
+    let scale = 1.0_f64
+        .min(available_width / target_w.max(0.1))
+        .min(available_height / target_h.max(0.1));
+    let draw_w = target_w * scale;
+    let draw_h = target_h * scale;
+    let center = [margin + draw_w * 0.5, height_f - margin - draw_h * 0.5];
+    let source = [0, 0, bitmap.width, bitmap.height];
+    (center, [draw_w, draw_h], source)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -622,6 +666,20 @@ fn append_attribution_gpu_plan(
     if !config.enabled {
         return Ok(());
     }
+    if config.attribution.font.is_none() {
+        let bitmap = attribution_badge_bitmap();
+        let (center, draw_size, source) = attribution_badge_layout(plan.width, plan.height, config);
+        plan.append_watermark_image(
+            bitmap,
+            source,
+            [255; 4],
+            center,
+            draw_size,
+            0.0,
+            config.attribution.opacity,
+        );
+        return Ok(());
+    }
     let [width_f, height_f] = [f64::from(plan.width), f64::from(plan.height)];
     let margin = config
         .attribution
@@ -734,6 +792,23 @@ fn render_attribution(
     config: &WatermarkConfig,
 ) -> Result<()> {
     if !config.enabled {
+        return Ok(());
+    }
+    if config.attribution.font.is_none() {
+        let bitmap = attribution_badge_bitmap();
+        let (center, draw_size, source) = attribution_badge_layout(width, height, config);
+        crate::render_ui::render_watermark_image(
+            rgb,
+            width,
+            height,
+            bitmap,
+            source,
+            [255; 4],
+            center,
+            draw_size,
+            0.0,
+            config.attribution.opacity,
+        );
         return Ok(());
     }
     let [width_f, height_f] = [f64::from(width), f64::from(height)];

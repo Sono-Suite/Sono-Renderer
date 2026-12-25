@@ -86,6 +86,10 @@ pub struct RenderConfig {
     pub trace_entity_id: Option<usize>,
     #[serde(default)]
     pub layers: RenderLayers,
+    #[serde(default = "default_sfx_volume")]
+    pub sfx_volume: f64,
+    #[serde(default = "default_bgm_volume")]
+    pub bgm_volume: f64,
     pub ui: RendererUiConfig,
     /// Renderer-owned watermark configuration/profile. The master switch
     /// controls both fixed attribution and the subordinate moving mark.
@@ -117,6 +121,18 @@ pub struct RenderConfig {
     /// Explicit worker limit; None uses available machine parallelism.
     #[serde(default)]
     pub watch_workers: Option<usize>,
+    /// Allow direct GPU-resident video encoding on Windows (DX12 NVENC on NVIDIA).
+    /// Defaults to `true`; opt out via GUI or `SONO_EXPERIMENTAL_DIRECT_NVENC=0`.
+    #[serde(default = "default_true")]
+    pub direct_gpu_encode: bool,
+    /// Allow packed GPU RGB readback on the FFmpeg fallback path (NVIDIA Vulkan).
+    /// Defaults to `true`; opt out via GUI or `SONO_WGPU_EXPERIMENTAL_PACKED_READBACK=0`.
+    #[serde(default = "default_true")]
+    pub packed_gpu_readback: bool,
+    /// Enable multithreaded FFmpeg filter graphs on the FFmpeg fallback path.
+    /// Defaults to `true`; opt out via GUI or `SONO_EXPERIMENTAL_FILTER_THREADS=0`.
+    #[serde(default = "default_true")]
+    pub ffmpeg_filter_threads: bool,
     /// Allow render setup to compile on a cache miss. The GUI disables this
     /// because its engine-selection worker owns background precompilation.
     #[serde(default = "default_compile_sono_gcc_on_demand")]
@@ -232,6 +248,18 @@ fn default_frame_pipeline() -> bool {
 
 fn default_parallel_watch_updates() -> bool {
     true
+}
+
+fn default_sfx_volume() -> f64 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_bgm_volume() -> f64 {
+    1.0
 }
 
 impl RenderConfig {
@@ -389,6 +417,12 @@ impl RenderConfig {
             }
         }
         validate_mv_background(self.mv_background)?;
+        if !self.sfx_volume.is_finite() || !(0.0..=1.0).contains(&self.sfx_volume) {
+            bail!("SFX volume must be finite and in 0.0..=1.0");
+        }
+        if !self.bgm_volume.is_finite() || !(0.0..=1.0).contains(&self.bgm_volume) {
+            bail!("BGM volume must be finite and in 0.0..=1.0");
+        }
         self.ui.validate()?;
         self.watermark.validate()?;
         self.job_manager.validate()?;
@@ -1021,6 +1055,11 @@ impl Default for RenderConfig {
             level_options: Vec::new(),
             trace_entity_id: None,
             layers: RenderLayers::default(),
+            sfx_volume: default_sfx_volume(),
+            bgm_volume: default_bgm_volume(),
+            direct_gpu_encode: true,
+            packed_gpu_readback: true,
+            ffmpeg_filter_threads: true,
             ui: RendererUiConfig::reference_default(),
             watermark: crate::watermark::WatermarkConfig::default(),
             notifications: crate::notifications::NotificationConfig::default(),
@@ -2149,5 +2188,35 @@ mod tests {
         assert_eq!(explicit.engine, custom_engine);
         assert_eq!(explicit.resources, custom_skin);
         assert_eq!(explicit.resource_overrides, ResourceOverrides::default());
+    }
+
+    #[test]
+    fn sfx_volume_defaults_to_full_and_validates_range() {
+        let legacy: RenderConfig =
+            serde_json::from_str(r#"{"engine":"e","resources":"r","level":"l"}"#).unwrap();
+        assert_eq!(legacy.sfx_volume, 1.0);
+        assert_eq!(legacy.bgm_volume, 1.0);
+        legacy.validate().unwrap();
+
+        for valid in [0.0, 0.5, 1.0] {
+            let mut config = RenderConfig::default();
+            config.sfx_volume = valid;
+            config.bgm_volume = valid;
+            config.validate().unwrap();
+        }
+        for invalid in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
+            let mut config = RenderConfig::default();
+            config.sfx_volume = invalid;
+            assert!(
+                config.validate().is_err(),
+                "expected invalid sfx_volume {invalid} to fail validation"
+            );
+            let mut config = RenderConfig::default();
+            config.bgm_volume = invalid;
+            assert!(
+                config.validate().is_err(),
+                "expected invalid bgm_volume {invalid} to fail validation"
+            );
+        }
     }
 }
