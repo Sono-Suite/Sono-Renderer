@@ -407,6 +407,20 @@ pub(crate) fn clip_duration(bytes: &[u8]) -> Result<f64> {
     Ok(clip.samples.len() as f64 / clip.channels as f64 / f64::from(clip.rate))
 }
 
+/// Warm the thread-safe SFX decode cache for the supplied clip payloads
+/// concurrently with video rendering so post-render mixing hits memory.
+pub(crate) fn predecode_clip_payloads(clips: &[Vec<u8>]) -> usize {
+    let mut warmed = 0usize;
+    for bytes in clips {
+        if !bytes.is_empty() {
+            if let Ok((_, true)) = decode_sfx_cached(bytes) {
+                warmed += 1;
+            }
+        }
+    }
+    warmed
+}
+
 /// Decode extensionless Sonolus audio through the shared FFmpeg installation.
 /// The content cache is shared by duration inference and the later mixer, so a
 /// resource is transcoded at most once during this process.
