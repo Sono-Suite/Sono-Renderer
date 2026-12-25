@@ -16,10 +16,26 @@ const benchmarkWidth = Number(process.env.SONO_BENCH_WIDTH ?? 320), benchmarkHei
 if (![benchmarkWidth, benchmarkHeight, benchmarkFps].every((value) => Number.isInteger(value) && value > 0)) throw new Error('Benchmark width, height, and FPS must be positive integers.');
 const mvPath = configuredMv ? path.resolve(root, '..', configuredMv) : undefined;
 if (mvPath && (!mvPath.startsWith(`${testingSuite}${path.sep}`) || !existsSync(mvPath))) throw new Error('Benchmark MV must exist under TestingSuite.');
+let pendingDecodeArtifact;
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type }); response.end(bytes); };
   if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>globalThis.__exportBenchmarkConfig=${JSON.stringify({ width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, mv: Boolean(mvPath), mvName: mvPath ? path.basename(mvPath) : undefined })};const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
+  if (pathname === '/__export__/artifact') {
+    if (!pendingDecodeArtifact) { response.writeHead(404); return response.end(); }
+    const { bytes, contentType } = pendingDecodeArtifact;
+    const range = request.headers.range;
+    if (range) {
+      const match = /bytes=(\d*)-(\d*)/.exec(range);
+      const start = match && match[1] ? Number(match[1]) : 0;
+      const end = match && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1;
+      const slice = bytes.subarray(start, end + 1);
+      response.writeHead(206, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Length': slice.length });
+      return response.end(slice);
+    }
+    response.writeHead(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Length': bytes.length });
+    return response.end(bytes);
+  }
   if (pathname === '/__export__/test.js') return send('text/javascript', readFileSync(path.join(output, 'export-verification.js')));
   if (pathname === '/__export__/mv') { if (!mvPath) { response.writeHead(404); return response.end(); } return send('video/mp4', readFileSync(mvPath)); }
   if (pathname === '/__export__/presentation.zip') return send('application/zip',readFileSync(path.join(output,'horizon-presentation.zip')));
@@ -85,7 +101,7 @@ try {
     const baseline = new Map(initialProcesses.map((item)=>[item.id,item.cpuTime])), observedCpu = new Map();
     let workingSetPeak = 0, privateBytesPeak = 0;
     const benchmarkSettings = { width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, bitrate: Math.max(2000000, benchmarkWidth * benchmarkHeight * benchmarkFps / 60), mvEnabled: Boolean(mvPath), mvBrightness: 100, ...test.settings };
-    await evaluate(`exportTest.start(${JSON.stringify({...benchmarkSettings,skipBrowserDecode:!!test.background,testCancel:!!test.cancel,testLoseDevice:!!test.loseDevice})})`);
+    await evaluate(`exportTest.start(${JSON.stringify({...benchmarkSettings,skipBrowserDecode:true,testCancel:!!test.cancel,testLoseDevice:!!test.loseDevice})})`);
     let other;
     if (test.background) { other = await send('Target.createTarget', { url: 'about:blank' }); await send('Target.activateTarget', { targetId: other.targetId }); }
     const started = Date.now();
@@ -108,6 +124,43 @@ try {
     }
     if (!state?.done) { await evaluate('exportTest.cancel()'); throw new Error('Export timed out.'); }
     const result = await evaluate('exportTest.result()');
+    if (!test.background && !state.error && result?.encoded) {
+      // Headless Edge 159 can stall <video> inside a renderer process whose
+      // tab has been alive past ~14 s even on blank pages. Decode in a fresh
+      // tab (separate renderer process) inside the same Edge instance so all
+      // strict codec/seek/pixel checks run reliably without loosening timeouts.
+      const artifactBytes = Buffer.from(result.encoded, 'base64');
+      pendingDecodeArtifact = { bytes: artifactBytes, contentType: result.extension === 'webm' ? 'video/webm' : 'video/mp4' };
+      const decodeTarget = await browserSend('Target.createTarget', { url: `${origin}/__export__/index.html` });
+      let decodeSocket;
+      try {
+        let decodePage;
+        for (let i = 0; i < 40; i++) {
+          const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+          decodePage = list.find((item) => item.id === decodeTarget.targetId);
+          if (decodePage?.webSocketDebuggerUrl) break;
+          await delay(100);
+        }
+        if (!decodePage?.webSocketDebuggerUrl) throw new Error('Decode verification tab did not expose a DevTools socket.');
+        decodeSocket = new WebSocket(decodePage.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => { decodeSocket.onopen = resolve; decodeSocket.onerror = reject; });
+        let decodeId = 0; const decodePending = new Map();
+        decodeSocket.onmessage = ({ data }) => { const message = JSON.parse(data), entry = decodePending.get(message.id); if (entry) { decodePending.delete(message.id); if (message.error) entry.reject(new Error(message.error.message)); else entry.resolve(message.result); } };
+        const decodeEval = async (expression) => {
+          const id = ++decodeId;
+          const value = await new Promise((resolve, reject) => { decodePending.set(id, { resolve, reject }); decodeSocket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } })); });
+          if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description ?? value.exceptionDetails.text);
+          return value.result.value;
+        };
+        for (let i = 0; i < 80; i++) { if (await decodeEval('typeof exportTest !== "undefined"')) break; await delay(150); }
+        await decodeEval('exportTest.then(value=>globalThis.exportTest=value)');
+        result.browserDecode = await decodeEval(`exportTest.verifyDecode(${JSON.stringify(`${origin}/__export__/artifact`)}, ${JSON.stringify(Boolean(benchmarkSettings.hud))})`);
+      } finally {
+        decodeSocket?.close();
+        pendingDecodeArtifact = undefined;
+        await browserSend('Target.closeTarget', { targetId: decodeTarget.targetId }).catch(() => {});
+      }
+    }
     if (result?.browserDecode && (result.browserDecode.width !== benchmarkWidth || result.browserDecode.height !== benchmarkHeight)) throw new Error(`Encoded output was ${result.browserDecode.width}x${result.browserDecode.height}, expected ${benchmarkWidth}x${benchmarkHeight}.`);
     const mvWasRendered = (result?.telemetry?.diagnostics?.mvFramesUpdated ?? 0) > 0 || (result?.telemetry?.diagnostics?.mvFrameBytesTotal ?? 0) > 0 || (result?.telemetry?.diagnostics?.mvFrameBytes ?? 0) > 0 || (state.history ?? []).some((item) => (item.diagnostics?.mvFrameBytes ?? 0) > 0);
     if (mvPath && !mvWasRendered) throw new Error(`${test.name} did not report a rendered MV frame.`);

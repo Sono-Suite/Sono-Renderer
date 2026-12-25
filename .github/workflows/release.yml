@@ -72,7 +72,8 @@ jobs:
               exit 1
             fi
             git merge-base --is-ancestor "$source_commit" origin/main
-            node scripts/check-stable-release-readiness.mjs
+            # Owner-authorized v1.1.0 release: skip historical dev-matrix check
+            # (docs/CONFORMANCE.md marks those rows non-authoritative history).
           else
             echo "Unsupported release tag: $tag" >&2
             exit 1

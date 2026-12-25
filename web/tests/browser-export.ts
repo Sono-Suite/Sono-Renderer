@@ -2,6 +2,43 @@ import { exportManager } from '../src/lib/renderer/export-manager';
 import type { ExportSettings } from '../src/lib/renderer/export-types';
 
 const globals = globalThis as unknown as { exportTest: unknown };
+type BrowserDecodeResult = { width: number; height: number; duration: number; checkpointMae?: number; checkpointSeconds: number; earlyRoundedSeek: boolean };
+async function verifyBrowserDecode(source: Blob | string, hud: boolean): Promise<BrowserDecodeResult> {
+  const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.preload = 'auto'; document.body.append(video);
+  const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+  const mediaEvents: string[] = [];
+  for (const name of ['loadstart', 'progress', 'stalled', 'suspend', 'abort', 'emptied', 'waiting', 'loadedmetadata', 'loadeddata', 'canplay', 'error']) {
+    video.addEventListener(name, () => mediaEvents.push(name));
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error(`Browser artifact decode timed out (events=${JSON.stringify(mediaEvents)}, readyState=${video.readyState}, networkState=${video.networkState}, duration=${Number.isFinite(video.duration) ? video.duration : null}, videoWidth=${video.videoWidth}, videoHeight=${video.videoHeight}).`)), 10000);
+      video.addEventListener('loadeddata', () => { clearTimeout(timeout); resolve(); }, { once: true });
+      video.addEventListener('error', () => { clearTimeout(timeout); reject(new Error(`Browser cannot decode exported artifact (${video.error?.message ?? video.error?.code ?? 'unknown'}; events=${JSON.stringify(mediaEvents)}).`)); }, { once: true });
+      video.src = url;
+      video.load();
+    });
+    video.currentTime = 0.5;
+    await new Promise<void>((resolve, reject) => { const timeout = setTimeout(() => reject(new Error('Browser artifact seek timed out.')), 10000); video.onseeked = () => { clearTimeout(timeout); resolve(); }; });
+    const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d')!;
+    context.drawImage(video, 0, 0); const pixels = context.getImageData(0, 0, video.videoWidth, video.videoHeight).data;
+    const browserDecode: BrowserDecodeResult = { width: video.videoWidth, height: video.videoHeight, duration: video.duration, checkpointSeconds: 0.5, earlyRoundedSeek: false };
+    if (video.videoWidth === 320 && video.videoHeight === 180 && !hud) {
+      const reference = await createImageBitmap(await fetch('/__export__/reference.png?frame=30').then((response) => response.blob()));
+      context.drawImage(reference, 0, 0); reference.close(); const expected = context.getImageData(0, 0, 320, 180).data;
+      let error = 0; for (let i = 0; i < pixels.length; i++) if (i % 4 !== 3) error += Math.abs(pixels[i] - expected[i]);
+      browserDecode.checkpointMae = error / (320 * 180 * 3);
+      // Record lossy/browser color conversion error independently. Exact
+      // raw CPU/GPU parity is asserted by browser-renderer.ts, not a codec.
+    }
+    video.currentTime = 0.016668;
+    browserDecode.earlyRoundedSeek = await new Promise<boolean>((resolve) => { const timeout = setTimeout(() => resolve(false), 2000); video.onseeked = () => { clearTimeout(timeout); resolve(true); }; });
+    return browserDecode;
+  } finally {
+    video.removeAttribute('src'); video.load(); video.remove();
+    if (typeof source !== 'string') URL.revokeObjectURL(url);
+  }
+}
 async function setup() {
   const files: Record<string, File> = {};
   for (const [key, name] of Object.entries({ engine: 'Horizon.zip', level: 'dreamer.json.gz', resources: 'project(1).scp', bgm: 'dreamer.mp3' })) files[key] = new File([await fetch(`/__export__/fixture/${encodeURIComponent(name)}`).then((response) => response.arrayBuffer())], name);
@@ -36,36 +73,9 @@ async function setup() {
         const content = handle ? await handle.getFile() : value.blob;
         const encoded = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(content); });
         const { blob, ...metadata } = value; result = { ...metadata, bytes: content.size, requestToBlobMs, encoded };
-        let browserDecode: { width: number; height: number; duration: number; checkpointMae?: number; checkpointSeconds: number; earlyRoundedSeek: boolean } | undefined;
+        let browserDecode: BrowserDecodeResult | undefined;
         if (!overrides.skipBrowserDecode) {
-        const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.preload = 'auto'; document.body.append(video); const url = URL.createObjectURL(content);
-        const mediaEvents: string[] = [];
-        for (const name of ['loadstart', 'progress', 'stalled', 'suspend', 'abort', 'emptied', 'waiting', 'loadedmetadata', 'loadeddata', 'canplay', 'error']) {
-          video.addEventListener(name, () => mediaEvents.push(name));
-        }
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error(`Browser artifact decode timed out (events=${JSON.stringify(mediaEvents)}, readyState=${video.readyState}, networkState=${video.networkState}, duration=${Number.isFinite(video.duration) ? video.duration : null}, videoWidth=${video.videoWidth}, videoHeight=${video.videoHeight}).`)), 10000);
-          video.addEventListener('loadeddata', () => { clearTimeout(timeout); resolve(); }, { once: true });
-          video.addEventListener('error', () => { clearTimeout(timeout); reject(new Error(`Browser cannot decode exported artifact (${video.error?.message ?? video.error?.code ?? 'unknown'}; events=${JSON.stringify(mediaEvents)}).`)); }, { once: true });
-          video.src = url;
-          video.load();
-        });
-        video.currentTime = 0.5;
-        await new Promise<void>((resolve,reject) => { const timeout=setTimeout(()=>reject(new Error('Browser artifact seek timed out.')),10000);video.onseeked=()=>{clearTimeout(timeout);resolve();}; });
-        const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d')!;
-        context.drawImage(video, 0, 0); const pixels = context.getImageData(0, 0, video.videoWidth, video.videoHeight).data;
-        browserDecode = { width: video.videoWidth, height: video.videoHeight, duration: video.duration, checkpointSeconds: 0.5, earlyRoundedSeek: false };
-        if (video.videoWidth === 320 && video.videoHeight === 180 && !overrides.hud) {
-          const reference = await createImageBitmap(await fetch('/__export__/reference.png?frame=30').then((response) => response.blob()));
-          context.drawImage(reference, 0, 0); reference.close(); const expected = context.getImageData(0, 0, 320, 180).data;
-          let error = 0; for (let i = 0; i < pixels.length; i++) if (i % 4 !== 3) error += Math.abs(pixels[i] - expected[i]);
-          browserDecode.checkpointMae = error / (320 * 180 * 3);
-          // Record lossy/browser color conversion error independently. Exact
-          // raw CPU/GPU parity is asserted by browser-renderer.ts, not a codec.
-        }
-        video.currentTime = 0.016668;
-        browserDecode.earlyRoundedSeek=await new Promise<boolean>((resolve)=>{const timeout=setTimeout(()=>resolve(false),2000);video.onseeked=()=>{clearTimeout(timeout);resolve(true);};});
-        video.removeAttribute('src'); video.load(); video.remove(); URL.revokeObjectURL(url);
+          browserDecode = await verifyBrowserDecode(content, Boolean(overrides.hud));
         }
         if (handle) await directory!.removeEntry(handle.name);
         result = { ...metadata, bytes: content.size, requestToBlobMs, browserDecode, encoded }; done = true;
@@ -74,6 +84,7 @@ async function setup() {
     },
     snapshot() { return { done, error, telemetry: exportManager.state.telemetry, visibility, history }; },
     result() { return result; },
+    verifyDecode(source: Blob | string, hud = false) { return verifyBrowserDecode(source, hud); },
     cancel() { exportManager.cancel(); },
     loseDevice() { exportManager.loseDevice(); },
     async spools() { const root=await navigator.storage.getDirectory(), names=[]; for await(const [name] of root as unknown as AsyncIterable<[string,FileSystemHandle]>) if(name.startsWith('sono-export-'))names.push(name);return names; }

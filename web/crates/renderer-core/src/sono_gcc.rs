@@ -46,6 +46,46 @@ pub struct RegionMetrics {
     pub max_depth: usize,
 }
 
+pub(crate) type NativeCallback = unsafe extern "C" fn(*mut WatchHostCtx, *mut f64) -> i32;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+#[allow(dead_code)]
+pub(crate) struct WatchMemView {
+    pub temp: *mut f64,
+    pub temp_len: usize,
+    pub entity_mem: *mut f64,
+    pub entity_mem_len: usize,
+    pub entity_mem_block: i64,
+    pub entity_data: *const f64,
+    pub entity_data_len: usize,
+    pub entity_info: *const f64,
+    pub entity_info_len: usize,
+    pub entity_shared: *mut f64,
+    pub entity_shared_len: usize,
+    pub entity_shared_writable: u8,
+    pub engine_rom: *const f64,
+    pub engine_rom_len: usize,
+    pub runtime_bg: *const f64,
+    pub runtime_bg_len: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct WatchHostCtx {
+    pub mem: WatchMemView,
+    pub eval_node: unsafe extern "C" fn(*mut WatchHostCtx, usize, *mut f64) -> i32,
+    pub mem_get: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, *mut f64) -> i32,
+    pub mem_set: unsafe extern "C" fn(*mut core::ffi::c_void, i64, usize, f64) -> i32,
+    pub evaluations: usize,
+    pub max_evaluations: usize,
+    pub break_target: usize,
+    pub break_value: f64,
+    pub block_depth: usize,
+    pub host_ptr: *mut core::ffi::c_void,
+}
+
 pub struct CompiledRegion {
     pub compiled_nodes: Vec<usize>,
     pub cut_nodes: Vec<usize>,
@@ -63,6 +103,10 @@ impl CompiledRegion {
     pub(crate) fn size_bucket(&self) -> usize {
         0
     }
+
+    pub(crate) fn is_profitable_vs_eval_compiled(&self) -> bool {
+        false
+    }
 }
 
 pub struct SonoGccProgram;
@@ -77,6 +121,15 @@ impl SonoGccProgram {
     }
 
     pub(crate) fn region_ref(&self, _node: usize) -> Option<&CompiledRegion> {
+        None
+    }
+
+    pub(crate) fn has_region(&self, _node: usize) -> bool {
+        false
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn callback(&self, _node: usize) -> Option<NativeCallback> {
         None
     }
 
