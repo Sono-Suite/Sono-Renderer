@@ -660,3 +660,53 @@ remaining wall time.
   added fast structural cache, expanded native ops from **`40 → 80`**, caught
   3 parity bugs (including a 1-ULP `powi` mismatch), passed **`28/28`** tests
   and shared `self.eval()` parity checks.
+
+## Final Session Results: Audio/Pipeline Overlap, `aac_mf`, & Watch-to-WASM JIT Phase 6 (2026-12-25)
+
+All native end-to-end measurements below ran on Windows 11, Intel i7-12700KF,
+`1920×1080 @ 60 fps`, RTX 3070 (`direct_nvenc` DX12→NVENC, **zero env vars** —
+all defaults). During runs `nvidia-smi` reported RTX 3070 utilization of
+**24%–43%**.
+
+### Native End-to-End Export Pipeline Progression (Stages 1–3)
+
+| Chart | Baseline | Stage 1 (BGM overlap) | Stage 2 (+SFX predecode) | Stage 3 (+`aac_mf`) | Total delta |
+|---|---:|---:|---:|---:|---:|
+| **Horizon (2,400f)** | `9.768 s` (`245.7 fps`) | `9.363 s` (`256.3 fps`) | `8.952 s` (`268.1 fps`) | **`8.406 s` (`285.5 fps` median; `8.090 s` / `296.7 fps` best; `396.7 fps` render)** | **`-1,362 ms` (`+16.2%`)** |
+| **Larp (600f)** | `5.725 s` (`104.8 fps`) | `5.061 s` (`118.6 fps`) | `4.633 s` (`129.5 fps`) | **`4.324 s` (`138.7 fps`)** | **`-1,401 ms` (`+32.4%`)** |
+| **DisplayHolic (2,400f)** | `20.917 s` (`114.7 fps`) | `19.294 s` (`124.4 fps`) | `18.080 s` (`132.7 fps`) | **`16.884 s` (`142.1 fps`; `16.315 s` best)** | **`-4,033 ms` (`+23.9%`)** |
+
+- **`aac_mf` microbenchmark:** `348.2 ms` vs `1,145.0 ms` software `aac`
+  (**3.29× faster**, with automatic fallback to `aac` if unavailable).
+
+### Browser Watch-to-WASM JIT Phase 6 (`b83412c`)
+
+- Reduced host imports from **21 → 10 function imports** + `env.memory`
+  (growable, min 1 page) with direct bounds-checked `f32.load` / `f32.store`
+  slabs for constant blocks `10000` (`TEMPORARY_MEMORY`), `4000`
+  (`ENTITY_MEMORY`), `4101` (`ENTITY_DATA_ARRAY`), `4102`
+  (`ENTITY_SHARED_MEMORY_ARRAY`), and `3000` (`ENGINE_ROM`, read-only).
+- Inlined **11 pure math ops** (`Round`, `Mod`, `Rem`, `Sign`, `Frac`, `Lerp`,
+  `LerpClamped`, `Unlerp`, `UnlerpClamped`, `Remap`, `RemapClamped`) as native
+  WASM MVP `f32` instructions matching `src/runtime.rs`.
+- **Coverage:** Horizon `39/39` (`100%`), DisplayHolic/NSE `51/51` (`100%`).
+- **Live `WebAssembly.Instance` parity:** **`32/32` passed, `0` failed**
+  (`direct_slab_write=true`, `oob_fallback=true`).
+- **Node `v24.21.0` V8 linear-memory slab timing (`636,353` `Get+Set` pairs/frame):**
+  **`0.351 ms/f` median** (`0.440 ms` avg, `0.341–0.831 ms` range) — **~38×
+  faster** than JS import trampolines (`13.32 ms/f`).
+- **Compile timings (`WebAssembly.validate() === true` for 5/5):**
+  `horizon-host.wasm` **`0.23 ms`** (`156,675 B`), `nse-host.wasm` **`25.52 ms`**
+  (`17,298,269 B`).
+
+### Other Verified Fixes & Features
+
+- Desktop direct real-time WGPU preview (`777cbb5`).
+- HUD combo glow clipping fix (`68ac33d`).
+- Bounded LRU Watch state checkpoints (`b02befa`).
+- Edge `<video>` decode timeout root cause (`46b660e`): headless Edge
+  same-process media-pipeline stall after heavy WebCodecs export (`0/13`
+  same-process probes vs **`332.7 ms` PASS** in a fresh Edge process).
+- Windows CI `$ProgressPreference='SilentlyContinue'` download speedup
+  (`23m 4s → 10m 23s`).
+- Sono-GCC `EaseOutExpo` `.exp_m1()` precision fix (`31/31` pass).
