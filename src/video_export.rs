@@ -1447,43 +1447,62 @@ fn export_using_tools_controlled_once(
         p.record("Post-render audio preparation", audio_start.elapsed());
     }
     progress.phase(ExportPhase::AudioEncoding, None);
-    let mut mux = Command::new(&installation.ffmpeg);
-    crate::export_control::hide_child_window(&mut mux);
-    mux.args(["-hide_banner", "-loglevel", "error", "-y"]);
-    if direct_h264_input {
-        mux.args(["-framerate", &request.fps.to_string(), "-f", "h264", "-i"])
-            .arg(video_file.path());
+    let has_audio = bgm_active || sfx_file.is_some();
+    let preferred_aac_encoder = if has_audio && cfg!(windows) {
+        match std::env::var("SONO_AUDIO_ENCODER") {
+            Ok(v) if v.trim().eq_ignore_ascii_case("aac") => "aac",
+            _ => "aac_mf",
+        }
     } else {
-        mux.arg("-i").arg(video_file.path());
+        "aac"
+    };
+    let run_mux = |aac_encoder: &str| -> Result<std::process::Output> {
+        let mut mux = Command::new(&installation.ffmpeg);
+        crate::export_control::hide_child_window(&mut mux);
+        mux.args(["-hide_banner", "-loglevel", "error", "-y"]);
+        if direct_h264_input {
+            mux.args(["-framerate", &request.fps.to_string(), "-f", "h264", "-i"])
+                .arg(video_file.path());
+        } else {
+            mux.arg("-i").arg(video_file.path());
+        }
+        if let Some(file) = &bgm_pcm {
+            mux.args(["-f", "s16le", "-ar", "44100", "-ac", "2", "-i"])
+                .arg(file.path());
+        }
+        if let Some(file) = &sfx_file {
+            mux.arg("-i").arg(file.path());
+        }
+        mux.args(audio_map_args_with_volume(
+            bgm_active,
+            sfx_file.is_some(),
+            request.bgm_volume,
+        ));
+        mux.args([
+            "-c:v",
+            "copy",
+            "-video_track_timescale",
+            &video_track_timescale,
+            "-t",
+            &format!("{:.12}", timeline.duration),
+            "-movflags",
+            "+faststart",
+        ]);
+        if has_audio {
+            mux.args(["-c:a", aac_encoder, "-b:a", "192k"]);
+        }
+        control
+            .output(mux.arg(final_file.path()))
+            .context("muxing collected Watch audio with encoded video")
+    };
+    let mut mux_result = run_mux(preferred_aac_encoder)?;
+    if !mux_result.status.success() && preferred_aac_encoder != "aac" {
+        let detail = String::from_utf8_lossy(&mux_result.stderr);
+        control.log(format!(
+            "Warning: {preferred_aac_encoder} audio encode failed ({detail}); retrying with standard aac."
+        ));
+        mux_result = run_mux("aac")?;
     }
-    if let Some(file) = &bgm_pcm {
-        mux.args(["-f", "s16le", "-ar", "44100", "-ac", "2", "-i"])
-            .arg(file.path());
-    }
-    if let Some(file) = &sfx_file {
-        mux.arg("-i").arg(file.path());
-    }
-    mux.args(audio_map_args_with_volume(
-        bgm_active,
-        sfx_file.is_some(),
-        request.bgm_volume,
-    ));
-    mux.args([
-        "-c:v",
-        "copy",
-        "-video_track_timescale",
-        &video_track_timescale,
-        "-t",
-        &format!("{:.12}", timeline.duration),
-        "-movflags",
-        "+faststart",
-    ]);
-    if bgm_active || sfx_file.is_some() {
-        mux.args(["-c:a", "aac", "-b:a", "192k"]);
-    }
-    let mux_result = control
-        .output(mux.arg(final_file.path()))
-        .context("muxing collected Watch audio with encoded video")?;
     if !mux_result.status.success() {
         bail!(
             "post-render audio mux failed: {}",
