@@ -291,9 +291,12 @@ jobs:
             build-essential pkg-config python3 libasound2-dev libudev-dev \
             libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
-            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Check native Linux build with svelte-ui feature
+        run: cargo check --locked --features svelte-ui
       - name: Verify Linux Whisper archive extraction regressions
         run: cargo test --locked --lib subtitles::tests::linux_whisper_archive -- --nocapture
       - name: Verify the pinned NSE and official skin load in the native renderer
@@ -314,6 +317,8 @@ jobs:
           grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
           grep -F '/assets/PROSEKA_FAITHFUL_ASSET_TERMS.md' <<< "$members" >/dev/null
           grep -F '/ASSET_LICENSES.md' <<< "$members" >/dev/null
+          grep -F '/assets/fonts/NotoSansJP-VF.ttf' <<< "$members" >/dev/null
+          grep -F '/third_party_licenses/NotoSansJP-OFL-1.1.txt' <<< "$members" >/dev/null
           grep -F '/assets/score/digit/..png' <<< "$members" >/dev/null
           smoke="$(mktemp -d)"
           trap 'rm -rf -- "$smoke"' EXIT

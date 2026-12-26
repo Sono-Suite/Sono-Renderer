@@ -64,6 +64,9 @@ PY
 cp LICENSE "$stage/$package/LICENSE"
 cp LICENSE-EXCEPTIONS.md "$stage/$package/LICENSE-EXCEPTIONS.md"
 cp ASSET_LICENSES.md "$stage/$package/ASSET_LICENSES.md"
+if [[ -d "third_party_licenses" ]]; then
+  cp -a "third_party_licenses" "$stage/$package/"
+fi
 for support_dir in assets ui-profiles watermark-profiles locales; do
   if [[ -d "$support_dir" ]]; then
     cp -a "$support_dir" "$stage/$package/"
