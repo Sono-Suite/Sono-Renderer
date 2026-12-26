@@ -86,11 +86,17 @@ try {
     `/presentation/${presentationManifest.archive}`,
     '/ASSET_LICENSES.md',
     '/renderer-wasm/sono_renderer_renderer.manifest.json',
+    '/renderer-wasm/sono_renderer_renderer.js',
     '/renderer-wasm/sono_renderer_renderer_bg.wasm',
   ]) {
     const result = await fetch(`http://127.0.0.1:${port}${pathname}`);
     assert.equal(result.status, 200, `packaged Node server serves ${pathname}`);
-    assert.ok((await result.arrayBuffer()).byteLength > 0, `${pathname} is nonempty`);
+    const body = await result.arrayBuffer();
+    assert.ok(body.byteLength > 0, `${pathname} is nonempty`);
+    if (pathname === '/renderer-wasm/sono_renderer_renderer.js') {
+      const jsText = new TextDecoder().decode(body);
+      assert.ok(jsText.includes('set_mv_frame_metadata'), 'served JS bindings expose set_mv_frame_metadata');
+    }
   }
   const health = await fetch(`http://127.0.0.1:${port}/health`);
   assert.equal((await health.json()).status, 'healthy');

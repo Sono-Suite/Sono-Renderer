@@ -718,13 +718,20 @@ function bitmapFromRgb(rgb: Uint8Array, width: number, height: number): ImageBit
   }
 }
 
+import { assertCompatibleRendererSession, buildRendererWasmUrls } from './wasm-compat.ts';
+
+declare const __SONO_RENDERER_WASM_JS_DIGEST__: string;
+declare const __SONO_RENDERER_WASM_BINARY_DIGEST__: string;
+declare const __SONO_RENDERER_SESSION_INTERFACE_DIGEST__: string;
+
 function initialize(basePath: string): Promise<void> {
   if (!initializePromise) {
     initializePromise = (async () => {
       if (typeof WebAssembly === 'undefined') throw new Error('This browser does not support WebAssembly');
-      const base = basePath ? `/${basePath.replace(/^\/+|\/+$/g, '')}/` : '/';
-      const moduleUrl = new URL(`${base}renderer-wasm/sono_renderer_renderer.js`, scope.location.origin);
-      const wasmUrl = new URL(`${base}renderer-wasm/sono_renderer_renderer_bg.wasm`, scope.location.origin);
+      const jsDigest = typeof __SONO_RENDERER_WASM_JS_DIGEST__ === 'string' ? __SONO_RENDERER_WASM_JS_DIGEST__ : '';
+      const wasmDigest = typeof __SONO_RENDERER_WASM_BINARY_DIGEST__ === 'string' ? __SONO_RENDERER_WASM_BINARY_DIGEST__ : '';
+      const interfaceDigest = typeof __SONO_RENDERER_SESSION_INTERFACE_DIGEST__ === 'string' ? __SONO_RENDERER_SESSION_INTERFACE_DIGEST__ : '';
+      const { moduleUrl, wasmUrl } = buildRendererWasmUrls(basePath, scope.location.origin, jsDigest, wasmDigest);
       let bindings: RendererBindings;
       try {
         bindings = await import(/* @vite-ignore */ moduleUrl.href) as RendererBindings;
@@ -735,7 +742,9 @@ function initialize(basePath: string): Promise<void> {
       wasmMemory = wasm.memory;
       rendererMemory = wasm.memory;
       if (!rendererMemory) throw new Error('Renderer WebAssembly did not expose its memory export.');
-      session = new bindings.RendererSession();
+      const nextSession = new bindings.RendererSession();
+      assertCompatibleRendererSession(nextSession, interfaceDigest);
+      session = nextSession;
     })();
   }
   return initializePromise;
