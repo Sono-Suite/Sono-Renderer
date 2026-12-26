@@ -116,11 +116,25 @@ Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
 
 | Phase | Scope | Status | Evidence / Checkpoint |
 | --- | --- | --- | --- |
-| **Phase 1** | Expand `RefVm` & differential tests, record strict-mode baseline | **Complete** | Commits `364b168` + Phase 1 completion (`24/24` `RefVm`, `3/3` `legacy_memory_oracle`, `eval_compiled` 5×50 fuzz + reusability, `312/312` headless `renderer-core` in `12.57s`, `NATIVE_FUNCTION_COUNT = 80`) |
-| **Phase 2** | Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change) | **Complete** | Moved `2,217` lines into `src/runtime/display_list.rs` (`#[path = "runtime/display_list.rs"]`, `src/runtime.rs` `14,899 → 12,684` lines, zero rendering imports in `runtime.rs`); `315/315` `renderer-core` tests, `cargo check --lib` 0 errors, `cargo fmt` clean |
-| **Phase 3** | Split `src/runtime.rs` into focused submodules under `src/runtime/` | **In progress** | Phase 2 complete; extracting pure leaf submodules (`op_policy`, `events`, `memory`, `easing`, `timing`, `helpers`) |
-| **Phase 4** | Decouple `watch_runtime.rs` via minimal host traits; evaluate `crates/sono-vm` | **Not started** | Waiting on Phase 3 |
-| **Phase 5** | Experimental VM mode selection, registry, FP64/Int64 storage, core families | **Not started** | Premature WIP checkpointed on isolated branch `exp/vm-foundation-checkpoint` (`01755a0`); do not integrate until Phases 1–4 complete |
+| **Phase 1** | Expand `RefVm` & differential tests, record strict-mode baseline | **Complete** | Commits `364b168` + `c2def73` (`24/24` `RefVm`, `3/3` `legacy_memory_oracle`, `eval_compiled` 5×50 fuzz + reusability, `312/312` headless `renderer-core` in `12.57s`, `NATIVE_FUNCTION_COUNT = 80`) |
+| **Phase 2** | Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change) | **Implemented, awaiting perf gate** | Commit `7816498`: moved `2,217` lines into `src/runtime/display_list.rs` (`#[path = "runtime/display_list.rs"]`, `src/runtime.rs` `14,899 → 12,684` lines, zero rendering imports in `runtime.rs`); `315/315` `renderer-core` tests, `cargo check --lib` 0 errors, `cargo fmt` clean. **Perf gate pending** vs `c2def73`. |
+| **Phase 3** | Split `src/runtime.rs` into focused submodules under `src/runtime/` | **In progress** | Extracting submodules under `src/runtime/` with `#[path]`. Must pass correctness + perf gate vs Phase 2 and `c2def73`. |
+| **Phase 4** | Decouple `watch_runtime.rs` via minimal host traits; evaluate `crates/sono-vm` | **Not started** | Waiting on Phase 3 correctness + perf gate. |
+| **Phase 5** | Experimental VM mode selection, registry, FP64/Int64 storage, core families | **Not started** | Premature WIP checkpointed on isolated branch `exp/vm-foundation-checkpoint` (`01755a0`); do not integrate until Phases 1–4 complete and pass perf gates |
+
+### Mandatory Performance Qualification Gate (Phases 2–5)
+
+Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md).
+
+- **Immutable baseline commit:** `c2def736d7ad706fc98bd3ac273d054b2f081e51` (last validated pre-refactoring Phase 1 commit).
+- **No phase may be marked `Complete` until its performance qualification passes** against both its immediate predecessor and baseline `c2def73`.
+- **Protocol:** Optimized release-equivalent builds, warmup runs, at least 5 measured repetitions sequentially on a quiet host (no concurrent heavy builds, tests, or renders). Record median, min, max, variability, memory, WASM size, and exact SHA-1/SHA-256 parity hashes.
+- **Thresholds:**
+  - `≤ 2%`: potentially measurement noise; verify against observed variability.
+  - `2–5%`: investigate and repeat under controlled conditions.
+  - `> 5%`: presumptive regression — blocks phase completion until resolved.
+- **Required coverage:** recursive interpreter, compiled-graph interpreter, Sono-GCC native, WASM interpreter & JIT (where executable), sequential & parallel Watch callbacks, dense/sparse memory & checkpointing, DisplayList construction, real-chart workloads (`DISPLAYHOLIC`, `Larp`, `Horizon` where available), and end-to-end renderer separation of VM time from raster/decode/encode.
+- **Architectural risks to audit:** lost inlining/cross-crate LTO, extra heap allocations/refcounts/clones, dynamic dispatch on hot paths, extra bounds/policy checks, host abstraction overhead, lock contention, cache locality, WASM binary size/init time, and compiler eligibility/cache reuse.
 
 1. Expand `RefVm` & differential tests (gaps #1–#8 above) and record strict-mode VM throughput baseline.
 2. Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change).
