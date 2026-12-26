@@ -116,10 +116,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.99.0
+        if: needs.classify-change.outputs.native == 'true'
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
+        if: needs.classify-change.outputs.native == 'true'
       - name: Rust formatting
+        if: needs.classify-change.outputs.native == 'true'
         run: cargo fmt --all -- --check
       - name: Fast native unit regressions
         if: needs.classify-change.outputs.native == 'true'
@@ -239,6 +242,7 @@ jobs:
             web/static/presentation/
           include-hidden-files: true
           if-no-files-found: error
+          compression-level: 0
 
   windows-x86_64:
     needs: [classify-change, nse-engine-bundle]
@@ -252,11 +256,7 @@ jobs:
           name: sono-renderer-nse-engine
           path: .
       - uses: dtolnay/rust-toolchain@1.99.0
-        with:
-          components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: Formatting
-        run: cargo fmt --all -- --check
       - name: Validate localization resources
         shell: pwsh
         run: ./scripts/validate-locales.ps1
@@ -280,6 +280,10 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            web -> web/target
       - name: Install native Linux build dependencies
         run: |
           sudo apt-get update
@@ -323,6 +327,7 @@ jobs:
           name: sono-renderer-linux-x86_64
           path: target/distribution/sono-renderer-*-linux-x86_64*
           if-no-files-found: error
+          compression-level: 0
 
   browser-renderer-wasm:
     needs: [classify-change, nse-engine-bundle]
@@ -345,7 +350,9 @@ jobs:
         with:
           workspaces: web -> web/target
       - name: Install matching wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.129
       - name: Generate and validate renderer WASM artifact set
         run: npm run renderer:wasm
         working-directory: web
@@ -354,6 +361,7 @@ jobs:
           name: sono-renderer-wasm
           path: web/static/renderer-wasm/
           if-no-files-found: error
+          compression-level: 0
 
   browser-renderer-production:
     needs: [classify-change, browser-renderer-wasm, nse-engine-bundle]
