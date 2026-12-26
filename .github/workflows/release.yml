@@ -3,7 +3,10 @@ name: Build and publish versioned releases
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*-preview.*'
+      - 'v*-alpha.*'
+      - 'v*-beta.*'
+      - 'v*-rc.*'
   workflow_dispatch:
     inputs:
       tag:
