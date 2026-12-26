@@ -4,6 +4,7 @@ pub mod audio_input;
 pub mod audio_prepass_profile;
 pub mod build_info;
 pub mod cache_manager;
+pub mod chart_presentation;
 pub mod chart_studio;
 pub mod compatibility;
 pub mod composition;

@@ -1388,6 +1388,56 @@ fn assert_f64_same_value(actual: f64, expected: f64, context: &str) {
     );
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VmErrorKind {
+    EvalLimit,
+    StackDepth,
+    WriteDenied,
+    InvalidAddress,
+    InvalidArg,
+    UnsupportedOp,
+    Other,
+}
+
+fn classify_vm_error(message: &str) -> VmErrorKind {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("evaluation limit") || lower.contains("eval limit") {
+        VmErrorKind::EvalLimit
+    } else if lower.contains("recursion limit") || lower.contains("stack depth") {
+        VmErrorKind::StackDepth
+    } else if lower.contains("read-only") || lower.contains("denied") {
+        VmErrorKind::WriteDenied
+    } else if lower.contains("stack index")
+        || lower.contains("out of range")
+        || lower.contains("out of bounds")
+        || lower.contains("exceeds")
+        || lower.contains("invalid node")
+        || lower.contains("invalid address")
+        || lower.contains("missing node")
+        || lower.contains("address")
+    {
+        VmErrorKind::InvalidAddress
+    } else if lower.contains("unsupported")
+        || lower.contains("unknown")
+        || lower.contains("strict policy rejects")
+    {
+        VmErrorKind::UnsupportedOp
+    } else if lower.contains("requires")
+        || lower.contains("expects")
+        || lower.contains("expected finite")
+        || lower.contains("does not take arguments")
+        || lower.contains("must be")
+        || lower.contains("invalid")
+        || lower.contains("got ")
+        || lower.contains("outside a block")
+        || lower.contains("__ref_break__")
+    {
+        VmErrorKind::InvalidArg
+    } else {
+        VmErrorKind::Other
+    }
+}
+
 fn assert_parity_with_memory(
     nodes: &[EngineNode],
     entry: usize,
@@ -1406,8 +1456,13 @@ fn assert_parity_with_memory(
     match (&ref_res, &prod_res) {
         (Ok(rv), Ok(pv)) => assert_f64_same_value(*pv, *rv, context),
         (Err(re), Err(pe)) => {
-            // Both rejected the graph cleanly; no divergence.
-            let _ = (re, pe);
+            let pe_msg = pe.to_string();
+            let ref_kind = classify_vm_error(re);
+            let prod_kind = classify_vm_error(&pe_msg);
+            assert_eq!(
+                prod_kind, ref_kind,
+                "{context}: error-kind mismatch!\n  RefVm ({ref_kind:?}):  {re}\n  WatchVm ({prod_kind:?}): {pe_msg}\n  nodes: {nodes:?}"
+            );
             return (0.0, ref_vm.effects);
         }
         _ => panic!(

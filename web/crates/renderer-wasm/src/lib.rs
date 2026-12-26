@@ -144,14 +144,17 @@ impl RendererSession {
         let packet = self.last_packet.as_ref().ok_or_else(|| JsValue::from_str("evaluate a frame first"))?;
         let frame = self.renderer.prepare_gpu(packet, self.width, self.height).map_err(js_error)?;
         self.gpu_instance_data.clear();
-        let mut batches: Vec<[u32; 3]> = Vec::new();
+        let mut batches: Vec<[u32; 4]> = Vec::new();
         for (index, draw) in frame.draws.iter().enumerate() {
             if draw.params.len() != 36 { return Err(JsValue::from_str("prepared GPU draw has invalid stride")); }
             self.gpu_instance_data.extend_from_slice(&draw.params);
-            if let Some(last) = batches.last_mut().filter(|batch| batch[0] == draw.texture) {
+            if let Some(last) = batches
+                .last_mut()
+                .filter(|batch| batch[0] == draw.texture && batch[3] == draw.blend_mode)
+            {
                 last[2] += 1;
             } else {
-                batches.push([draw.texture, index as u32, 1]);
+                batches.push([draw.texture, index as u32, 1, draw.blend_mode]);
             }
         }
         serde_json::to_string(&serde_json::json!({

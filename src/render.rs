@@ -131,6 +131,15 @@ pub struct RenderConfig {
     /// Defaults to `true`; opt out via GUI or `SONO_EXPERIMENTAL_DIRECT_NVENC=0`.
     #[serde(default = "default_true")]
     pub direct_gpu_encode: bool,
+    /// Prefer automatic CUDA/NVDEC MV decoding with fallback to Gate 0 software NV12.
+    /// Defaults to `true`; opt out via config/GUI or `SONO_HW_MV_DECODE=0/false/off/no`.
+    #[serde(default = "default_true")]
+    pub hw_mv_decode: bool,
+    /// Prefer automatic Direct NVENC video encoding on Windows/NVIDIA with fallback to FFmpeg.
+    /// Defaults to `true`; opt out via config/GUI or `SONO_DIRECT_NVENC=0/false/off/no`
+    /// (legacy `SONO_EXPERIMENTAL_DIRECT_NVENC=0/false/off/no` is also respected).
+    #[serde(default = "default_true")]
+    pub hw_video_encode: bool,
     /// Allow packed GPU RGB readback on the FFmpeg fallback path (NVIDIA Vulkan).
     /// Defaults to `true`; opt out via GUI or `SONO_WGPU_EXPERIMENTAL_PACKED_READBACK=0`.
     #[serde(default = "default_true")]
@@ -162,6 +171,9 @@ pub struct RenderConfig {
     /// Overlap serial Watch preparation with ordered render/output work.
     #[serde(default = "default_frame_pipeline")]
     pub frame_pipeline: bool,
+    /// Optional unified pre-chart intro and post-chart results presentation (default disabled).
+    #[serde(default)]
+    pub presentation: crate::chart_presentation::ChartPresentationConfig,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -442,6 +454,7 @@ impl RenderConfig {
         self.ui.validate()?;
         self.watermark.validate()?;
         self.job_manager.validate()?;
+        self.presentation.validate()?;
         Ok(())
     }
 
@@ -704,7 +717,9 @@ impl RenderConfig {
                 range,
                 level.bgm_offset.unwrap_or(0.0),
             )?;
-            session.configure_mv(&crate::ffmpeg::resolve()?, path, timeline)?;
+            crate::export_mv::with_hw_mv_decode_setting(config.hw_mv_decode, || {
+                session.configure_mv(&crate::ffmpeg::resolve()?, path, timeline)
+            })?;
             session.set_mv_background(config.mv_background);
         }
         let mut rendered = std::iter::repeat_with(|| None)
@@ -1079,6 +1094,8 @@ impl Default for RenderConfig {
             playback_speed: default_playback_speed(),
             audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
             direct_gpu_encode: true,
+            hw_mv_decode: true,
+            hw_video_encode: true,
             packed_gpu_readback: true,
             ffmpeg_filter_threads: true,
             ui: RendererUiConfig::reference_default(),
@@ -1098,6 +1115,7 @@ impl Default for RenderConfig {
             validate_determinism: false,
             concurrent_sfx_prepass: default_concurrent_sfx_prepass(),
             frame_pipeline: default_frame_pipeline(),
+            presentation: crate::chart_presentation::ChartPresentationConfig::default(),
         }
     }
 }
@@ -1192,11 +1210,17 @@ mod tests {
             config.watch_compatibility_policy
         );
         assert_eq!(decoded.watch_random_seed, 17);
+        assert!(decoded.hw_mv_decode);
+        assert!(decoded.hw_video_encode);
         assert!(!decoded.experimental_vm_enabled);
 
+        config.hw_mv_decode = false;
+        config.hw_video_encode = false;
         config.experimental_vm_enabled = true;
         let encoded_exp = serde_json::to_value(&config).unwrap();
         let decoded_exp: RenderConfig = serde_json::from_value(encoded_exp).unwrap();
+        assert!(!decoded_exp.hw_mv_decode);
+        assert!(!decoded_exp.hw_video_encode);
         assert!(decoded_exp.experimental_vm_enabled);
     }
 

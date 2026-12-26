@@ -60,7 +60,8 @@ export type PreparedGpuUi = {
   texture_ids: number[];
   plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
 };
-export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; after_background_ui?: PreparedGpuUi; after_background_end_draw?: number; ui?: PreparedGpuUi };
+export type GpuFrameBatch = [number, number, number] | [number, number, number, number];
+export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[]; blend_mode?: number }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: GpuFrameBatch[]; after_background_ui?: PreparedGpuUi; after_background_end_draw?: number; ui?: PreparedGpuUi };
 export type ReadbackTicket = RingTicket;
 export type MvGpuUpload = {
   source?: VideoFrame | OffscreenCanvas;
@@ -538,7 +539,7 @@ export class WebGpuRenderer {
       if (!Number.isInteger(drawCount)) throw new Error('Invalid binary GPU draw buffer length.');
       const byteLength = INSTANCE_STRIDE * drawCount;
       if (byteLength > this.device.limits.maxBufferSize) throw new Error('Draw parameters exceed GPU buffer limits.');
-      const batches: { texture: number; first: number; count: number }[] = [];
+      const batches: { texture: number; first: number; count: number; blendMode: number }[] = [];
       if (byteLength > 0) {
         if (!this.instanceBuffer || this.instanceCapacity < byteLength) {
           this.instanceBuffer?.destroy();
@@ -552,15 +553,16 @@ export class WebGpuRenderer {
         const parameters = this.instanceData!;
         if (frame.instance_data) {
           if (!frame.batches) throw new Error('Binary GPU draws are missing their batch table.');
-          for (const [texture, first, count] of frame.batches) batches.push({ texture, first, count });
+          for (const [texture, first, count, blendMode = 0] of frame.batches) batches.push({ texture, first, count, blendMode });
         } else {
           for (let index = 0; index < (frame.draws?.length ?? 0); index++) {
             const draw = frame.draws![index];
             if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
             parameters.set(draw.params, index * INSTANCE_FLOATS);
+            const blendMode = draw.blend_mode ?? 0;
             const last = batches[batches.length - 1];
-            if (last && last.texture === draw.texture) last.count++;
-            else batches.push({ texture: draw.texture, first: index, count: 1 });
+            if (last && last.texture === draw.texture && last.blendMode === blendMode) last.count++;
+            else batches.push({ texture: draw.texture, first: index, count: 1, blendMode });
           }
         }
       }
@@ -801,9 +803,14 @@ export class WebGpuRenderer {
           pass.setPipeline(this.pipeline);
           pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
           let boundTexture: number | undefined;
+          let boundBlend: number | undefined;
           for (const batch of batches) {
             if (batch.first >= afterBgEnd) break;
             const count = Math.min(batch.first + batch.count, afterBgEnd) - batch.first;
+            if (boundBlend !== batch.blendMode) {
+              pass.setPipeline(batch.blendMode === 1 ? this.pipelineAdditive : this.pipeline);
+              boundBlend = batch.blendMode;
+            }
             if (boundTexture !== batch.texture) {
               const entry = this.textures.get(batch.texture);
               if (!entry) throw new Error('GPU draw references a missing texture.');
@@ -819,11 +826,16 @@ export class WebGpuRenderer {
           pass.setPipeline(this.pipeline);
           pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
           let boundTexture: number | undefined;
+          let boundBlend: number | undefined;
           for (const batch of batches) {
             const batchEnd = batch.first + batch.count;
             if (batchEnd <= afterBgEnd) continue;
             const first = Math.max(batch.first, afterBgEnd);
             const count = batchEnd - first;
+            if (boundBlend !== batch.blendMode) {
+              pass.setPipeline(batch.blendMode === 1 ? this.pipelineAdditive : this.pipeline);
+              boundBlend = batch.blendMode;
+            }
             if (boundTexture !== batch.texture) {
               const entry = this.textures.get(batch.texture);
               if (!entry) throw new Error('GPU draw references a missing texture.');
@@ -837,7 +849,12 @@ export class WebGpuRenderer {
         pass.setPipeline(this.pipeline);
         pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
         let boundTexture: number | undefined;
+        let boundBlend: number | undefined;
         for (const batch of batches) {
+          if (boundBlend !== batch.blendMode) {
+            pass.setPipeline(batch.blendMode === 1 ? this.pipelineAdditive : this.pipeline);
+            boundBlend = batch.blendMode;
+          }
           if (boundTexture !== batch.texture) {
             const entry = this.textures.get(batch.texture);
             if (!entry) throw new Error('GPU draw references a missing texture.');

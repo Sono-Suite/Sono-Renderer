@@ -216,6 +216,7 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         stdout, stderr, error = "", "", str(exc)
     result = {"name": name, "status": status, "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": round(time.monotonic()-start, 3), "return_code": p.returncode if p else None, "stdout": stdout, "stderr": stderr, "error": error}
+    if name in TEST_JOBS: result["test_counts"] = parse_test_case_counts(name, stdout + "\n" + stderr) if status != "unsupported" else None
     if name == "wasm-build": result["wasm_artifact_hashes"] = artifacts if status == "passed" else None
     return result
 
@@ -237,6 +238,57 @@ def terminate_process_tree(p):
         except subprocess.TimeoutExpired: pass
         try: os.killpg(p.pid, signal.SIGKILL)
         except ProcessLookupError: pass
+
+def parse_test_case_counts(name, output):
+    """Extract exact test-case-level counts from Cargo or Node test output."""
+    if name not in TEST_JOBS:
+        return None
+    import re
+    if name == "web-unit":
+        text = output.replace("\ufffd", "ℹ")
+        def total(label):
+            return sum(int(n) for n in re.findall(rf"^(?:#|ℹ) {label} (\d+)$", text, re.MULTILINE))
+        tests = total("tests")
+        passed = total("pass")
+        failed = total("fail")
+        skipped = total("skipped") + total("cancelled") + total("todo")
+        if not (tests or passed or failed or skipped):
+            return {"passed": 0, "failed": 0, "ignored": 0, "skipped": 0, "filtered": 0, "unexecuted": 1}
+        return {
+            "passed": passed,
+            "failed": failed,
+            "ignored": 0,
+            "skipped": skipped,
+            "filtered": 0,
+            "unexecuted": max(0, tests - passed - failed - skipped),
+        }
+    pattern = re.compile(
+        r"test result: [^\n]*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out"
+    )
+    matches = pattern.findall(output)
+    if not matches:
+        return {"passed": 0, "failed": 0, "ignored": 0, "skipped": 0, "filtered": 0, "unexecuted": 1}
+    return {
+        "passed": sum(int(m[0]) for m in matches),
+        "failed": sum(int(m[1]) for m in matches),
+        "ignored": sum(int(m[2]) for m in matches),
+        "skipped": 0,
+        "filtered": sum(int(m[4]) for m in matches),
+        "unexecuted": 0,
+    }
+
+def summarize_test_cases(results):
+    totals = {"passed": 0, "failed": 0, "ignored": 0, "skipped": 0, "filtered": 0, "unsupported": 0, "unexecuted": 0}
+    for row in results:
+        counts = row.get("test_counts")
+        if isinstance(counts, dict):
+            for key in ("passed", "failed", "ignored", "skipped", "filtered", "unexecuted"):
+                totals[key] += int(counts.get(key, 0))
+        elif row.get("status") == "unsupported":
+            totals["unsupported"] += 1
+        elif row.get("name") in TEST_JOBS and row.get("status") != "passed":
+            totals["unexecuted"] += 1
+    return totals
 
 def has_test_execution(name, output):
     import re
@@ -263,6 +315,12 @@ def self_test() -> None:
     assert job_spec("renderer-core")[0] == ["cargo", "test", "--locked"]
     assert job_spec("renderer-core")[1] == ROOT / "web" / "crates" / "renderer-core"
     assert not has_test_execution("renderer-core", "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
+    c_counts = parse_test_case_counts("renderer-core", "test result: ok. 12 passed; 1 failed; 2 ignored; 0 measured; 3 filtered out; finished in 0.10s")
+    assert c_counts == {"passed": 12, "failed": 1, "ignored": 2, "skipped": 0, "filtered": 3, "unexecuted": 0}
+    n_counts = parse_test_case_counts("web-unit", "# tests 5\n# pass 3\n# fail 1\n# skipped 1\n")
+    assert n_counts == {"passed": 3, "failed": 1, "ignored": 0, "skipped": 1, "filtered": 0, "unexecuted": 0}
+    assert parse_test_case_counts("renderer-core", "")["unexecuted"] == 1
+    assert summarize_test_cases([{"name": "renderer-core", "status": "passed", "test_counts": c_counts}, {"name": "native-wasm", "status": "unsupported"}])["unsupported"] == 1
     assert has_test_execution("web-unit", "# tests 42\n# pass 42\n# fail 0") and not has_test_execution("web-unit", "# tests 0\n# pass 0\n# fail 0")
     assert has_test_execution("web-unit", "\u2139 tests 43\n\u2139 pass 43\n\u2139 fail 0")
     assert has_test_execution("renderer-core", "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
@@ -329,7 +387,7 @@ def main() -> int:
     if initial_dirty: results.append({"name":"source-integrity", "status":"failed", "error":"working tree was dirty before harness execution; no existing edits were touched"})
     for e in fixture_errors: results.append({"name":"fixture-integrity", "status":"failed", "error":e})
     dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    report = {"schema":1,"revision":revision,"source_verified":revision != "unverified","source_clean":not dirty,"platform":platform.platform(),"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")}}
+    report = {"schema":1,"revision":revision,"source_verified":revision != "unverified","source_clean":not dirty,"platform":platform.platform(),"command":[sys.executable,"scripts/test_harness.py",a.suite],"suite":a.suite,"seed":a.seed,"environment":{"TZ":"UTC","LC_ALL":"C","RUST_TEST_THREADS":"1","PYTHONHASHSEED":str(a.seed)},"tool_versions":versions(),"fixture_hashes":hashes,"results":results,"summary":{s:sum(r["status"]==s for r in results) for s in ("passed","failed","skipped","unsupported","unverified")},"test_case_summary":summarize_test_cases(results)}
     dest = a.report if a.report.is_absolute() else ROOT / a.report; dest.parent.mkdir(parents=True, exist_ok=True); dest.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(f"{report['summary']} report={dest}")
     return 0 if successful(results) else 1

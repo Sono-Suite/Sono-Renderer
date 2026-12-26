@@ -1852,10 +1852,24 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "hud_modes": ["faithful", "fast"],
                 "watermark_modes": ["stationary_bottom_left", "moving_background"],
                 "mv_decode": [
+                    "cuda_nvdec_nv12",
                     "software_nv12_packet_pts",
                     "software_nv12_showinfo_fallback",
                     "software_rgba_fallback"
                 ],
+                "hw_acceleration": {
+                    "hw_mv_decode": {
+                        "default": true,
+                        "env_opt_out": "SONO_HW_MV_DECODE",
+                        "fallback": "software_nv12_packet_pts"
+                    },
+                    "hw_video_encode": {
+                        "default": true,
+                        "env_opt_out": "SONO_DIRECT_NVENC",
+                        "legacy_env_opt_out": "SONO_EXPERIMENTAL_DIRECT_NVENC",
+                        "fallback": "ffmpeg"
+                    }
+                },
                 "experimental_capabilities": [
                     "experimental_vm_fp64",
                     "additive_particle_blending"
@@ -1884,6 +1898,9 @@ fn run_cli(cli: Cli) -> Result<()> {
                 println!("Backends: cpu, wgpu");
                 println!("Execution modes: interpreter, sono-gcc");
                 println!("HUD modes: faithful, fast");
+                println!(
+                    "HW acceleration: hw_mv_decode=true (opt-out: SONO_HW_MV_DECODE=0 -> SW NV12), hw_video_encode=true (opt-out: SONO_DIRECT_NVENC=0 -> FFmpeg)"
+                );
                 println!(
                     "Experimental capabilities: experimental_vm_fp64, additive_particle_blending"
                 );
@@ -3315,6 +3332,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 playback_speed,
                 audio_speed_mode: audio_speed_mode.into(),
                 direct_gpu_encode: true,
+                hw_mv_decode: true,
+                hw_video_encode: true,
                 packed_gpu_readback: true,
                 ffmpeg_filter_threads: true,
                 ui,
@@ -3340,6 +3359,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                     && concurrent_sfx_prepass
                     && !sequential_sfx_prepass,
                 frame_pipeline: !sequential_frames,
+                presentation: Default::default(),
             };
             config.apply_zero_setup_defaults()?;
             if engine_was_omitted {

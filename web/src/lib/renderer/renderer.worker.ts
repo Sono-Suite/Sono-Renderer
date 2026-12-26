@@ -638,11 +638,14 @@ function prepareBinaryGpuFrame(renderer: RendererSession, verifyLegacyJson = fal
     if (metadataMismatches.width || metadataMismatches.height || metadataMismatches.base || metadataMismatches.ui || metadataMismatches.instanceLength) {
       throw new Error(`Binary GPU frame metadata differs from the JSON oracle: ${JSON.stringify(metadataMismatches)}.`);
     }
-    const expectedBatches: [number, number, number][] = [];
+    const hasBlendColumn = (metadata.batches ?? []).some((batch) => batch.length >= 4);
+    const expectedBatches: ([number, number, number] | [number, number, number, number])[] = [];
     for (let index = 0; index < draws.length; index++) {
       const draw = draws[index];
+      const blendMode = draw.blend_mode ?? 0;
       const prior = expectedBatches[expectedBatches.length - 1];
-      if (prior && prior[0] === draw.texture) prior[2]++;
+      if (prior && prior[0] === draw.texture && (!hasBlendColumn || (prior[3] ?? 0) === blendMode)) prior[2]++;
+      else if (hasBlendColumn) expectedBatches.push([draw.texture, index, 1, blendMode]);
       else expectedBatches.push([draw.texture, index, 1]);
       for (let value = 0; value < 36; value++) {
         const binary = instance_data[index * 36 + value], jsonF32 = Math.fround(draw.params[value]);

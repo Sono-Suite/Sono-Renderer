@@ -13,7 +13,7 @@ Returns a single JSON object on `stdout`:
 ```json
 {
   "protocol_version": 1,
-  "renderer_version": "1.1.1",
+  "renderer_version": "1.1.2",
   "license": "AGPL-3.0-or-later",
   "license_exceptions": "LICENSE-EXCEPTIONS.md",
   "backends": ["cpu", "wgpu"],
@@ -21,10 +21,24 @@ Returns a single JSON object on `stdout`:
   "hud_modes": ["faithful", "fast"],
   "watermark_modes": ["stationary_bottom_left", "moving_background"],
   "mv_decode": [
+    "cuda_nvdec_nv12",
     "software_nv12_packet_pts",
     "software_nv12_showinfo_fallback",
     "software_rgba_fallback"
   ],
+  "hw_acceleration": {
+    "hw_mv_decode": {
+      "default": true,
+      "env_opt_out": "SONO_HW_MV_DECODE",
+      "fallback": "software_nv12_packet_pts"
+    },
+    "hw_video_encode": {
+      "default": true,
+      "env_opt_out": "SONO_DIRECT_NVENC",
+      "legacy_env_opt_out": "SONO_EXPERIMENTAL_DIRECT_NVENC",
+      "fallback": "ffmpeg"
+    }
+  },
   "experimental_capabilities": [
     "experimental_vm_fp64",
     "additive_particle_blending"
@@ -57,6 +71,7 @@ The configuration schema is Sono-Renderer's standard shared `RenderConfig` JSON,
 - Resolution, FPS, frame range, playback speed, video codec/CRF/preset/encoder backend (`cpu` / `wgpu`).
 - Presentation HUD mode (`faithful` / `fast`), attribution & optional custom watermark settings.
 - Execution mode (`interpreter` / `sono-gcc`) and opt-in `experimental_vm_enabled` (default `false`).
+- Independent hardware acceleration toggles: `hw_mv_decode` (default `true`, CUDA/NVDEC with automatic Gate 0 SW NV12 fallback) and `hw_video_encode` (default `true`, Direct NVENC with automatic FFmpeg fallback).
 
 ## 3. Execute a Headless Export (NDJSON Events on `stdout`)
 
@@ -75,8 +90,8 @@ Sono-Renderer render-config export.json --json-events
 
 ## 4. Environment Controls (Hardware Acceleration Opt-Outs)
 
-- `SONO_HW_MV_DECODE=0` (`false`/`off`/`no`) — Opt out of automatic CUDA/NVDEC MV decoding and force Gate 0 software NV12 (default: enabled with automatic fallback).
-- `SONO_DIRECT_NVENC=0` — Opt out of automatic Direct NVENC encoding and force FFmpeg encoding (independent of `SONO_HW_MV_DECODE`).
+- `SONO_HW_MV_DECODE=0` (`false`/`off`/`no`) — Opt out of automatic CUDA/NVDEC MV decoding and force Gate 0 software NV12 (always overrides `hw_mv_decode: true`).
+- `SONO_DIRECT_NVENC=0` (`false`/`off`/`no`) — Opt out of automatic Direct NVENC encoding and force FFmpeg encoding (independent of `SONO_HW_MV_DECODE`; always overrides `hw_video_encode: true`; legacy `SONO_EXPERIMENTAL_DIRECT_NVENC=0` is also respected).
 
 ## 5. Exit Codes
 
