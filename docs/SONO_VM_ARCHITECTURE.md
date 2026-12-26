@@ -149,3 +149,7 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
 3. Split `src/runtime.rs` into focused submodules under `src/runtime/` while keeping `wasm32` builds green.
 4. Decouple `watch_runtime.rs` from `ExportControl`/`ExportPhase` via minimal host traits; optionally extract `crates/sono-vm`.
 5. Only after phases 1–4 pass review: recover/adapt Experimental VM from `exp/vm-foundation-checkpoint` and integrate incrementally.
+
+## 7. Persistent Post-VM Queue
+
+- **MV Decoding Optimization (Approved, Queued):** [`docs/SONO_HARDWARE_DECODE_AUDIT.md`](SONO_HARDWARE_DECODE_AUDIT.md) Gates 0 → 1 → 2 (CPU profiling & lower-overhead replacement for `showinfo` on SW NV12 → conditional Windows D3D12VA zero-CPU-copy prototype → qualification vs. Gate 0 SW NV12). Do not start until VM architectural migration and qualification finish. Real-world v1.1.1 reference: **10,763 frames in 55.6 s (193.58 effective FPS)**, MV enabled, WGPU, ProSeka Faithful, RTX 3070.
