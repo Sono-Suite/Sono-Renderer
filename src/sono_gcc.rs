@@ -531,15 +531,16 @@ pub(crate) use abi::{
 };
 pub use cache::clear_persistent_cache;
 #[cfg(all(windows, test))]
-use cache::test_cache_base;
+use cache::{
+    atomic_cache_file, cache_manifest_matches, cache_root, cleanup_known_cache_payloads,
+    compilation_gate, fallback_cache_root, inspect_cache_manifest, is_single_file_name, sha1_hex,
+    test_cache_base, validate_cached_metadata, CacheManifest, CachedProgramMetadata,
+    CACHE_ENTRY_FORMAT, CACHE_MANIFEST_SCHEMA, MAX_CACHE_PAYLOAD_BYTES,
+};
 #[cfg(windows)]
 use cache::{
-    atomic_cache_file, cache_identity, cache_manifest_matches, cache_root,
-    cleanup_known_cache_payloads, compilation_gate, compile_cached_windows, compile_result,
-    fallback_cache_root, inspect_cache_manifest, is_single_file_name, process_cache,
-    process_cached_program_by_nodes, remember_structural_key, sha1_hex, validate_cached_metadata,
-    CacheManifest, CachedProgramMetadata, CACHE_ENTRY_FORMAT, CACHE_MANIFEST_SCHEMA,
-    MAX_CACHE_PAYLOAD_BYTES,
+    cache_identity, compile_cached_windows, compile_result, process_cache,
+    process_cached_program_by_nodes, remember_structural_key,
 };
 #[allow(unused_imports)]
 pub(crate) use cache::{
@@ -552,10 +553,13 @@ pub(crate) use cache::{
 pub(crate) use cfg_emitter::{
     emit_batch_callback_source, emit_cfg_callback_source, hoist_engine_rom_reads,
 };
+#[cfg(all(windows, test))]
+use codegen::compile_source;
 use codegen::{
-    apply_pure_op, child_indices, compile_units, dispatchable_units, ease_parts, eligible,
-    eligible_operation_count, is_numeric, is_vm_cut, is_vm_cut_function, used_children,
-    CompileUnit, VM_CUT_FUNCTIONS,
+    apply_pure_op, child_indices, eligible, eligible_operation_count, is_numeric,
+    is_vm_cut_function, used_children, CompileUnit,
 };
+#[cfg(test)]
+use codegen::{compile_units, dispatchable_units, ease_parts, is_vm_cut, VM_CUT_FUNCTIONS};
 #[cfg(windows)]
-use codegen::{compile_source, compile_windows, load_windows_library, NativeLibrary};
+use codegen::{compile_windows, load_windows_library, NativeLibrary};
