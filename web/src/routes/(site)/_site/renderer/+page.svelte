@@ -142,6 +142,7 @@
   let playbackSpeed = $state(DEFAULT_PLAYBACK_SPEED);
   let audioSpeedMode = $state<AudioSpeedMode>('preserve-pitch');
   const previewAudioRateRange = detectPreviewAudioRateRange();
+  const isFirefox = typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent);
   const previewAudioMuted = $derived.by(() => {
     const rate = currentPlaybackRate();
     return rate < previewAudioRateRange.min || rate > previewAudioRateRange.max;
@@ -1352,6 +1353,15 @@
       Choose a level to preview or export. The built-in engine, skin, resources, and HUD are ready; files stay in your browser.
     </p>
     <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">renderer by nexint, credit is appreciated</a></p>
+
+    {#if isFirefox}
+      <p
+        class="mb-0 mt-4 rounded-lg border border-amber-300/80 bg-amber-50/90 px-4 py-2.5 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100"
+        role="note"
+      >
+        <strong>Browser performance notice:</strong> Firefox may experience significantly slower rendering and export performance due to browser-specific WebGPU and video processing limitations. For the best performance, we recommend Google Chrome or Microsoft Edge.
+      </p>
+    {/if}
 
     <div class="my-8 grid gap-4">
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="chart-engine" bind:open={chartSectionOpen}>
