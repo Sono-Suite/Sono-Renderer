@@ -27,7 +27,7 @@ Do not treat archived requirements as authorization. Obtain separate owner
 authorization for implementation beyond maintenance scope. Preserve Watch
 semantics, Sonolus 1.1.5 compatibility decisions, saved profiles, public
 interfaces, deterministic CPU rendering, GPU tolerances, and native/browser
-support. Establish rendering, performance, and memory baselines before refactoring. Performance-sensitive architectural refactoring must preserve measured production performance and include controlled before/after benchmarks against an immutable pre-refactoring baseline (optimized builds, warmup runs, at least 5 measured repetitions on a quiet host, median/min/max/variability, and regression investigation for any reproducible slowdown—especially >2–5%). Never weaken tests, expectations, or licensing. Evaluate lint
+support. Establish rendering, performance, and memory baselines before refactoring. Performance-sensitive architectural refactoring must preserve measured production performance and include controlled before/after benchmarks against an immutable pre-refactoring baseline (identical toolchain, compiler flags, dependencies, hardware, and inputs; isolated snapshots per intermediate milestone so later gains cannot mask earlier regressions; isolated subsystem measurements alongside end-to-end metrics; optimized builds, warmup runs, at least 5 measured repetitions on a quiet host, median/min/max/variability, reproducible pass/fail/inconclusive records, and regression investigation for any reproducible slowdown—especially >2–5%). Never weaken tests, expectations, or licensing. Evaluate lint
 changes for floating-point, NaN, memory-layout, allocation, and platform
 effects instead of applying them mechanically.
 
