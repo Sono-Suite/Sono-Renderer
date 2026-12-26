@@ -363,14 +363,14 @@ impl WatermarkConfig {
         self.loaded_assets.clear();
     }
 
-    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn relativize_config_resources(&mut self, base: &Path) {
         for path in self.assets.values_mut() {
             crate::render::relativize_path(path, base);
         }
     }
 
-    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_profile(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let data = std::fs::read(path)
@@ -759,7 +759,7 @@ fn append_moving_gpu_plan(
     let moving = &config.moving;
     let (size, image) = match &moving.content {
         WatermarkContent::Text { text } => (
-            crate::render_ui::measure_watermark_text(
+            measure_moving_watermark_text(
                 text,
                 moving.font_size,
                 moving.font.as_deref(),
@@ -789,19 +789,39 @@ fn append_moving_gpu_plan(
         pose.anchor_y * f64::from(plan.height),
     ];
     match &moving.content {
-        WatermarkContent::Text { text } => plan.append_watermark_text(
-            text,
-            moving.color,
-            moving.font_size,
-            moving.font.as_deref(),
-            &config.fonts,
-            &config.loaded_assets,
-            size,
-            center,
-            pose.scale,
-            pose.rotation_degrees,
-            pose.opacity,
-        ),
+        WatermarkContent::Text { text } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if moving.font.is_none() {
+                if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
+                    plan.append_watermark_image(
+                        &bitmap,
+                        [0, 0, bitmap.width, bitmap.height],
+                        moving.color,
+                        center,
+                        [
+                            f64::from(bitmap.width) * pose.scale,
+                            f64::from(bitmap.height) * pose.scale,
+                        ],
+                        pose.rotation_degrees,
+                        pose.opacity,
+                    );
+                }
+                return Ok(());
+            }
+            plan.append_watermark_text(
+                text,
+                moving.color,
+                moving.font_size,
+                moving.font.as_deref(),
+                &config.fonts,
+                &config.loaded_assets,
+                size,
+                center,
+                pose.scale,
+                pose.rotation_degrees,
+                pose.opacity,
+            );
+        }
         WatermarkContent::Image { .. } => {
             let (bitmap, source) = image.expect("image dimensions came from image content");
             plan.append_watermark_image(
@@ -885,6 +905,120 @@ fn render_attribution(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const DEFAULT_WATERMARK_LINE_HEIGHT: f64 = 1.2;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn default_watermark_text_lines(text: &str) -> Vec<&str> {
+    text.split('\n').take(16).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn measure_default_watermark_text(text: &str, font_size: f64) -> [f64; 2] {
+    use crate::chart_presentation::typography::{measure_text, FontWeight};
+    let lines = default_watermark_text_lines(text);
+    if lines.is_empty() {
+        return [0.0, 0.0];
+    }
+    let text_w = lines
+        .iter()
+        .map(|line| measure_text(line, font_size, FontWeight::ExtraBold))
+        .fold(0.0, f64::max);
+    if text_w <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let pad = (font_size * 0.25).ceil().max(2.0);
+    let line_h = font_size * DEFAULT_WATERMARK_LINE_HEIGHT;
+    [
+        (text_w + pad * 2.0).ceil(),
+        (line_h * lines.len() as f64 + pad * 2.0).ceil(),
+    ]
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn default_watermark_text_bitmap(text: &str, font_size: f64) -> Option<std::sync::Arc<UiBitmap>> {
+    use crate::chart_presentation::typography::{draw_text_centered, FontWeight};
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    const MAX_CACHE_ENTRIES: usize = 64;
+    type CacheMap = std::collections::HashMap<(String, u32), Arc<UiBitmap>>;
+    static CACHE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
+
+    let size_tenths = (font_size.max(0.1) * 10.0).round() as u32;
+    let key = (text.to_owned(), size_tenths);
+    if let Some(hit) = CACHE
+        .get_or_init(|| Mutex::new(CacheMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned()
+    {
+        return Some(hit);
+    }
+
+    let [w_f, h_f] = measure_default_watermark_text(text, font_size);
+    if w_f <= 0.0 || h_f <= 0.0 {
+        return None;
+    }
+    let w = w_f.clamp(1.0, 4096.0) as u32;
+    let h = h_f.clamp(1.0, 4096.0) as u32;
+    let lines = default_watermark_text_lines(text);
+    let pad = (font_size * 0.25).ceil().max(2.0);
+    let line_h = font_size * DEFAULT_WATERMARK_LINE_HEIGHT;
+
+    let mut mask_rgb = vec![0u8; (w as usize) * (h as usize) * 3];
+    for (idx, line) in lines.iter().enumerate() {
+        let y_center = pad + (idx as f64 + 0.5) * line_h;
+        draw_text_centered(
+            &mut mask_rgb,
+            w,
+            h,
+            line,
+            [255, 255, 255, 255],
+            font_size,
+            FontWeight::ExtraBold,
+            f64::from(w) * 0.5,
+            y_center,
+            f64::from(w),
+            1.0,
+        );
+    }
+
+    let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
+    for px in mask_rgb.chunks_exact(3) {
+        rgba.extend_from_slice(&[255, 255, 255, px[0]]);
+    }
+    let bitmap = Arc::new(UiBitmap {
+        width: w,
+        height: h,
+        rgba: Arc::new(rgba),
+    });
+
+    let mut guard = CACHE
+        .get_or_init(|| Mutex::new(CacheMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= MAX_CACHE_ENTRIES {
+        guard.clear();
+    }
+    guard.insert(key, Arc::clone(&bitmap));
+    Some(bitmap)
+}
+
+fn measure_moving_watermark_text(
+    text: &str,
+    font_size: f64,
+    font_name: Option<&str>,
+    fonts: &BTreeMap<String, UiBitmapFont>,
+    assets: &BTreeMap<String, std::sync::Arc<UiBitmap>>,
+) -> [f64; 2] {
+    #[cfg(not(target_arch = "wasm32"))]
+    if font_name.is_none() {
+        return measure_default_watermark_text(text, font_size);
+    }
+    crate::render_ui::measure_watermark_text(text, font_size, font_name, fonts, assets)
+}
+
 fn render_moving(
     rgb: &mut [u8],
     width: u32,
@@ -895,7 +1029,7 @@ fn render_moving(
     let moving = &config.moving;
     let (size, image) = match &moving.content {
         WatermarkContent::Text { text } => (
-            crate::render_ui::measure_watermark_text(
+            measure_moving_watermark_text(
                 text,
                 moving.font_size,
                 moving.font.as_deref(),
@@ -925,22 +1059,45 @@ fn render_moving(
         pose.anchor_y * f64::from(height),
     ];
     match &moving.content {
-        WatermarkContent::Text { text } => crate::render_ui::render_watermark_text(
-            rgb,
-            width,
-            height,
-            text,
-            moving.color,
-            moving.font_size,
-            moving.font.as_deref(),
-            &config.fonts,
-            &config.loaded_assets,
-            size,
-            center,
-            pose.scale,
-            pose.rotation_degrees,
-            pose.opacity,
-        ),
+        WatermarkContent::Text { text } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if moving.font.is_none() {
+                if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
+                    crate::render_ui::render_watermark_image(
+                        rgb,
+                        width,
+                        height,
+                        &bitmap,
+                        [0, 0, bitmap.width, bitmap.height],
+                        moving.color,
+                        center,
+                        [
+                            f64::from(bitmap.width) * pose.scale,
+                            f64::from(bitmap.height) * pose.scale,
+                        ],
+                        pose.rotation_degrees,
+                        pose.opacity,
+                    );
+                }
+                return Ok(());
+            }
+            crate::render_ui::render_watermark_text(
+                rgb,
+                width,
+                height,
+                text,
+                moving.color,
+                moving.font_size,
+                moving.font.as_deref(),
+                &config.fonts,
+                &config.loaded_assets,
+                size,
+                center,
+                pose.scale,
+                pose.rotation_degrees,
+                pose.opacity,
+            );
+        }
         WatermarkContent::Image { .. } => {
             let (bitmap, source) = image.expect("image dimensions came from image content");
             crate::render_ui::render_watermark_image(
@@ -1021,7 +1178,7 @@ pub fn sample_pose(
     }
     let moving = &config.moving;
     let size = match &moving.content {
-        WatermarkContent::Text { text } => crate::render_ui::measure_watermark_text(
+        WatermarkContent::Text { text } => measure_moving_watermark_text(
             text,
             moving.font_size,
             moving.font.as_deref(),
@@ -1285,7 +1442,7 @@ fn unit_f64(value: u64) -> f64 {
 mod tests {
     use super::*;
 
-    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn standalone_profile_rejects_an_unsupported_future_schema() {
         let directory = tempfile::tempdir().unwrap();
@@ -1767,5 +1924,56 @@ mod tests {
         let loop_end = follow_waypoints(&points, 2.0, 1.0, WatermarkInterpolation::Linear, true);
         assert!((mid_return[0] - 0.5).abs() < 1e-9);
         assert!((loop_end[0] - 0.2).abs() < 1e-9);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn default_watermark_uses_noto_sans_jp_extrabold_and_caches_bitmap() {
+        let first = default_watermark_text_bitmap("Sono-Renderer テスト", 36.0)
+            .expect("bitmap should rasterize");
+        let second = default_watermark_text_bitmap("Sono-Renderer テスト", 36.0)
+            .expect("cached bitmap should hit");
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(first
+            .rgba
+            .chunks_exact(4)
+            .any(|px| px[3] > 0 && px[3] < 255));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn default_watermark_measures_multilingual_text_without_clipping() {
+        let en = measure_default_watermark_text("Sono-Renderer", 36.0);
+        let jp = measure_default_watermark_text("日本語ウォーターマーク", 36.0);
+        let mixed = measure_default_watermark_text("Sono-Renderer / テスト\nLine 2", 36.0);
+        assert!(en[0] > 40.0 && en[1] > 36.0);
+        assert!(jp[0] > en[0]);
+        assert!(mixed[1] > en[1] * 1.5);
+        assert_eq!(measure_default_watermark_text("   ", 36.0), [0.0, 0.0]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn default_watermark_rotated_pose_stays_within_safe_bounds() {
+        let mut config = WatermarkConfig::default();
+        config.enabled = true;
+        config.moving.enabled = true;
+        config.moving.content = WatermarkContent::Text {
+            text: "Rotated テスト".into(),
+        };
+        config.moving.font_size = 32.0;
+        config.moving.opacity = 0.85;
+        config.moving.rotation_degrees = 35.0;
+        config.moving.start = [0.5, 0.5];
+        config.moving.movement = WatermarkMovement::Linear {
+            velocity: [0.6, 0.5],
+            boundary: LinearBoundary::Bounce,
+        };
+        let pose = sample_pose(&config, 1.25, 640, 360).unwrap().unwrap();
+        assert!(pose.anchor_x > 0.0 && pose.anchor_x < 1.0);
+        assert!(pose.anchor_y > 0.0 && pose.anchor_y < 1.0);
+        let mut rgb = vec![0u8; 640 * 360 * 3];
+        render_moving(&mut rgb, 640, 360, &config, 1.25).unwrap();
+        assert!(rgb.iter().any(|&v| v > 0));
     }
 }

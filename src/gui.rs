@@ -2434,6 +2434,7 @@ struct Desktop {
     presentation_tour_open: bool,
     presentation_tour_step: usize,
     settings_search: String,
+    initial_experimental_svelte_ui: bool,
     workspace_preferences: crate::workspace::WorkspacePreferences,
     workspace_preferences_path: PathBuf,
     workspace_preferences_error: Option<String>,
@@ -2788,6 +2789,7 @@ impl Default for Desktop {
             presentation_tour_open: false,
             presentation_tour_step: 0,
             settings_search: String::new(),
+            initial_experimental_svelte_ui: workspace_preferences.experimental_svelte_ui,
             workspace_preferences,
             workspace_preferences_path,
             workspace_preferences_error,
@@ -5715,663 +5717,6 @@ impl Desktop {
             self.config.ui.fonts.len()
         ));
         ui.label("Profile keyframes animate presentation values; they do not change authoritative Sonolus gameplay state.");
-    }
-
-    fn watermark_settings(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Renderer watermark");
-        ui.label("One master switch controls both the fixed attribution and the optional moving watermark.");
-        ui.checkbox(
-            &mut self.config.watermark.enabled,
-            "Enable watermark system",
-        );
-        ui.horizontal(|ui| {
-            if ui.button("Load watermark profile...").clicked() {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title("Load watermark profile")
-                    .add_filter("JSON profile", &["json"]);
-                if let Some(parent) = self.parent.as_deref() {
-                    dialog = dialog.set_parent(parent);
-                }
-                if let Some(path) = dialog.pick_file() {
-                    match self.config.set_watermark_profile(&path) {
-                        Ok(()) => {
-                            self.summary = format!("Loaded watermark profile: {}", path.display());
-                            self.error = false;
-                        }
-                        Err(error) => {
-                            self.summary = format!("Watermark profile failed: {error:#}");
-                            self.error = true;
-                        }
-                    }
-                }
-            }
-            ui.label(format!(
-                "{} custom image assets",
-                self.config.watermark.assets.len()
-            ));
-        });
-        ui.label(crate::watermark::ATTRIBUTION_TEXT);
-        ui.label("Fixed attribution location: bottom-left. Text and location cannot be changed.");
-        ui.add_enabled_ui(self.config.watermark.enabled, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Slider::new(&mut self.config.watermark.attribution.font_size, 6.0..=96.0)
-                        .text("Attribution size"),
-                );
-                ui.add(
-                    egui::Slider::new(&mut self.config.watermark.attribution.opacity, 0.0..=1.0)
-                        .text("Opacity"),
-                );
-            });
-            ui.checkbox(
-                &mut self.config.watermark.moving.enabled,
-                "Enable moving watermark",
-            );
-            ui.add_enabled_ui(self.config.watermark.moving.enabled, |ui| {
-                let moving = &mut self.config.watermark.moving;
-                if let crate::watermark::WatermarkContent::Text { text } = &mut moving.content {
-                    ui.horizontal(|ui| {
-                        ui.label("Moving text");
-                        ui.text_edit_singleline(text);
-                    });
-                } else {
-                    ui.label(
-                        "Moving image and sprite source are configured in the watermark profile.",
-                    );
-                }
-                ui.horizontal(|ui| {
-                    ui.add(egui::Slider::new(&mut moving.font_size, 6.0..=256.0).text("Text size"));
-                    ui.add(
-                        egui::Slider::new(&mut moving.image_height, 1.0..=1024.0)
-                            .text("Image height"),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.add(egui::Slider::new(&mut moving.opacity, 0.0..=1.0).text("Opacity"));
-                    ui.add(egui::Slider::new(&mut moving.scale, 0.05..=8.0).text("Scale"));
-                    ui.add(
-                        egui::Slider::new(&mut moving.rotation_degrees, -180.0..=180.0)
-                            .text("Rotation"),
-                    );
-                });
-                egui::ComboBox::from_label("Anchor")
-                    .selected_text(format!("{:?}", moving.anchor))
-                    .show_ui(ui, |ui| {
-                        for (anchor, name) in [
-                            (crate::watermark::WatermarkAnchor::TopLeft, "Top left"),
-                            (crate::watermark::WatermarkAnchor::TopCenter, "Top center"),
-                            (crate::watermark::WatermarkAnchor::TopRight, "Top right"),
-                            (crate::watermark::WatermarkAnchor::CenterLeft, "Center left"),
-                            (crate::watermark::WatermarkAnchor::Center, "Center"),
-                            (
-                                crate::watermark::WatermarkAnchor::CenterRight,
-                                "Center right",
-                            ),
-                            (crate::watermark::WatermarkAnchor::BottomLeft, "Bottom left"),
-                            (
-                                crate::watermark::WatermarkAnchor::BottomCenter,
-                                "Bottom center",
-                            ),
-                            (
-                                crate::watermark::WatermarkAnchor::BottomRight,
-                                "Bottom right",
-                            ),
-                        ] {
-                            ui.selectable_value(&mut moving.anchor, anchor, name);
-                        }
-                    });
-                let motion = match moving.movement {
-                    crate::watermark::WatermarkMovement::Static => 0,
-                    crate::watermark::WatermarkMovement::Linear { .. } => 1,
-                    crate::watermark::WatermarkMovement::Waypoints { .. } => 2,
-                    crate::watermark::WatermarkMovement::RandomWaypoints { .. } => 3,
-                };
-                let mut selected_motion = motion;
-                egui::ComboBox::from_label("Movement")
-                    .selected_text(["Static", "Linear", "Waypoints", "Random waypoints"][motion])
-                    .show_ui(ui, |ui| {
-                        for (value, label) in ["Static", "Linear", "Waypoints", "Random waypoints"]
-                            .into_iter()
-                            .enumerate()
-                        {
-                            ui.selectable_value(&mut selected_motion, value, label);
-                        }
-                    });
-                if selected_motion != motion {
-                    moving.movement = match selected_motion {
-                        0 => crate::watermark::WatermarkMovement::Static,
-                        1 => crate::watermark::WatermarkMovement::Linear {
-                            velocity: [0.08, 0.06],
-                            boundary: crate::watermark::LinearBoundary::Bounce,
-                        },
-                        2 => crate::watermark::WatermarkMovement::Waypoints {
-                            points: vec![[0.15, 0.2], [0.85, 0.8]],
-                            segment_seconds: 2.0,
-                            interpolation: Default::default(),
-                            repeat: true,
-                        },
-                        _ => crate::watermark::WatermarkMovement::RandomWaypoints {
-                            segment_seconds: 2.0,
-                            interpolation: Default::default(),
-                        },
-                    };
-                }
-                if let crate::watermark::WatermarkMovement::Linear { velocity, boundary } =
-                    &mut moving.movement
-                {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Slider::new(&mut velocity[0], -2.0..=2.0).text("X speed"));
-                        ui.add(egui::Slider::new(&mut velocity[1], -2.0..=2.0).text("Y speed"));
-                        egui::ComboBox::from_label("Boundary")
-                            .selected_text(format!("{:?}", boundary))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    boundary,
-                                    crate::watermark::LinearBoundary::Bounce,
-                                    "Bounce",
-                                );
-                                ui.selectable_value(
-                                    boundary,
-                                    crate::watermark::LinearBoundary::Wrap,
-                                    "Wrap",
-                                );
-                                ui.selectable_value(
-                                    boundary,
-                                    crate::watermark::LinearBoundary::Clamp,
-                                    "Clamp",
-                                );
-                            });
-                    });
-                }
-                if let crate::watermark::WatermarkMovement::RandomWaypoints {
-                    segment_seconds,
-                    ..
-                }
-                | crate::watermark::WatermarkMovement::Waypoints {
-                    segment_seconds, ..
-                } = &mut moving.movement
-                {
-                    ui.add(
-                        egui::Slider::new(segment_seconds, 0.1..=60.0)
-                            .text("Movement interval (seconds)"),
-                    );
-                }
-                let mut animate = moving.animation.is_some();
-                ui.checkbox(&mut animate, "Animate scale/rotation/opacity");
-                if animate && moving.animation.is_none() {
-                    moving.animation = Some(Default::default());
-                } else if !animate {
-                    moving.animation = None;
-                }
-                if let Some(animation) = &mut moving.animation {
-                    ui.add(
-                        egui::Slider::new(&mut animation.period_seconds, 0.1..=120.0)
-                            .text("Animation period (seconds)"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut animation.scale_amplitude, 0.0..=1.0)
-                            .text("Scale amplitude"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut animation.rotation_amplitude_degrees, 0.0..=180.0)
-                            .text("Rotation amplitude"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut animation.opacity_amplitude, 0.0..=1.0)
-                            .text("Opacity amplitude"),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut moving.timing.start_time)
-                            .speed(0.1)
-                            .range(0.0..=86400.0)
-                            .prefix("Start (s) "),
-                    );
-                    let mut indefinite = moving.timing.duration.is_none();
-                    ui.checkbox(&mut indefinite, "Until end");
-                    if indefinite {
-                        moving.timing.duration = None;
-                    } else {
-                        let mut duration = moving.timing.duration.unwrap_or(10.0);
-                        ui.add(
-                            egui::DragValue::new(&mut duration)
-                                .speed(0.1)
-                                .range(0.1..=86400.0)
-                                .prefix("Duration (s) "),
-                        );
-                        moving.timing.duration = Some(duration);
-                    }
-                    ui.checkbox(&mut moving.timing.repeat, "Repeat");
-                });
-                egui::ComboBox::from_label("Layer")
-                    .selected_text(format!("{:?}", moving.layer))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut moving.layer,
-                            crate::watermark::WatermarkLayer::AfterBackground,
-                            "After background",
-                        );
-                        ui.selectable_value(
-                            &mut moving.layer,
-                            crate::watermark::WatermarkLayer::BeforeGameplayUi,
-                            "Before gameplay UI",
-                        );
-                        ui.selectable_value(
-                            &mut moving.layer,
-                            crate::watermark::WatermarkLayer::AfterGameplayUi,
-                            "After gameplay UI",
-                        );
-                        ui.selectable_value(
-                            &mut moving.layer,
-                            crate::watermark::WatermarkLayer::Topmost,
-                            "Topmost",
-                        );
-                    });
-            });
-        });
-    }
-
-    fn presentation_settings(&mut self, ui: &mut egui::Ui) {
-        use crate::chart_presentation::{
-            ChartResultsSummary, PresentationAnimationPreset, ResultDataMode, ResultDataSource,
-            MAX_FONT_SIZE, MAX_STAGE_DURATION_SECONDS, MIN_FONT_SIZE,
-        };
-        use std::hash::{Hash, Hasher};
-
-        fn opt_text_row(ui: &mut egui::Ui, label: &str, value: &mut Option<String>) {
-            ui.horizontal(|ui| {
-                ui.label(label);
-                let mut buf = value.clone().unwrap_or_default();
-                if ui.text_edit_singleline(&mut buf).changed() {
-                    let trimmed = buf.trim();
-                    *value = if trimmed.is_empty() { None } else { Some(buf) };
-                }
-            });
-        }
-
-        ui.heading("Chart Presentation (Intro & Results)");
-        ui.label("Optional pre-chart intro card and post-chart results screen. Disabled by default so existing exports remain bit-identical.");
-        ui.horizontal(|ui| {
-            ui.checkbox(
-                &mut self.config.presentation.enabled,
-                "Enable chart presentation (intro & results)",
-            );
-            ui.checkbox(
-                &mut self.config.presentation.only_on_full_chart,
-                "Full chart only",
-            );
-        });
-
-        ui.add_enabled_ui(self.config.presentation.enabled, |ui| {
-            ui.separator();
-            ui.heading("Metadata overrides");
-            ui.weak("Leave blank to inherit values from the chart's item.json metadata.");
-            opt_text_row(
-                ui,
-                "Title",
-                &mut self.config.presentation.metadata_overrides.title,
-            );
-            opt_text_row(
-                ui,
-                "Artists / composer",
-                &mut self.config.presentation.metadata_overrides.artists,
-            );
-            opt_text_row(
-                ui,
-                "Chart author",
-                &mut self.config.presentation.metadata_overrides.author,
-            );
-            opt_text_row(
-                ui,
-                "Difficulty",
-                &mut self.config.presentation.metadata_overrides.difficulty,
-            );
-            opt_text_row(
-                ui,
-                "Level",
-                &mut self.config.presentation.metadata_overrides.level,
-            );
-            opt_text_row(
-                ui,
-                "Subtitle",
-                &mut self.config.presentation.metadata_overrides.subtitle,
-            );
-            ui.horizontal(|ui| {
-                ui.label("Jacket artwork");
-                let cover_label = self
-                    .config
-                    .presentation
-                    .metadata_overrides
-                    .cover_path
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "(auto from chart package)".to_owned());
-                ui.weak(cover_label);
-                if ui.button("Choose...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
-                        .pick_file()
-                    {
-                        self.config.presentation.metadata_overrides.cover_path = Some(path);
-                    }
-                }
-                if self
-                    .config
-                    .presentation
-                    .metadata_overrides
-                    .cover_path
-                    .is_some()
-                    && ui.button("Clear").clicked()
-                {
-                    self.config.presentation.metadata_overrides.cover_path = None;
-                }
-            });
-
-            ui.separator();
-            ui.heading("Shared style");
-            ui.horizontal(|ui| {
-                ui.label("Animation preset");
-                let preset_label = match self.config.presentation.style.animation_preset {
-                    PresentationAnimationPreset::Fade => "Fade",
-                    PresentationAnimationPreset::Slide => "Slide",
-                    PresentationAnimationPreset::None => "None",
-                };
-                egui::ComboBox::from_id_salt("presentation_animation_preset")
-                    .selected_text(preset_label)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.config.presentation.style.animation_preset,
-                            PresentationAnimationPreset::Fade,
-                            "Fade",
-                        );
-                        ui.selectable_value(
-                            &mut self.config.presentation.style.animation_preset,
-                            PresentationAnimationPreset::Slide,
-                            "Slide",
-                        );
-                        ui.selectable_value(
-                            &mut self.config.presentation.style.animation_preset,
-                            PresentationAnimationPreset::None,
-                            "None",
-                        );
-                    });
-            });
-            ui.horizontal(|ui| {
-                ui.label("Font size");
-                ui.add(
-                    egui::Slider::new(
-                        &mut self.config.presentation.style.font_size,
-                        MIN_FONT_SIZE..=MAX_FONT_SIZE,
-                    )
-                    .suffix(" px"),
-                );
-            });
-            ui.horizontal(|ui| {
-                ui.label("Background");
-                ui.color_edit_button_srgba_unmultiplied(
-                    &mut self.config.presentation.style.background_color,
-                );
-                ui.label("Accent");
-                ui.color_edit_button_srgba_unmultiplied(
-                    &mut self.config.presentation.style.accent_color,
-                );
-                ui.label("Text");
-                ui.color_edit_button_srgba_unmultiplied(
-                    &mut self.config.presentation.style.text_color,
-                );
-            });
-
-            ui.separator();
-            ui.heading("Intro screen");
-            ui.checkbox(&mut self.config.presentation.intro_enabled, "Enable intro");
-            ui.add_enabled_ui(self.config.presentation.intro_enabled, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Duration (s)");
-                    ui.add(
-                        egui::DragValue::new(&mut self.config.presentation.intro.duration_seconds)
-                            .speed(0.1)
-                            .range(0.0..=MAX_STAGE_DURATION_SECONDS),
-                    );
-                    if self.config.presentation.intro.transition_seconds
-                        > self.config.presentation.intro.duration_seconds
-                    {
-                        self.config.presentation.intro.transition_seconds =
-                            self.config.presentation.intro.duration_seconds;
-                    }
-                    ui.label("Transition / fade-out (s)");
-                    ui.add(
-                        egui::DragValue::new(
-                            &mut self.config.presentation.intro.transition_seconds,
-                        )
-                        .speed(0.05)
-                        .range(0.0..=self.config.presentation.intro.duration_seconds),
-                    );
-                });
-            });
-
-            ui.separator();
-            ui.heading("Results screen");
-            ui.checkbox(
-                &mut self.config.presentation.results_enabled,
-                "Enable results",
-            );
-            ui.add_enabled_ui(self.config.presentation.results_enabled, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Duration (s)");
-                    ui.add(
-                        egui::DragValue::new(
-                            &mut self.config.presentation.results.duration_seconds,
-                        )
-                        .speed(0.1)
-                        .range(0.0..=MAX_STAGE_DURATION_SECONDS),
-                    );
-                    if self.config.presentation.results.transition_seconds
-                        > self.config.presentation.results.duration_seconds
-                    {
-                        self.config.presentation.results.transition_seconds =
-                            self.config.presentation.results.duration_seconds;
-                    }
-                    ui.label("Transition / fade-in (s)");
-                    ui.add(
-                        egui::DragValue::new(
-                            &mut self.config.presentation.results.transition_seconds,
-                        )
-                        .speed(0.05)
-                        .range(0.0..=self.config.presentation.results.duration_seconds),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Data source");
-                    let source_label = match self.config.presentation.results_source {
-                        ResultDataMode::Auto => "Auto",
-                        ResultDataMode::AutoplayForecast => "Autoplay forecast",
-                        ResultDataMode::Manual => "Manual",
-                    };
-                    egui::ComboBox::from_id_salt("presentation_results_source")
-                        .selected_text(source_label)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.config.presentation.results_source,
-                                ResultDataMode::Auto,
-                                "Auto",
-                            );
-                            ui.selectable_value(
-                                &mut self.config.presentation.results_source,
-                                ResultDataMode::AutoplayForecast,
-                                "Autoplay forecast",
-                            );
-                            ui.selectable_value(
-                                &mut self.config.presentation.results_source,
-                                ResultDataMode::Manual,
-                                "Manual",
-                            );
-                        });
-                });
-                if self.config.presentation.results_source == ResultDataMode::Manual {
-                    let manual = self.config.presentation.manual_results.get_or_insert(
-                        ChartResultsSummary {
-                            source: ResultDataSource::ManualOverride,
-                            score: 1_000_000,
-                            perfect: 0,
-                            great: 0,
-                            good: 0,
-                            bad: 0,
-                            miss: 0,
-                            max_combo: 0,
-                            is_all_perfect: false,
-                            is_full_combo: false,
-                            potentially_incomplete: false,
-                        },
-                    );
-                    manual.source = ResultDataSource::ManualOverride;
-                    ui.horizontal(|ui| {
-                        ui.label("Score");
-                        ui.add(egui::DragValue::new(&mut manual.score));
-                        ui.label("Max combo");
-                        ui.add(egui::DragValue::new(&mut manual.max_combo));
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Perfect");
-                        ui.add(egui::DragValue::new(&mut manual.perfect));
-                        ui.label("Great");
-                        ui.add(egui::DragValue::new(&mut manual.great));
-                        ui.label("Good");
-                        ui.add(egui::DragValue::new(&mut manual.good));
-                        ui.label("Bad");
-                        ui.add(egui::DragValue::new(&mut manual.bad));
-                        ui.label("Miss");
-                        ui.add(egui::DragValue::new(&mut manual.miss));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut manual.is_all_perfect, "All Perfect");
-                        ui.checkbox(&mut manual.is_full_combo, "Full Combo");
-                    });
-                }
-            });
-        });
-
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.heading("Live Preview");
-            if ui
-                .selectable_label(self.presentation_preview_stage == 0, "Intro")
-                .clicked()
-            {
-                self.presentation_preview_stage = 0;
-            }
-            if ui
-                .selectable_label(self.presentation_preview_stage == 1, "Results")
-                .clicked()
-            {
-                self.presentation_preview_stage = 1;
-            }
-        });
-
-        let level_path =
-            (!self.config.level.as_os_str().is_empty()).then(|| self.config.level.clone());
-        let cover_path = self
-            .config
-            .presentation
-            .metadata_overrides
-            .cover_path
-            .clone();
-        let jacket_needs_reload = !matches!(
-            &self.presentation_preview_jacket,
-            Some((cached_cover, cached_level, _))
-                if cached_cover == &cover_path && cached_level == &level_path
-        );
-        if jacket_needs_reload {
-            let loaded = crate::chart_presentation::render::load_jacket_bitmap(
-                cover_path.as_deref(),
-                level_path.as_deref(),
-            );
-            self.presentation_preview_jacket =
-                Some((cover_path.clone(), level_path.clone(), loaded));
-        }
-
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.presentation_preview_stage.hash(&mut hasher);
-        cover_path.hash(&mut hasher);
-        level_path.hash(&mut hasher);
-        if let Ok(json_bytes) = serde_json::to_vec(&self.config.presentation) {
-            json_bytes.hash(&mut hasher);
-        }
-        let preview_key = hasher.finish();
-
-        if preview_key != self.presentation_preview_key || self.presentation_preview_tex.is_none() {
-            const PREVIEW_W: u32 = 640;
-            const PREVIEW_H: u32 = 360;
-            let mut rgb = vec![0u8; (PREVIEW_W * PREVIEW_H * 3) as usize];
-            let metadata = crate::chart_presentation::resolve_metadata(
-                &self.config.presentation.metadata_overrides,
-                None,
-            );
-            let jacket_ref = self
-                .presentation_preview_jacket
-                .as_ref()
-                .and_then(|(_, _, bmp)| bmp.as_ref());
-            if self.presentation_preview_stage == 0 {
-                let total_s = self.config.presentation.intro.duration_seconds.max(1.0);
-                let local_s = total_s * 0.5;
-                crate::chart_presentation::render::render_intro_frame(
-                    &mut rgb,
-                    PREVIEW_W,
-                    PREVIEW_H,
-                    &self.config.presentation,
-                    &metadata,
-                    jacket_ref,
-                    local_s,
-                    total_s,
-                );
-            } else {
-                let total_s = self.config.presentation.results.duration_seconds.max(1.0);
-                let local_s = total_s * 0.5;
-                let preview_results = self.config.presentation.manual_results.clone().unwrap_or(
-                    ChartResultsSummary {
-                        source: ResultDataSource::AutoplayForecast,
-                        score: 1_000_000,
-                        perfect: 1200,
-                        great: 0,
-                        good: 0,
-                        bad: 0,
-                        miss: 0,
-                        max_combo: 1200,
-                        is_all_perfect: true,
-                        is_full_combo: true,
-                        potentially_incomplete: false,
-                    },
-                );
-                crate::chart_presentation::render::render_results_frame(
-                    &mut rgb,
-                    PREVIEW_W,
-                    PREVIEW_H,
-                    &self.config.presentation,
-                    &metadata,
-                    &preview_results,
-                    jacket_ref,
-                    local_s,
-                    total_s,
-                );
-            }
-            let image = egui::ColorImage::from_rgb([PREVIEW_W as usize, PREVIEW_H as usize], &rgb);
-            if let Some(tex) = &mut self.presentation_preview_tex {
-                tex.set(image, egui::TextureOptions::LINEAR);
-            } else {
-                self.presentation_preview_tex = Some(ui.ctx().load_texture(
-                    "presentation-live-preview",
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
-            self.presentation_preview_key = preview_key;
-        }
-
-        if let Some(tex) = &self.presentation_preview_tex {
-            let max_w = ui.available_width().min(640.0).max(160.0);
-            let size = egui::vec2(max_w, max_w * 9.0 / 16.0);
-            ui.add(egui::Image::new((tex.id(), size)));
-        }
     }
 
     fn notifications_settings(&mut self, ui: &mut egui::Ui) {
@@ -16700,11 +16045,52 @@ impl Desktop {
         }
     }
 
+    fn experimental_interface_settings_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let changed = ui
+                .checkbox(
+                    &mut self.workspace_preferences.experimental_svelte_ui,
+                    "Experimental Desktop Interface (Svelte)",
+                )
+                .changed();
+            if changed {
+                self.save_workspace_preferences();
+            }
+            if self.workspace_preferences.experimental_svelte_ui
+                != self.initial_experimental_svelte_ui
+            {
+                ui.colored_label(
+                    egui::Color32::from_rgb(230, 170, 60),
+                    "Restart required to apply interface change.",
+                );
+                if ui.button("Restart Application").clicked() {
+                    let exe = std::env::current_exe();
+                    match exe.and_then(|path| {
+                        let args: Vec<_> = std::env::args_os().skip(1).collect();
+                        std::process::Command::new(path).args(args).spawn()
+                    }) {
+                        Ok(_) => {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(err) => {
+                            self.summary = format!("Failed to restart application: {err}");
+                            self.error = true;
+                        }
+                    }
+                }
+            }
+        });
+        ui.small(
+            "If the experimental interface is unavailable or fails to initialize, Sono-Renderer automatically falls back to the native egui interface. Pass --ui-mode native or set SONO_UI_MODE=native to force native mode.",
+        );
+    }
+
     fn workflow_section_navigation(&mut self, ui: &mut egui::Ui) {
         use crate::workspace::WorkflowId as Workflow;
         let workflow = self.workspace_preferences.workflow;
         if workflow == Workflow::Settings {
             self.language_selector_ui(ui);
+            self.experimental_interface_settings_ui(ui);
         }
         let pages: &[(usize, &str)] = match workflow {
             Workflow::Production => &[(6, "Queue"), (7, "Render History")],
@@ -21879,3 +21265,8 @@ mod tests {
         assert!(non_string.to_string().contains("non-string panic payload"));
     }
 }
+
+#[path = "gui/presentation_settings.rs"]
+mod presentation_settings;
+#[path = "gui/watermark_settings.rs"]
+mod watermark_settings;

@@ -1,0 +1,361 @@
+/**
+ * Thin `RendererBackendAdapter` implementation backed by `RendererWorkerClient`.
+ *
+ * Exposes honest browser capabilities (`directNvenc: false`,
+ * `hwMvDecode: false`, `hwVideoEncode: false`, `filesystemAccess: false`,
+ * `experimentalVm: false`) and throws typed `unsupported_capability` errors for
+ * native-only operations instead of silently ignoring them.
+ */
+
+import {
+  API_PROTOCOL_VERSION,
+  createApiError,
+  validateRenderConfigPayload,
+  type CapturedFrame,
+  type ChartLoadResult,
+  type ChartResourceBundle,
+  type DiagnosticsSnapshot,
+  type ExportJobId,
+  type ExportSubmitRequest,
+  type PreviewInitOptions,
+  type PreviewStage,
+  type PreviewState,
+  type RenderConfigPayload,
+  type RenderProfile,
+  type RendererApiEvent,
+  type RendererBackendAdapter,
+  type RendererCapabilities,
+  type ResourceHandle,
+  type WatermarkConfigSummary
+} from './api-contract.ts';
+import type { ChartPresentationConfig } from './chart-presentation.ts';
+import { defaultChartPresentationConfig } from './chart-presentation.ts';
+import type { RenderedPixels } from './client.ts';
+import type { HudRenderMode } from './export-types.ts';
+
+/** Structural subset of `RendererWorkerClient` required by `BrowserAdapter`. */
+export interface BrowserWorkerClientLike {
+  readonly ready: Promise<void>;
+  backend: 'auto' | 'cpu' | 'webgpu';
+  loadEngine(file: File): Promise<void>;
+  loadLevel(file: File): Promise<void>;
+  loadResources(file: File, skinName?: string): Promise<void>;
+  loadMv(source: File | string): Promise<void>;
+  clearMv(): Promise<void>;
+  setMvOptions(
+    enabled: boolean,
+    brightnessPercent: number,
+    followRuntimeBackground: boolean,
+    mediaOffsetSeconds?: number
+  ): Promise<void>;
+  setPresentationOptions(
+    enabled: boolean,
+    animate: boolean,
+    duration: number,
+    fastHud?: boolean
+  ): Promise<void>;
+  setWatermarkEnabled(enabled: boolean): Promise<void>;
+  renderFrame(
+    frameIndex: number,
+    fps: number,
+    width: number,
+    height: number
+  ): Promise<RenderedPixels>;
+  chartEndEvidence(
+    width: number,
+    height: number
+  ): Promise<{ scheduleEnd: number }>;
+  cancelPending(): void;
+  dispose(): void;
+}
+
+export interface BrowserAdapterOptions {
+  rendererVersion?: string;
+}
+
+function requireBrowserFile(handle: ResourceHandle, field: string): File {
+  if (handle.kind !== 'file') {
+    throw createApiError(
+      'unsupported_capability',
+      `Filesystem path token for "${field}" is not supported in browser adapter; supply a File handle`,
+      false,
+      { field, handleKind: handle.kind }
+    );
+  }
+  return handle.file;
+}
+
+export function createBrowserRendererAdapter(
+  client: BrowserWorkerClientLike,
+  options: BrowserAdapterOptions = {}
+): RendererBackendAdapter {
+  const caps: RendererCapabilities = {
+    protocolVersion: API_PROTOCOL_VERSION,
+    rendererVersion: options.rendererVersion ?? '1.1.2',
+    platform: 'browser',
+    backends: ['cpu', 'webgpu'],
+    executionModes: ['interpreter'],
+    hudModes: ['faithful', 'fast'],
+    hwMvDecode: false,
+    hwVideoEncode: false,
+    directNvenc: false,
+    filesystemAccess: false,
+    experimentalVm: false,
+    additiveParticles: true,
+    chartPresentation: true,
+    watermark: true,
+    maxResolution: { width: 3840, height: 2160 },
+    maxFps: 120
+  };
+
+  let loaded = false;
+  let disposed = false;
+  let initialized = false;
+  let playing = false;
+  let stage: PreviewStage = 'gameplay';
+  let currentTimeSeconds = 0;
+  let width = 1280;
+  let height = 720;
+  let fps = 60;
+  let hudMode: HudRenderMode = 'faithful';
+  let presentation: ChartPresentationConfig = defaultChartPresentationConfig();
+  const profiles = new Map<string, RenderProfile>();
+  const listeners = new Set<(event: RendererApiEvent) => void>();
+  const warnings: string[] = [];
+
+  const requireReady = () => {
+    if (disposed) {
+      throw createApiError('not_loaded', 'Browser preview adapter has been disposed', false);
+    }
+    if (!initialized) {
+      throw createApiError('not_loaded', 'Preview is not initialized', true);
+    }
+  };
+
+  const snapshot = (): PreviewState => ({
+    initialized,
+    playing,
+    stage,
+    currentTimeSeconds,
+    width,
+    height
+  });
+
+  return {
+    async getCapabilities() {
+      return structuredClone(caps);
+    },
+
+    async loadChartResources(bundle: ChartResourceBundle): Promise<ChartLoadResult> {
+      if (disposed) {
+        throw createApiError('not_loaded', 'Browser preview adapter has been disposed', false);
+      }
+      const engineFile = requireBrowserFile(bundle.engine, 'engine');
+      const resourcesFile = requireBrowserFile(bundle.resources, 'resources');
+      const levelFile = requireBrowserFile(bundle.level, 'level');
+      const mvFile = bundle.mv ? requireBrowserFile(bundle.mv, 'mv') : null;
+
+      await client.ready;
+      await client.loadEngine(engineFile);
+      await client.loadResources(resourcesFile, bundle.skinName ?? '');
+      await client.loadLevel(levelFile);
+      if (mvFile) {
+        await client.loadMv(mvFile);
+      } else {
+        await client.clearMv();
+      }
+      loaded = true;
+
+      let durationSeconds = 0;
+      try {
+        const evidence = await client.chartEndEvidence(width, height);
+        if (Number.isFinite(evidence.scheduleEnd) && evidence.scheduleEnd >= 0) {
+          durationSeconds = evidence.scheduleEnd;
+        }
+      } catch {
+        // Optional duration probe; leave at 0 when unavailable.
+      }
+
+      return {
+        chartId: levelFile.name || 'browser-chart',
+        durationSeconds,
+        warnings: [...warnings]
+      };
+    },
+
+    async previewInit(options: PreviewInitOptions) {
+      if (disposed) {
+        throw createApiError('not_loaded', 'Browser preview adapter has been disposed', false);
+      }
+      if (!loaded) {
+        throw createApiError('not_loaded', 'Load chart resources before initializing preview', true);
+      }
+      initialized = true;
+      playing = false;
+      stage = options.stage ?? 'gameplay';
+      currentTimeSeconds = Math.max(0, options.initialTimeSeconds ?? 0);
+      width = options.width;
+      height = options.height;
+      return snapshot();
+    },
+
+    async previewPlay() {
+      requireReady();
+      playing = true;
+      return snapshot();
+    },
+
+    async previewPause() {
+      requireReady();
+      playing = false;
+      return snapshot();
+    },
+
+    async previewSeek(timeSeconds: number) {
+      requireReady();
+      if (!Number.isFinite(timeSeconds) || timeSeconds < 0) {
+        throw createApiError('invalid_argument', 'seek time must be finite and >= 0', true);
+      }
+      currentTimeSeconds = timeSeconds;
+      return snapshot();
+    },
+
+    async previewResize(nextWidth: number, nextHeight: number) {
+      requireReady();
+      if (!Number.isInteger(nextWidth) || nextWidth <= 0 || !Number.isInteger(nextHeight) || nextHeight <= 0) {
+        throw createApiError('invalid_argument', 'dimensions must be positive integers', true);
+      }
+      width = nextWidth;
+      height = nextHeight;
+      return snapshot();
+    },
+
+    async setSettings(config: RenderConfigPayload) {
+      const errors = validateRenderConfigPayload(config);
+      if (errors.length > 0) {
+        throw createApiError('invalid_config', errors.join('; '), true, { errors });
+      }
+      if (config.experimentalVmEnabled) {
+        throw createApiError(
+          'unsupported_capability',
+          'experimentalVm is not supported in browser adapter',
+          true
+        );
+      }
+      if (config.executionMode === 'sono-gcc') {
+        throw createApiError(
+          'unsupported_capability',
+          'sono-gcc execution mode is not supported in browser adapter',
+          true
+        );
+      }
+      fps = config.fps;
+      hudMode = config.hudMode;
+      client.backend = config.backend === 'cpu' ? 'cpu' : 'webgpu';
+      await client.setMvOptions(config.mvEnabled, config.mvBackground, true);
+      await client.setPresentationOptions(
+        presentation.enabled,
+        presentation.style.animationPreset !== 'none',
+        presentation.intro.durationSeconds,
+        hudMode === 'fast'
+      );
+    },
+
+    async setWatermark(config: WatermarkConfigSummary) {
+      await client.setWatermarkEnabled(config.enabled);
+    },
+
+    async setPresentation(config: ChartPresentationConfig) {
+      presentation = structuredClone(config);
+      await client.setPresentationOptions(
+        presentation.enabled,
+        presentation.style.animationPreset !== 'none',
+        presentation.intro.durationSeconds,
+        hudMode === 'fast'
+      );
+    },
+
+    async setPreviewStage(nextStage: PreviewStage) {
+      requireReady();
+      stage = nextStage;
+      return snapshot();
+    },
+
+    async captureFrame(): Promise<CapturedFrame> {
+      requireReady();
+      const frameIndex = Math.max(0, Math.round(currentTimeSeconds * fps));
+      const rendered = await client.renderFrame(frameIndex, fps, width, height);
+      const bytes = rendered.rgb ? new Uint8Array(rendered.rgb) : new Uint8Array(0);
+      return {
+        width: rendered.width,
+        height: rendered.height,
+        timeSeconds: currentTimeSeconds,
+        stage,
+        format: 'rgb24',
+        bytes
+      };
+    },
+
+    async previewDispose() {
+      if (disposed) return;
+      disposed = true;
+      initialized = false;
+      playing = false;
+      listeners.clear();
+      client.dispose();
+    },
+
+    async listProfiles() {
+      return [...profiles.values()].map((p) => structuredClone(p));
+    },
+
+    async saveProfile(profile: RenderProfile) {
+      const errors = validateRenderConfigPayload(profile.config);
+      if (errors.length > 0) {
+        throw createApiError('invalid_config', errors.join('; '), true, { errors });
+      }
+      const saved = structuredClone(profile);
+      profiles.set(saved.id, saved);
+      return structuredClone(saved);
+    },
+
+    async deleteProfile(id: string) {
+      if (!profiles.delete(id)) {
+        throw createApiError('not_found', `Profile not found: ${id}`, true);
+      }
+    },
+
+    async submitExport(_request: ExportSubmitRequest) {
+      throw createApiError(
+        'unsupported_capability',
+        'Direct adapter submitExport is not wired for browser worker; use export-manager.ts',
+        false
+      );
+    },
+
+    async cancelExport(_jobId: ExportJobId) {
+      client.cancelPending();
+      return { cancelled: false };
+    },
+
+    async getDiagnostics(): Promise<DiagnosticsSnapshot> {
+      return {
+        protocolVersion: API_PROTOCOL_VERSION,
+        activeJobs: 0,
+        warnings: [...warnings],
+        lastError: null,
+        hwAccelerationActive: {
+          hwMvDecode: false,
+          hwVideoEncode: false
+        }
+      };
+    },
+
+    subscribe(listener: (event: RendererApiEvent) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }
+  };
+}

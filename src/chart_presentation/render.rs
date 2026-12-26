@@ -13,7 +13,7 @@
 use super::{
     typography::{draw_text_centered, draw_text_left, FontWeight},
     ChartPresentationConfig, ChartResultsSummary, PresentationAnimationPreset,
-    ResolvedChartMetadata, ResultDataSource,
+    ResolvedChartMetadata,
 };
 use crate::render_ui::{render_watermark_image, UiBitmap};
 use std::sync::{Arc, OnceLock};
@@ -697,14 +697,6 @@ fn results_status_banner(
     }
 }
 
-fn provenance_label(source: ResultDataSource) -> &'static str {
-    match source {
-        ResultDataSource::AutoplayForecast => "AUTOPLAY FORECAST",
-        ResultDataSource::ReplayData => "REPLAY",
-        ResultDataSource::ManualOverride => "MANUAL",
-    }
-}
-
 /// Render the post-chart results screen into an RGB24 buffer using the exact
 /// `Sono-Overlay` 50% dim + bottom-left song/difficulty/cover geometry +
 /// stylized status banner + provenance badge + score/judgment breakdown.
@@ -734,20 +726,35 @@ pub fn render_results_frame(
     );
 }
 
-/// Render the post-chart results screen. Set `ap_video_active` when decoded
-/// `assets/ap.mp4` / `assets/ap_43.mp4` frames are being screen-blended on top,
-/// so the fallback bitmap AP banner is omitted.
+/// Composite an `assets/ap.mp4` / `assets/ap_43.mp4` RGB24 frame over the frozen
+/// final gameplay frame using the `Sono-Overlay` 50% dim + screen blend.
+///
+/// No score panel, judgment grid, song info card, placeholder jacket, or
+/// provenance badge is drawn.
+pub fn render_ap_ending_frame(rgb: &mut [u8], ap_rgb: &[u8], dim_opacity: f64) {
+    dim_rgb24(rgb, [0, 0, 0], dim_opacity);
+    screen_blend_rgb24(rgb, ap_rgb, 1.0);
+}
+
+/// Render the post-chart ending frame over the frozen final gameplay frame.
+///
+/// The custom AP results dashboard (score panel, judgment grid, song info card,
+/// placeholder jacket, and provenance badge) has been removed. When
+/// `ap_video_active` is `true`, only the `Sono-Overlay` 50% dim is applied so
+/// `assets/ap.mp4` / `assets/ap_43.mp4` can be screen-blended cleanly on top.
+/// When `ap_video_active` is `false` (non-AP fallback or preview without video
+/// decode), a minimal centered status banner is drawn over the dimmed frame.
 #[allow(clippy::too_many_arguments)]
 pub fn render_results_frame_with_video(
     rgb: &mut [u8],
     width: u32,
     height: u32,
     config: &ChartPresentationConfig,
-    metadata: &ResolvedChartMetadata,
+    _metadata: &ResolvedChartMetadata,
     results: &ChartResultsSummary,
-    jacket: Option<&UiBitmap>,
+    _jacket: Option<&UiBitmap>,
     local_seconds: f64,
-    total_seconds: f64,
+    _total_seconds: f64,
     ap_video_active: bool,
 ) {
     if width == 0 || height == 0 || rgb.len() < (width as usize * height as usize * 3) {
@@ -757,254 +764,52 @@ pub fn render_results_frame_with_video(
     let sy = f64::from(height) / 1080.0;
     let unit = sy.max(0.25);
     let accent = config.style.accent_color;
-    let text_color = config.style.text_color;
     let entry_alpha = match config.style.animation_preset {
         PresentationAnimationPreset::None => 1.0,
         PresentationAnimationPreset::Fade | PresentationAnimationPreset::Slide => {
             decel(local_seconds / 0.35)
         }
     };
-    let (status_text, status_color) = results_status_banner(results, accent);
 
-    // 1. Dim base by 50% (exact Sono-Overlay main2 layer 13: black shape 透明度=50.00).
+    // 1. Dim frozen final gameplay frame by 50% (exact Sono-Overlay main2 layer 13: black shape 透明度=50.00).
     dim_rgb24(rgb, [0, 0, 0], 0.50);
 
-    // 2. Centered stylized banner with rainbow-tinted glow bar for AP (omitted when real ap.mp4 video is composited).
-    if !ap_video_active {
-        let banner_center = overlay_to_px(0.0, -145.0, width, height);
-        let banner_w = (f64::from(width) * 0.72).max(200.0);
-        let banner_h = (150.0 * sy).max(40.0);
-        let banner_x = banner_center[0] - banner_w * 0.5;
-        let banner_y = banner_center[1] - banner_h * 0.5;
-        fill_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            banner_x,
-            banner_y,
-            banner_w,
-            banner_h,
-            16.0 * unit,
-            [10, 12, 22, (165.0 * entry_alpha).round() as u8],
-        );
-        if results.is_all_perfect {
-            // Subtle rainbow accent strip along bottom of AP banner.
-            let rainbow: [[u8; 4]; 5] = [
-                [118, 228, 255, (235.0 * entry_alpha).round() as u8],
-                [168, 255, 196, (235.0 * entry_alpha).round() as u8],
-                [255, 232, 118, (235.0 * entry_alpha).round() as u8],
-                [255, 148, 214, (235.0 * entry_alpha).round() as u8],
-                [184, 138, 255, (235.0 * entry_alpha).round() as u8],
-            ];
-            let seg_w = banner_w / rainbow.len() as f64;
-            let strip_h = (6.0 * unit).max(3.0);
-            for (i, col) in rainbow.iter().enumerate() {
-                fill_rounded_rect_rgba(
-                    rgb,
-                    width,
-                    height,
-                    banner_x + seg_w * i as f64,
-                    banner_y + banner_h - strip_h,
-                    seg_w + 1.0,
-                    strip_h,
-                    0.0,
-                    *col,
-                );
-            }
-        } else {
-            stroke_rounded_rect_rgba(
-                rgb,
-                width,
-                height,
-                banner_x,
-                banner_y,
-                banner_w,
-                banner_h,
-                16.0 * unit,
-                (2.5 * unit).max(1.0),
-                [
-                    status_color[0],
-                    status_color[1],
-                    status_color[2],
-                    (215.0 * entry_alpha).round() as u8,
-                ],
-            );
-        }
-        draw_text_centered(
-            rgb,
-            width,
-            height,
-            status_text,
-            status_color,
-            (96.0 * sy).max(20.0),
-            FontWeight::Black,
-            banner_center[0],
-            banner_center[1],
-            banner_w - 40.0 * sx,
-            entry_alpha,
-        );
+    // 2. When ap.mp4 is composited on top, keep the ending completely clean.
+    if ap_video_active {
+        return;
     }
 
-    // 3. Compact provenance badge (top-right) + incomplete forecast warning if needed.
-    let prov_w = (320.0 * sx).max(130.0);
-    let prov_h = (38.0 * sy).max(18.0);
-    let prov_x = f64::from(width) - prov_w - 42.0 * sx;
-    let prov_y = 34.0 * sy;
+    // 3. Fallback when no AP video frame is available: minimal centered status banner only.
+    let (status_text, status_color) = results_status_banner(results, accent);
+    let banner_center = overlay_to_px(0.0, 0.0, width, height);
+    let banner_w = (f64::from(width) * 0.68).max(200.0);
+    let banner_h = (150.0 * sy).max(40.0);
+    let banner_x = banner_center[0] - banner_w * 0.5;
+    let banner_y = banner_center[1] - banner_h * 0.5;
     fill_rounded_rect_rgba(
         rgb,
         width,
         height,
-        prov_x,
-        prov_y,
-        prov_w,
-        prov_h,
-        prov_h * 0.5,
-        [24, 30, 46, (225.0 * entry_alpha).round() as u8],
+        banner_x,
+        banner_y,
+        banner_w,
+        banner_h,
+        16.0 * unit,
+        [10, 12, 22, (165.0 * entry_alpha).round() as u8],
     );
     draw_text_centered(
         rgb,
         width,
         height,
-        provenance_label(results.source),
-        text_color,
-        (prov_h * 0.48).max(8.0),
-        FontWeight::Bold,
-        prov_x + prov_w * 0.5,
-        prov_y + prov_h * 0.5,
-        prov_w - 18.0 * sx,
-        entry_alpha,
-    );
-    if results.potentially_incomplete {
-        let warn_y = prov_y + prov_h + 10.0 * sy;
-        fill_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            prov_x,
-            warn_y,
-            prov_w,
-            prov_h,
-            prov_h * 0.5,
-            [184, 92, 24, (235.0 * entry_alpha).round() as u8],
-        );
-        draw_text_centered(
-            rgb,
-            width,
-            height,
-            "INCOMPLETE FORECAST",
-            [255, 245, 224, 255],
-            (prov_h * 0.44).max(8.0),
-            FontWeight::Bold,
-            prov_x + prov_w * 0.5,
-            warn_y + prov_h * 0.5,
-            prov_w - 16.0 * sx,
-            entry_alpha,
-        );
-    }
-
-    // 4. Exact Sono-Overlay bottom-left song/difficulty/cover block.
-    draw_overlay_song_block(
-        rgb,
-        width,
-        height,
-        config,
-        metadata,
-        jacket,
-        local_seconds,
-        total_seconds,
-        entry_alpha,
-        false,
-    );
-
-    // 5. Compact top-right score/combo/judgment readout (clear of bottom-left song title).
-    let panel_w = (540.0 * sx).max(160.0);
-    let panel_h = (300.0 * sy).max(104.0);
-    let panel_x = f64::from(width) - panel_w - 42.0 * sx;
-    let panel_y = prov_y
-        + prov_h
-        + if results.potentially_incomplete {
-            prov_h + 24.0 * sy
-        } else {
-            14.0 * sy
-        };
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        panel_x,
-        panel_y,
-        panel_w,
-        panel_h,
-        14.0 * unit,
-        [10, 14, 24, (190.0 * entry_alpha).round() as u8],
-    );
-    let pad = 20.0 * unit;
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        &format!("SCORE  {}", results.score),
-        text_color,
-        (36.0 * sy).max(11.0),
-        FontWeight::Bold,
-        panel_x + pad,
-        panel_y + pad + 18.0 * sy,
-        panel_w - pad * 2.0,
-        entry_alpha,
-    );
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        &format!("MAX COMBO  {}", results.max_combo),
+        status_text,
         status_color,
-        (28.0 * sy).max(10.0),
-        FontWeight::SemiBold,
-        panel_x + pad,
-        panel_y + pad + 58.0 * sy,
-        panel_w - pad * 2.0,
+        (96.0 * sy).max(20.0),
+        FontWeight::Black,
+        banner_center[0],
+        banner_center[1],
+        banner_w - 40.0 * sx,
         entry_alpha,
     );
-
-    let rows: [(&str, u64, [u8; 4]); 5] = [
-        ("PERFECT", results.perfect, [255, 224, 102, 255]),
-        ("GREAT", results.great, [255, 132, 206, 255]),
-        ("GOOD", results.good, [96, 204, 255, 255]),
-        ("BAD", results.bad, [118, 224, 146, 255]),
-        ("MISS", results.miss, [238, 118, 118, 255]),
-    ];
-    let grid_top = panel_y + pad + 92.0 * sy;
-    let grid_h = (panel_y + panel_h - pad - grid_top).max(40.0);
-    let row_h = grid_h / 5.0;
-    for (i, (label, count, color)) in rows.iter().enumerate() {
-        let ry = grid_top + row_h * (i as f64 + 0.5);
-        draw_text_left(
-            rgb,
-            width,
-            height,
-            label,
-            *color,
-            (row_h * 0.56).max(8.0),
-            FontWeight::Bold,
-            panel_x + pad,
-            ry,
-            panel_w * 0.50,
-            entry_alpha,
-        );
-        draw_text_centered(
-            rgb,
-            width,
-            height,
-            &count.to_string(),
-            text_color,
-            (row_h * 0.60).max(8.0),
-            FontWeight::SemiBold,
-            panel_x + panel_w - pad - 60.0 * sx,
-            ry,
-            panel_w * 0.36,
-            entry_alpha,
-        );
-    }
 }
 
 /// Load a jacket/cover bitmap from an explicit path or from a `.zip` level
@@ -1180,23 +985,10 @@ mod tests {
     }
 
     #[test]
-    fn intro_and_results_render_non_uniform_buffers_with_and_without_jacket() {
+    fn intro_and_ap_ending_render_over_frozen_gameplay_frames() {
         let cfg = sample_config();
         let meta = sample_metadata();
         let jacket = sample_jacket();
-        let results = ChartResultsSummary {
-            source: ResultDataSource::AutoplayForecast,
-            score: 1_000_000,
-            perfect: 500,
-            great: 0,
-            good: 0,
-            bad: 0,
-            miss: 0,
-            max_combo: 500,
-            is_all_perfect: true,
-            is_full_combo: true,
-            potentially_incomplete: false,
-        };
 
         for (w, h) in [(640u32, 360u32), (1280u32, 720u32)] {
             let mut intro_no_jacket = vec![40u8; (w * h * 3) as usize];
@@ -1217,45 +1009,48 @@ mod tests {
             assert!(is_non_uniform(&intro_with_jacket));
             assert_ne!(intro_no_jacket, intro_with_jacket);
 
-            let mut res_no_jacket = vec![80u8; (w * h * 3) as usize];
-            render_results_frame(
-                &mut res_no_jacket,
-                w,
-                h,
-                &cfg,
-                &meta,
-                &results,
-                None,
-                1.0,
-                3.0,
-            );
-            assert!(is_non_uniform(&res_no_jacket));
-
-            let mut res_with_jacket = vec![80u8; (w * h * 3) as usize];
-            render_results_frame(
-                &mut res_with_jacket,
-                w,
-                h,
-                &cfg,
-                &meta,
-                &results,
-                Some(&jacket),
-                1.0,
-                3.0,
-            );
-            assert!(is_non_uniform(&res_with_jacket));
-            assert_ne!(res_no_jacket, res_with_jacket);
+            let frozen_base = vec![120u8; (w * h * 3) as usize];
+            let ap_frame = vec![80u8; (w * h * 3) as usize];
+            let mut ended = frozen_base.clone();
+            render_ap_ending_frame(&mut ended, &ap_frame, 0.50);
+            // 120 dimmed 50% -> 60; 60 screen 80 = 255 * (1 - (1 - 60/255)*(1 - 80/255)) = 121.
+            assert!(ended[0].abs_diff(121) <= 1);
+            assert_ne!(ended, frozen_base);
         }
     }
 
     #[test]
-    fn results_status_banners_and_incomplete_warning_produce_distinct_outputs() {
+    fn results_video_active_dims_only_without_dashboard_overlays() {
+        let cfg = sample_config();
+        let meta = sample_metadata();
+        let (w, h) = (640u32, 360u32);
+        let ap = ChartResultsSummary {
+            source: crate::chart_presentation::ResultDataSource::AutoplayForecast,
+            score: 1_000_000,
+            perfect: 100,
+            great: 0,
+            good: 0,
+            bad: 0,
+            miss: 0,
+            max_combo: 100,
+            is_all_perfect: true,
+            is_full_combo: true,
+            potentially_incomplete: false,
+        };
+        let mut buf = vec![100u8; (w * h * 3) as usize];
+        render_results_frame_with_video(&mut buf, w, h, &cfg, &meta, &ap, None, 1.0, 3.0, true);
+        // Every pixel must be uniformly dimmed to 50 (no score panel / badge / song card).
+        assert!(buf.iter().all(|&b| b == 50));
+    }
+
+    #[test]
+    fn results_fallback_banners_produce_distinct_outputs() {
         let cfg = sample_config();
         let meta = sample_metadata();
         let (w, h) = (640u32, 360u32);
 
         let ap = ChartResultsSummary {
-            source: ResultDataSource::AutoplayForecast,
+            source: crate::chart_presentation::ResultDataSource::AutoplayForecast,
             score: 1_000_000,
             perfect: 100,
             great: 0,
@@ -1280,23 +1075,16 @@ mod tests {
             is_full_combo: false,
             ..fc.clone()
         };
-        let incomplete = ChartResultsSummary {
-            potentially_incomplete: true,
-            ..clear.clone()
-        };
 
         let mut buf_ap = vec![60u8; (w * h * 3) as usize];
         let mut buf_fc = vec![60u8; (w * h * 3) as usize];
         let mut buf_clear = vec![60u8; (w * h * 3) as usize];
-        let mut buf_inc = vec![60u8; (w * h * 3) as usize];
         render_results_frame(&mut buf_ap, w, h, &cfg, &meta, &ap, None, 1.0, 3.0);
         render_results_frame(&mut buf_fc, w, h, &cfg, &meta, &fc, None, 1.0, 3.0);
         render_results_frame(&mut buf_clear, w, h, &cfg, &meta, &clear, None, 1.0, 3.0);
-        render_results_frame(&mut buf_inc, w, h, &cfg, &meta, &incomplete, None, 1.0, 3.0);
 
         assert_ne!(buf_ap, buf_fc);
         assert_ne!(buf_fc, buf_clear);
         assert_ne!(buf_ap, buf_clear);
-        assert_ne!(buf_clear, buf_inc);
     }
 }

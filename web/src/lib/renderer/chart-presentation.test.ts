@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_AP_VIDEO_DURATION_SECONDS,
   OVERLAY_COORDS,
   PRESENTATION_FONT_FAMILY,
   PRESENTATION_FONT_URL,
@@ -9,6 +10,7 @@ import {
   effectiveResultsFrames,
   loadPresentationFontFace,
   overlayToPx,
+  renderApEndingFrame,
   renderIntroFrameToCanvas,
   renderResultsFrameToCanvas,
   resolveChartMetadata,
@@ -74,6 +76,7 @@ test('defaultChartPresentationConfig matches Rust defaults (master opt-in off)',
   assert.equal(cfg.resultsSource, 'auto');
   assert.equal(cfg.style.animationPreset, 'fade');
   assert.equal(cfg.style.fontSize, 48);
+  assert.equal(DEFAULT_AP_VIDEO_DURATION_SECONDS, 10.28335);
   assert.equal(PRESENTATION_FONT_FAMILY, '"Noto Sans JP"');
   assert.equal(PRESENTATION_FONT_URL, '/fonts/NotoSansJP-VF.ttf');
 });
@@ -180,7 +183,7 @@ test('renderIntroFrameToCanvas and renderResultsFrameToCanvas use Noto Sans JP w
   assert.ok(artistDraw, 'multilingual artists should be drawn');
   assert.equal(artistDraw.x, 580);
   assert.equal(artistDraw.y, 904.5);
-  assert.match(artistDraw.font, /^600 \d+px "Noto Sans JP", sans-serif$/);
+  assert.match(artistDraw.font, /^700 \d+px "Noto Sans JP", sans-serif$/);
 
   const diffDraw = introMock.textDraws.find((d) => d.text === 'Master LV.30');
   assert.ok(diffDraw, 'difficulty text should be drawn');
@@ -201,18 +204,30 @@ test('renderIntroFrameToCanvas and renderResultsFrameToCanvas use Noto Sans JP w
     isFullCombo: true,
     potentiallyIncomplete: true
   };
+  // Non-video fallback: 50% dim + minimal centered status banner only.
   const resultsMock = createMockCanvasContext();
-  renderResultsFrameToCanvas(resultsMock.ctx, 1920, 1080, cfg, metadata, results, null, 1.5, 3.0);
+  renderResultsFrameToCanvas(resultsMock.ctx, 1920, 1080, cfg, metadata, results, null, 1.5, 3.0, false);
   assert.ok(resultsMock.fillStyles.includes('rgba(0, 0, 0, 0.5)'), 'results screen must apply 50% dim scrim');
 
   const apHeading = resultsMock.textDraws.find((d) => d.text === 'ALL PERFECT');
-  assert.ok(apHeading, 'ALL PERFECT heading should be drawn');
+  assert.ok(apHeading, 'ALL PERFECT banner should be drawn');
+  assert.equal(apHeading.x, 960);
+  assert.equal(apHeading.y, 540);
   assert.match(apHeading.font, /^900 \d+px "Noto Sans JP", sans-serif$/);
-  assert.ok(apHeading.y < 540 && apHeading.x > 960, 'results panel must stay in top-right clear of bottom-left song title');
+  assert.equal(resultsMock.textDraws.length, 1, 'fallback results screen must not render score/judgment/provenance/song card');
 
-  assert.ok(resultsMock.textDraws.some((d) => d.text === 'AUTOPLAY FORECAST'));
-  assert.ok(resultsMock.textDraws.some((d) => d.text === 'INCOMPLETE'));
-  assert.ok(resultsMock.textDraws.some((d) => d.text === '1234567'));
-  assert.ok(resultsMock.textDraws.some((d) => d.text === '500'));
-  assert.ok(resultsMock.textDraws.some((d) => d.text === '夜に駆ける / Racing into the Night' && d.y === 814));
+  // Active AP video mode: 50% dim only, zero text overlays.
+  const videoMock = createMockCanvasContext();
+  renderResultsFrameToCanvas(videoMock.ctx, 1920, 1080, cfg, metadata, results, null, 1.5, 3.0, true);
+  assert.ok(videoMock.fillStyles.includes('rgba(0, 0, 0, 0.5)'), 'ap video ending must apply 50% dim scrim');
+  assert.equal(videoMock.textDraws.length, 0, 'ap video ending must not draw any text overlay');
+
+  // Direct RGB24 dim + screen blend formula check.
+  const rgb = new Uint8Array([200, 100, 0]);
+  const apRgb = new Uint8Array([100, 128, 255]);
+  renderApEndingFrame(rgb, apRgb, 0.5);
+  // dimmed = [100, 50, 0]; screen([100,50,0], [100,128,255]) = [161, 153, 255]
+  assert.ok(Math.abs(rgb[0] - 161) <= 1);
+  assert.ok(Math.abs(rgb[1] - 153) <= 1);
+  assert.equal(rgb[2], 255);
 });

@@ -103,3 +103,20 @@ test('native typography.rs and browser chart-presentation.ts reference NotoSansJ
     );
   }
 });
+
+test('native and browser share DEFAULT_AP_VIDEO_DURATION_SECONDS and AP ending frame contract', (t) => {
+  const chartPresentationRsPath = resolve(repoRoot, 'src/chart_presentation.rs');
+  if (!existsSync(chartPresentationRsPath) || !existsSync(renderRsPath)) {
+    t.skip('Standalone web build without parent repository src/chart_presentation*.rs');
+    return;
+  }
+  const cfgSrc = readFileSync(chartPresentationRsPath, 'utf8');
+  const renderSrc = readFileSync(renderRsPath, 'utf8');
+  const tsSrc = readFileSync(webPresentationPath, 'utf8');
+
+  assert.match(cfgSrc, /pub const DEFAULT_AP_VIDEO_DURATION_SECONDS:\s*f64\s*=\s*10\.28335/);
+  assert.match(tsSrc, /export const DEFAULT_AP_VIDEO_DURATION_SECONDS\s*=\s*10\.28335/);
+  assert.match(renderSrc, /pub fn render_ap_ending_frame/);
+  assert.match(tsSrc, /export function renderApEndingFrame/);
+  assert.doesNotMatch(tsSrc, /AUTOPLAY FORECAST/);
+});

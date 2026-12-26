@@ -204,6 +204,7 @@ pub(crate) struct FrameRenderResources {
     skin: std::sync::Arc<formats::SkinAssets>,
     skin_atlas_identity: Option<crate::gpu_render::AtlasIdentity>,
     background: Option<formats::BackgroundAssets>,
+    has_explicit_background_override: bool,
     background_reference_quad: Option<[[f64; 2]; 4]>,
     background_atlas_identity: Option<crate::gpu_render::AtlasIdentity>,
     bindings: BTreeMap<u32, String>,
@@ -233,6 +234,7 @@ impl FrameRenderResources {
 pub(crate) struct PreparedFrame {
     pub(crate) report: FrameReport,
     mv_frame: Option<std::sync::Arc<crate::export_mv::MvFrame>>,
+    mv_enabled: bool,
     apply_engine_background_rotation: bool,
     particle_draws: Option<Vec<crate::particles::ParticleSpriteDraw>>,
     ui_state: crate::render_ui::UiFrameState,
@@ -1267,6 +1269,7 @@ impl<'a> FrameSession<'a> {
             skin,
             skin_atlas_identity,
             background,
+            has_explicit_background_override: sources.background.is_some(),
             background_reference_quad,
             background_atlas_identity,
             bindings,
@@ -1502,6 +1505,7 @@ impl<'a> FrameSession<'a> {
         let PreparedFrame {
             report,
             mv_frame,
+            mv_enabled,
             apply_engine_background_rotation,
             particle_draws,
             ui_state,
@@ -1514,20 +1518,15 @@ impl<'a> FrameSession<'a> {
         } else {
             anyhow::bail!("Runtime Background quad has invalid length");
         };
-        let background = if let Some(frame) = mv_frame.as_ref() {
-            let mv_quad = if apply_engine_background_rotation {
-                let reference = resources.background_reference_quad.context(
-                    "engine background rotation needs the selected Sonolus background geometry",
-                )?;
-                crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
-                    .context("transferring Runtime Background transform to MV footage")?
-            } else {
-                frame.quad
-            };
-            Some((&frame.assets, mv_quad))
-        } else {
-            resources.background.as_ref().map(|assets| (assets, quad))
-        };
+        let background = select_effective_background(
+            mv_frame.as_deref(),
+            mv_enabled,
+            resources.has_explicit_background_override,
+            resources.background.as_ref(),
+            resources.background_reference_quad,
+            quad,
+            apply_engine_background_rotation,
+        )?;
         let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_after_background_gpu_plan(
             &mut after_bg_plan,
@@ -1622,6 +1621,7 @@ impl<'a> FrameSession<'a> {
         let PreparedFrame {
             report,
             mv_frame,
+            mv_enabled,
             apply_engine_background_rotation,
             particle_draws,
             ui_state,
@@ -1633,20 +1633,15 @@ impl<'a> FrameSession<'a> {
         } else {
             anyhow::bail!("Runtime Background quad has invalid length");
         };
-        let background = if let Some(frame) = mv_frame.as_ref() {
-            let mv_quad = if apply_engine_background_rotation {
-                let reference = resources.background_reference_quad.context(
-                    "engine background rotation needs the selected Sonolus background geometry",
-                )?;
-                crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
-                    .context("transferring Runtime Background transform to MV footage")?
-            } else {
-                frame.quad
-            };
-            Some((&frame.assets, mv_quad))
-        } else {
-            resources.background.as_ref().map(|assets| (assets, quad))
-        };
+        let background = select_effective_background(
+            mv_frame.as_deref(),
+            mv_enabled,
+            resources.has_explicit_background_override,
+            resources.background.as_ref(),
+            resources.background_reference_quad,
+            quad,
+            apply_engine_background_rotation,
+        )?;
         let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_after_background_gpu_plan(
             &mut after_bg_plan,
@@ -1950,6 +1945,7 @@ impl<'a> FrameSession<'a> {
         let preparation = preparation_start.map(|t| t.elapsed()).unwrap_or_default();
         Ok(PreparedFrame {
             mv_frame,
+            mv_enabled: self.mv.is_some(),
             apply_engine_background_rotation: self.apply_engine_background_rotation,
             report,
             particle_draws,
@@ -2075,6 +2071,7 @@ pub(crate) fn submit_prepared_gpu_frame(
     let PreparedFrame {
         report,
         mv_frame,
+        mv_enabled,
         apply_engine_background_rotation,
         particle_draws,
         ui_state,
@@ -2091,20 +2088,15 @@ pub(crate) fn submit_prepared_gpu_frame(
     } else {
         anyhow::bail!("Runtime Background quad has invalid length");
     };
-    let background = if let Some(frame) = mv_frame.as_ref() {
-        let mv_quad = if apply_engine_background_rotation {
-            let reference = resources.background_reference_quad.context(
-                "engine background rotation needs the selected Sonolus background geometry",
-            )?;
-            crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
-                .context("transferring Runtime Background transform to MV footage")?
-        } else {
-            frame.quad
-        };
-        Some((&frame.assets, mv_quad))
-    } else {
-        resources.background.as_ref().map(|assets| (assets, quad))
-    };
+    let background = select_effective_background(
+        mv_frame.as_deref(),
+        mv_enabled,
+        resources.has_explicit_background_override,
+        resources.background.as_ref(),
+        resources.background_reference_quad,
+        quad,
+        apply_engine_background_rotation,
+    )?;
     let ui_plan_start = profile_enabled.then(std::time::Instant::now);
     let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
     crate::watermark::append_after_background_gpu_plan(
@@ -2219,6 +2211,7 @@ pub(crate) fn render_prepared_frame_into(
     let PreparedFrame {
         report,
         mv_frame,
+        mv_enabled,
         apply_engine_background_rotation,
         particle_draws,
         ui_state,
@@ -2237,20 +2230,15 @@ pub(crate) fn render_prepared_frame_into(
     } else {
         anyhow::bail!("Runtime Background quad has invalid length");
     };
-    let background = if let Some(frame) = mv_frame.as_ref() {
-        let mv_quad = if apply_engine_background_rotation {
-            let reference = resources.background_reference_quad.context(
-                "engine background rotation needs the selected Sonolus background geometry",
-            )?;
-            crate::runtime::transfer_runtime_background_transform(reference, quad, frame.quad)
-                .context("transferring Runtime Background transform to MV footage")?
-        } else {
-            frame.quad
-        };
-        Some((&frame.assets, mv_quad))
-    } else {
-        resources.background.as_ref().map(|assets| (assets, quad))
-    };
+    let background = select_effective_background(
+        mv_frame.as_deref(),
+        mv_enabled,
+        resources.has_explicit_background_override,
+        resources.background.as_ref(),
+        resources.background_reference_quad,
+        quad,
+        apply_engine_background_rotation,
+    )?;
     let mut ui_rendered_on_gpu = false;
     let mut ui_plan_build = std::time::Duration::ZERO;
     match resources.backend {
@@ -2984,6 +2972,140 @@ mod mv_composition_tests;
 #[cfg(test)]
 #[path = "dynamic_stage_tests.rs"]
 mod dynamic_stage_tests;
+
+/// Choose the background texture/quad for a frame according to the MV
+/// Background Policy:
+/// 1. When an MV frame is present, draw it over the black-cleared viewport so
+///    letterboxing and transparent regions show pure black.
+/// 2. When MV rendering is enabled without an explicit user background override
+///    and no MV frame is available, keep the viewport pure black (`None`)
+///    rather than revealing the `.scp` package's static background.
+/// 3. When MV rendering is disabled, or when the user provided an explicit
+///    background override, preserve the static background.
+fn select_effective_background<'a>(
+    mv_frame: Option<&'a crate::export_mv::MvFrame>,
+    mv_enabled: bool,
+    has_explicit_background_override: bool,
+    static_background: Option<&'a formats::BackgroundAssets>,
+    background_reference_quad: Option<[[f64; 2]; 4]>,
+    runtime_quad: [[f64; 2]; 4],
+    apply_engine_background_rotation: bool,
+) -> Result<Option<(&'a formats::BackgroundAssets, [[f64; 2]; 4])>> {
+    if let Some(frame) = mv_frame {
+        let mv_quad = if apply_engine_background_rotation {
+            let reference = background_reference_quad.context(
+                "engine background rotation needs the selected Sonolus background geometry",
+            )?;
+            crate::runtime::transfer_runtime_background_transform(
+                reference,
+                runtime_quad,
+                frame.quad,
+            )
+            .context("transferring Runtime Background transform to MV footage")?
+        } else {
+            frame.quad
+        };
+        Ok(Some((&frame.assets, mv_quad)))
+    } else if mv_enabled && !has_explicit_background_override {
+        Ok(None)
+    } else {
+        Ok(static_background.map(|assets| (assets, runtime_quad)))
+    }
+}
+
+#[cfg(test)]
+mod mv_background_policy_tests {
+    use super::*;
+
+    fn solid_bg(rgba: [u8; 4]) -> formats::BackgroundAssets {
+        formats::BackgroundAssets {
+            width: 1,
+            height: 1,
+            rgba: rgba.to_vec(),
+            data: formats::BackgroundData {
+                aspect_ratio: Some(16.0 / 9.0),
+                fit: "width".to_owned(),
+                color: "#000000".to_owned(),
+                scale_x: None,
+                scale_y: None,
+            },
+            configuration: formats::BackgroundConfiguration {
+                blur: 0.0,
+                mask: "#0000".to_owned(),
+            },
+        }
+    }
+
+    fn unit_quad() -> [[f64; 2]; 4] {
+        [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]]
+    }
+
+    fn letterbox_quad() -> [[f64; 2]; 4] {
+        [[-1.0, -0.75], [-1.0, 0.75], [1.0, 0.75], [1.0, -0.75]]
+    }
+
+    #[test]
+    fn mv_enabled_without_frame_defaults_to_black_over_scp_background() {
+        let scp_bg = solid_bg([20, 120, 220, 255]);
+        let selected =
+            select_effective_background(None, true, false, Some(&scp_bg), None, unit_quad(), false)
+                .unwrap();
+        assert!(
+            selected.is_none(),
+            "MV enabled without explicit override must leave black clear instead of showing SCP background"
+        );
+    }
+
+    #[test]
+    fn mv_disabled_preserves_normal_scp_background() {
+        let scp_bg = solid_bg([20, 120, 220, 255]);
+        let quad = unit_quad();
+        let (assets, out_quad) =
+            select_effective_background(None, false, false, Some(&scp_bg), None, quad, false)
+                .unwrap()
+                .expect("normal SCP background must remain active when MV is disabled");
+        assert_eq!(assets.rgba, scp_bg.rgba);
+        assert_eq!(out_quad, quad);
+    }
+
+    #[test]
+    fn explicit_background_override_is_preserved_even_when_mv_enabled() {
+        let override_bg = solid_bg([255, 80, 40, 255]);
+        let quad = unit_quad();
+        let (assets, out_quad) =
+            select_effective_background(None, true, true, Some(&override_bg), None, quad, false)
+                .unwrap()
+                .expect("explicit user background override must be preserved");
+        assert_eq!(assets.rgba, override_bg.rgba);
+        assert_eq!(out_quad, quad);
+    }
+
+    #[test]
+    fn mv_frame_uses_mv_assets_and_letterbox_quad() {
+        let scp_bg = solid_bg([20, 120, 220, 255]);
+        let mv_quad = letterbox_quad();
+        let mv_frame = crate::export_mv::MvFrame {
+            assets: solid_bg([10, 200, 30, 255]),
+            nv12: None,
+            identity: crate::gpu_render::AtlasIdentity::Content([7; 20]),
+            quad: mv_quad,
+            media_pts: 1.5,
+        };
+        let (assets, out_quad) = select_effective_background(
+            Some(&mv_frame),
+            true,
+            false,
+            Some(&scp_bg),
+            None,
+            unit_quad(),
+            false,
+        )
+        .unwrap()
+        .expect("MV frame must be selected when present");
+        assert_eq!(assets.rgba, mv_frame.assets.rgba);
+        assert_eq!(out_quad, mv_quad);
+    }
+}
 
 #[cfg(test)]
 #[path = "sdb_particle_tests.rs"]

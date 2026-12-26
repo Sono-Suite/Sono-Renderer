@@ -1660,13 +1660,35 @@ impl std::fmt::Display for CliExitError {
 
 impl std::error::Error for CliExitError {}
 
+fn launch_preferred_ui() -> Result<()> {
+    let force_native = std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .any(|w| w[0] == "--ui-mode" && w[1].eq_ignore_ascii_case("native"))
+        || std::env::var("SONO_UI_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("native"));
+    if !force_native {
+        let path = renderer::workspace::default_path();
+        if renderer::workspace::WorkspacePreferences::load(&path)
+            .is_ok_and(|p| p.experimental_svelte_ui)
+        {
+            // When the optional `svelte-ui` desktop shell is integrated, launch
+            // it here and fall back cleanly to `renderer::gui::launch()` on any
+            // initialization error.
+            eprintln!(
+                "Warning: experimental Svelte UI is enabled in workspace preferences, but this build does not include the experimental Svelte desktop shell yet; falling back to native egui UI."
+            );
+        }
+    }
+    renderer::gui::launch()
+}
+
 fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     let result = if args.is_empty() || (args.len() == 1 && args[0] == "gui") {
         // Keep the native window startup on the process thread. CLI parsing and
         // asset inspection use a larger owned stack because Clap and image
         // decoders have deep, input-dependent call frames on Windows.
-        renderer::gui::launch()
+        launch_preferred_ui()
     } else {
         std::thread::Builder::new()
             .name("renderer-cli".into())
@@ -1691,7 +1713,7 @@ fn main() {
 
 fn main_result() -> Result<()> {
     if std::env::args_os().len() == 1 {
-        return renderer::gui::launch();
+        return launch_preferred_ui();
     }
 
     let cli = Cli::parse();
@@ -3497,7 +3519,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             );
             println!("SFX mixed: {}", render_layers.layers().sfx);
         }
-        Command::Gui => renderer::gui::launch()?,
+        Command::Gui => launch_preferred_ui()?,
         Command::Jobs { store, action } => run_job_command(store, profile_store, action)?,
         Command::History {
             store,
