@@ -605,8 +605,7 @@ pub(crate) fn render_after_background(
     config: &WatermarkConfig,
     time: f64,
 ) -> Result<()> {
-    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground
-    {
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground {
         render_moving(rgb, width, height, config, time)?;
     }
     Ok(())
@@ -655,8 +654,7 @@ pub(crate) fn append_after_background_gpu_plan(
     config: &WatermarkConfig,
     time: f64,
 ) -> Result<()> {
-    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground
-    {
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground {
         append_moving_gpu_plan(plan, config, time)?;
     }
     Ok(())
@@ -1629,7 +1627,10 @@ mod tests {
         let pose_t0 = pose_at(&stationary, 0.0, 1280, 720, [200.0, 36.0]).unwrap();
         let pose_t5 = pose_at(&stationary, 5.0, 1280, 720, [200.0, 36.0]).unwrap();
         assert_eq!(pose_t0, pose_t5);
-        assert!(pose_t0.anchor_y < 0.85, "stationary mark sits above bottom attribution");
+        assert!(
+            pose_t0.anchor_y < 0.85,
+            "stationary mark sits above bottom attribution"
+        );
 
         for boundary in [
             LinearBoundary::Bounce,
@@ -1701,7 +1702,10 @@ mod tests {
         ] {
             let decoded: WatermarkLayer = serde_json::from_str(&format!("\"{raw}\"")).unwrap();
             assert_eq!(decoded, expected);
-            assert_eq!(serde_json::to_string(&expected).unwrap(), format!("\"{raw}\""));
+            assert_eq!(
+                serde_json::to_string(&expected).unwrap(),
+                format!("\"{raw}\"")
+            );
         }
     }
 }

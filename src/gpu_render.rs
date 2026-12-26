@@ -984,7 +984,11 @@ const MAX_IDLE_GPU_SLOTS: usize = 4;
 struct FrameScratch {
     idle_slots: Vec<ReadbackSlot>,
     instance_bytes: Vec<u8>,
-    batches: Vec<(usize, crate::particles::ParticleBlendMode, std::ops::Range<u32>)>,
+    batches: Vec<(
+        usize,
+        crate::particles::ParticleBlendMode,
+        std::ops::Range<u32>,
+    )>,
     ui_instance_bytes: Vec<u8>,
 }
 
