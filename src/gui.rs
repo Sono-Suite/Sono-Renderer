@@ -2046,6 +2046,11 @@ const SETTINGS_SEARCH_TARGETS: &[(&str, &str, usize)] = &[
         6,
     ),
     (
+        "experimental svelte ui replay touch packed readback ffmpeg filter threads aspect ratio",
+        "Experiments",
+        7,
+    ),
+    (
         "configuration config file profile",
         "Configuration & Profiles",
         0,
@@ -16109,6 +16114,7 @@ impl Desktop {
                 (4, "Watermark"),
                 (5, "Notifications"),
                 (6, "Presentation"),
+                (7, "Experiments"),
             ],
             _ => &[],
         };
@@ -16130,7 +16136,9 @@ impl Desktop {
                 ui.label("Search settings");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.settings_search)
-                        .hint_text("engine, fps, profile, watermark, notifications, presentation")
+                        .hint_text(
+                            "engine, fps, profile, watermark, notifications, presentation, experiments",
+                        )
                         .desired_width(260.0),
                 );
                 if !self.settings_search.is_empty() && ui.small_button("Clear").clicked() {
@@ -16566,6 +16574,7 @@ impl eframe::App for Desktop {
                             4 => self.watermark_settings(ui),
                             5 => self.notifications_settings(ui),
                             6 => self.presentation_settings(ui),
+                            7 => self.experiments_settings(ui),
                             _ => self.settings(ui),
                         },
                         Workflow::Diagnostics => {
@@ -21278,6 +21287,8 @@ mod tests {
     }
 }
 
+#[path = "gui/experiments_settings.rs"]
+mod experiments_settings;
 #[path = "gui/presentation_settings.rs"]
 mod presentation_settings;
 #[path = "gui/watermark_settings.rs"]

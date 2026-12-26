@@ -215,7 +215,7 @@ fn differential_parity_fuzzer_eval_vs_compiled_exact_bits() {
     assert!(inf_count > 0, "fuzzer should exercise Inf edge cases");
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 #[test]
 fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
     let mut rng = XorShift64(0x4743_435F_434F_5631);
@@ -240,7 +240,7 @@ fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 #[test]
 fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
     use std::sync::Arc;

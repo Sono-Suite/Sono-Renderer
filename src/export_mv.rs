@@ -389,7 +389,24 @@ impl MvDecoder {
                 .as_deref(),
             Some("pc" | "jpeg" | "full")
         );
-        let use_nv12 = prefer_nv12 && width % 2 == 0 && height % 2 == 0;
+        let source_pix_fmt = stream["pix_fmt"]
+            .as_str()
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        // Bypass 4:2:0 NV12 only for higher-chroma or RGB sources (4:2:2, 4:4:4,
+        // gbrp/rgb/bgr) to avoid unintended chroma subsampling loss; ordinary
+        // 4:2:0 sources stay on the fast NV12 path with zero extra overhead.
+        let source_has_higher_chroma = source_pix_fmt.starts_with("yuv422")
+            || source_pix_fmt.starts_with("yuvj422")
+            || source_pix_fmt.starts_with("yuv444")
+            || source_pix_fmt.starts_with("yuvj444")
+            || source_pix_fmt.starts_with("gbr")
+            || source_pix_fmt.starts_with("rgb")
+            || source_pix_fmt.starts_with("bgr")
+            || source_pix_fmt == "rgba"
+            || source_pix_fmt == "bgra";
+        let use_nv12 =
+            prefer_nv12 && !source_has_higher_chroma && width % 2 == 0 && height % 2 == 0;
         let time_base =
             ratio(stream["time_base"].as_str().unwrap_or("0/0"), '/').unwrap_or(f64::NAN);
         let indexed_timestamps = probe_packet_timestamps(tools, path, seek, origin, time_base);
@@ -939,7 +956,20 @@ pub(crate) mod tests {
         fixture_at_fps(tools, variable, 4)
     }
 
+    pub(crate) fn fixture_yuv420p(tools: &FfmpegInstallation, variable: bool) -> tempfile::TempDir {
+        fixture_at_fps_with_pix_fmt(tools, variable, 4, Some("yuv420p"))
+    }
+
     fn fixture_at_fps(tools: &FfmpegInstallation, variable: bool, fps: u32) -> tempfile::TempDir {
+        fixture_at_fps_with_pix_fmt(tools, variable, fps, None)
+    }
+
+    fn fixture_at_fps_with_pix_fmt(
+        tools: &FfmpegInstallation,
+        variable: bool,
+        fps: u32,
+        output_pix_fmt: Option<&str>,
+    ) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(if fps == 30 {
             "timestamped.mov"
@@ -977,6 +1007,16 @@ pub(crate) mod tests {
             command.args(["-c:v", "png", "-video_track_timescale", "30000"]);
         } else {
             command.args(["-c:v", "ffv1"]);
+        }
+        if let Some(pix_fmt) = output_pix_fmt {
+            command.args([
+                "-pix_fmt",
+                pix_fmt,
+                "-color_range",
+                "tv",
+                "-colorspace",
+                "smpte170m",
+            ]);
         }
         let mut child = command
             .arg(path)

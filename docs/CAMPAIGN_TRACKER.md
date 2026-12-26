@@ -1,17 +1,55 @@
 # Sono-Renderer Six-Phase Campaign Tracker
 
-Branch policy: **`dev` only** until comprehensive final acceptance passes. Authorized release target: **`v1.1.3`** (merge `dev` → `main`, tag `v1.1.3`, run release workflow, verify published release & artifacts, then cancel watchdog timer `task-352`).
+Branch policy: **`dev` only** until comprehensive final acceptance passes. Authorized release target: **`v1.2.0`** (merge `dev` → `main`, tag `v1.2.0`, run release workflow, verify published release & artifacts, then cancel watchdog timer). Do **NOT** create a `v1.1.3` tag or release. Leave historical `v1.1.2` untouched.
 
-Watchdog timer: **`task-352`** (single pending timer, expected UTC wakeup `2026-12-26T13:55:25Z`). Never create duplicate timers.
+## Mandatory Recovery Watchdog
+
+Maintain exactly one pending recovery watchdog throughout the active campaign.
+
+Upon every scheduled wakeup, immediately schedule and verify a replacement wakeup five hours from the current time before beginning any recovery, investigation, implementation, testing, or worker dispatch.
+
+When quota exhaustion approaches, reschedule the existing watchdog for approximately one minute after the applicable quota reset, accounting for both five-hour and weekly limits.
+
+Record the current timer ID and expected UTC wakeup below. Update these values whenever the timer changes.
+
+- Current timer: `task-1383`
+- Expected wakeup: `2026-12-26T18:56:30Z`
+
+Cancel and remove the watchdog only after successful publication and verification of v1.2.0.
+
+Quota exhaustion is not campaign completion.
 
 Execution policy: **Concurrent dependency-aware scheduling** (max 5 active Helium workers, non-overlapping file ownership, continuous acceptance verification). Phases remain organizational categories, not serial barriers.
 
-Status legend:
-- **Verified**: Implemented and backed by actual test/CI/visual evidence.
-- **Implemented but not verified**: Code landed, awaiting targeted or E2E verification.
-- **In progress**: Active implementation or refactoring underway.
-- **Planned**: Specified and queued; implementation not started.
-- **Blocked**: Cannot proceed due to a concrete technical or external dependency.
+## Status Legend
+
+- **Verified:** Every acceptance criterion for this requirement has been satisfied with concrete evidence.
+- **Implemented but not verified:** Implementation exists, but one or more acceptance criteria remain unverified.
+- **In progress:** Implementation, investigation, or remediation remains outstanding.
+- **Planned:** Requirement specified but work not started.
+- **Blocked:** A concrete technical or external dependency prevents further progress.
+- **OWNER_WAIVED:** A specific acceptance requirement has been explicitly waived by the owner.
+- **OWNER_EXCLUDED:** Explicitly excluded from campaign scope by the owner.
+
+Partial verification does not constitute Verified status.
+
+Compilation, unit testing, integration testing, runtime verification, visual verification, and hardware verification are distinct forms of evidence and must not be substituted for one another.
+
+Do not mark a requirement Verified while its acceptance criteria contain unresolved work.
+
+## Specification Integrity
+
+CAMPAIGN_TRACKER.md is the authoritative campaign specification, not merely a progress log.
+
+Workers may update implementation status, assignments, verification evidence, and technical findings.
+
+Workers must not silently remove, weaken, narrow, or redefine owner-approved acceptance criteria to accommodate incomplete implementations or failing tests.
+
+When splitting or reorganizing requirements, preserve their complete original scope.
+
+Only the owner may authorize scope reductions, acceptance waivers, permanent exclusions, or changes to the release target.
+
+Preserve existing verification evidence when correcting an overstated status. Reuse valid evidence rather than unnecessarily repeating completed work.
 
 ## Phase 1 — Establish and Maintain Regression Baseline
 
@@ -32,20 +70,21 @@ Status legend:
 | Intro over frozen first gameplay frame | Verified | Orchestrator | Capture frame 0 once, reuse across intro without VM re-run or double watermark | `real_chart_presentation_intro_and_ap_results_export` OK (`59.24s`), visually inspected `frozen_intro.png` |
 | Pure `assets/ap.mp4` (`ap_43.mp4` 4:3) screen-blended over frozen final gameplay frame (no custom dashboard / badge) | Verified | Orchestrator + Helium B | Remove score panel, judgment grid, song card, placeholder jacket, `AUTOPLAY FORECAST` badge; default duration `10.28335s` | Visually inspected `frozen_ap_ending.png` (pure `ap.mp4` over dimmed final gameplay frame, zero dashboard/badge/double-watermark); `chart_presentation::` 15/15, `npm --prefix web test` 105/105, `svelte-check` 0/0 |
 | Unified watermark typography (`Noto Sans JP ExtraBold 800`, desktop CPU & GPU) | Verified | Helium C + Helium A | Reuse shared `typography.rs`, CPU↔GPU parity, rotated bounds, multilingual, cache reuse, `ATTRIBUTION_TEXT` preserved | `watermark::` 22/22, `next_rush_baumkuchen_shared_preview_matches_cpu_reference_on_wgpu` OK (`46.79s`), `browser-core` cfg warnings cleared |
-| **Browser watermark typography parity (`wasm32`)** | Partial (Gap audited by Helium E) | Unassigned | Share `Noto Sans JP ExtraBold 800` atlas/metrics on `wasm32` so browser & desktop default text match | Currently gated `#[cfg(not(target_arch = "wasm32"))]`; `wasm32` uses 5x7 fallback until atlas/loader added |
-| **MV Background Policy** (SCP background defaults to black when MV enabled) | Verified (desktop unit tests); Partial (browser `mv_enabled` flag) | Helium A | Black default with MV on, normal SCP bg with MV off, explicit override preserved, letterbox/transparent black, preview/export/CPU/GPU/browser/headless | `mv_background_policy_tests` 4/4 passed; all 4 desktop render paths wired through `select_effective_background` |
-| Chart acquisition (`src/chart_acquisition.rs`) | Verified (module); Partial (production wiring) | Helium A | 9 server prefixes, serde types, URL joiners, recorded-fixture tests + workflow integration | `ff3a60b` (`4/4` tests); wired via `src/resource_resolver.rs` into `video_export.rs`; not yet wired in `gui.rs`/`main.rs` |
-| Unified resource resolver (`src/resource_resolver.rs`) | Verified (module + `video_export.rs` & `gui.rs` wired) | Helium A | Bounded cache, explicit override protection, standalone `.json`/`.json.gz` | `ff3a60b` (`4/4` tests); wired into `src/video_export.rs:725-742` and `src/gui.rs:19211-19232` (`rustfmt` clean) |
+| **Browser watermark typography parity (`wasm32`)** | In progress | Unassigned | Share `Noto Sans JP ExtraBold 800` atlas/metrics on `wasm32` so browser & desktop default text match | Currently gated `#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]`; `wasm32` uses 5x7 fallback until atlas/loader added |
+| **MV Background Policy** (SCP background defaults to black when MV enabled) | Implemented but not verified | Helium A | Black default with MV on, normal SCP bg with MV off, explicit override preserved, letterbox/transparent black, preview/export/CPU/GPU/browser/headless | `mv_background_policy_tests` 4/4 passed; all 4 desktop render paths wired through `select_effective_background`; browser `renderer-core` separate `mv_enabled` flag still missing |
+| Chart acquisition (`src/chart_acquisition.rs`) | Implemented but not verified | Helium A | 9 server prefixes, serde types, URL joiners, recorded-fixture tests + workflow integration | `ff3a60b` (`4/4` unit tests); wired via `src/resource_resolver.rs` into `video_export.rs` & `gui.rs`; direct network acquisition UI/workflow not yet wired |
+| Unified resource resolver (`src/resource_resolver.rs`) | Implemented but not verified | Helium A | Bounded cache, explicit override protection, standalone `.json`/`.json.gz`, cold/warm/offline integration | `ff3a60b` (`4/4` unit tests); wired into `src/video_export.rs:725-742` and `src/gui.rs:19211-19232`; end-to-end cold/warm preview-vs-export parity test still pending |
 | Independent `hw_mv_decode` & `hw_video_encode` controls + Direct NVENC fallback | Verified | Helium B | Default `true`, serde compat, fallback intact | `6d50af1`, `hw_mv_decode_policy` 1/1, `cli_tests` 30/30 |
 | WebGPU additive particle blending (`blend_mode`) | Implemented but not verified (WASM rebuild pending CI) | Orchestrator | CPU↔GPU parity ≤ 2, TS tests pass, WASM rebuilt | `gpu_render::additive_particle_sprites_match_cpu_and_differ_from_normal` 1/1; `web/tests/webgpu-blend-batch.test.ts` passed; `wasm-pack` unavailable locally |
 | Exact rational frame-to-audio sample sync (`30`/`60`/`29.97`/`59.94`) | Verified | Orchestrator | `u128` `sample_at_frame`, equal stem padding | `6d50af1`, `f150a85` (`audio_padding_preserves_legacy_filter_and_pads_both_stems_equally`) |
 | Real Intro → Chart → AP Ending MP4 acceptance test + PNG inspection | Verified | Orchestrator | Actual MP4 with frozen frames, pure `ap.mp4` ending, frame count & audio sync verified | `real_chart_presentation_intro_and_ap_results_export` OK (`59.24s`); inspected `frozen_intro.png`, `frozen_chart.png`, `frozen_ap_ending.png` |
-| **Experimental Replay Touch Visualization** (semi-transparent grey ring, default off) | Verified (modules + `RenderConfig` + CPU/GPU `FrameSession` hook) | Helium A + B | Audit Sonolus 1.1.5 replay touch data; render recorded touches only (no fabrication); configurable opacity/radius/thickness; native/browser preview & export | `replay_touch::` 5/5, `web/tests/replay-touch.test.ts` (`110/110`), `RenderConfig.replay_touch` 1/1, `replay_touch_overlay_is_noop_when_disabled_and_draws_ring_when_enabled` **1/1 passed** |
-| **Regression — Combo Sprite Glow Artifacts** (rectangular box around AP combo digits on non-black MV bg) | Verified (general fix + non-black-bg test + real `SIGNAL` CPU/WGPU visual inspection) | Helium A + B + C + E | Identify root cause across straight/premultiplied alpha, additive/normal blend, atlas padding/UV, transparent texel RGB, quad clipping, and CPU/WGPU/WebGPU parity; no combo-specific hack; add visual regression test against non-black bg | Fixed in `src/render_ui.rs` & `src/gpu_render.rs` (tail-threshold padding + cap-only edge fade; HDR emission preserved); `glow_and_backlight_over_non_black_background_has_no_sharp_clip_step` **1/1**, `raster_glow_retains_hdr_emission_until_draw_opacity` **1/1**, `signal_ap_combo_glow_capture_cpu_and_wgpu` **1/1** (`target/signal-glow-check/signal_{cpu,wgpu}_t{15,30}.png` visually inspected — smooth halo, zero rectangular edge, CPU↔WGPU identical) |
+| **Experimental Replay Touch Visualization** (semi-transparent grey ring, default off) | Implemented but not verified | Helium A + B | Audit Sonolus 1.1.5 replay touch data; render recorded touches only (no fabrication); configurable opacity/radius/thickness; native/browser preview & export + real replay file loading | `replay_touch::` 5/5, `web/tests/replay-touch.test.ts` (`115/115`), `RenderConfig.replay_touch` 1/1, `replay_touch_overlay_is_noop_when_disabled_and_draws_ring_when_enabled` 1/1; real replay `.json.gz` loader & browser export hook pending |
+| **Regression — Combo Sprite Glow Artifacts** (rectangular box around AP combo digits on non-black MV bg) | Implemented but not verified | Helium A + B + C + E | Identify root cause across straight/premultiplied alpha, additive/normal blend, atlas padding/UV, transparent texel RGB, quad clipping, and CPU/WGPU/WebGPU/reference Sonolus parity; no combo-specific hack; add visual regression test against non-black bg + live MV frames | Fixed in `src/render_ui.rs` & `src/gpu_render.rs` (tail-threshold padding + cap-only edge fade; HDR emission preserved); `glow_and_backlight_over_non_black_background_has_no_sharp_clip_step` 1/1, `raster_glow_retains_hdr_emission_until_draw_opacity` 1/1, `signal_ap_combo_glow_capture_cpu_and_wgpu` 1/1 (SCP static bg inspected — smooth halo, zero rectangular edge); live decoded `SIGNAL` MV export & browser WebGPU/reference comparison still pending |
 | **Supernova Editor** | **`OWNER_EXCLUDED`** | N/A | Permanently excluded by owner; `TestingSuite/SupernovaEditor/` deleted; **Sono-Overlay** (`AGPL-3.0`) is the sole authoritative presentation reference | Owner exclusion (2026-12-26) |
 | **Sono-Overlay `.ped` Asset Audit** | Verified | Orchestrator | Inspect all `.ped` files in `Sono-Overlay`: format, app, licensing, animation/keyframe/layer contents, diffs vs current Sono-Renderer presentation | Only 1 file: `dist/UnCh-fad14eccc82f4077b3955ffa9cf960ef/data.ped` (`60,837` B). Plain-text pipe-delimited `pjsekai-overlay` external scoring telemetry (`v|1.2.1`: `p|assets`, `e|true`, `d|time:score:delta:prog:sprog:rank:combo`) — **not** an animation project/keyframes. Already superseded by `src/sono_overlay_scoring.rs`; presentation animations live in `.object` files (already ported). No missing animation data. |
-| **Experimental 4:3 Rendering & `Sono-Overlay` 4:3 Reference Audit** | Implemented (core `render.rs` `is_4_3` + test; UI/browser option pending) | Helium E + Orchestrator | Keep 16:9 default; explicit experimental 4:3 option (1440×1080 ref); faithful `main2_4-3_1440x1080.object` + `ap_43.mp4` composition; shared pipeline across desktop/browser/CLI | `is_4_3` + exact 4:3 coords (`Y=+135`, `scale=0.75`, diff `(-855, 511)`, title `(-378.5, 349)`, author `(-380, 413.5)`) added to `src/chart_presentation/render.rs` keeping 16:9 bit-identical; running `task-1273` |
-| **Ultra-Experimental Arbitrary Resolution Auto-Scaling** | In progress (frontend contract `aspect-mode.ts` + tests done; native/engine wiring pending) | Helium B | Opt-in adaptive mode (`1920×1080`, `1440×1080`, `1920×1200`, `1080×1080`, `2560×1080`, `1080×1920`); interpolate between 16:9 & 4:3 refs without stretching; warning banner: *"ULTRA EXPERIMENTAL — Arbitrary aspect-ratio auto-scaling may produce visual inconsistencies."*; retain ultra-experimental label for v1.1.3 | `web/src/lib/renderer/aspect-mode.ts` + `web/tests/aspect-mode.test.ts` (**4/4**, full web **115/115**); native/CLI/UI/engine wiring pending |
+| **Faithful `Sono-Overlay` Animation Lifecycle** (intro 0..299, dual sweeps, exit 270..299, AP ending 50% dim + audio + final fade 3891..3935 & hold 3891..4000) | Implemented but not verified | Orchestrator + Helium B | Reproduce exact 16:9 & 4:3 `.object` timelines, AP ending audio muxing, dimming, final fade & hold; boundary tests & E2E MP4 across aspect ratios/FPS | Time-based helpers & boundary tests verified (`chart_presentation::` 17/17, `npm --prefix web test` 115/115); `real_chart_presentation_intro_and_ap_results_export` inspected (1.5s AP clip); full-duration `ap.mp4` audio + fade-to-black E2E export & 4:3 E2E export pending |
+| **Experimental 4:3 Rendering & `Sono-Overlay` 4:3 Reference Audit** | In progress | Helium E + Orchestrator | Keep 16:9 default; explicit experimental 4:3 option (1440×1080 ref); faithful `main2_4-3_1440x1080.object` + `ap_43.mp4` composition + actual 4:3 gameplay rendering across desktop/browser/CLI | `is_4_3` presentation coords verified (`chart_presentation::` 17/17); actual 4:3 gameplay viewport/HUD/MV/UI/CLI option & E2E 4:3 MP4 export still pending |
+| **Ultra-Experimental Arbitrary Resolution Auto-Scaling** | In progress | Helium B | Opt-in adaptive mode (`1920×1080`, `1440×1080`, `1920×1200`, `1080×1080`, `2560×1080`, `1080×1920`); adaptive HUD/safe areas/proportional scaling without stretching; warning banner: *"ULTRA EXPERIMENTAL — Arbitrary aspect-ratio auto-scaling may produce visual inconsistencies."*; retain ultra-experimental label for v1.2.0 | `web/src/lib/renderer/aspect-mode.ts` + `aspect-mode.test.ts` (4/4); native/engine/CLI/GUI adaptive layout & actual exports still pending |
 
 ## Phase 3 — Testing Infrastructure Redesign
 
@@ -57,8 +96,8 @@ Status legend:
 | Golden manifest enrollment (`scripts/test-harness.json`) | Planned | Unassigned | Non-empty reference checks, no silent auto-regen | Queued after Phase 2 |
 | Differential parity fuzzer (`src/runtime/tests/differential_parity.rs`) | Verified (genuine 3-way!) | Helium C | Exact `to_bits()` parity: `WatchVm::eval` vs `CompiledWatchGraph::eval_compiled` vs `sono_gcc` execution | `runtime::tests::differential_parity::` **3/3 passed in 0.43s** (incl. `differential_parity_fuzzer_3way_eval_compiled_sono_gcc`) |
 | Mutation checks & acceptance gate fault-injection | Planned | Unassigned | Controlled regressions caught by suite | Queued |
-| Headless GUI Part II — Preview Boogaloo harness | Verified (TS contract harness) | Helium B | Deterministic clock preview harness + preview/export parity | `web/tests/headless-preview-harness.test.ts` (`npm --prefix web test` 96/96) |
-| Automated API contract tests (browser & desktop adapters) | Verified (contract + mock adapter) | Helium B | Schema, ordering, cancellation, capability discovery | `web/src/lib/renderer/api-contract.ts` + `web/tests/api-contract.test.ts` (`96/96`) |
+| Headless GUI Part II — Preview Boogaloo harness | Implemented but not verified | Helium B | Deterministic clock preview harness + real GUI automation + preview/export frame comparisons across CPU/WGPU/browser/egui/Svelte | TS mock harness `web/tests/headless-preview-harness.test.ts` (4/4); real GUI automation & multi-backend preview/export frame comparisons still pending |
+| Automated API contract tests (browser & desktop adapters) | Implemented but not verified | Helium B | Run identical contract tests against real browser & desktop adapters (schema, ordering, cancellation, capability discovery) | `web/src/lib/renderer/api-contract.ts` + mock tests (`api-contract.test.ts`, `browser-adapter.test.ts`, `desktop-adapter.test.ts`); live adapter contract execution pending |
 
 ## Phase 4 — Application-Wide Modularization
 
@@ -70,7 +109,7 @@ Status legend:
 | Stage 4: `src/sono_gcc/` split | Verified | Helium C | Thin hub + 5 files | `6d50af1` (31/31 `sono_gcc::`) |
 | Safe GUI extraction (`src/gui/{watermark_settings,presentation_settings}.rs`) | Verified | Helium C | Preserve behavior & tests | `src/gui.rs` −652 lines, compiled & `render::tests::` 40/40 passed |
 | Inline test extraction (`src/job_manager/tests.rs`, `src/render/tests.rs`) | Verified | Helium C | No regressions | `job_manager::tests::` 10/10 (−360 lines), `render::tests::` 40/40 (−1,186 lines) |
-| Shared Rust `AppService` (`src/app_service.rs`) | Verified (module) | Helium C | Consumed by egui, headless, and future IPC | `app_service::` 2/2 passed |
+| Remaining application modularization (`src/video_export.rs` tests, `src/cli/` split, `AppService` adoption) | Planned | Unassigned | Extract remaining inline tests & CLI modules; route `gui.rs`/`main.rs` through `AppService` without regressions | Audit complete (~2,348 test lines in `video_export.rs` + `src/cli/` split identified) |
 
 ## Phase 5 — Desktop GUI Feature Parity & Standardized Frontend API
 
@@ -78,9 +117,15 @@ Status legend:
 | --- | --- | --- | --- | --- |
 | Feature parity matrix (stable egui vs experimental Svelte) | Verified (audit) | Helium E | Classified matrix | Read-only audit complete |
 | Standardized API contract (`docs/FRONTEND_API_CONTRACT.md`) | Verified (spec) | Helium E | Shared TS contract + capability matrix | `6d50af1` |
-| Standardized API production adoption (`RendererWorkerClient::asAdapter()`) | Verified (browser client wired + tested) | Helium B | `api-contract.ts` implemented by `RendererWorkerClient` & future desktop adapter | `web/src/lib/renderer/browser-adapter.ts` + `client.ts::asAdapter()` (`105/105`, `svelte-check` 0/0, `web run build` passed) |
-| Persistent **Experimental Desktop Interface (Svelte)** toggle + restart + fallback | Verified (prefs + GUI toggle + fallback); Svelte shell still spec-only | Helium A | Default off, persisted, restart banner/button, safe fallback (`--ui-mode native` escape hatch) | `WorkspacePreferences.experimental_svelte_ui` (`src/workspace.rs`), `launch_preferred_ui()` (`src/main.rs`), Settings toggle + banner + Restart (`src/gui.rs`), `rustfmt` clean |
-| Experimental Svelte desktop shell (`wry`/`tao`) & feature parity remediation | Verified (shell compiles + IPC adapter tested; runtime launch pending bundling) | Orchestrator + Helium B/E | Add mutually compatible `wry`+`tao` (isolated from WASM/headless/renderer-core, no full Tauri), custom app protocol for bundled assets, restricted validated IPC to `AppService`, safe fallback to `egui`, switch-back toggle | `cargo check --features svelte-ui` **exit 0** (`wry 0.51.2`, `tao 0.33.0`, `http 1`, `src/svelte_ui.rs`); `desktop-adapter.ts` + tests (`npm --prefix web test` **110/110**, `svelte-check` **0/0**) |
+| Shared Rust `AppService` (`src/app_service.rs`) | Implemented but not verified | Helium C | Consumed by egui, headless, and Svelte desktop IPC | `app_service::` 2/2 passed; consumed by `src/svelte_ui.rs`; `gui.rs`/`main.rs` adoption pending |
+| Standardized API production adoption (`RendererWorkerClient::asAdapter()`) | Implemented but not verified | Helium B | `api-contract.ts` implemented and actively called by browser UI routes & desktop Svelte frontend | `web/src/lib/renderer/browser-adapter.ts` + `client.ts::asAdapter()` tested; UI route adoption pending |
+| Persistent **Experimental Desktop Interface (Svelte)** toggle + restart + fallback | Implemented but not verified | Helium A + C | Default off, persisted, restart banner/button, safe fallback (`--ui-mode native` escape hatch), verified at runtime across restarts & failure recovery | `WorkspacePreferences.experimental_svelte_ui`, `launch_preferred_ui()`, Settings toggle + banner + Restart (`src/gui.rs`), `svelte_ui::` 3/3 passed (`--features svelte-ui`); actual GUI switch/restart/fallback runtime test pending |
+| Settings — Comprehensive Inventory & Audit | Verified | Helium E | Inventory all settings across egui, Svelte desktop, browser, CLI, API, and saved configs | Full categorized inventory completed (`scope`, `stability`, `apply mode`) |
+| Settings — Defect Remediation & Coherent Categories | In progress | Unassigned | Reorganize into coherent categories; fix inconsistent defaults/validation/descriptions; hide deprecated `concurrent_sfx_prepass` | Planned from Helium E inventory |
+| Settings — Dedicated **Experiments** Tab (`egui`, Svelte desktop, browser) | In progress | Helium C | Dedicated Experiments tab clearly distinguishing `EXPERIMENTAL` vs `ULTRA EXPERIMENTAL` with reset-to-default | `src/gui/experiments_settings.rs` tab `(7, "Experiments")` created (`rustfmt` clean); Svelte desktop & browser Experiments tabs pending |
+| Settings — Shared Architecture, Persistence, Validation & Hot-Update Perf | Planned | Unassigned | Consistent IDs/types/validation/reset; distinguish `AppPref`/`Project`/`Render`/`Preview`; avoid unnecessary rebuilds & disk writes | Queued |
+| Settings — Actual GUI & Runtime Acceptance | Planned | Unassigned | Verify end-to-end control -> serialization -> API -> runtime across egui, Svelte desktop & browser + screenshots | Queued |
+| Experimental Svelte desktop shell (`wry`/`tao`) & feature parity remediation | Implemented but not verified | Orchestrator + Helium B/C/E | Complete `wry`+`tao` IPC bridge to `AppService` (preview/export/cancel/acquisition), packaging, actual launch smoke, and functional parity against Helium E matrix | `cargo check --features svelte-ui` exit 0, `svelte_ui::` **3/3 passed** (Linux CI `svelte-ui` check **PASSED**!), `desktop-adapter.ts` tested (`115/115`); full command dispatch, bundling, and live launch/parity verification pending |
 
 ## Phase 6 — Comprehensive Development Acceptance
 
@@ -88,8 +133,36 @@ Status legend:
 | --- | --- | --- | --- | --- |
 | Full extended & release-acceptance tier on `dev` | Planned | Orchestrator | All suites, conformance, parity, packaging, CI green | Pending open items above |
 | **macOS Support & Smoke Testing** (Metal, non-publishing CI build, packaging, `wry`/`tao`) | Implemented (awaiting `macos-latest` CI run) | Helium D + Orchestrator | Enable `wgpu` `metal` feature on macOS, add non-publishing `macos-latest` CI job + `scripts/build-macos.sh`, distinguish build/package vs runtime smoke | `Cargo.toml` macOS `wgpu` `metal` added; `.github/workflows/ci.yml` `macos-build` & `scripts/build-macos.sh` added; unverified locally (Windows host) |
-| **Linux Implementation & WebKitGTK Re-audit** | Verified (audit + packaging/CI fixes applied) | Helium D + E | Audit Linux vs Windows parity (Vulkan, FFmpeg, hw decode/encode, WebKitGTK for `wry`, paths, fonts, presentation, replay, CI/packaging) | `scripts/build-linux.sh` now copies `third_party_licenses/` (`NotoSansJP-OFL-1.1.txt`); `.github/workflows/ci.yml` adds WebKitGTK dev deps, `svelte-ui` check, and font/license smoke tests (PyYAML valid); `docs/LINUX_DEPENDENCIES.txt` updated |
-| **AMD & Intel GPU Vendor Compatibility Re-audit** | Verified (deep audit; zero blocking defects) | Helium E | Audit adapter selection, readback, blending, AMF/QSV/VA-API/NVENC/software fallback; preserve NVIDIA Direct NVENC perf; honest hardware-vs-unverified matrix | `wgpu::Limits::default()`, `Features::empty()`, spec-compliant `COPY_BYTES_PER_ROW_ALIGNMENT`, safe Vulkan RGBA readback (`0x1002`/`0x8086`), clean sw fallback for NVDEC/Direct NVENC; live AMD/Intel HW unverified (no local hardware) |
-| **NV12/RGBA Color-Space Parity Investigation** | Verified (root cause proven; 4:2:0 fixture follow-up queued) | Helium A | Verify `NV12_TO_RGBA_SHADER` coefficients/range/rounding without weakening tolerance | Shader & `upload_streaming_mv_nv12` verified correct; `max_error = 47` in `mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition` proven to be 4:4:4→4:2:0 subsampling loss on 1px white-on-blue `32×16` `ffv1` fixture (`1.772×(255/224)×24.25 ≈ 48.9`) |
-| **Cross-Platform Acceptance Matrix** (machine- + human-readable) | Verified (human-readable) | Orchestrator | Distinguish Implemented / Compilation verified / Runtime verified / Hardware verified / Unsupported / Unverified (no hardware) | Created [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) |
+| **Linux Implementation & WebKitGTK Re-audit** | Implemented but not verified | Helium D + E | Audit Linux vs Windows parity (Vulkan, FFmpeg, hw decode/encode, WebKitGTK for `wry`, paths, fonts, presentation, replay, CI/packaging) + green `linux-x86_64` CI | `linux-x86_64` CI `svelte-ui` check **PASSED**! Fixing `renderer-core` `browser-core` cfg gate (CI `51941695319` failure); live Linux desktop runtime smoke unverified locally |
+| **AMD & Intel GPU Vendor Compatibility Re-audit** | Verified (audit; live HW unverified) | Helium E | Audit adapter selection, readback, blending, AMF/QSV/VA-API/NVENC/software fallback; preserve NVIDIA Direct NVENC perf; honest hardware-vs-unverified matrix | Zero blocking defects: `wgpu::Limits::default()`, `Features::empty()`, `COPY_BYTES_PER_ROW_ALIGNMENT`, safe Vulkan RGBA readback (`0x1002`/`0x8086`), clean sw fallback; live AMD/Intel HW unverified (no local hardware) |
+| **NV12/RGBA Color-Space Parity Investigation** | In progress (`13/255` residual vs `<= 2`) | Helium A | Verify `NV12_TO_RGBA_SHADER` coefficients/range/chroma siting/rounding without weakening tolerance (`max_error <= 2`) | `source_has_higher_chroma` added to `src/export_mv.rs` (4:2:2/4:4:4/RGB bypass NV12). `fixture_yuv420p` dropped `max_error` **`47 → 13`**; residual `13/255` vs strict `<= 2` still failing (left-sited chroma siting vs `FilterMode::Linear` center sample) |
+| **Cross-Platform Acceptance Matrix** (machine- + human-readable) | Verified | Orchestrator + Helium B | Distinguish Implemented / Compilation verified / Runtime verified / Hardware verified / Unsupported / Unverified (no hardware) in both Markdown and JSON | Created [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) & [compatibility-matrix.json](compatibility-matrix.json) (`schemaVersion: 1`, `targetRelease: "v1.2.0"`, JSON validated) |
 | **Native Android APK** | **`OWNER_EXCLUDED`** | N/A | Permanently excluded from roadmap by owner; zero workers/deps/CI/time. Preserve mobile browser compatibility via existing web renderer. | Owner scope correction (2026-12-26) |
+
+## Final Release Gate — v1.2.0
+
+Release authorization is conditional upon comprehensive acceptance of all mandatory campaign requirements.
+
+Before releasing:
+
+- Reconcile every tracker entry against its complete acceptance criteria.
+- Resolve stale, contradictory, duplicated, or missing requirements.
+- Verify that all mandatory requirements are Verified or explicitly OWNER_WAIVED.
+- Exclude OWNER_EXCLUDED requirements from release gating.
+- Run the full extended and release acceptance suites.
+- Verify required CI workflows, packaging, runtime behavior, and release documentation.
+- Record hardware and platform verification limitations honestly.
+- Confirm that no mandatory regression tests remain failing.
+
+After acceptance:
+
+- Complete the v1.2.0 version bump.
+- Synchronize dev into main.
+- Create and push the v1.2.0 tag.
+- Execute the official release workflow.
+- Verify the published release and downloadable artifacts.
+- Cancel and remove the recovery watchdog.
+- Verify that no campaign wakeups remain.
+- Mark the campaign complete and produce the final consolidated report.
+
+A green CI run alone does not constitute campaign completion.

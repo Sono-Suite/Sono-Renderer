@@ -5060,7 +5060,7 @@ mod tests {
         let Some(tools) = crate::export_mv::tests::tools() else {
             return;
         };
-        let fixture = crate::export_mv::tests::fixture(&tools, false);
+        let fixture = crate::export_mv::tests::fixture_yuv420p(&tools, false);
         let mv = fixture.path().join("timestamped.mkv");
         let package = crate::formats::load_engine(&engine_path).unwrap();
         let level = crate::formats::load_level(&level_path).unwrap();
