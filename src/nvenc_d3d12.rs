@@ -100,15 +100,20 @@ pub enum NvencColorSpace {
 }
 
 /// Returns `true` by default on Windows. Opt out by setting
-/// `SONO_EXPERIMENTAL_DIRECT_NVENC` to `0`, `false`, `off`, or `no`.
+/// `SONO_DIRECT_NVENC` (or legacy `SONO_EXPERIMENTAL_DIRECT_NVENC`) to
+/// `0`, `false`, `off`, or `no`.
 pub fn direct_nvenc_requested() -> bool {
-    match std::env::var("SONO_EXPERIMENTAL_DIRECT_NVENC") {
-        Ok(val) => !matches!(
-            val.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        ),
-        Err(_) => true,
+    for var in ["SONO_DIRECT_NVENC", "SONO_EXPERIMENTAL_DIRECT_NVENC"] {
+        if let Ok(val) = std::env::var(var) {
+            if matches!(
+                val.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "off" | "no"
+            ) {
+                return false;
+            }
+        }
     }
+    true
 }
 
 const BGRA_SWIZZLE_WGSL: &str = r#"

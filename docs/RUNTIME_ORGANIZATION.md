@@ -9,9 +9,9 @@
 | ---: | --- | --- | --- |
 | 6,193 | `src/runtime/tests.rs` | 181 `#[test]` cases across ~50 inline `mod *_tests` | Split into `src/runtime/tests/` (Stage 2) |
 | 5,545 | `src/sono_gcc.rs` | Native C/DLL compiler, codegen, ABI, CFG emitter, cache, tests | Split into `src/sono_gcc/` (Stage 4) |
-| 4,775 | `src/watch_runtime.rs` | Host loop, replay, profiling, parallel pool, checkpoints, tests | Split into `src/watch_runtime/` (Stage 3) |
+| 2,536 | `src/watch_runtime.rs` | Host loop & checkpoints (`bindings`, `parallel`, `profile`, `replay`, `tests` in `src/watch_runtime/`) | Stage 3 **complete** |
 | 4,406 | `src/runtime.rs` | Authoritative `WatchVm` oracle (`eval`, `eval_function`, `eval_compiled*`) | Keep `eval`; optionally extract `eval_function`/`eval_compiled` (Stage 5) |
-| 3,571 | `src/experimental_vm.rs` | Mode, registry, dispatch, memory, math, bulk, int/vec, tests | Split into `src/experimental_vm/` (**Stage 1 — next after Phase 5.4**) |
+| 44 | `src/experimental_vm.rs` | Thin hub + re-exports (`bezier`, `bulk`, `dispatch`, `integer`, `linalg`, `memory`, `mode`, `registry`, `scalar_math`, `tests` in `src/experimental_vm/`) | Stage 1 **complete** |
 | 2,332 | `web/crates/renderer-core/src/watch_wasm_jit.rs` | Cohesive Watch-to-WASM bytecode JIT | Keep cohesive |
 | 2,228 | `src/runtime/display_list.rs` | Non-VM display list, skin draws, PPM, `QuadInverse` | Keep as-is (optional test split later) |
 | 729 | `src/runtime/memory.rs` | Memory partition & dense/sparse COW | Keep as-is |
@@ -47,9 +47,9 @@ src/
 ```
 
 ## 3. Staged Behavior-Preserving Migration Order
-1. **Stage 1 (immediately after Phase 5.4):** `src/experimental_vm/` (mode, registry, dispatch, memory, scalar_math, bezier, bulk, integer, linalg, tests). Zero new instructions, zero behavior changes.
+1. **Stage 1 (complete):** `src/experimental_vm/` (mode, registry, dispatch, memory, scalar_math, bezier, bulk, integer, linalg, tests). Zero new instructions, zero behavior changes.
 2. **Stage 2:** `src/runtime/tests/` (split 6,193-line test monolith into domain files; zero production binary/WASM impact).
-3. **Stage 3:** `src/watch_runtime/` (`tests.rs`, `parallel.rs`, `profile.rs`, `replay.rs`, `bindings.rs`).
+3. **Stage 3 (complete):** `src/watch_runtime/` (`tests.rs`, `parallel.rs`, `profile.rs`, `replay.rs`, `bindings.rs`).
 4. **Stage 4:** `src/sono_gcc/` (`tests.rs`, `cache.rs`, `abi.rs`, `cfg_emitter.rs`, `codegen.rs` — desktop-only).
 5. **Stage 5 (optional):** `src/runtime/{eval_function,eval_compiled}.rs`, keeping `WatchVm::eval` authoritative in `src/runtime.rs`.
 

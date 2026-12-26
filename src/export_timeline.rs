@@ -100,6 +100,19 @@ pub(crate) fn sample_frames(duration: f64) -> u64 {
     (duration * f64::from(AUDIO_RATE) - 1e-8).ceil().max(0.0) as u64
 }
 
+/// Exact nearest-sample index for a cumulative video frame boundary using a
+/// rational frame rate `(fps_num, fps_den)`. Prevents cumulative rounding drift
+/// across integer (`30/1`, `60/1`) and NTSC fractional (`30000/1001`,
+/// `60000/1001`) rates.
+pub(crate) fn sample_at_frame(frame: u64, fps_num: u64, fps_den: u64) -> u64 {
+    if frame == 0 || fps_num == 0 || fps_den == 0 {
+        return 0;
+    }
+    let num = u128::from(frame) * u128::from(fps_den) * u128::from(AUDIO_RATE)
+        + (u128::from(fps_num) / 2);
+    (num / u128::from(fps_num)) as u64
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ExportTimeline {
     pub requested_start: f64,
@@ -253,6 +266,30 @@ impl ExportTimeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_at_frame_is_exact_without_cumulative_drift() {
+        for (fps_num, fps_den) in [(30, 1), (60, 1), (30_000, 1_001), (60_000, 1_001)] {
+            let intro = 90_u64;
+            let chart = 3_600_u64;
+            let outro = 90_u64;
+            let total = intro + chart + outro;
+            let s_intro = sample_at_frame(intro, fps_num, fps_den);
+            let s_total = sample_at_frame(total, fps_num, fps_den);
+            let expected_intro = intro as f64 * fps_den as f64 / fps_num as f64 * AUDIO_RATE as f64;
+            let expected_total = total as f64 * fps_den as f64 / fps_num as f64 * AUDIO_RATE as f64;
+            assert!(
+                (s_intro as f64 - expected_intro).abs() <= 0.5001,
+                "intro drift at {fps_num}/{fps_den}: {s_intro} vs {expected_intro}"
+            );
+            assert!(
+                (s_total as f64 - expected_total).abs() <= 0.5001,
+                "total drift at {fps_num}/{fps_den}: {s_total} vs {expected_total}"
+            );
+        }
+        assert_eq!(sample_at_frame(90, 30_000, 1_001), 132_432);
+        assert_eq!(sample_at_frame(3_780, 30_000, 1_001), 5_562_157);
+    }
 
     const TEST_SPEEDS: [f64; 13] = [
         1.0 / 128.0,

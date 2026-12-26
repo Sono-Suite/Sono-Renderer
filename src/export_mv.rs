@@ -3,6 +3,7 @@
 use crate::{export_timeline::ExportTimeline, ffmpeg::FfmpegInstallation, formats};
 use anyhow::{bail, Context, Result};
 use std::{
+    cell::Cell,
     io::{BufRead, BufReader, Read},
     path::Path,
     process::{Child, ChildStdout, Command, Stdio},
@@ -59,18 +60,67 @@ struct TimedFrame {
     duration: f64,
 }
 
+thread_local! {
+    static HW_MV_DECODE_CONFIG_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub(crate) fn is_env_opt_out(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "off" | "no"
+    )
+}
+
+fn resolve_hw_mv_decode_with_env(env_value: Option<&str>, config_enabled: bool) -> bool {
+    if let Some(value) = env_value {
+        if is_env_opt_out(value) {
+            return false;
+        }
+    }
+    config_enabled
+}
+
+/// Returns `true` when `SONO_HW_MV_DECODE` explicitly opts out (`0`/`false`/`off`/`no`).
+#[cfg(test)]
+pub fn hw_mv_decode_env_opt_out() -> bool {
+    std::env::var("SONO_HW_MV_DECODE")
+        .ok()
+        .is_some_and(|v| is_env_opt_out(&v))
+}
+
+/// Effective CUDA/NVDEC MV decode policy given the `RenderConfig::hw_mv_decode` value.
+/// An explicit `SONO_HW_MV_DECODE` opt-out always disables HW decode; otherwise the
+/// config value controls it (default `true`).
+pub fn resolve_hw_mv_decode(config_enabled: bool) -> bool {
+    resolve_hw_mv_decode_with_env(
+        std::env::var("SONO_HW_MV_DECODE").ok().as_deref(),
+        config_enabled,
+    )
+}
+
+/// Run `f` with a thread-local `RenderConfig::hw_mv_decode` override active.
+/// Restores the previous override on return or unwind.
+pub(crate) fn with_hw_mv_decode_setting<T>(enabled: bool, f: impl FnOnce() -> T) -> T {
+    struct Guard(Option<bool>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            HW_MV_DECODE_CONFIG_OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+    let prev = HW_MV_DECODE_CONFIG_OVERRIDE.with(|cell| cell.replace(Some(enabled)));
+    let _guard = Guard(prev);
+    f()
+}
+
 /// Returns whether automatic CUDA/NVDEC MV decoding with NV12 CPU download
 /// is enabled. Default is `true` (auto-detect with automatic fallback to Gate 0
 /// software NV12); set `SONO_HW_MV_DECODE=0` (or `false`/`off`/`no`) to opt out
 /// independently of Direct NVENC encoding.
 pub fn hw_mv_decode_requested() -> bool {
-    match std::env::var("SONO_HW_MV_DECODE") {
-        Ok(value) => !matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        ),
-        Err(_) => true,
-    }
+    let config_enabled = HW_MV_DECODE_CONFIG_OVERRIDE
+        .with(|cell| cell.get())
+        .unwrap_or(true);
+    resolve_hw_mv_decode(config_enabled)
 }
 
 /// Probe whether `ffmpeg -hwaccel cuda -hwaccel_output_format cuda` can decode
@@ -1250,6 +1300,25 @@ pub(crate) mod tests {
             let pts = time;
             assert!((decoder.at_watch_time(pts).unwrap().unwrap().media_pts - pts).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn hw_mv_decode_policy_respects_env_opt_out_and_config_override() {
+        assert!(resolve_hw_mv_decode_with_env(None, true));
+        assert!(!resolve_hw_mv_decode_with_env(None, false));
+        for opt_out in ["0", "false", "OFF", " no "] {
+            assert!(!resolve_hw_mv_decode_with_env(Some(opt_out), true));
+            assert!(!resolve_hw_mv_decode_with_env(Some(opt_out), false));
+        }
+        assert!(resolve_hw_mv_decode_with_env(Some("1"), true));
+        assert!(!resolve_hw_mv_decode_with_env(Some("1"), false));
+
+        let env_opt_out = hw_mv_decode_env_opt_out();
+        assert_eq!(
+            with_hw_mv_decode_setting(true, hw_mv_decode_requested),
+            !env_opt_out
+        );
+        assert!(!with_hw_mv_decode_setting(false, hw_mv_decode_requested));
     }
 }
 

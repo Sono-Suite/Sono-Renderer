@@ -202,8 +202,11 @@ pub struct ExportRequest<'a> {
     pub playback_speed: f64,
     pub audio_speed_mode: crate::export_timeline::AudioSpeedMode,
     pub direct_gpu_encode: bool,
+    pub hw_mv_decode: bool,
+    pub hw_video_encode: bool,
     pub ffmpeg_filter_threads: bool,
     pub ui: &'a crate::render_ui::RendererUiConfig,
+    pub presentation: &'a crate::chart_presentation::ChartPresentationConfig,
     pub backend: crate::render::RenderBackend,
     pub execution_mode: crate::sono_gcc::WatchExecutionMode,
     pub watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy,
@@ -305,8 +308,11 @@ fn export_config_with_tools_controlled(
             playback_speed: config.playback_speed,
             audio_speed_mode: config.audio_speed_mode,
             direct_gpu_encode: config.direct_gpu_encode,
+            hw_mv_decode: config.hw_mv_decode,
+            hw_video_encode: config.hw_video_encode,
             ffmpeg_filter_threads: config.ffmpeg_filter_threads,
             ui: &config.ui,
+            presentation: &config.presentation,
             backend: config.backend,
             execution_mode: config.execution_mode,
             watch_compatibility_policy: config.watch_compatibility_policy,
@@ -876,8 +882,24 @@ fn export_using_tools_controlled_once(
         control.log(&warning);
         eprintln!("{warning}");
     }
+    let intro_frames = request
+        .presentation
+        .effective_intro_frames(output_range.fps, request.whole_chart);
+    let results_frames = request
+        .presentation
+        .effective_results_frames(output_range.fps, request.whole_chart);
+    let presentation_active = intro_frames > 0 || results_frames > 0;
+    let total_video_frames = intro_frames + output_range.frame_count + results_frames;
+    let total_video_duration = total_video_frames as f64 / f64::from(output_range.fps);
+    let intro_samples =
+        crate::export_timeline::sample_at_frame(intro_frames, u64::from(output_range.fps), 1);
+    let total_audio_samples = if presentation_active {
+        crate::export_timeline::sample_at_frame(total_video_frames, u64::from(output_range.fps), 1)
+    } else {
+        0
+    };
     let audio = crate::offline::audio_window(timeline.watch_start, bgm_offset)?;
-    progress.phase(ExportPhase::Preparing, Some(output_range.frame_count));
+    progress.phase(ExportPhase::Preparing, Some(total_video_frames));
 
     let watch_traversals = std::cell::Cell::new(0);
     let watch_execution_status = std::cell::RefCell::new(String::new());
@@ -931,7 +953,9 @@ fn export_using_tools_controlled_once(
         );
         session.set_export_control(control.clone());
         if let Some(path) = request.mv {
-            session.configure_mv(&installation, path, timeline)?;
+            crate::export_mv::with_hw_mv_decode_setting(request.hw_mv_decode, || {
+                session.configure_mv(&installation, path, timeline)
+            })?;
             session.set_mv_background(request.mv_background);
         }
         watch_traversals.set(watch_traversals.get() + 1);
@@ -981,7 +1005,7 @@ fn export_using_tools_controlled_once(
     });
     // FFmpeg process startup and the streaming FrameSession/resource setup are
     // preparation work. Keep them out of the Rendering phase wall span.
-    progress.phase(ExportPhase::Preparing, Some(output_range.frame_count));
+    progress.phase(ExportPhase::Preparing, Some(total_video_frames));
     let ffmpeg_start = request.profile.then(Instant::now);
     let mut command = Command::new(&installation.ffmpeg);
     crate::export_control::hide_child_window(&mut command);
@@ -1035,12 +1059,9 @@ fn export_using_tools_controlled_once(
         "-vf",
         "format=yuv420p",
         "-frames:v",
-        &output_range.frame_count.to_string(),
+        &total_video_frames.to_string(),
         "-t",
-        &format!(
-            "{:.12}",
-            output_range.frame_count as f64 / f64::from(output_range.fps)
-        ),
+        &format!("{:.12}", total_video_duration),
     ]);
     let experimental_encoder = std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").ok();
     let encoder_selection = match encoder_override {
@@ -1138,17 +1159,32 @@ fn export_using_tools_controlled_once(
     );
 
     #[cfg(windows)]
+    let direct_nvenc_opt_out_env = std::env::var("SONO_DIRECT_NVENC")
+        .ok()
+        .is_some_and(|v| crate::export_mv::is_env_opt_out(&v));
+    #[cfg(windows)]
+    let direct_nvenc_env_allowed =
+        !direct_nvenc_opt_out_env && crate::nvenc_d3d12::direct_nvenc_requested();
+    #[cfg(windows)]
     let use_direct_nvenc = request.backend == crate::render::RenderBackend::Wgpu
         && request.direct_gpu_encode
+        && request.hw_video_encode
+        && !presentation_active
         && !compute_hashes
-        && crate::nvenc_d3d12::direct_nvenc_requested()
+        && direct_nvenc_env_allowed
         && encoder_override != Some("software");
     #[cfg(windows)]
     if !use_direct_nvenc && request.backend == crate::render::RenderBackend::Wgpu {
         let reason = if !request.direct_gpu_encode {
             "direct_gpu_encode disabled"
+        } else if !request.hw_video_encode {
+            "hw_video_encode disabled"
+        } else if presentation_active {
+            "chart presentation intro/results active"
         } else if compute_hashes {
             "profiling or determinism hash validation enabled"
+        } else if direct_nvenc_opt_out_env {
+            "disabled via SONO_DIRECT_NVENC"
         } else if !crate::nvenc_d3d12::direct_nvenc_requested() {
             "disabled via SONO_EXPERIMENTAL_DIRECT_NVENC"
         } else if encoder_override == Some("software") {
@@ -1426,6 +1462,30 @@ fn export_using_tools_controlled_once(
                 request.width as usize * request.height as usize * 3,
             )
             .with_control(control.clone());
+            let mut shared_stdin = SharedPipeWriter::new(stdin);
+            let pres_metadata = presentation_active.then(|| {
+                crate::chart_presentation::resolve_metadata(
+                    &request.presentation.metadata_overrides,
+                    level.metadata.as_ref(),
+                )
+            });
+            let pres_jacket = if presentation_active {
+                crate::chart_presentation::render::load_jacket_bitmap(
+                    request
+                        .presentation
+                        .metadata_overrides
+                        .cover_path
+                        .as_deref(),
+                    Some(request.level),
+                )
+            } else {
+                None
+            };
+            let pres_results = if results_frames > 0 {
+                Some(resolve_presentation_results(request.presentation, &level))
+            } else {
+                None
+            };
             let (actual_frames, audio_requests) = {
                 let streaming_session_start = request.profile.then(Instant::now);
                 let streaming_session = make_session()?;
@@ -1437,11 +1497,25 @@ fn export_using_tools_controlled_once(
                     p.begin_render();
                 }
                 progress.phase(ExportPhase::Rendering, None);
+                if intro_frames > 0 {
+                    if let Some(meta) = pres_metadata.as_ref() {
+                        write_intro_presentation_frames(
+                            &mut shared_stdin,
+                            request.width,
+                            request.height,
+                            output_range.fps,
+                            intro_frames,
+                            request.presentation,
+                            meta,
+                            pres_jacket.as_ref(),
+                        )?;
+                    }
+                }
                 let frames = if request.frame_pipeline {
                     match stream_frames_pipelined(
                         streaming_session,
                         output_range,
-                        stdin,
+                        shared_stdin.clone(),
                         expected_frames.as_deref(),
                         &package.watch,
                         request.trace_entity_id,
@@ -1509,7 +1583,7 @@ fn export_using_tools_controlled_once(
                     match stream_frames(
                         streaming_session,
                         output_range,
-                        stdin,
+                        shared_stdin.clone(),
                         expected_frames.as_deref(),
                         &package.watch,
                         request.trace_entity_id,
@@ -1531,6 +1605,24 @@ fn export_using_tools_controlled_once(
                         }
                     }
                 };
+                if results_frames > 0 {
+                    if let (Some(meta), Some(results)) =
+                        (pres_metadata.as_ref(), pres_results.as_ref())
+                    {
+                        write_results_presentation_frames(
+                            &mut shared_stdin,
+                            request.width,
+                            request.height,
+                            output_range.fps,
+                            results_frames,
+                            request.presentation,
+                            meta,
+                            results,
+                            pres_jacket.as_ref(),
+                        )?;
+                    }
+                }
+                drop(shared_stdin);
                 if let Some(p) = profile.as_mut() {
                     p.finish_render();
                 }
@@ -1725,10 +1817,12 @@ fn export_using_tools_controlled_once(
         if let Some(file) = &sfx_file {
             mux.arg("-i").arg(file.path());
         }
-        mux.args(audio_map_args_with_volume(
+        mux.args(audio_map_args_with_volume_and_padding(
             bgm_active,
             sfx_file.is_some(),
             request.bgm_volume,
+            intro_samples,
+            total_audio_samples,
         ));
         mux.args([
             "-c:v",
@@ -1736,7 +1830,7 @@ fn export_using_tools_controlled_once(
             "-video_track_timescale",
             &video_track_timescale,
             "-t",
-            &format!("{:.12}", timeline.duration),
+            &format!("{:.12}", total_video_duration),
             "-movflags",
             "+faststart",
         ]);
@@ -1789,11 +1883,11 @@ fn export_using_tools_controlled_once(
         serde_json::from_slice(&probe_output.stdout).context("decoding FFprobe JSON result")?;
     validate_probe(
         &probe,
-        output_range.frame_count,
+        total_video_frames,
         request.width,
         request.height,
         request.fps,
-        output_range.frame_count as f64 / f64::from(output_range.fps),
+        total_video_duration,
         bgm_active || sfx_file.is_some(),
     )?;
     if let Some(p) = profile.as_mut() {
@@ -2916,6 +3010,200 @@ fn audio_map_args(has_bgm: bool, has_sfx: bool) -> Vec<String> {
     audio_map_args_with_volume(has_bgm, has_sfx, 1.0)
 }
 
+fn audio_map_args_with_volume_and_padding(
+    has_bgm: bool,
+    has_sfx: bool,
+    bgm_volume: f64,
+    intro_samples: u64,
+    total_samples: u64,
+) -> Vec<String> {
+    if intro_samples == 0 && total_samples == 0 {
+        return audio_map_args_with_volume(has_bgm, has_sfx, bgm_volume);
+    }
+    let pad = format!(
+        "adelay={intro_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
+    );
+    let apply_volume = has_bgm && (bgm_volume - 1.0).abs() > 1e-6;
+    match (has_bgm, has_sfx) {
+        (true, true) => {
+            let bgm_chain = if apply_volume {
+                format!("[1:a]volume={bgm_volume:.6},{pad}[bgm]")
+            } else {
+                format!("[1:a]{pad}[bgm]")
+            };
+            let filter =
+                format!("{bgm_chain};[2:a]{pad}[sfx];[bgm][sfx]amix=inputs=2:duration=first:normalize=0[aout]");
+            vec![
+                "-map".into(),
+                "0:v:0".into(),
+                "-map".into(),
+                "[aout]".into(),
+                "-filter_complex".into(),
+                filter,
+            ]
+        }
+        (true, false) => {
+            let filter = if apply_volume {
+                format!("[1:a]volume={bgm_volume:.6},{pad}[bgm]")
+            } else {
+                format!("[1:a]{pad}[bgm]")
+            };
+            vec![
+                "-map".into(),
+                "0:v:0".into(),
+                "-map".into(),
+                "[bgm]".into(),
+                "-filter_complex".into(),
+                filter,
+            ]
+        }
+        (false, true) => vec![
+            "-map".into(),
+            "0:v:0".into(),
+            "-map".into(),
+            "[sfx]".into(),
+            "-filter_complex".into(),
+            format!("[1:a]{pad}[sfx]"),
+        ],
+        (false, false) => vec!["-map".into(), "0:v:0".into()],
+    }
+}
+
+struct SharedPipeWriter<W>(std::sync::Arc<std::sync::Mutex<W>>);
+
+impl<W> SharedPipeWriter<W> {
+    fn new(inner: W) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(inner)))
+    }
+}
+
+impl<W> Clone for SharedPipeWriter<W> {
+    fn clone(&self) -> Self {
+        Self(std::sync::Arc::clone(&self.0))
+    }
+}
+
+impl<W: Write> Write for SharedPipeWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("shared export pipe lock poisoned"))?
+            .write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("shared export pipe lock poisoned"))?
+            .flush()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_intro_presentation_frames(
+    writer: &mut impl Write,
+    width: u32,
+    height: u32,
+    fps: u32,
+    frame_count: u64,
+    config: &crate::chart_presentation::ChartPresentationConfig,
+    metadata: &crate::chart_presentation::ResolvedChartMetadata,
+    jacket: Option<&crate::render_ui::UiBitmap>,
+) -> Result<()> {
+    let total_seconds = frame_count as f64 / f64::from(fps.max(1));
+    let mut rgb = vec![0u8; width as usize * height as usize * 3];
+    for idx in 0..frame_count {
+        let local_seconds = idx as f64 / f64::from(fps.max(1));
+        crate::chart_presentation::render::render_intro_frame(
+            &mut rgb,
+            width,
+            height,
+            config,
+            metadata,
+            jacket,
+            local_seconds,
+            total_seconds,
+        );
+        writer
+            .write_all(&rgb)
+            .with_context(|| format!("writing presentation intro frame {idx}"))?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_results_presentation_frames(
+    writer: &mut impl Write,
+    width: u32,
+    height: u32,
+    fps: u32,
+    frame_count: u64,
+    config: &crate::chart_presentation::ChartPresentationConfig,
+    metadata: &crate::chart_presentation::ResolvedChartMetadata,
+    results: &crate::chart_presentation::ChartResultsSummary,
+    jacket: Option<&crate::render_ui::UiBitmap>,
+) -> Result<()> {
+    let total_seconds = frame_count as f64 / f64::from(fps.max(1));
+    let mut rgb = vec![0u8; width as usize * height as usize * 3];
+    for idx in 0..frame_count {
+        let local_seconds = idx as f64 / f64::from(fps.max(1));
+        crate::chart_presentation::render::render_results_frame(
+            &mut rgb,
+            width,
+            height,
+            config,
+            metadata,
+            results,
+            jacket,
+            local_seconds,
+            total_seconds,
+        );
+        writer
+            .write_all(&rgb)
+            .with_context(|| format!("writing presentation results frame {idx}"))?;
+    }
+    Ok(())
+}
+
+fn resolve_presentation_results(
+    config: &crate::chart_presentation::ChartPresentationConfig,
+    level: &crate::formats::LevelData,
+) -> crate::chart_presentation::ChartResultsSummary {
+    if matches!(
+        config.results_source,
+        crate::chart_presentation::ResultDataMode::Manual
+    ) {
+        if let Some(manual) = config.manual_results.clone() {
+            return manual;
+        }
+    }
+    let forecast_cfg = crate::sono_overlay_scoring::ForecastConfig {
+        level_rating: crate::chart_presentation::resolve_metadata(
+            &config.metadata_overrides,
+            level.metadata.as_ref(),
+        )
+        .level
+        .and_then(|s| s.parse::<f64>().ok()),
+        ..Default::default()
+    };
+    match crate::sono_overlay_scoring::simulate(level, &forecast_cfg) {
+        Ok(forecast) => crate::chart_presentation::summary_from_autoplay_forecast(&forecast),
+        Err(_) => crate::chart_presentation::ChartResultsSummary {
+            source: crate::chart_presentation::ResultDataSource::AutoplayForecast,
+            score: 0,
+            perfect: 0,
+            great: 0,
+            good: 0,
+            bad: 0,
+            miss: 0,
+            max_combo: 0,
+            is_all_perfect: false,
+            is_full_combo: false,
+            potentially_incomplete: true,
+        },
+    }
+}
+
 fn audio_map_args_with_volume(has_bgm: bool, has_sfx: bool, bgm_volume: f64) -> Vec<String> {
     let apply_volume = has_bgm && (bgm_volume - 1.0).abs() > 1e-6;
     match (has_bgm, has_sfx) {
@@ -3629,8 +3917,12 @@ mod tests {
                         playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
                         audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                         direct_gpu_encode: false,
+                        hw_mv_decode: true,
+                        hw_video_encode: false,
                         ffmpeg_filter_threads: true,
                         ui: &ui,
+                        presentation: &crate::chart_presentation::ChartPresentationConfig::default(
+                        ),
                         backend,
                         execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                         watch_compatibility_policy:
@@ -4174,8 +4466,11 @@ mod tests {
                 playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
                 audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                 direct_gpu_encode: false,
+                hw_mv_decode: true,
+                hw_video_encode: false,
                 ffmpeg_filter_threads: true,
                 ui: &ui,
+                presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
                 backend: crate::render::RenderBackend::Cpu,
                 execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                 watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy::Permissive,
@@ -4235,8 +4530,11 @@ mod tests {
                     playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
                     audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                     direct_gpu_encode: false,
+                    hw_mv_decode: true,
+                    hw_video_encode: false,
                     ffmpeg_filter_threads: true,
                     ui: &ui,
+                    presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
                     backend: crate::render::RenderBackend::Cpu,
                     execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                     watch_compatibility_policy:
@@ -4303,8 +4601,11 @@ mod tests {
                 playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
                 audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                 direct_gpu_encode: false,
+                hw_mv_decode: true,
+                hw_video_encode: false,
                 ffmpeg_filter_threads: true,
                 ui: &ui,
+                presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
                 backend: crate::render::RenderBackend::Cpu,
                 execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                 watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy::Permissive,

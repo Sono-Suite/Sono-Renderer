@@ -14,9 +14,13 @@ By introducing a thin **environment adapter interface** inside `web/src/lib/rend
 - **Zero-readback GPU preview** via a native child `wgpu::Surface` synced to the Svelte preview slot rect (never base64/RGBA IPC or video encoding).
 - **Safe default and fallback:** `Native UI (Recommended)` remains the default, with restart-required switching to `Svelte UI (Experimental)` and automatic fallback to `egui` if WebView initialization fails.
 
-### Recommendation
+### Activation & Distribution Policy
 
-**Use `wry` + `tao` embedded WebView behind an optional Cargo feature flag (`--features svelte-ui`), serving a dedicated static desktop build of `web/` over a custom `app://` protocol, paired with a shared Rust `AppService` facade.**
+- **Persistent user-facing setting:** **Experimental Desktop Interface (Svelte)** toggle in stable desktop Settings (default **disabled** / `UiMode::Native`), persisted across restarts. No environment variable, CLI flag, or manual rebuild is required for end users.
+- **Switching UX:** Changing the toggle displays a clear restart-required notification with a **Restart Application** button. The experimental interface provides the equivalent toggle to switch back to the stable `egui` interface.
+- **Single-interface startup & safe recovery:** On startup, launch only the selected interface (never both simultaneously). If the experimental interface fails to initialize, automatically fall back to the stable `egui` interface and allow returning to stable without manually editing configuration files.
+- **Packaging:** `--features svelte-ui` may be retained internally as a build-time gate, while standard supported desktop distributions include the experimental shell so users can switch interfaces directly.
+- **Shared state:** Both interfaces share the exact same `RenderConfig`, `ChartPresentationConfig`, saved profiles, native rendering backend, and persistent data via a shared Rust `AppService` facade over a custom `app://` protocol (`wry` + `tao`).
 
 ---
 
