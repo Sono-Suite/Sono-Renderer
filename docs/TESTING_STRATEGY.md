@@ -25,3 +25,11 @@ Authoritative summary of Sono-Renderer's four validation tiers, known gaps, and 
 4. `browser-renderer-production` duplicates `npm test && npm run check` across Ubuntu and Windows.
 5. `ParticleBlendMode::Additive` needs pixel-level CPU/GPU parity tests (`src/gpu_render.rs`).
 6. Unified `ChartPresentationConfig` needs real end-to-end MP4 verification (`Intro → Chart → AP Results`).
+
+## Headless GUI Part II — Preview Boogaloo
+
+Planned automated preview & GUI verification integrated across Phases 3, 5, and 6 (exercising real production rendering paths — no separate test-only renderer):
+
+- **Headless Preview Harness:** Load real charts/engines/resources, start/pause/resume/seek with a controlled clock, capture frames at exact timestamps, mutate render/watermark/presentation settings during playback, switch intro/gameplay/results previews, resize/aspect-ratio changes, verify MV sync, and detect crashes, deadlocks, stale frames, and resource leaks.
+- **GUI Automation:** Exercise real `egui` (offscreen/virtual display) and future experimental Svelte (`wry`/`tao`/headless browser) controls, IPC/event handlers, screenshots at deterministic states, profile persistence, and interface switching. Explicitly separate genuinely headless tests from graphical-session tests.
+- **Preview Parity:** Compare captured preview frames against exported frames under identical resources, config, resolution, and timestamps across CPU/WebGPU, native/browser, MV/gimmick charts, watermark animations, unified presentation, paused updates, and repeated seeking.
