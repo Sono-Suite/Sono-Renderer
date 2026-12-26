@@ -1,4 +1,4 @@
-// Copied from Sono-Renderer src/render_ui.rs (MIT). Browser loading adaptations described in UPSTREAM.md.
+// Copied from Sono-Renderer src/render_ui.rs (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). Browser loading adaptations described in UPSTREAM.md.
 //! Renderer-owned, deliberately generic HUD overlays.
 //!
 //! This module does not reproduce Sonolus Runtime UI behavior. Values are

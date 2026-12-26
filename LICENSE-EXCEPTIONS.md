@@ -7,7 +7,7 @@ generally licensed under the **GNU Affero General Public License v3.0 or later**
 (`AGPL-3.0-or-later`). See the complete, unmodified GNU AGPL version 3 license
 text in [`LICENSE`](LICENSE).
 
-## Custom Additional Permission (Option A — Organization-Only)
+## Custom Additional Permission (Organization-Only)
 
 Pursuant to Section 7 of the GNU Affero General Public License v3.0, the
 copyright holder (**Nexint**) grants the following **custom additional

@@ -13,7 +13,7 @@ passing test suite does not establish complete conformance.
 
 | Scope | Current status | Remaining evidence or decision |
 |---|---|---|
-| Security, licensing, data integrity and provenance | First-party project licensing is aligned with `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`). Third-party asset terms and attribution remain separately documented. | Continue routine security and data-integrity maintenance. |
+| Security, licensing, data integrity and provenance | First-party project licensing is aligned with `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`). Third-party asset terms and attribution remain separately documented. |  |
 | Sonolus Watch runtime and VM | Native and browser shared-source behavior received source review; current renderer-core suite and seven-chart native/WASM comparison pass. | No official-client runtime instrumentation; several Linux-only/private-fixture cases are unavailable. |
 | CPU/GPU rendering and presentation | Frame, raster, UI, particle, and real export paths have source and targeted test coverage; release suite passed. | No broad GPU vendor/driver matrix; ignored reference calibration and manual benchmarks remain out. |
 | Browser and WebAssembly | Fresh WASM generation, 295 renderer-core tests, 43 web unit tests, Svelte check, web production build, and seven-chart differential passed in the release harness. Native GUI worker panic/recovery has a regression test. | No comprehensive browser/device/codec matrix or official-client parity. Some browser harness scenarios remain outside `npm test`; `RendererWorkerClient` lifecycle is not directly instantiated by Node tests. |
@@ -79,9 +79,9 @@ rank, and strict query boundaries remain exact.
 
 ## Remaining bounded work
 
-2. Continue bounded review of cross-process failure, power-loss durability,
+1. Continue bounded review of cross-process failure, power-loss durability,
    worker/device-loss and external service/media paths where appropriate.
-3. Keep client conformance, universal platform compatibility, and defect-free
+2. Keep client conformance, universal platform compatibility, and defect-free
    claims out of release notes without evidence for those exact claims.
 
 ## Scoring replacement and evidence
@@ -449,7 +449,8 @@ production bundle, and it is not release qualification. The package contains
 the checked-in precompiled renderer WASM and generated JS bindings only.
 No native Windows or Linux release archive was produced in this review.
 
-Existing third-party asset terms, attribution, and package notices are unchanged. The
+Existing
+third-party asset terms, attribution, and package notices are unchanged. The
 vendored `third_party/sono-overlay` historical source fixture is marked
 AGPL-3.0, test-only, and excluded from release packages; its README records
 its upstream commit and credits. The current native and browser scoring

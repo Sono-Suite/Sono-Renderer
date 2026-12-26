@@ -1,4 +1,4 @@
-//! Draw preparation adapted from Sono-Renderer src/gpu_render.rs (MIT).
+//! Draw preparation adapted from Sono-Renderer src/gpu_render.rs (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md).
 //! Uses the same evaluated FramePacket as CPU; performs no Watch execution.
 use crate::{
     browser_formats::BrowserAssets,

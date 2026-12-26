@@ -15,19 +15,10 @@ import re
 import subprocess
 import sys
 
-ALLOWED_LINE_SUBSTRINGS = (
-    "mit is only here as",
-)
+ALLOWED_LINE_SUBSTRINGS: tuple[str, ...] = ()
 
-IGNORED_PATHS = {
-    "LICENSE-EXCEPTIONS.md",
-    "web/static/LICENSE-EXCEPTIONS.md",
-    "docs/LICENSING_MIGRATION_AUDIT.md",
-    "docs/LICENSING_MIGRATION_REPORT.md",
-    "docs/agpl-migration-commit-map.txt",
-    "docs/agpl-migration-commit-map-composed.txt",
-    "scripts/audit-licensing.py",
-}
+IGNORED_PATHS = {"scripts/audit-licensing.py"}
+
 
 SKIP_EXT = (
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".scp", ".zip", ".gz",
@@ -40,74 +31,64 @@ UNLICENSE_RE = re.compile(r"\bunlicense\b|screw you copyright|dedicate any and a
 
 
 def audit_head(repo: str) -> list[str]:
+    """Inspect tracked working-tree files, including uncommitted edits."""
+    from pathlib import Path
+
+    root = Path(repo)
     errors: list[str] = []
-    commit = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
-    tree = set(subprocess.check_output(["git", "-C", repo, "ls-tree", "-r", "--name-only", commit], text=True).splitlines())
-    lic = subprocess.check_output(["git", "-C", repo, "show", f"{commit}:LICENSE"])[:200]
-    if b"GNU AFFERO GENERAL PUBLIC LICENSE" not in lic:
-        return errors
-
-    if "LICENSE-EXCEPTIONS.md" not in tree:
-        errors.append("Missing root LICENSE-EXCEPTIONS.md")
-    if "web/static/ASSET_LICENSES.md" in tree and "web/static/LICENSE-EXCEPTIONS.md" not in tree:
-        errors.append("Missing web/static/LICENSE-EXCEPTIONS.md")
-
+    paths = subprocess.check_output(["git", "-C", repo, "ls-files", "-z"]).split(b"\0")
+    tree = {p.decode("utf-8", errors="surrogateescape") for p in paths if p}
+    if b"GNU AFFERO GENERAL PUBLIC LICENSE" not in (root / "LICENSE").read_bytes()[:200]:
+        errors.append("Root LICENSE is not AGPL")
+    for path in ("LICENSE-EXCEPTIONS.md", "web/static/LICENSE-EXCEPTIONS.md"):
+        if not (root / path).is_file():
+            errors.append(f"Missing {path}")
     for manifest, needle in (
         ("Cargo.toml", b'license = "AGPL-3.0-or-later"'),
+        ("experiments/sono-gcc/Cargo.toml", b'license = "AGPL-3.0-or-later"'),
         ("web/Cargo.toml", b'license = "AGPL-3.0-or-later"'),
+        ("web/crates/renderer-core/Cargo.toml", b'license.workspace = true'),
+        ("web/crates/renderer-wasm/Cargo.toml", b'license.workspace = true'),
         ("web/package.json", b'"license": "AGPL-3.0-or-later"'),
     ):
-        if manifest in tree:
-            if needle not in subprocess.check_output(["git", "-C", repo, "show", f"{commit}:{manifest}"]):
-                errors.append(f"{manifest} does not declare AGPL-3.0-or-later")
-
-    res = subprocess.run(
-        ["git", "-C", repo, "grep", "-in", "-E", r"\bunlicense\b|screw you copyright", commit],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-    if res.returncode == 0:
-        for raw in res.stdout.decode("utf-8", errors="replace").splitlines():
-            parts = raw.split(":", 3)
-            if len(parts) < 4:
-                continue
-            _, path, lineno, text = parts
-            if path in IGNORED_PATHS or path.lower().endswith(SKIP_EXT):
-                continue
-            if path.startswith(("artifacts/conformance/", "web/static/renderer-wasm/", "docs/archive/")):
-                continue
-            if not any(a in text.lower() for a in ALLOWED_LINE_SUBSTRINGS):
-                errors.append(f"{path}:{lineno}: stale Unlicense ref: {text.strip()[:120]}")
+        if manifest in tree and needle not in (root / manifest).read_bytes():
+            errors.append(f"{manifest} does not declare the expected project license")
+    for path in sorted(tree):
+        f = root / path
+        if path in IGNORED_PATHS or path.lower().endswith(SKIP_EXT) or not f.is_file():
+            continue
+        if path.startswith(("third_party/", "artifacts/conformance/", "web/static/renderer-wasm/")):
+            continue
+        for lineno, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if UNLICENSE_RE.search(line) and not any(a in line.lower() for a in ALLOWED_LINE_SUBSTRINGS):
+                errors.append(f"{path}:{lineno}: {line.strip()[:140]}")
     return errors
 
 
 def audit_history(repo: str) -> list[str]:
     """Fast blob-deduplicated scan across all branches and tags."""
     errors: list[str] = []
-    log = subprocess.check_output(
-        ["git", "-C", repo, "log", "--branches", "--tags", "--raw", "--no-abbrev", "--pretty=format:"],
-        text=True,
-        errors="replace",
-    )
+    commits = subprocess.check_output(
+        ["git", "-C", repo, "rev-list", "--branches", "--tags"], text=True
+    ).splitlines()
     pairs: dict[str, set[str]] = {}
-    for line in log.splitlines():
-        if not line.startswith(":"):
-            continue
-        meta, path = line.split("\t", 1)
-        parts = meta.split()
-        new_mode, new_sha, status = parts[1], parts[3], parts[4]
-        if new_sha == "0" * 40 or new_mode in ("040000", "160000"):
-            continue
-        if status.startswith(("R", "C")):
-            path = path.split("\t")[-1]
-        pairs.setdefault(path, set()).add(new_sha)
+    for commit in commits:
+        raw = subprocess.check_output(["git", "-C", repo, "ls-tree", "-rz", "--full-tree", commit])
+        for entry in raw.split(b"\0"):
+            if not entry:
+                continue
+            meta, raw_path = entry.split(b"\t", 1)
+            mode, kind, sha = meta.split()
+            if kind == b"blob":
+                path = raw_path.decode("utf-8", errors="surrogateescape")
+                pairs.setdefault(path, set()).add(sha.decode("ascii"))
 
     cand = [
         (sha, path)
         for path, shas in sorted(pairs.items())
         if path not in IGNORED_PATHS
         and not path.lower().endswith(SKIP_EXT)
-        and not path.startswith(("artifacts/conformance/", "web/static/renderer-wasm/", "docs/archive/"))
+        and not path.startswith(("third_party/", "artifacts/conformance/", "web/static/renderer-wasm/"))
         for sha in shas
     ]
     for i in range(0, len(cand), 200):
@@ -139,7 +120,7 @@ def main() -> int:
     errors = audit_head(args.repo) if args.head_only else audit_history(args.repo)
     print(f"Licensing audit issues: {len(errors)}")
     for err in errors[:80]:
-        print("  " + err)
+        print(("  " + err).encode(sys.stdout.encoding or "utf-8", errors="backslashreplace").decode(sys.stdout.encoding or "utf-8"))
     return 1 if errors else 0
 
 
