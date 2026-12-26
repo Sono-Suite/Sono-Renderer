@@ -164,10 +164,30 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
      - **Custom Watermark System (Optional, v1.1.2):** Attribution-gated custom watermark (Attribution OFF = zero watermarks, custom disabled & preserved; ON + custom OFF = default Sono-Renderer attribution only; ON + custom ON = default unchanged + custom above it or deterministic frame-time moving over background/MV behind gameplay/HUD). Supports text, font size, opacity, color/outline, stationary bottom-left / moving background + speed; cached text rasterization; native + browser + CPU/GPU + Faithful/Fast HUD + profiles/projects.
   4. **Final `v1.1.2` qualification:** Each substantial optimization benchmarked against immutable baseline (`DisplayHolic`, `Larp`, `Horizon`, native + web, ≥5 quiet-host reps), strict Sonolus parity preserved, `Sono-Server` compat verified, merge `dev` → `main`, changelog, publish stable `v1.1.2` (leaving `v1.1.1` untouched).
 - **MV Decoding Optimization (Moved into `v1.1.2` Release Scope `2026-12-26`):** [`docs/SONO_HARDWARE_DECODE_AUDIT.md`](SONO_HARDWARE_DECODE_AUDIT.md) Gates 0 → 1 → 2 (CPU profiling & lower-overhead replacement for `showinfo` on SW NV12 → conditional Windows D3D12VA zero-CPU-copy prototype → qualification vs. Gate 0 SW NV12). Keep experimental/opt-in if unqualified for default activation. Real-world v1.1.1 reference: **10,763 frames in 55.6 s (193.58 effective FPS)**, MV enabled, WGPU, ProSeka Faithful, RTX 3070.
-- **Experimental Additive Particle Blending (Post-`v1.1.2` Experimental VM Backlog):**
+- **Experimental Additive Particle Blending (Promoted into `v1.1.2` Release Scope `2026-12-26`):**
   - **Audit finding (`2026-12-26`):** Particle rendering currently uses `wgpu::BlendState::ALPHA_BLENDING` only (`src/gpu_render.rs:1891`). However, both native WGPU (`src/gpu_render.rs:626`, `ui_blend_state`) and browser WebGPU (`web/src/lib/renderer/webgpu.ts:91`, `uiBlendState`) already implement `UiBlendMode::Add` / additive blend pipelines for UI quads — reuse that blend state directly.
   - **Scope:** Explicit experimental `ParticleBlendMode::{Normal, Additive}` extension (default `Normal`; Strict mode preserves official Sonolus behavior; Additive/FullExperimental modes may opt in with clear unsupported diagnostics). Carry blend mode through VM, particle instances, display lists, and native CPU, native WGPU, browser CPU, and browser WebGPU backends while preserving draw order, batching compatible runs without reordering overlaps, zero unnecessary allocations/pipelines, and documenting interface, blend equations, compatibility requirements, and examples. Independent of future programmable shaders.
   - **Validation:** Overlapping particles, transparent textures, varying opacity, bright/dark backgrounds, mixed normal/additive particles, seeking, preview/export parity, CPU/GPU consistency, and particle-heavy benchmarks (confirming no regression on ordinary Sonolus-compatible charts).
+- **Public Headless Export Interface (`v1.1.2` Release Scope, after additive particle blending):**
+  - Versioned, language-independent CLI/JSON interface for external tools (e.g., Supernova) without opening GUI or linking Rust.
+  - Reuse existing CLI/config/job infrastructure; support structured JSON config, existing resources/settings (incl. resolution, FPS, encoder, HUD, watermark, experimental VM & additive particles), machine-readable capability discovery, structured stdout progress/completion/warning/error events (logs on stderr), graceful cancellation, exit codes, safe output handling, zero GUI-preference mutation, schema/CLI docs, and packaged-binary integration tests.
+- **Interactive Preview Integration (Queued Post-`v1.1.2`, NOT implemented in `v1.1.2`):**
+  - Persistent bidirectional IPC, preview session lifecycle, playback/seeking/resizing, incremental chart/resource updates, shared-memory frame transport, optional shared GPU textures, audio sync, capability negotiation, resource limits, and process isolation.
+- **Long-Term API-First Frontend Architecture (Queued Post-`v1.1.2`, NOT implemented in `v1.1.2`):**
+  - Both the experimental Svelte desktop frontend and existing Svelte web frontend consume the same documented, versioned Sono-Renderer integration contract exposed to external applications (avoiding private frontend-only interfaces).
+  - Shared configuration schemas, capability negotiation, commands, events, and session semantics across:
+    - **Native IPC transport** (desktop & external apps like Supernova).
+    - **WASM worker transport** (fully client-side offline browser rendering).
+  - Shared Svelte components, state management, integration logic, and cross-backend protocol conformance tests.
+  - Backend-specific capability discovery (no false assumption of identical native vs browser features).
+  - Efficient binary frame transport (shared memory / optional shared GPU textures) without unnecessary serialization or GPU readbacks.
+  - Independent frontend/backend evolution preserving existing egui/web functionality, performance, offline operation, and Sonolus compatibility.
+  - **Sequencing:** `v1.1.2` headless export CLI (`docs/HEADLESS_EXPORT_API.md`) → post-`v1.1.2` interactive preview IPC → API-first Svelte frontend convergence.
+  - **Other consolidated long-term post-`v1.1.2` improvements:**
+    - True zero-CPU-copy Windows D3D12VA HW MV decoding via shared FFmpeg `libav*` DLLs or MediaFoundation `IMFSourceReader` (after Gate 0 `showinfo` elimination in `v1.1.2`).
+    - Remaining runtime hierarchical organization stages 2–5 (`docs/RUNTIME_ORGANIZATION.md`).
+    - Experimental Svelte desktop UI shell (`--features svelte-ui`, `wry` + `tao`, `docs/EXPERIMENTAL_SVELTE_UI.md`).
+    - Remaining experimental VM instruction families (`docs/SONO_VM_ARCHITECTURE.md`) & WASM JIT expansion.
 - **Browser Artifact Hardening (Additional follow-ups beyond `f750e98`):**
   - Startup validation across dev/preview/production (**done in `f750e98`/`bddadc3`**).
   - Verify standalone `web-node` distribution and `Sono-Server` cannot silently serve incompatible artifacts (**unverified limitation:** `Sono-Server` returned `Access is denied` inside sandbox; verify when access is available).
