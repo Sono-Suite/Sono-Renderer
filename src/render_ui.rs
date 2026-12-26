@@ -25,6 +25,14 @@ pub enum GameplayUiMode {
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HudRenderMode {
+    #[default]
+    Faithful,
+    Fast,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum UiFitMode {
     #[default]
@@ -1157,6 +1165,9 @@ impl Default for UiValueComponent {
 #[serde(default)]
 pub struct RendererUiConfig {
     pub mode: GameplayUiMode,
+    /// Experimental HUD rendering fidelity mode. Defaults to `Faithful`.
+    #[serde(default)]
+    pub hud_render_mode: HudRenderMode,
     pub enabled: bool,
     pub profile_name: String,
     /// Opt-in Sono-Overlay count-up for direct score counters only.
@@ -1379,6 +1390,7 @@ impl RendererUiConfig {
         let resource_root = crate::store_paths::application_resource_root();
         Self {
             mode: GameplayUiMode::Custom,
+            hud_render_mode: HudRenderMode::Faithful,
             enabled: true,
             profile_name: seed.profile_name.clone(),
             animate_score_count: false,
@@ -1417,6 +1429,7 @@ impl Default for RendererUiConfig {
     fn default() -> Self {
         Self {
             mode: GameplayUiMode::Custom,
+            hud_render_mode: HudRenderMode::Faithful,
             enabled: false,
             profile_name: "Custom".into(),
             animate_score_count: false,
@@ -3949,7 +3962,7 @@ fn element_raster_effect_padding(
     config: &RendererUiConfig,
     state: &UiFrameState,
 ) -> i32 {
-    if element.raster_effects.is_empty() {
+    if config.hud_render_mode == HudRenderMode::Fast || element.raster_effects.is_empty() {
         return 0;
     }
     let glyph_scale = match &element.kind {
@@ -4745,7 +4758,7 @@ fn render_element_inner(
     {
         return Ok(());
     }
-    if element.raster_effects.is_empty() {
+    if config.hud_render_mode == HudRenderMode::Fast || element.raster_effects.is_empty() {
         return render_element_unfiltered(
             rgb,
             width,
@@ -8492,7 +8505,10 @@ fn append_element_gpu(
     {
         return;
     }
-    if !override_opacity_one && !element.raster_effects.is_empty() {
+    if !override_opacity_one
+        && config.hud_render_mode != HudRenderMode::Fast
+        && !element.raster_effects.is_empty()
+    {
         let mut bounds = None;
         collect_element_output_bounds_inner(
             element,
@@ -13129,5 +13145,91 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hud_render_mode_defaults_to_faithful_and_deserializes_legacy_json() {
+        assert_eq!(HudRenderMode::default(), HudRenderMode::Faithful);
+        assert_eq!(
+            RendererUiConfig::default().hud_render_mode,
+            HudRenderMode::Faithful
+        );
+        let legacy: RendererUiConfig = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
+        assert!(legacy.enabled);
+        assert_eq!(legacy.hud_render_mode, HudRenderMode::Faithful);
+
+        let fast: RendererUiConfig =
+            serde_json::from_str(r#"{"enabled": true, "hud_render_mode": "fast"}"#).unwrap();
+        assert_eq!(fast.hud_render_mode, HudRenderMode::Fast);
+    }
+
+    #[test]
+    fn fast_hud_mode_retains_core_indicators_and_skips_effect_passes() {
+        let mut config = RendererUiConfig {
+            enabled: true,
+            mode: GameplayUiMode::Custom,
+            design_size: [1920, 1080],
+            hud_render_mode: HudRenderMode::Faithful,
+            elements: vec![UiElement {
+                id: "combo-glow".into(),
+                enabled: true,
+                layout: UiLayout {
+                    width: 240.0,
+                    height: 80.0,
+                    ..UiLayout::default()
+                },
+                kind: UiElementKind::Rectangle {
+                    color: [255, 255, 255, 255],
+                    border: None,
+                    radius: 0.0,
+                },
+                raster_effects: vec![
+                    UiRasterEffect::Glow {
+                        strength: UiExpression::Constant { value: 100.0 },
+                        blur: 10.0,
+                    },
+                    UiRasterEffect::Light {
+                        strength: UiExpression::Constant { value: 100.0 },
+                        backlight: true,
+                    },
+                ],
+                ..UiElement::default()
+            }],
+            ..RendererUiConfig::default()
+        };
+        let state = UiFrameState::default();
+
+        let faithful_plan = build_gameplay_ui_gpu_plan(640, 360, &config, &state)
+            .unwrap()
+            .expect("faithful GPU plan should be built");
+        let faithful_effects: usize = faithful_plan
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                UiGpuCommand::EndLayer { effects, .. } => Some(effects.len()),
+                _ => None,
+            })
+            .sum();
+        assert!(faithful_effects > 0, "faithful mode should emit raster effects");
+
+        config.hud_render_mode = HudRenderMode::Fast;
+        let fast_plan = build_gameplay_ui_gpu_plan(640, 360, &config, &state)
+            .unwrap()
+            .expect("fast GPU plan should be built");
+        let fast_quads = fast_plan
+            .commands
+            .iter()
+            .filter(|cmd| matches!(cmd, UiGpuCommand::Quad(_)))
+            .count();
+        let fast_effects: usize = fast_plan
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                UiGpuCommand::EndLayer { effects, .. } => Some(effects.len()),
+                _ => None,
+            })
+            .sum();
+        assert!(fast_quads > 0, "fast mode must retain HUD quads");
+        assert_eq!(fast_effects, 0, "fast mode must skip glow/backlight effects");
     }
 }

@@ -146,6 +146,7 @@ export class WebGpuRenderer {
   private debugValidation = false;
   private experimentalPairedBlur = false;
   private experimentalHalfResolutionBlur = false;
+  private fastHud = false;
   private uiEffectSampler?: GPUSampler;
   readonly adapterInfo: string;
   private constructor(
@@ -337,6 +338,10 @@ export class WebGpuRenderer {
     if (!this.debugValidation && mode !== 'baseline') throw new Error('Experimental blur modes require debug validation.');
     this.experimentalPairedBlur = mode !== 'baseline';
     this.experimentalHalfResolutionBlur = mode === 'half-resolution';
+  }
+
+  setFastHud(enabled: boolean): void {
+    this.fastHud = enabled;
   }
 
   get observedReadbackSlotHighWater(): number { return this.readbackRing.observedMaxConcurrentSlots; }
@@ -626,7 +631,10 @@ export class WebGpuRenderer {
               const myIdx = targetLayerIdx!;
               uiSteps.push({ kind: 'layer', targetIdx: myIdx, width: cmd.width, height: cmd.height, clear: firstPass, items });
               let curTexIdx = myIdx;
-              for (const eff of cmd.effects) {
+              const activeEffects = this.fastHud
+                ? cmd.effects.filter((eff) => eff.kind !== 'glow' && eff.kind !== 'backlight')
+                : cmd.effects;
+              for (const eff of activeEffects) {
                 if (eff.kind === 'glow' || eff.kind === 'backlight') {
                   const halfRes = this.experimentalHalfResolutionBlur && (eff.radius | 0) >= 32 && cmd.width >= 2 && cmd.height >= 2 && cmd.width % 2 === 0 && cmd.height % 2 === 0;
                   const stageWidth = halfRes ? cmd.width / 2 : cmd.width;

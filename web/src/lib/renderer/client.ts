@@ -199,9 +199,9 @@ export class RendererWorkerClient {
     await this.send('set_mv_options', { enabled, brightnessPercent, followRuntimeBackground, mediaOffsetSeconds });
   }
 
-  async setPresentationOptions(enabled: boolean, animate: boolean, duration: number): Promise<void> {
+  async setPresentationOptions(enabled: boolean, animate: boolean, duration: number, fastHud = false): Promise<void> {
     await this.ready;
-    await this.send('set_presentation_options', { enabled, animate, duration });
+    await this.send('set_presentation_options', { enabled, animate, duration, fastHud });
   }
 
   async setWatermarkEnabled(enabled: boolean): Promise<void> {

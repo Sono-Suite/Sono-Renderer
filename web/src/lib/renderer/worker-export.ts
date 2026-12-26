@@ -81,7 +81,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '');
     await client.setEngineOptionOverrides(settings.options);
     await client.setWatermarkEnabled(settings.watermark ?? true);
-    if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration); }
+    if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration, settings.hudRenderMode === 'fast'); }
     if (settings.mvEnabled) {
       const source = files.mv ?? files.mvUrl;
       if (!source) throw new Error('MV is enabled, but no local MV file or remote MV URL is selected.');
