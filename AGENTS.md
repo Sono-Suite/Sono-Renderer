@@ -52,6 +52,13 @@ verify the same semantic change across every downstream implementation:
    both desktop and `web/crates/renderer-core`), plus `sono_gcc` / `watch_wasm_jit`
    parity tests and a WASM rebuild (`npm --prefix web run renderer:wasm`).
 
+**Browser artifact workflow:** `web/static/renderer-wasm/` is tracked in Git and
+updated by `npm --prefix web run renderer:wasm`. `web/build/` is gitignored and
+updated by `npm --prefix web run build` (which runs
+`validate-renderer-bindings.mjs`). Never run/deploy a pre-existing `web/build/`
+without rebuilding or validating it against `web/static/renderer-wasm/` and the
+current `RendererSession` interface.
+
 ## Validation and releases
 
 Use the CI tier appropriate to the change. Prefer targeted local checks,
