@@ -26,6 +26,7 @@ IGNORED_PATHS = {
     "docs/LICENSING_MIGRATION_REPORT.md",
     "docs/agpl-migration-commit-map.txt",
     "docs/agpl-migration-commit-map-composed.txt",
+    "scripts/audit-licensing.py",
 }
 
 SKIP_EXT = (

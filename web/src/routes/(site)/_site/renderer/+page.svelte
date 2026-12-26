@@ -1341,32 +1341,205 @@
   function messageOf(value: unknown): string {
     return value instanceof Error ? value.message : String(value);
   }
+  function handleWorkspaceKeydown(event: KeyboardEvent): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName ?? '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+    if (event.key === 'Escape' && error) {
+      error = '';
+      return;
+    }
+    const ready = !engineOptionsLoading && Boolean(engineFile && levelFile && effectiveResourcesFile());
+    if (event.key === ' ' && tag !== 'BUTTON') {
+      if (!ready || (busy && !playing)) return;
+      event.preventDefault();
+      void togglePlayback();
+    } else if (event.key === 'ArrowLeft') {
+      if (!ready || busy) return;
+      event.preventDefault();
+      void stepFrame(-1);
+    } else if (event.key === 'ArrowRight') {
+      if (!ready || busy) return;
+      event.preventDefault();
+      void stepFrame(1);
+    } else if (event.key === 'Home') {
+      if (!ready || (busy && !playing)) return;
+      event.preventDefault();
+      void restartFromBeginning();
+    } else if (event.key === 'End') {
+      if (!ready || busy) return;
+      event.preventDefault();
+      frameIndex = seekMax;
+      void seekToFrame();
+    } else if ((event.key === 'f' || event.key === 'F') && tag !== 'BUTTON') {
+      event.preventDefault();
+      void toggleFullscreen();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleWorkspaceKeydown} />
 
 <svelte:head>
   <title>Browser Renderer</title>
   <meta name="description" content="Render a local Sonolus chart with the browser Watch interpreter." />
 </svelte:head>
 
-<main class="flex w-full justify-center p-[clamp(1rem,4vw,3rem)] text-slate-900 dark:text-slate-100">
-  <section class="w-full max-w-6xl rounded-3xl border border-sky-900/15 bg-white/90 p-[clamp(1.25rem,3vw,2.5rem)] shadow-2xl backdrop-blur-md dark:border-sky-100/20 dark:bg-slate-950/90">
-    <p class="mb-2 text-xs font-bold uppercase tracking-widest text-cyan-800 dark:text-cyan-300">Sono-Renderer</p>
-    <h1 class="m-0 text-4xl font-bold sm:text-5xl">Quick Render</h1>
-    <p class="max-w-3xl text-slate-600 dark:text-slate-300">
-      Choose a level to preview or export. The built-in engine, skin, resources, and HUD are ready; files stay in your browser.
-    </p>
-    <p class="m-0 text-sm text-slate-600 dark:text-slate-300"><a class="underline" href="https://nexint.ca/charts">renderer by nexint, credit is appreciated</a></p>
+<main class="flex w-full justify-center px-3 py-4 text-slate-900 sm:px-5 sm:py-6 dark:text-slate-100">
+  <section class="w-full max-w-[1600px] rounded-2xl border border-sky-900/15 bg-white/95 p-3 shadow-2xl backdrop-blur-md sm:rounded-3xl sm:p-5 lg:p-6 dark:border-sky-100/15 dark:bg-slate-950/90">
+    <header class="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-200/80 pb-3 dark:border-slate-800">
+      <div class="min-w-0">
+        <p class="m-0 text-[11px] font-bold uppercase tracking-widest text-cyan-800 dark:text-cyan-300">Sono-Renderer</p>
+        <h1 class="m-0 text-2xl font-bold tracking-tight sm:text-3xl">Quick Render</h1>
+        <p class="m-0 mt-1 max-w-2xl text-xs text-slate-600 sm:text-sm dark:text-slate-300">
+          Files stay in your browser. Built-in engine, skin, resources, and HUD are ready.
+          <a class="ml-1 underline" href="https://nexint.ca/charts">by nexint</a>
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          {usingDirectPreview ? 'WebGPU Direct' : backendMode === 'cpu' ? 'CPU' : backendMode === 'webgpu' ? 'WebGPU' : 'Auto GPU'}
+        </span>
+        <span class="rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          {width}×{height} · {fps} FPS
+        </span>
+      </div>
+    </header>
 
     {#if isFirefox}
       <p
-        class="mb-0 mt-4 rounded-lg border border-amber-300/80 bg-amber-50/90 px-4 py-2.5 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100"
+        class="mb-4 mt-0 rounded-lg border border-amber-300/80 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-950 sm:text-sm dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100"
         role="note"
       >
         <strong>Browser performance notice:</strong> Firefox may experience significantly slower rendering and export performance due to browser-specific WebGPU and video processing limitations. For the best performance, we recommend Google Chrome or Microsoft Edge.
       </p>
     {/if}
 
-    <div class="my-8 grid gap-4">
+    <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <!-- Left: Prominent Preview Stage + Transport + Export Action Bar -->
+      <div class="flex min-w-0 flex-col gap-3">
+        <div bind:this={previewContainer} class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950 shadow-inner">
+          <canvas class="max-h-full max-w-full object-contain" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
+          <canvas class="max-h-full max-w-full object-contain" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
+        </div>
+
+        <input class="w-full accent-cyan-800" type="range" min="0" max={seekMax} step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
+
+        <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={restartFromBeginning} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Restart from frame 0">Restart</button>
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1</button>
+          <button class="min-h-11 rounded-lg bg-cyan-900 px-4 py-1.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
+            {busy && !playing ? 'Rendering…' : 'Render frame'}
+          </button>
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()}>
+            {playing ? 'Pause' : 'Play'}
+          </button>
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1</button>
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => { frameIndex = seekMax; void seekToFrame(); }} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Jump to end">End</button>
+          <label class="ml-auto flex items-center gap-1.5 text-xs font-semibold">
+            <span class="sr-only">Preview FPS</span>
+            <select class="min-h-11 rounded-lg border border-slate-400 bg-white px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950" bind:value={previewFpsMode} onchange={persistRenderSettings} aria-label="Preview presentation FPS mode">
+              <option value="display">Display</option>
+              <option value="30">30 FPS</option>
+              <option value="60">60 FPS</option>
+              <option value="120">120 FPS</option>
+              <option value="uncapped">Uncapped</option>
+            </select>
+          </label>
+          <button class="min-h-11 rounded-lg border border-slate-400 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-600 dark:text-slate-100" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">
+            {isFullscreen ? 'Exit' : 'Fullscreen'}
+          </button>
+        </div>
+
+        <div class="grid gap-3 rounded-xl border border-slate-200 bg-white/70 p-3 sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-800 dark:bg-slate-900/40">
+          <label class="grid min-w-0 gap-1 text-xs font-semibold">
+            <span>Frame</span>
+            <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="0" max="1000000" step="1" bind:value={frameIndex} onkeydown={(event) => event.key === 'Enter' && seekToFrame()} disabled={busy} />
+          </label>
+          <label class="grid min-w-0 gap-1 text-xs font-semibold">
+            <span>Frame rate</span>
+            <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="240" step="1" bind:value={fps} onchange={persistRenderSettings} disabled={busy} />
+          </label>
+          <label class="grid min-w-0 gap-1 text-xs font-semibold">
+            <span>Speed</span>
+            <div class="flex min-w-0 gap-1.5">
+              <select class="min-h-10 rounded-lg border border-slate-400 bg-white px-2 text-xs dark:border-slate-600 dark:bg-slate-950" value={PLAYBACK_SPEED_PRESETS.includes(Number(playbackSpeed) as (typeof PLAYBACK_SPEED_PRESETS)[number]) ? Number(playbackSpeed) : ''} onchange={(event) => { const v = Number((event.currentTarget as HTMLSelectElement).value); if (Number.isFinite(v) && v > 0) { playbackSpeed = v; changePlaybackSpeed(); persistRenderSettings(); } }} aria-label="Playback speed preset" disabled={busy && !playing}>
+                <option value="">Custom</option>
+                {#each PLAYBACK_SPEED_PRESETS as preset}<option value={preset}>{preset}×</option>{/each}
+              </select>
+              <input class="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-400 px-2 text-xs dark:border-slate-600 dark:bg-slate-950" type="number" min={MIN_PLAYBACK_SPEED} max={MAX_PLAYBACK_SPEED} step="any" bind:value={playbackSpeed} onchange={() => { playbackSpeed = Math.max(MIN_PLAYBACK_SPEED, Math.min(MAX_PLAYBACK_SPEED, Number(playbackSpeed) || 1)); changePlaybackSpeed(); persistRenderSettings(); }} aria-label="Custom playback speed" disabled={busy && !playing} />
+            </div>
+            {#if previewAudioMuted}
+              <span class="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Audio muted ({previewAudioRateRange.min}–{previewAudioRateRange.max}×)</span>
+            {/if}
+          </label>
+          <div class="grid min-w-0 grid-cols-2 gap-1.5">
+            <label class="grid min-w-0 gap-1 text-xs font-semibold">
+              <span>Width</span>
+              <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={width} onchange={persistRenderSettings} disabled={busy} />
+            </label>
+            <label class="grid min-w-0 gap-1 text-xs font-semibold">
+              <span>Height</span>
+              <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={height} onchange={persistRenderSettings} disabled={busy} />
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-800/30 bg-emerald-50/40 p-3 dark:border-emerald-300/20 dark:bg-emerald-950/20">
+          <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 text-sm font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || engineOptionsLoading || !engineFile || !levelFile || !effectiveResourcesFile()}>
+            {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
+          </button>
+          {#if exporting}
+            <button class="min-h-11 rounded-lg border border-red-700 px-4 py-2 text-sm font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>
+              Cancel export
+            </button>
+          {/if}
+          {#if busy && !exporting && !playing}
+            <button class="min-h-11 rounded-lg border border-red-700 px-4 py-2 text-sm font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>Cancel rendering</button>
+          {/if}
+          {#if lastExport && lastExport.blob.size > 0 && !exporting}
+            <button class="min-h-11 rounded-lg border border-slate-400 px-4 py-2 text-sm font-semibold dark:border-slate-600" onclick={() => lastExport && downloadBlob(lastExport.blob, deriveDownloadFilename(lastExport.extension))}>Download last export</button>
+          {/if}
+          <span class="ml-auto text-xs text-slate-600 dark:text-slate-300">{exportMode === 'offline' && entireChart ? 'Entire chart' : `${exportStart}–${exportEnd} s`} · offset {bgmOffset.toFixed(3)} s</span>
+          {#if exporting && exportTelemetry}
+            <div class="w-full pt-1 text-xs" aria-live="polite">
+              <p class="m-0 font-semibold">Exporting: {exportTelemetry.phase} · step {exportTelemetry.workflowStep}/{exportTelemetry.workflowSteps} · frame {exportTelemetry.frames}/{exportTelemetry.totalFrames || 'preparing'}</p>
+              <progress class="mt-1 w-full" value={exportTelemetry.frameProgress} max="1"></progress>
+            </div>
+          {/if}
+        </div>
+
+        <div class="grid gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+          <p class="m-0 min-h-5 text-sm text-slate-700 dark:text-slate-200" aria-live="polite">{status}</p>
+          {#if backendDiagnostic}<p class="m-0 break-words">{backendDiagnostic}</p>{/if}
+          {#if frameTimings}<p class="m-0 text-slate-500">Watch eval: {frameTimings.evaluationMs.toFixed(1)} ms · Raster/readback: {frameTimings.rasterMs.toFixed(1)} ms · Present: {frameTimings.presentationMs?.toFixed(1)} ms</p>{/if}
+          {#if presentationState?.scoring_status}<p class="m-0">{presentationState.scoring_status}</p>{/if}
+          {#if presentationState?.diagnostics?.length}<p class="m-0 text-amber-800 dark:text-amber-300">{presentationState.diagnostics.join(' · ')}</p>{/if}
+          {#if warning}
+            <p class="m-0 whitespace-pre-line break-words rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="status">{warning}</p>
+          {/if}
+          {#if error}
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 p-3 text-red-800 dark:bg-red-950/40 dark:text-red-200" role="alert">
+              <p class="m-0 break-words">{error}</p>
+              <button type="button" class="rounded-lg border border-red-700 px-3 py-1 text-xs font-semibold dark:border-red-400" onclick={() => { error = ''; }}>Dismiss</button>
+            </div>
+          {/if}
+          {#if summary}
+            <p class="m-0">
+              {summary.entities} entities · {summary.active_entities} active · {summary.skin_draws} skin ·
+              {summary.particle_draws} particle · {summary.audio_effect_events} audio · {summary.vm_evaluations} VM evals
+            </p>
+            <p class="m-0 text-[11px] text-slate-500">
+              Inactive: {summary.unsupported.map((feature) => feature === 'web_gpu' ? 'GPU rasterization (CPU used)' : feature === 'runtime_ui_composition' ? 'Presentation HUD' : feature).join(' · ')}
+            </p>
+          {/if}
+          <p class="m-0 text-[11px] text-slate-400 dark:text-slate-500">Shortcuts: Space play/pause · ←/→ ±1 frame · Home/End jump · F fullscreen · Esc dismiss error</p>
+        </div>
+      </div>
+
+      <!-- Right: Compact Inspector Sidebar -->
+      <aside class="grid min-w-0 content-start gap-3">
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="chart-engine" bind:open={chartSectionOpen}>
         <summary class="cursor-pointer text-lg font-bold">1. Chart &amp; Engine <span class="ml-2 text-sm font-normal text-slate-500">Level, engine, resources, BGM &amp; MV</span></summary>
         <div class="mt-4 grid gap-4">
@@ -1543,89 +1716,7 @@
           </label>
         </div>
       </details>
-    </div>
 
-    <div class="my-5 grid gap-4 sm:grid-cols-4">
-      <label class="grid gap-2 font-semibold">
-        <span>Frame</span>
-        <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0" max="1000000" step="1" bind:value={frameIndex} onkeydown={(event) => event.key === 'Enter' && seekToFrame()} disabled={busy} />
-      </label>
-      <label class="grid gap-2 font-semibold">
-        <span>Frame rate</span>
-        <input class="rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="240" step="1" bind:value={fps} onchange={persistRenderSettings} disabled={busy} />
-      </label>
-      <label class="grid gap-2 font-semibold">
-        <span>Playback speed</span>
-        <div class="flex gap-2">
-          <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-2 text-sm dark:bg-slate-900" value={PLAYBACK_SPEED_PRESETS.includes(Number(playbackSpeed) as (typeof PLAYBACK_SPEED_PRESETS)[number]) ? Number(playbackSpeed) : ''} onchange={(event) => { const v = Number((event.currentTarget as HTMLSelectElement).value); if (Number.isFinite(v) && v > 0) { playbackSpeed = v; changePlaybackSpeed(); persistRenderSettings(); } }} aria-label="Playback speed preset" disabled={busy && !playing}>
-            <option value="">Custom</option>
-            {#each PLAYBACK_SPEED_PRESETS as preset}<option value={preset}>{preset}×</option>{/each}
-          </select>
-          <input class="min-w-0 flex-1 rounded-lg border border-slate-400 p-2 text-sm dark:bg-slate-900" type="number" min={MIN_PLAYBACK_SPEED} max={MAX_PLAYBACK_SPEED} step="any" bind:value={playbackSpeed} onchange={() => { playbackSpeed = Math.max(MIN_PLAYBACK_SPEED, Math.min(MAX_PLAYBACK_SPEED, Number(playbackSpeed) || 1)); changePlaybackSpeed(); persistRenderSettings(); }} aria-label="Custom playback speed" disabled={busy && !playing} />
-        </div>
-        {#if previewAudioMuted}
-          <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Preview audio muted (outside browser {previewAudioRateRange.min}–{previewAudioRateRange.max}× range)</span>
-        {/if}
-      </label>
-      <div class="grid grid-cols-2 gap-2">
-        <label class="grid gap-2 font-semibold">
-          <span>Width</span>
-          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={width} onchange={persistRenderSettings} disabled={busy} />
-        </label>
-        <label class="grid gap-2 font-semibold">
-          <span>Height</span>
-          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="1" max="4096" step="1" bind:value={height} onchange={persistRenderSettings} disabled={busy} />
-        </label>
-      </div>
-    </div>
-    <input class="mb-4 w-full accent-cyan-800" type="range" min="0" max={seekMax} step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
-
-    <div class="flex flex-wrap items-end gap-3">
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={restartFromBeginning} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Restart from frame 0">Restart</button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1 frame</button>
-      <button class="min-h-11 rounded-lg bg-cyan-900 px-5 py-2 font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
-        {busy && !playing ? 'Rendering...' : 'Render frame'}
-      </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-5 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || busy && !playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
-        {playing ? 'Pause' : 'Play'}
-      </button>
-      <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-2 font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step forward one frame">+1 frame</button>
-      <label class="grid gap-1 text-xs font-semibold">
-        <span>Preview FPS</span>
-        <select class="min-h-11 rounded-lg border border-slate-400 bg-white px-2.5 py-2 text-sm dark:bg-slate-900" bind:value={previewFpsMode} onchange={persistRenderSettings} aria-label="Preview presentation FPS mode">
-          <option value="display">Display (rAF)</option>
-          <option value="30">30</option>
-          <option value="60">60</option>
-          <option value="120">120</option>
-          <option value="uncapped">Uncapped</option>
-        </select>
-      </label>
-      <button class="min-h-11 rounded-lg border border-slate-400 px-4 py-2 font-semibold text-slate-900 dark:border-slate-600 dark:text-slate-100" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">
-        {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-      </button>
-      <p class="m-0 text-sm text-slate-600 dark:text-slate-300">Level music offset: {bgmOffset.toFixed(3)} s</p>
-    </div>
-
-    <div class="my-5 flex flex-wrap items-center gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700">
-      <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || engineOptionsLoading || !engineFile || !levelFile || !effectiveResourcesFile()}>
-        {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
-      </button>
-      {#if exporting}
-        <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 font-bold text-red-800 dark:text-red-300" onclick={cancelWork}>
-          Cancel export
-        </button>
-      {/if}
-      {#if lastExport && lastExport.blob.size > 0 && !exporting}
-        <button class="min-h-11 rounded-lg border border-slate-400 px-4 py-2 font-semibold" onclick={() => lastExport && downloadBlob(lastExport.blob, deriveDownloadFilename(lastExport.extension))}>Download last export</button>
-      {/if}
-      <span class="text-sm text-slate-600 dark:text-slate-300">{width}×{height} · {fps} FPS · {exportMode === 'offline' && entireChart ? 'Entire chart' : `${exportStart}–${exportEnd} s`}</span>
-      {#if exporting && exportTelemetry}
-        <div class="w-full pt-2 text-sm" aria-live="polite">
-          <p class="m-0 font-semibold">Exporting: {exportTelemetry.phase} · step {exportTelemetry.workflowStep}/{exportTelemetry.workflowSteps} · frame {exportTelemetry.frames}/{exportTelemetry.totalFrames || 'preparing'}</p>
-          <progress class="mt-1 w-full" value={exportTelemetry.frameProgress} max="1"></progress>
-        </div>
-      {/if}
-    </div>
     <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="export" bind:open={exportOptionsOpen}>
       <summary class="cursor-pointer text-lg font-bold">3. Export <span class="ml-2 text-sm font-normal text-slate-500">Mode, container, range &amp; bitrate</span></summary>
     <div class="export-controls mt-4 flex flex-wrap items-end gap-3">
@@ -1740,42 +1831,9 @@
           </span>
         </label>
       </div>
-    </details>
-
-    {#if busy && !exporting && !playing}
-      <button class="min-h-11 rounded-lg border border-red-700 px-5 py-2 text-red-800 dark:text-red-300" onclick={cancelWork}>Cancel rendering</button>
-    {/if}
-
-    <p class="my-5 min-h-6 text-slate-700 dark:text-slate-200" aria-live="polite">{status}</p>
-    {#if backendDiagnostic}<p class="break-words text-sm text-slate-600 dark:text-slate-300">{backendDiagnostic}</p>{/if}
-    {#if frameTimings}<p class="text-xs text-slate-500">Watch evaluation: {frameTimings.evaluationMs.toFixed(1)} ms · Rasterization and readback: {frameTimings.rasterMs.toFixed(1)} ms · Canvas presentation: {frameTimings.presentationMs?.toFixed(1)} ms</p>{/if}
-    {#if presentationState?.scoring_status}<p class="text-sm text-slate-600 dark:text-slate-300">{presentationState.scoring_status}</p>{/if}
-    {#if presentationState?.diagnostics?.length}<p class="text-sm text-amber-800 dark:text-amber-300">{presentationState.diagnostics.join(' · ')}</p>{/if}
-    {#if warning}
-      <p class="whitespace-pre-line break-words rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="status">{warning}</p>
-    {/if}
-    {#if error}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-red-50 p-4 text-red-800 dark:bg-red-950/40 dark:text-red-200" role="alert">
-        <p class="m-0 break-words">{error}</p>
-        <button type="button" class="rounded-lg border border-red-700 px-3 py-1.5 text-sm font-semibold dark:border-red-400" onclick={() => { error = ''; }}>Dismiss</button>
-      </div>
-    {/if}
-
-    <div bind:this={previewContainer} class="overflow-auto rounded-xl bg-slate-950">
-      <canvas class="h-auto w-full" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
-      <canvas class="h-auto w-full" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
+      </details>
+      </aside>
     </div>
-
-    {#if summary}
-      <p class="text-sm text-slate-600 dark:text-slate-300">
-        {summary.entities} entities · {summary.active_entities} active · {summary.skin_draws} skin draws ·
-        {summary.particle_draws} particle draws · {summary.audio_effect_events} Watch audio events · {summary.vm_evaluations} VM evaluations
-      </p>
-      <div class="grid gap-1 pt-2 text-xs text-slate-600 dark:text-slate-300">
-        <strong>Inactive optional rendering paths</strong>
-        <span>{summary.unsupported.map((feature) => feature === 'web_gpu' ? 'GPU rasterization (this frame used CPU)' : feature === 'runtime_ui_composition' ? 'Presentation HUD (select a local presentation ZIP)' : feature).join(' · ')}</span>
-      </div>
-    {/if}
   </section>
 </main>
 
