@@ -6,6 +6,8 @@ import { PcmSpool } from './pcm-spool';
 import type { ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
 import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './export-progress';
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
+import { mapWithConcurrency } from './concurrency';
+import { probeVideoEncoderConfig } from './video-codec-probe';
 
 type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
 export async function runWorkerExport(files: ExportFiles, settings: ExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
@@ -89,13 +91,46 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     const bgmOffset = await client.bgmOffsetSeconds();
     await client.setMvOptions(settings.mvEnabled, settings.mvBrightness, settings.mvEnabled && settings.mvFollowRuntimeBackground, bgmOffset);
     emit('preparation', 'Decoding local audio without an audio playback context.', true);
-    const bgm = (settings.audio || settings.entireChart) && files.bgm ? await decodeBounded(await files.bgm.arrayBuffer()) : undefined;
     const clips = new Map<number, PcmClip>(), names = new Map<string, PcmClip>();
-    if (settings.audio && settings.sfxVolume > 0) for (const binding of await client.effectClipBindings()) {
-      if (!binding.available) continue;
-      try { let clip = names.get(binding.name); if (!clip) { clip = await decodeBounded(await client.effectClipBytes(binding.name)); names.set(binding.name, clip); } clips.set(binding.id, clip); }
-      catch (error) { check(); warnings.push(`Cannot decode Watch sound ${binding.name}: ${String(error)}`); }
-    }
+    const bgmPromise = (settings.audio || settings.entireChart) && files.bgm
+      ? files.bgm.arrayBuffer().then((bytes) => decodeBounded(bytes))
+      : Promise.resolve(undefined);
+    const sfxPromise = (async () => {
+      if (!(settings.audio && settings.sfxVolume > 0)) return;
+      const availableBindings = (await client.effectClipBindings()).filter((binding) => binding.available);
+      const uniqueNames: string[] = [];
+      const seenNames = new Set<string>();
+      for (const binding of availableBindings) {
+        if (!seenNames.has(binding.name)) {
+          seenNames.add(binding.name);
+          uniqueNames.push(binding.name);
+        }
+      }
+      const decoded = await mapWithConcurrency(
+        uniqueNames,
+        4,
+        async (name): Promise<{ name: string; clip?: PcmClip; error?: unknown }> => {
+          try {
+            check();
+            const clip = await decodeBounded(await client.effectClipBytes(name));
+            return { name, clip };
+          } catch (error) {
+            check();
+            return { name, error };
+          }
+        },
+        signal,
+      );
+      for (const entry of decoded) {
+        if (entry.clip) names.set(entry.name, entry.clip);
+        else if (entry.error !== undefined) warnings.push(`Cannot decode Watch sound ${entry.name}: ${String(entry.error)}`);
+      }
+      for (const binding of availableBindings) {
+        const clip = names.get(binding.name);
+        if (clip) clips.set(binding.id, clip);
+      }
+    })();
+    const [bgm] = await Promise.all([bgmPromise, sfxPromise]);
     const leadIn = settings.entireChart ? settings.leadIn : 0;
     if (!Number.isFinite(leadIn) || leadIn < 0 || leadIn > 30 || !Number.isFinite(settings.tail) || settings.tail < 0 || settings.tail > 30) throw new Error('Lead-in and ending tail must be between 0 and 30 seconds.');
     let end = settings.end, policy = 'Explicit manual end; engine completion is not inferred.';
@@ -130,22 +165,35 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     if (settings.pipeline !== 'direct') {
       checkFfmpegInputBudget(Math.ceil(expectedBytes), aacOnly && withAudio ? sampleFrames * 8 : 0, Math.ceil(expectedBytes), configuredFfmpegInputLimitMiB);
     }
-    if (hasFfmpeg) {
-      emit('preparation', 'Checking that FFmpeg WASM assets are reachable before rendering.', true);
-      const { preflightFfmpeg } = await import('./ffmpeg-export');
-      await preflightFfmpeg(base, signal, (update) => emit(update.phase, update.message, false, update));
-    }
     const directMp4 = settings.container === 'mp4' && !software;
     if ((!software && directMp4 && settings.videoCodec !== 'avc') || (!directMp4 && settings.videoCodec === 'avc' && !software)) throw new Error('Choose H.264 for MP4 or VP8/VP9 for WebM.');
-    const candidates = directMp4 ? ['avc1.420034'] : !software && settings.videoCodec === 'vp8' ? ['vp8'] : ['vp09.00.10.08', 'vp8'];
-    let config: VideoEncoderConfig | undefined;
-    for (const codec of candidates) {
-      const candidate: VideoEncoderConfig = { codec, width: settings.width, height: settings.height, framerate: settings.fps, bitrate: settings.bitrate, latencyMode: 'realtime', hardwareAcceleration: settings.hardwareAcceleration, ...(directMp4 ? { avc: { format: 'avc' as const } } : {}) };
-      if ((await VideoEncoder.isConfigSupported(candidate)).supported) { config = candidate; break; }
-    }
-    if (!config) throw new Error('Selected WebCodecs encoder is unavailable. Choose WebM, or explicitly select the slower FFmpeg software MP4 path.');
     const audioConfig: AudioEncoderConfig = { codec: directMp4 ? 'mp4a.40.2' : 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: settings.audioBitrate };
-    if (withAudio && !aacOnly && (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(audioConfig)).supported)) throw new Error('Selected audio encoder is unavailable. Choose WebM/Opus or WebCodecs + FFmpeg AAC (video copy); AAC is not assumed.');
+    if (hasFfmpeg) emit('preparation', 'Checking that FFmpeg WASM assets are reachable before rendering.', true);
+    const ffmpegPreflightPromise = hasFfmpeg
+      ? import('./ffmpeg-export').then(({ preflightFfmpeg }) => preflightFfmpeg(base, signal, (update) => emit(update.phase, update.message, false, update)))
+      : Promise.resolve();
+    const videoConfigPromise = probeVideoEncoderConfig({
+      width: settings.width,
+      height: settings.height,
+      fps: settings.fps,
+      bitrate: settings.bitrate,
+      hardwareAcceleration: settings.hardwareAcceleration,
+      directMp4,
+      software,
+      videoCodec: settings.videoCodec,
+    });
+    const audioSupportedPromise = withAudio && !aacOnly
+      ? (typeof AudioEncoder === 'undefined' ? Promise.resolve(false) : AudioEncoder.isConfigSupported(audioConfig).then((result) => Boolean(result.supported)))
+      : Promise.resolve(true);
+    const bunnyPromise = directMp4 ? import('mediabunny') : Promise.resolve(undefined);
+    const [, config, audioSupported, preloadedBunny] = await Promise.all([
+      ffmpegPreflightPromise,
+      videoConfigPromise,
+      audioSupportedPromise,
+      bunnyPromise,
+    ]);
+    if (!config) throw new Error('Selected WebCodecs encoder is unavailable. Choose WebM, or explicitly select the slower FFmpeg software MP4 path.');
+    if (!audioSupported) throw new Error('Selected audio encoder is unavailable. Choose WebM/Opus or WebCodecs + FFmpeg AAC (video copy); AAC is not assumed.');
     if (withAudio && aacOnly) {
       pcmSpool = new PcmSpool(configuredFfmpegInputLimitMiB * 1024 * 1024); await pcmSpool.start(); telemetry.temporaryFile = pcmSpool.temporaryName;
       warnings.push('Audio compatibility encodes PCM to AAC in FFmpeg/WASM; H.264 video is copied without re-encoding.');
@@ -155,7 +203,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     const encodedFrames = new Set<number>();
     let videoSource: import('mediabunny').EncodedVideoPacketSource | undefined, audioSource: import('mediabunny').EncodedAudioPacketSource | undefined;
     let target: import('mediabunny').BufferTarget | undefined;
-    let bunny: typeof import('mediabunny') | undefined;
+    let bunny: typeof import('mediabunny') | undefined = preloadedBunny;
     const muxOptions = { width: settings.width, height: settings.height, fps: settings.fps, durationUs: Math.max(Math.round(duration * 1e6), withAudio ? sampleFrames * 1e6 / 48000 : 0), codec: config.codec === 'vp8' ? 'V_VP8' as const : 'V_VP9' as const, audio: withAudio, audioSampleFrames: sampleFrames, maxBytes: fileHandle ? 2 * 1024 * 1024 * 1024 : budget };
     let muxer: WebMMuxer | StreamingWebMMuxer | undefined;
     if (!directMp4) {
@@ -164,7 +212,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
       catch (error) { await spool.dispose(); spool = undefined; if (fileHandle) throw new Error('Incremental WebM file saving requires worker OPFS support.'); warnings.push(`Incremental temporary storage unavailable; using bounded in-memory WebM: ${String(error)}`); muxer = new WebMMuxer(muxOptions); }
     }
     if (directMp4) {
-      bunny = await import('mediabunny');
+      bunny = bunny!;
       let sink: import('mediabunny').Target;
       if (fileHandle) {
         if (settings.pipeline !== 'direct') throw new Error('Direct-to-file saving is available for direct MP4 only.');
@@ -205,7 +253,8 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     const events: FrameAudioEvents[] = []; let eventCount = 0, changed = false;
     let voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume);
     const collect = (frames: FrameAudioEvents[]) => { for (const frame of frames) { const n = frame.events.length + frame.scheduled.length + frame.loop_starts.length + frame.loop_stops.length; if (n) { events.push(frame); eventCount += n; changed = true; } } if (eventCount > 200000) throw new Error('Audio event budget exceeded.'); };
-    await client.reset();
+    // Fresh RendererWorkerClient has no runtime yet, and BrowserRenderer::chart_end_evidence(&self)
+    // uses a temporary runtime without mutating playback state, so client.reset() is unnecessary here.
     for (let index = 0; index < timeline.firstFrame;) { check(); const next = index === 0 ? 0 : Math.min(index + 31, timeline.firstFrame - 1); collect(await client.evaluateFrame(next, settings.fps, settings.width, settings.height)); index = next + 1; emit('rendering', 'Advancing Watch state to the selected start time.'); }
     const canvas = new OffscreenCanvas(settings.width, settings.height), context = canvas.getContext('2d')!;
     let leadBitmap: ImageBitmap | undefined;
