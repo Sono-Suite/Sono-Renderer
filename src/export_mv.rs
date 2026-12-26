@@ -59,6 +59,59 @@ struct TimedFrame {
     duration: f64,
 }
 
+/// Returns whether automatic CUDA/NVDEC MV decoding with NV12 CPU download
+/// is enabled. Default is `true` (auto-detect with automatic fallback to Gate 0
+/// software NV12); set `SONO_HW_MV_DECODE=0` (or `false`/`off`/`no`) to opt out
+/// independently of Direct NVENC encoding.
+pub fn hw_mv_decode_requested() -> bool {
+    match std::env::var("SONO_HW_MV_DECODE") {
+        Ok(value) => !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        Err(_) => true,
+    }
+}
+
+/// Probe whether `ffmpeg -hwaccel cuda -hwaccel_output_format cuda` can decode
+/// one frame of `path` to NV12 on this host. Returns `false` on any error so
+/// callers fall back cleanly to Gate 0 software NV12.
+fn probe_cuda_nv12_decode(tools: &FfmpegInstallation, path: &Path) -> bool {
+    crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-loglevel",
+            "error",
+            "-hwaccel",
+            "cuda",
+            "-hwaccel_output_format",
+            "cuda",
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
+            "-vf",
+            "hwdownload,format=nv12",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 enum TimestampSource {
     Channel(mpsc::Receiver<(f64, f64)>),
     Indexed(std::vec::IntoIter<(f64, f64)>),
@@ -294,25 +347,41 @@ impl MvDecoder {
         let needs_scale = (sw - f64::from(width)).abs() > 0.5
             || (sh - f64::from(height)).abs() > 0.5
             || (sar - 1.0).abs() > 1e-4;
-        let vf = match (needs_scale, use_showinfo) {
-            (true, true) => format!("scale={width}:{height},setsar=1,format={pix_fmt},showinfo"),
-            (true, false) => format!("scale={width}:{height},setsar=1,format={pix_fmt}"),
-            (false, true) => format!("setsar=1,format={pix_fmt},showinfo"),
-            (false, false) => format!("setsar=1,format={pix_fmt}"),
+        // Prefer CUDA/NVDEC + NV12 CPU download on compatible NVIDIA hardware
+        // (505.8 FPS vs 423.3 FPS Gate 0 SW NV12, +19.5%); fall back cleanly to
+        // Gate 0 SW NV12 when opted out, scaling is required, or probe fails.
+        let use_cuda = use_nv12
+            && !needs_scale
+            && hw_mv_decode_requested()
+            && probe_cuda_nv12_decode(tools, path);
+        let vf = match (use_cuda, needs_scale, use_showinfo) {
+            (true, _, true) => "hwdownload,format=nv12,showinfo".to_string(),
+            (true, _, false) => "hwdownload,format=nv12".to_string(),
+            (false, true, true) => {
+                format!("scale={width}:{height},setsar=1,format={pix_fmt},showinfo")
+            }
+            (false, true, false) => format!("scale={width}:{height},setsar=1,format={pix_fmt}"),
+            (false, false, true) => format!("setsar=1,format={pix_fmt},showinfo"),
+            (false, false, false) => format!("setsar=1,format={pix_fmt}"),
         };
-        let mut child = crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-nostats",
-                "-loglevel",
-                if use_showinfo { "info" } else { "error" },
-                "-ss",
-                &seek.to_string(),
-                "-noaccurate_seek",
-                "-copyts",
-                "-i",
-            ])
+        let mut ffmpeg_cmd = Command::new(&tools.ffmpeg);
+        let cmd = crate::export_control::hide_child_window(&mut ffmpeg_cmd);
+        cmd.args([
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-loglevel",
+            if use_showinfo { "info" } else { "error" },
+            "-ss",
+            &seek.to_string(),
+            "-noaccurate_seek",
+            "-copyts",
+        ]);
+        if use_cuda {
+            cmd.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+        }
+        let mut child = cmd
+            .arg("-i")
             .arg(path)
             .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf"])
             .arg(vf)
