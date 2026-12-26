@@ -439,6 +439,10 @@ impl<'a> WatchFrameStepper<'a> {
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
     }
 
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.runtime.set_experimental_mode_enabled(enabled);
+    }
+
     pub(crate) fn set_watch_compatibility(
         &mut self,
         policy: crate::runtime::WatchCompatibilityPolicy,
@@ -580,6 +584,10 @@ impl<'a> EventSession<'a> {
     ) {
         self.stepper
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
+    }
+
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.stepper.set_experimental_mode_enabled(enabled);
     }
 
     pub(crate) fn set_watch_compatibility(
@@ -787,6 +795,10 @@ impl<'a> FrameSession<'a> {
     ) {
         self.stepper
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
+    }
+
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.stepper.set_experimental_mode_enabled(enabled);
     }
 
     pub(crate) fn set_watch_compatibility(

@@ -24,6 +24,9 @@ pub struct Memory {
     pub(super) entity_baseline: Option<Arc<BTreeMap<(i64, usize), f64>>>,
     /// Tracks whether any entry in `values` was mutated in this layer.
     pub(super) values_dirty: bool,
+    /// When `true` (only in `RuntimeMode::FullExperimental`), writes preserve
+    /// full IEEE 754 `f64` precision instead of narrowing via `watch_single`.
+    pub(super) fp64_mode: bool,
 }
 
 impl Memory {
@@ -32,11 +35,25 @@ impl Memory {
     }
 
     #[inline]
+    pub fn fp64_mode(&self) -> bool {
+        self.fp64_mode
+    }
+
+    #[inline]
+    pub fn set_fp64_mode(&mut self, enabled: bool) {
+        self.fp64_mode = enabled;
+    }
+
+    #[inline]
     pub(crate) fn entity_mem_set(&mut self, index: usize, value: f64) -> bool {
         if index >= DENSE_ENTITY_MEM_CAP {
             return false;
         }
-        let value = watch_single(value);
+        let value = if self.fp64_mode {
+            value
+        } else {
+            watch_single(value)
+        };
         let is_pos_zero = value == 0.0 && value.is_sign_positive();
         let base_is_pos_zero = |m: &Memory| {
             m.hidden_blocks.contains(&ENTITY_MEMORY_BLOCK)
@@ -199,7 +216,11 @@ impl Memory {
         if block == ENTITY_MEMORY_BLOCK && self.entity_mem_set(index, value) {
             return;
         }
-        let value = watch_single(value);
+        let value = if self.fp64_mode {
+            value
+        } else {
+            watch_single(value)
+        };
         if self
             .values
             .get(&(block, index))
@@ -290,15 +311,18 @@ impl Memory {
                 values.insert((key, index), value);
             }
         }
+        let fp64_mode = self.fp64_mode;
         *self = Self {
             entity_mem: entity_mem.map(Arc::new),
             values: Arc::new(values),
+            fp64_mode,
             ..Self::default()
         };
     }
 
     pub fn overlay(&mut self, source: &Memory) {
         let base = Arc::new(self.clone());
+        let fp64_mode = self.fp64_mode || source.fp64_mode;
         let (entity_mem, values) = if source.base.is_none() && source.hidden_blocks.is_empty() {
             (source.entity_mem.clone(), source.values.clone())
         } else {
@@ -312,6 +336,7 @@ impl Memory {
             copied_entries: 0,
             entity_baseline: None,
             values_dirty: false,
+            fp64_mode,
         };
     }
 
@@ -320,6 +345,7 @@ impl Memory {
     pub(crate) fn fork(base: &Memory) -> Self {
         Self {
             base: Some(Arc::new(base.clone())),
+            fp64_mode: base.fp64_mode,
             ..Self::default()
         }
     }
@@ -327,6 +353,7 @@ impl Memory {
     /// Place per-entity memory over the frame's shared global memory without
     /// copying either map. Callback writes are isolated in the entity layer.
     pub(crate) fn callback_view(global: &Memory, entity: &Memory) -> Self {
+        let fp64_mode = global.fp64_mode || entity.fp64_mode;
         let (entity_mem, values) = if entity.base.is_none() && entity.hidden_blocks.is_empty() {
             (entity.entity_mem.clone(), entity.values.clone())
         } else {
@@ -341,12 +368,14 @@ impl Memory {
             copied_entries: 0,
             entity_baseline,
             values_dirty: false,
+            fp64_mode,
         }
     }
 
     /// Take-ownership variant of `callback_view` that drops the duplicate `Arc`
     /// reference so sequential entity callbacks mutate `entity_mem` in place!
     pub(crate) fn callback_view_owned(global: &Memory, entity: Memory) -> Self {
+        let fp64_mode = global.fp64_mode || entity.fp64_mode;
         let (entity_mem, values) = if entity.base.is_none() && entity.hidden_blocks.is_empty() {
             (entity.entity_mem, entity.values)
         } else {
@@ -361,6 +390,7 @@ impl Memory {
             copied_entries: 0,
             entity_baseline,
             values_dirty: false,
+            fp64_mode,
         }
     }
 
@@ -391,6 +421,7 @@ impl Memory {
             values,
             base,
             mut hidden_blocks,
+            fp64_mode,
             ..
         } = self;
         for block in excluded_blocks {
@@ -415,6 +446,7 @@ impl Memory {
                 copied_entries: 0,
                 entity_baseline: None,
                 values_dirty: false,
+                fp64_mode,
             },
             Some(base) => {
                 let hides_existing = hidden_blocks
@@ -431,6 +463,7 @@ impl Memory {
                     copied_entries: 0,
                     entity_baseline: None,
                     values_dirty: false,
+                    fp64_mode,
                 }
                 .compact_if_deep()
             }
@@ -442,6 +475,7 @@ impl Memory {
         entity_memory_block: i64,
         excluded_global_blocks: &[i64],
     ) -> (Self, Self) {
+        let fp64_mode = self.fp64_mode;
         if self.base.is_none() {
             let mut values =
                 Arc::try_unwrap(self.values).unwrap_or_else(|values| (*values).clone());
@@ -462,11 +496,13 @@ impl Memory {
                         self.entity_mem
                     },
                     values: Arc::new(values),
+                    fp64_mode,
                     ..Self::default()
                 },
                 Self {
                     entity_mem,
                     values: Arc::new(entity_and_later),
+                    fp64_mode,
                     ..Self::default()
                 },
             );
@@ -496,6 +532,7 @@ impl Memory {
                     copied_entries: 0,
                     entity_baseline: None,
                     values_dirty: false,
+                    fp64_mode,
                 }
                 .compact_if_deep()
             };
@@ -505,6 +542,7 @@ impl Memory {
                 Self {
                     entity_mem: self.entity_mem,
                     values: entity_values,
+                    fp64_mode,
                     ..Self::default()
                 },
             );
@@ -542,6 +580,7 @@ impl Memory {
                 copied_entries: 0,
                 entity_baseline: None,
                 values_dirty: false,
+                fp64_mode,
             }
             .compact_if_deep()
         };
@@ -559,6 +598,7 @@ impl Memory {
                     None
                 },
                 values: entity_values,
+                fp64_mode,
                 ..Self::default()
             },
         )
@@ -673,6 +713,7 @@ impl Memory {
             Self {
                 entity_mem: entity_mem.map(Arc::new),
                 values: Arc::new(values),
+                fp64_mode: self.fp64_mode,
                 ..Self::default()
             }
         }

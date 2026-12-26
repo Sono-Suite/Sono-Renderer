@@ -13519,6 +13519,18 @@ impl Desktop {
                     );
                     ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use the optimized interpreter.");
                 }
+                ui.checkbox(
+                    &mut self.config.experimental_vm_enabled,
+                    "Enable experimental VM functionality (interpreter-only)",
+                );
+                if self.config.experimental_vm_enabled {
+                    ui.label(
+                        egui::RichText::new(
+                            "Official Sonolus instructions always take precedence. Sono-GCC and WASM JIT stay strict-only. Full overrides and FP64 memory additionally require SONO_EXTENDED_OVERRIDES=1.",
+                        )
+                        .color(ui.visuals().warn_fg_color),
+                    );
+                }
             });
         ui.add_space(16.0);
         ui.heading("Compatibility");
