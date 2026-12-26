@@ -4327,12 +4327,12 @@ fn apply_ui_raster_effects_into(
                         1.0
                     };
                     // Neutral emission fits the reference's default Glow;
-                    // clamp consistently with the GPU effect shader.
+                    // retain unclamped HDR emission until draw opacity is applied.
                     let emission = blurred_alpha * amount * fade;
                     let rgb_off = index * 3;
-                    output_rgb[rgb_off] = (output_rgb[rgb_off] + emission).min(255.0);
-                    output_rgb[rgb_off + 1] = (output_rgb[rgb_off + 1] + emission).min(255.0);
-                    output_rgb[rgb_off + 2] = (output_rgb[rgb_off + 2] + emission).min(255.0);
+                    output_rgb[rgb_off] += emission;
+                    output_rgb[rgb_off + 1] += emission;
+                    output_rgb[rgb_off + 2] += emission;
                     output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                 }
             }
@@ -4378,9 +4378,9 @@ fn apply_ui_raster_effects_into(
                         };
                         let emission = diff * amount * fade;
                         let rgb_off = index * 3;
-                        output_rgb[rgb_off] = (output_rgb[rgb_off] + emission).min(255.0);
-                        output_rgb[rgb_off + 1] = (output_rgb[rgb_off + 1] + emission).min(255.0);
-                        output_rgb[rgb_off + 2] = (output_rgb[rgb_off + 2] + emission).min(255.0);
+                        output_rgb[rgb_off] += emission;
+                        output_rgb[rgb_off + 1] += emission;
+                        output_rgb[rgb_off + 2] += emission;
                         output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                     }
                 } else {

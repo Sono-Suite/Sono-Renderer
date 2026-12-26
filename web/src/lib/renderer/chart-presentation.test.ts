@@ -3,11 +3,27 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_AP_VIDEO_DURATION_SECONDS,
   OVERLAY_COORDS,
+  OVERLAY_ENDING_FADE_END_SECS,
+  OVERLAY_ENDING_FADE_START_SECS,
+  OVERLAY_ENDING_HOLD_END_SECS,
+  OVERLAY_INTRO_BLACK_FADE_END_SECS,
+  OVERLAY_INTRO_DURATION_SECS,
+  OVERLAY_INTRO_EXIT_END_SECS,
+  OVERLAY_INTRO_EXIT_START_SECS,
+  OVERLAY_INTRO_SLIDE_END_SECS,
+  OVERLAY_INTRO_SWEEP1_END_SECS,
+  OVERLAY_INTRO_SWEEP1_START_SECS,
+  OVERLAY_INTRO_SWEEP2_END_SECS,
+  OVERLAY_INTRO_SWEEP2_START_SECS,
   PRESENTATION_FONT_FAMILY,
   PRESENTATION_FONT_URL,
   defaultChartPresentationConfig,
   effectiveIntroFrames,
   effectiveResultsFrames,
+  endingBlackFadeOpacity,
+  introBlackFadeOpacity,
+  introExitOpacity,
+  introSweepYOffset,
   loadPresentationFontFace,
   overlayToPx,
   renderApEndingFrame,
@@ -230,4 +246,45 @@ test('renderIntroFrameToCanvas and renderResultsFrameToCanvas use Noto Sans JP w
   assert.ok(Math.abs(rgb[0] - 161) <= 1);
   assert.ok(Math.abs(rgb[1] - 153) <= 1);
   assert.equal(rgb[2], 255);
+});
+
+test('Sono-Overlay 60 FPS timeline constants and helpers match recovered boundaries', () => {
+  assert.equal(OVERLAY_INTRO_DURATION_SECS, 300 / 60);
+  assert.equal(OVERLAY_INTRO_BLACK_FADE_END_SECS, 59 / 60);
+  assert.equal(OVERLAY_INTRO_SLIDE_END_SECS, 111 / 60);
+  assert.equal(OVERLAY_INTRO_SWEEP1_START_SECS, 60 / 60);
+  assert.equal(OVERLAY_INTRO_SWEEP1_END_SECS, 179 / 60);
+  assert.equal(OVERLAY_INTRO_SWEEP2_START_SECS, 180 / 60);
+  assert.equal(OVERLAY_INTRO_SWEEP2_END_SECS, 299 / 60);
+  assert.equal(OVERLAY_INTRO_EXIT_START_SECS, 270 / 60);
+  assert.equal(OVERLAY_INTRO_EXIT_END_SECS, 299 / 60);
+  assert.equal(OVERLAY_ENDING_FADE_START_SECS, 271 / 60);
+  assert.equal(OVERLAY_ENDING_FADE_END_SECS, 315 / 60);
+  assert.equal(OVERLAY_ENDING_HOLD_END_SECS, 380 / 60);
+
+  assert.equal(introBlackFadeOpacity(0), 1);
+  assert.equal(introBlackFadeOpacity(OVERLAY_INTRO_BLACK_FADE_END_SECS), 0);
+  assert.equal(introBlackFadeOpacity(2), 0);
+  assert.ok(Math.abs(introBlackFadeOpacity(OVERLAY_INTRO_BLACK_FADE_END_SECS * 0.5) - 0.5) < 1e-9);
+
+  assert.equal(introExitOpacity(0), 1);
+  assert.equal(introExitOpacity(OVERLAY_INTRO_EXIT_START_SECS), 1);
+  assert.ok(Math.abs(introExitOpacity((OVERLAY_INTRO_EXIT_START_SECS + OVERLAY_INTRO_EXIT_END_SECS) * 0.5) - 0.5) < 1e-9);
+  assert.equal(introExitOpacity(OVERLAY_INTRO_EXIT_END_SECS), 0);
+  assert.equal(introExitOpacity(6), 0);
+
+  assert.equal(introSweepYOffset(0.5), null);
+  assert.equal(introSweepYOffset(OVERLAY_INTRO_SWEEP1_START_SECS), 1500);
+  const midSweep1 = introSweepYOffset((OVERLAY_INTRO_SWEEP1_START_SECS + OVERLAY_INTRO_SWEEP1_END_SECS) * 0.5);
+  assert.ok(midSweep1 !== null && Math.abs(midSweep1 - 375) < 1e-6);
+  assert.equal(introSweepYOffset(OVERLAY_INTRO_SWEEP1_END_SECS), 0);
+  assert.equal(introSweepYOffset(OVERLAY_INTRO_SWEEP2_START_SECS), 1500);
+  assert.equal(introSweepYOffset(OVERLAY_INTRO_SWEEP2_END_SECS), 0);
+  assert.equal(introSweepYOffset(OVERLAY_INTRO_SWEEP2_END_SECS + 0.1), null);
+
+  assert.equal(endingBlackFadeOpacity(0), 0);
+  assert.equal(endingBlackFadeOpacity(OVERLAY_ENDING_FADE_START_SECS), 0);
+  assert.ok(Math.abs(endingBlackFadeOpacity((OVERLAY_ENDING_FADE_START_SECS + OVERLAY_ENDING_FADE_END_SECS) * 0.5) - 0.5) < 1e-9);
+  assert.equal(endingBlackFadeOpacity(OVERLAY_ENDING_FADE_END_SECS), 1);
+  assert.equal(endingBlackFadeOpacity(OVERLAY_ENDING_HOLD_END_SECS), 1);
 });

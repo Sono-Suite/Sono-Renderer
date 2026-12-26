@@ -30,13 +30,30 @@ fn decel(t: f64) -> f64 {
     1.0 - inv * inv
 }
 
-/// Convert `Sono-Overlay` center-origin 1920x1080 coordinates to buffer pixels.
+/// Returns `true` for 4:3 (or narrower) canvases (`width * 3 <= height * 4`).
+#[inline]
+pub fn is_4_3(width: u32, height: u32) -> bool {
+    width.saturating_mul(3) <= height.saturating_mul(4)
+}
+
+/// Convert `Sono-Overlay` center-origin coordinates to buffer pixels.
+///
+/// - `16:9` (`main2_16-9_1920x1080.object`): origin `(960, 540)`, scale `1.0`.
+/// - `4:3` (`main2_4-3_1440x1080.object`): center origin, offset `(0, +135)`, scale `0.75`.
 #[inline]
 fn overlay_to_px(ox: f64, oy: f64, width: u32, height: u32) -> [f64; 2] {
-    [
-        (960.0 + ox) * (f64::from(width) / 1920.0),
-        (540.0 + oy) * (f64::from(height) / 1080.0),
-    ]
+    if is_4_3(width, height) {
+        let s = f64::from(height) / 1080.0;
+        [
+            f64::from(width) * 0.5 + ox * 0.75 * s,
+            540.0 * s + (oy + 135.0) * 0.75 * s,
+        ]
+    } else {
+        [
+            (960.0 + ox) * (f64::from(width) / 1920.0),
+            (540.0 + oy) * (f64::from(height) / 1080.0),
+        ]
+    }
 }
 
 /// Smooth-step eased transition alpha in `0.0..=1.0`.
@@ -474,7 +491,12 @@ fn draw_overlay_song_block(
     );
 
     // Difficulty label centered inside bottom edge of Sono-Overlay difficulty backing.
-    let diff_pos = overlay_to_px(-845.0, 422.0, width, height);
+    let four_three = is_4_3(width, height);
+    let diff_pos = if four_three {
+        overlay_to_px(-855.0, 511.0, width, height)
+    } else {
+        overlay_to_px(-845.0, 422.0, width, height)
+    };
     let diff_text = match (metadata.difficulty.as_deref(), metadata.level.as_deref()) {
         (Some(d), Some(l)) => format!("{}  {}", d.to_ascii_uppercase(), l),
         (Some(d), None) => d.to_ascii_uppercase(),
@@ -519,8 +541,13 @@ fn draw_overlay_song_block(
         );
     }
 
-    // Song title at (-378.5, +274.0).
-    let title_pos = overlay_to_px(-378.5, 274.0, width, height);
+    // Song title at (-378.5, +274.0) on 16:9 or (-378.5, +349.0) on 4:3.
+    let title_pos = overlay_to_px(
+        -378.5,
+        if four_three { 349.0 } else { 274.0 },
+        width,
+        height,
+    );
     let title = metadata.title.as_deref().unwrap_or("UNTITLED CHART");
     let title_size = (config.style.font_size * sy * 1.18).clamp(14.0, 88.0);
     draw_text_left(
@@ -555,10 +582,15 @@ fn draw_overlay_song_block(
         );
     }
 
-    // Chart author (`description-2`) at (-380.0, +413.0).
+    // Chart author (`description-2`) at (-380.0, +413.0) on 16:9 or (-380.0, +413.5) on 4:3.
     if include_author {
         if let Some(author) = metadata.author.as_deref() {
-            let pos = overlay_to_px(-380.0, 413.0, width, height);
+            let pos = overlay_to_px(
+                -380.0,
+                if four_three { 413.5 } else { 413.0 },
+                width,
+                height,
+            );
             let label = format!("CHART: {author}");
             draw_text_left(
                 rgb,
@@ -577,8 +609,85 @@ fn draw_overlay_song_block(
     }
 }
 
+/// Authoritative 60 FPS `Sono-Overlay` `.object` timeline constants (in seconds)
+/// so animation evaluation is deterministic at any export frame rate.
+pub const OVERLAY_INTRO_DURATION_SECS: f64 = 300.0 / 60.0;
+pub const OVERLAY_INTRO_BLACK_FADE_END_SECS: f64 = 59.0 / 60.0;
+pub const OVERLAY_INTRO_SLIDE_END_SECS: f64 = 111.0 / 60.0;
+pub const OVERLAY_INTRO_SWEEP1_START_SECS: f64 = 60.0 / 60.0;
+pub const OVERLAY_INTRO_SWEEP1_END_SECS: f64 = 179.0 / 60.0;
+pub const OVERLAY_INTRO_SWEEP2_START_SECS: f64 = 180.0 / 60.0;
+pub const OVERLAY_INTRO_SWEEP2_END_SECS: f64 = 299.0 / 60.0;
+pub const OVERLAY_INTRO_EXIT_START_SECS: f64 = 270.0 / 60.0;
+pub const OVERLAY_INTRO_EXIT_END_SECS: f64 = 299.0 / 60.0;
+/// Relative to AP ending start (`frame 3620` in `main2_*.object`).
+pub const OVERLAY_ENDING_FADE_START_SECS: f64 = (3891.0 - 3620.0) / 60.0;
+pub const OVERLAY_ENDING_FADE_END_SECS: f64 = (3935.0 - 3620.0) / 60.0;
+pub const OVERLAY_ENDING_HOLD_END_SECS: f64 = (4000.0 - 3620.0) / 60.0;
+
+/// Smooth black fade-in opacity (`1.0` opaque black at `t=0` -> `0.0` at `59/60s`)
+/// matching `Sono-Overlay` Layer 13 (`透明度=0.00,100.00,直線移動` where 0=opaque).
+pub fn intro_black_fade_opacity(local_seconds: f64) -> f64 {
+    if !local_seconds.is_finite() || local_seconds <= 0.0 {
+        return 1.0;
+    }
+    if local_seconds >= OVERLAY_INTRO_BLACK_FADE_END_SECS {
+        return 0.0;
+    }
+    1.0 - (local_seconds / OVERLAY_INTRO_BLACK_FADE_END_SECS)
+}
+
+/// Group exit opacity (`1.0` opaque until `270/60s` -> `0.0` at `299/60s`)
+/// matching `Sono-Overlay` Layer 3 exit (`透明度=0.00,100.00,直線移動`).
+pub fn intro_exit_opacity(local_seconds: f64) -> f64 {
+    if !local_seconds.is_finite() || local_seconds <= OVERLAY_INTRO_EXIT_START_SECS {
+        return 1.0;
+    }
+    if local_seconds >= OVERLAY_INTRO_EXIT_END_SECS {
+        return 0.0;
+    }
+    1.0 - ((local_seconds - OVERLAY_INTRO_EXIT_START_SECS)
+        / (OVERLAY_INTRO_EXIT_END_SECS - OVERLAY_INTRO_EXIT_START_SECS))
+}
+
+/// Vertical `start_grad.png` offset (in 1920x1080 center-origin coordinates)
+/// matching `Sono-Overlay` dual sweeps: frames `60..179` and `180..299`,
+/// `Y: +1500 -> 0` with quadratic deceleration. Returns `None` outside sweeps.
+pub fn intro_sweep_y_offset(local_seconds: f64) -> Option<f64> {
+    if local_seconds >= OVERLAY_INTRO_SWEEP1_START_SECS
+        && local_seconds <= OVERLAY_INTRO_SWEEP1_END_SECS
+    {
+        let t = (local_seconds - OVERLAY_INTRO_SWEEP1_START_SECS)
+            / (OVERLAY_INTRO_SWEEP1_END_SECS - OVERLAY_INTRO_SWEEP1_START_SECS);
+        return Some(1500.0 * (1.0 - decel(t)));
+    }
+    if local_seconds >= OVERLAY_INTRO_SWEEP2_START_SECS
+        && local_seconds <= OVERLAY_INTRO_SWEEP2_END_SECS
+    {
+        let t = (local_seconds - OVERLAY_INTRO_SWEEP2_START_SECS)
+            / (OVERLAY_INTRO_SWEEP2_END_SECS - OVERLAY_INTRO_SWEEP2_START_SECS);
+        return Some(1500.0 * (1.0 - decel(t)));
+    }
+    None
+}
+
+/// Final black fade-out opacity at the end of the AP ending sequence
+/// (`0.0` until `271/60s` -> `1.0` at `315/60s`, held at `1.0` thereafter),
+/// matching `Sono-Overlay` Layers 16/17 (`frames 3891..3935` & `3891..4000`).
+pub fn ending_black_fade_opacity(local_seconds: f64) -> f64 {
+    if !local_seconds.is_finite() || local_seconds <= OVERLAY_ENDING_FADE_START_SECS {
+        return 0.0;
+    }
+    if local_seconds >= OVERLAY_ENDING_FADE_END_SECS {
+        return 1.0;
+    }
+    (local_seconds - OVERLAY_ENDING_FADE_START_SECS)
+        / (OVERLAY_ENDING_FADE_END_SECS - OVERLAY_ENDING_FADE_START_SECS)
+}
+
 /// Render the pre-chart song info / intro frame into an RGB24 buffer using the
-/// exact `Sono-Overlay` `main2_16-9_1920x1080.object` layout.
+/// exact `Sono-Overlay` `main2_16-9_1920x1080.object` / `main2_4-3_1440x1080.object`
+/// 60 FPS timeline (scaled deterministically to arbitrary frame rates).
 #[allow(clippy::too_many_arguments)]
 pub fn render_intro_frame(
     rgb: &mut [u8],
@@ -603,35 +712,35 @@ pub fn render_intro_frame(
     let entry_alpha = match config.style.animation_preset {
         PresentationAnimationPreset::None => 1.0,
         PresentationAnimationPreset::Fade | PresentationAnimationPreset::Slide => {
-            decel(local_seconds / 0.35)
+            intro_exit_opacity(local_seconds)
         }
     };
 
-    // 1. Dark dimmed background (~80% opacity over existing chart frame if present).
-    dim_rgb24(rgb, [bg[0], bg[1], bg[2]], 0.80);
+    // 1. Dark dimmed background (~80% opacity over cached first gameplay frame).
+    dim_rgb24(rgb, [bg[0], bg[1], bg[2]], 0.80 * entry_alpha);
 
-    // 2. Embedded `assets/start_grad.png` sweep: X=0, Y: 1500 -> 0 (decel), scale 150%, opacity 10%.
+    // 2. Embedded `assets/start_grad.png` dual sweeps (frames 60..179 & 180..299):
+    //    X=0, Y: +1500 -> 0 (decel), scale 150%, opacity 10% (AviUtl2 透明度=90).
     if let Some(grad) = cached_start_grad() {
-        let sweep_t = decel((local_seconds / total_seconds.max(0.5).min(2.0)).clamp(0.0, 1.0));
-        let oy = 1500.0 * (1.0 - sweep_t);
-        let center = overlay_to_px(0.0, oy, width, height);
-        let draw_w = f64::from(width) * 1.5;
-        let draw_h = f64::from(height) * 1.5;
-        render_watermark_image(
-            rgb,
-            width,
-            height,
-            grad,
-            [0, 0, grad.width, grad.height],
-            [255, 255, 255, 255],
-            center,
-            [draw_w, draw_h],
-            0.0,
-            0.10 * entry_alpha,
-        );
-    } else {
-        // Soft fallback sweep line.
-        let sweep_y = f64::from(height) * (1.0 - decel(progress));
+        if let Some(oy) = intro_sweep_y_offset(local_seconds) {
+            let center = overlay_to_px(0.0, oy, width, height);
+            let draw_w = f64::from(width) * 1.5;
+            let draw_h = f64::from(height) * 1.5;
+            render_watermark_image(
+                rgb,
+                width,
+                height,
+                grad,
+                [0, 0, grad.width, grad.height],
+                [255, 255, 255, 255],
+                center,
+                [draw_w, draw_h],
+                0.0,
+                0.10 * entry_alpha,
+            );
+        }
+    } else if let Some(oy) = intro_sweep_y_offset(local_seconds) {
+        let sweep_y = overlay_to_px(0.0, oy, width, height)[1];
         fill_rounded_rect_rgba(
             rgb,
             width,
@@ -682,6 +791,14 @@ pub fn render_intro_frame(
             (210.0 * entry_alpha).round() as u8,
         ],
     );
+
+    // 4. Layer 13 black fade-in (frames 0..59: opaque black -> transparent).
+    if config.style.animation_preset != PresentationAnimationPreset::None {
+        let black_fade = intro_black_fade_opacity(local_seconds);
+        if black_fade > 0.0 {
+            dim_rgb24(rgb, [0, 0, 0], black_fade);
+        }
+    }
 }
 
 fn results_status_banner(
@@ -1086,5 +1203,68 @@ mod tests {
         assert_ne!(buf_ap, buf_fc);
         assert_ne!(buf_fc, buf_clear);
         assert_ne!(buf_ap, buf_clear);
+    }
+
+    #[test]
+    fn overlay_timeline_boundaries_match_object_spec() {
+        // Layer 13 black fade-in: frames 0..59 (AviUtl2 inverted transparency).
+        assert_eq!(intro_black_fade_opacity(0.0), 1.0);
+        assert!((intro_black_fade_opacity(30.0 / 60.0) - (29.0 / 59.0)).abs() < 1e-6);
+        assert_eq!(intro_black_fade_opacity(59.0 / 60.0), 0.0);
+        assert_eq!(intro_black_fade_opacity(2.0), 0.0);
+
+        // Layer 2 dual sweeps: frames 60..179 and 180..299.
+        assert_eq!(intro_sweep_y_offset(0.5), None);
+        assert!((intro_sweep_y_offset(60.0 / 60.0).unwrap() - 1500.0).abs() < 1e-6);
+        assert!((intro_sweep_y_offset(179.0 / 60.0).unwrap() - 0.0).abs() < 1e-6);
+        assert!((intro_sweep_y_offset(180.0 / 60.0).unwrap() - 1500.0).abs() < 1e-6);
+        assert!((intro_sweep_y_offset(299.0 / 60.0).unwrap() - 0.0).abs() < 1e-6);
+        assert_eq!(intro_sweep_y_offset(5.5), None);
+
+        // Layer 3 exit fade-out: frames 270..299.
+        assert_eq!(intro_exit_opacity(2.0), 1.0);
+        assert_eq!(intro_exit_opacity(270.0 / 60.0), 1.0);
+        let mid = intro_exit_opacity(284.5 / 60.0);
+        assert!(mid > 0.4 && mid < 0.6);
+        assert_eq!(intro_exit_opacity(299.0 / 60.0), 0.0);
+
+        // AP ending final black fade-out & hold: frames 3891..3935 & 3891..4000 (relative to 3620).
+        assert_eq!(ending_black_fade_opacity(0.0), 0.0);
+        assert_eq!(
+            ending_black_fade_opacity(OVERLAY_ENDING_FADE_START_SECS),
+            0.0
+        );
+        assert!(
+            ending_black_fade_opacity(
+                (OVERLAY_ENDING_FADE_START_SECS + OVERLAY_ENDING_FADE_END_SECS) * 0.5
+            ) > 0.4
+        );
+        assert_eq!(ending_black_fade_opacity(OVERLAY_ENDING_FADE_END_SECS), 1.0);
+        assert_eq!(ending_black_fade_opacity(OVERLAY_ENDING_HOLD_END_SECS), 1.0);
+    }
+
+    #[test]
+    fn four_three_overlay_coordinates_preserve_sixteen_nine_and_scale_correctly() {
+        assert!(!is_4_3(1920, 1080));
+        assert!(!is_4_3(1280, 720));
+        assert!(is_4_3(1440, 1080));
+        assert!(is_4_3(1024, 768));
+
+        // 16:9 origin (0, 0) maps to exact center (960, 540).
+        let p16 = overlay_to_px(0.0, 0.0, 1920, 1080);
+        assert!((p16[0] - 960.0).abs() < 1e-9);
+        assert!((p16[1] - 540.0).abs() < 1e-9);
+
+        // 4:3 (1440x1080) origin (0, 0) applies Y=+135 * 0.75 group offset.
+        let p43 = overlay_to_px(0.0, 0.0, 1440, 1080);
+        assert!((p43[0] - 720.0).abs() < 1e-9);
+        assert!((p43[1] - (540.0 + 135.0 * 0.75)).abs() < 1e-9);
+
+        // Intro renders cleanly at 4:3 (1024x768) without panic/overflow.
+        let cfg = sample_config();
+        let meta = sample_metadata();
+        let mut buf = vec![32u8; 1024 * 768 * 3];
+        render_intro_frame(&mut buf, 1024, 768, &cfg, &meta, None, 1.5, 5.0);
+        assert!(is_non_uniform(&buf));
     }
 }

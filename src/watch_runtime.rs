@@ -217,6 +217,8 @@ pub struct FrameReport {
     pub runtime_entity_count: usize,
     pub active_entity_count: usize,
     pub callbacks: Vec<CallbackRecord>,
+    /// Total callback invocations (zero-alloc count even when `callback_log` is omitted).
+    pub callback_invocations: usize,
     pub spawned: Vec<usize>,
     pub display_list: DisplayList,
     /// All life changes scheduled during preprocessing, retained across frame
@@ -272,6 +274,7 @@ pub struct WatchRuntime<'a> {
     preprocessed: bool,
     pub context: VmContext,
     pub callback_log: Vec<CallbackRecord>,
+    callback_invocations: usize,
     frame_display_list: DisplayList,
     scheduled_life_changes: Vec<ScheduledLifeChange>,
     frame_scheduled_effects: Vec<ScheduledEffect>,
@@ -887,6 +890,7 @@ impl<'a> WatchRuntime<'a> {
                 ..VmContext::default()
             },
             callback_log: Vec::new(),
+            callback_invocations: 0,
             frame_display_list: DisplayList::default(),
             scheduled_life_changes: Vec::new(),
             frame_scheduled_effects: Vec::new(),
@@ -1318,6 +1322,7 @@ impl<'a> WatchRuntime<'a> {
         Ok(FrameReport {
             runtime_entity_count: self.entities.len(),
             callbacks: self.callback_log.clone(),
+            callback_invocations: self.callback_invocations,
             scheduled_life_changes: self.scheduled_life_changes.clone(),
             scheduled_effects: self.frame_scheduled_effects.clone(),
             scheduled_looped_effects: self.frame_scheduled_looped_effects.clone(),
@@ -1337,6 +1342,7 @@ impl<'a> WatchRuntime<'a> {
         let frame_start = self.profiling.then(std::time::Instant::now);
         let initial_entity_count = self.entities.len();
         self.callback_log.clear();
+        self.callback_invocations = 0;
         self.frame_display_list = DisplayList::default();
         self.frame_scheduled_effects.clear();
         self.frame_scheduled_looped_effects.clear();
@@ -1462,6 +1468,7 @@ impl<'a> WatchRuntime<'a> {
             runtime_entity_count: self.entities.len(),
             active_entity_count: self.active_entity_ids.len(),
             callbacks: self.callback_log.clone(),
+            callback_invocations: self.callback_invocations,
             spawned: (initial_entity_count..self.entities.len()).collect(),
             display_list: std::mem::take(&mut self.frame_display_list),
             scheduled_life_changes: self.scheduled_life_changes.clone(),
@@ -2155,6 +2162,7 @@ impl<'a> WatchRuntime<'a> {
         let node = callback_index(value)
             .with_context(|| format!("invalid {stage:?} callback for {}", archetype.name))?;
         let track_callback = self.collect_vm_accounting || self.profiling;
+        self.callback_invocations += 1;
         let record = track_callback.then(|| CallbackRecord {
             entity_id: Some(id),
             archetype: archetype.name.clone(),

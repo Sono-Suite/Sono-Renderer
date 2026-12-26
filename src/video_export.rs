@@ -3297,6 +3297,13 @@ fn write_results_presentation_frames(
         };
         if ap_frame_ok {
             crate::chart_presentation::render::render_ap_ending_frame(&mut rgb, &ap_buf, 0.50);
+            let fade = crate::chart_presentation::render::ending_black_fade_opacity(local_seconds);
+            if fade > 0.0 {
+                let inv = 1.0 - fade.clamp(0.0, 1.0);
+                for ch in &mut rgb {
+                    *ch = (f64::from(*ch) * inv).round().clamp(0.0, 255.0) as u8;
+                }
+            }
         } else {
             crate::chart_presentation::render::render_results_frame_with_video(
                 &mut rgb,
@@ -5161,8 +5168,12 @@ mod tests {
             )
             .unwrap();
             let bytes = 64 * 36 * 3;
+            // MV Background Policy: when MV is enabled without a decoded frame
+            // (frames 0, 9, 10, 11), the SCP static background defaults to black
+            // rather than showing underneath the MV, so those frames differ from
+            // `without_mv`. CPU/WGPU parity is still strictly asserted below.
             for n in [0, 9, 10, 11] {
-                assert_eq!(
+                assert_ne!(
                     sequential_rgb[n * bytes..(n + 1) * bytes],
                     without_mv[n * bytes..(n + 1) * bytes]
                 );
