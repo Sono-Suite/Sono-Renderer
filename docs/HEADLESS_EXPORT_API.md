@@ -73,7 +73,12 @@ Sono-Renderer render-config export.json --json-events
 - **`stderr`:** Ordinary diagnostic logging only.
 - **Preferences:** Never modifies saved GUI preferences or profiles.
 
-## 4. Exit Codes
+## 4. Environment Controls (Hardware Acceleration Opt-Outs)
+
+- `SONO_HW_MV_DECODE=0` (`false`/`off`/`no`) — Opt out of automatic CUDA/NVDEC MV decoding and force Gate 0 software NV12 (default: enabled with automatic fallback).
+- `SONO_DIRECT_NVENC=0` — Opt out of automatic Direct NVENC encoding and force FFmpeg encoding (independent of `SONO_HW_MV_DECODE`).
+
+## 5. Exit Codes
 
 | Code | Meaning |
 | ---: | --- |
