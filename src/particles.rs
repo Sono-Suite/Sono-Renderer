@@ -4,6 +4,19 @@ use crate::{formats, runtime::ParticleEffectInstance};
 use anyhow::{bail, Result};
 use std::collections::BTreeMap;
 
+/// Experimental particle blending mode.
+///
+/// `Normal` preserves official Sonolus straight-alpha source-over compositing.
+/// `Additive` is an opt-in experimental mode (`Additive` / `FullExperimental`
+/// VM modes only) matching GPU `SrcAlpha` / `One` / `Add` blending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleBlendMode {
+    #[default]
+    Normal,
+    Additive,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParticleSpriteDraw {
     pub sprite_id: usize,
@@ -11,6 +24,7 @@ pub struct ParticleSpriteDraw {
     pub color: [u8; 3],
     pub alpha: f64,
     pub order: (i64, usize, u32, usize),
+    pub blend_mode: ParticleBlendMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +57,9 @@ pub fn hash_particle_draw_components(draws: &[ParticleSpriteDraw]) -> ParticleDr
         order.update((draw.order.1 as u64).to_le_bytes());
         order.update(draw.order.2.to_le_bytes());
         order.update((draw.order.3 as u64).to_le_bytes());
+        if draw.blend_mode == ParticleBlendMode::Additive {
+            sprite_color.update(b"additive");
+        }
     }
     ParticleDrawComponentHashes {
         corners_sha1: hex::encode(corners.finalize()),
@@ -230,6 +247,7 @@ pub fn render_instances_traced(
                                         copy,
                                         particle_index,
                                     ),
+                                    blend_mode: ParticleBlendMode::Normal,
                                 },
                                 m,
                             )
@@ -265,6 +283,7 @@ pub fn render_instances_traced(
                         color: [red, green, blue],
                         alpha: alpha.clamp(0.0, 1.0),
                         order: (instance.instance_id, group_index, copy, particle_index),
+                        blend_mode: ParticleBlendMode::Normal,
                     });
                 }
             }
@@ -554,6 +573,7 @@ mod tests {
             color: [12, 34, 56],
             alpha: 0.75,
             order: (3, 2, 1, 0),
+            blend_mode: ParticleBlendMode::Normal,
         };
         let base = hash_particle_draw_components(std::slice::from_ref(&original));
 
@@ -563,6 +583,14 @@ mod tests {
         assert_ne!(corners.corners_sha1, base.corners_sha1);
         assert_eq!(corners.alpha_sha1, base.alpha_sha1);
         assert_eq!(corners.sprite_color_sha1, base.sprite_color_sha1);
+
+        let mut additive = original.clone();
+        additive.blend_mode = ParticleBlendMode::Additive;
+        let additive_hash = hash_particle_draw_components(&[additive]);
+        assert_ne!(additive_hash.sprite_color_sha1, base.sprite_color_sha1);
+        assert_eq!(additive_hash.corners_sha1, base.corners_sha1);
+        assert_eq!(additive_hash.alpha_sha1, base.alpha_sha1);
+        assert_eq!(additive_hash.order_sha1, base.order_sha1);
         assert_eq!(corners.order_sha1, base.order_sha1);
 
         let mut changed = original.clone();

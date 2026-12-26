@@ -152,6 +152,7 @@ export class WebGpuRenderer {
   private constructor(
     private device: GPUDevice,
     private pipeline: GPURenderPipeline,
+    private pipelineAdditive: GPURenderPipeline,
     private layout: GPUBindGroupLayout,
     private uiQuadLayout: GPUBindGroupLayout,
     private uiQuadRgba8: GPURenderPipeline[],
@@ -191,6 +192,16 @@ export class WebGpuRenderer {
           buffers: [{ arrayStride: INSTANCE_STRIDE, stepMode: 'instance', attributes: INSTANCE_ATTRIBUTES }]
         },
         fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
+        primitive: { topology: 'triangle-list' }
+      });
+      const pipelineAdditive = await device.createRenderPipelineAsync({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: {
+          module,
+          entryPoint: 'vs',
+          buffers: [{ arrayStride: INSTANCE_STRIDE, stepMode: 'instance', attributes: INSTANCE_ATTRIBUTES }]
+        },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: uiBlendState(1) }] },
         primitive: { topology: 'triangle-list' }
       });
 
@@ -233,7 +244,7 @@ export class WebGpuRenderer {
 
       const error = await device.popErrorScope();
       if (error) throw new Error(error.message);
-      return new WebGpuRenderer(device, pipeline, layout, uiQuadLayout, uiQuadRgba8, uiQuadF16, uiEffectLayout, uiEffectPipeline, uiDummyTex, uiDummyView, uiDummyBindGroup, adapter);
+      return new WebGpuRenderer(device, pipeline, pipelineAdditive, layout, uiQuadLayout, uiQuadRgba8, uiQuadF16, uiEffectLayout, uiEffectPipeline, uiDummyTex, uiDummyView, uiDummyBindGroup, adapter);
     } catch (error) { device.destroy(); throw error; }
   }
 
