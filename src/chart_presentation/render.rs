@@ -552,8 +552,8 @@ fn draw_overlay_song_block(
         [255, 255, 255, (185.0 * opacity).round() as u8],
     );
 
-    // Difficulty label at Sono-Overlay (-855.0, +446.0).
-    let diff_pos = overlay_to_px(-855.0, 446.0, width, height);
+    // Difficulty label centered inside bottom edge of Sono-Overlay difficulty backing.
+    let diff_pos = overlay_to_px(-845.0, 422.0, width, height);
     let diff_text = match (metadata.difficulty.as_deref(), metadata.level.as_deref()) {
         (Some(d), Some(l)) => format!("{}  {}", d.to_ascii_uppercase(), l),
         (Some(d), None) => d.to_ascii_uppercase(),
@@ -763,7 +763,7 @@ fn results_status_banner(
     fallback_accent: [u8; 4],
 ) -> (&'static str, [u8; 4]) {
     if results.is_all_perfect {
-        ("ALL PERFECT!!", [255, 224, 118, 255])
+        ("ALL PERFECT", [255, 224, 118, 255])
     } else if results.is_full_combo {
         ("FULL COMBO", [255, 118, 206, 255])
     } else {
@@ -794,6 +794,36 @@ pub fn render_results_frame(
     local_seconds: f64,
     total_seconds: f64,
 ) {
+    render_results_frame_with_video(
+        rgb,
+        width,
+        height,
+        config,
+        metadata,
+        results,
+        jacket,
+        local_seconds,
+        total_seconds,
+        false,
+    );
+}
+
+/// Render the post-chart results screen. Set `ap_video_active` when decoded
+/// `assets/ap.mp4` / `assets/ap_43.mp4` frames are being screen-blended on top,
+/// so the fallback bitmap AP banner is omitted.
+#[allow(clippy::too_many_arguments)]
+pub fn render_results_frame_with_video(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    config: &ChartPresentationConfig,
+    metadata: &ResolvedChartMetadata,
+    results: &ChartResultsSummary,
+    jacket: Option<&UiBitmap>,
+    local_seconds: f64,
+    total_seconds: f64,
+    ap_video_active: bool,
+) {
     if width == 0 || height == 0 || rgb.len() < (width as usize * height as usize * 3) {
         return;
     }
@@ -813,49 +843,14 @@ pub fn render_results_frame(
     // 1. Dim base by 50% (exact Sono-Overlay main2 layer 13: black shape 透明度=50.00).
     dim_rgb24(rgb, [0, 0, 0], 0.50);
 
-    // 2. Centered stylized banner with rainbow-tinted glow bar for AP.
-    let banner_center = overlay_to_px(0.0, -145.0, width, height);
-    let banner_w = (f64::from(width) * 0.72).max(200.0);
-    let banner_h = (150.0 * sy).max(40.0);
-    let banner_x = banner_center[0] - banner_w * 0.5;
-    let banner_y = banner_center[1] - banner_h * 0.5;
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        banner_x,
-        banner_y,
-        banner_w,
-        banner_h,
-        16.0 * unit,
-        [10, 12, 22, (165.0 * entry_alpha).round() as u8],
-    );
-    if results.is_all_perfect {
-        // Subtle rainbow accent strip along bottom of AP banner.
-        let rainbow: [[u8; 4]; 5] = [
-            [118, 228, 255, (235.0 * entry_alpha).round() as u8],
-            [168, 255, 196, (235.0 * entry_alpha).round() as u8],
-            [255, 232, 118, (235.0 * entry_alpha).round() as u8],
-            [255, 148, 214, (235.0 * entry_alpha).round() as u8],
-            [184, 138, 255, (235.0 * entry_alpha).round() as u8],
-        ];
-        let seg_w = banner_w / rainbow.len() as f64;
-        let strip_h = (6.0 * unit).max(3.0);
-        for (i, col) in rainbow.iter().enumerate() {
-            fill_rounded_rect_rgba(
-                rgb,
-                width,
-                height,
-                banner_x + seg_w * i as f64,
-                banner_y + banner_h - strip_h,
-                seg_w + 1.0,
-                strip_h,
-                0.0,
-                *col,
-            );
-        }
-    } else {
-        stroke_rounded_rect_rgba(
+    // 2. Centered stylized banner with rainbow-tinted glow bar for AP (omitted when real ap.mp4 video is composited).
+    if !ap_video_active {
+        let banner_center = overlay_to_px(0.0, -145.0, width, height);
+        let banner_w = (f64::from(width) * 0.72).max(200.0);
+        let banner_h = (150.0 * sy).max(40.0);
+        let banner_x = banner_center[0] - banner_w * 0.5;
+        let banner_y = banner_center[1] - banner_h * 0.5;
+        fill_rounded_rect_rgba(
             rgb,
             width,
             height,
@@ -864,27 +859,64 @@ pub fn render_results_frame(
             banner_w,
             banner_h,
             16.0 * unit,
-            (2.5 * unit).max(1.0),
-            [
-                status_color[0],
-                status_color[1],
-                status_color[2],
-                (215.0 * entry_alpha).round() as u8,
-            ],
+            [10, 12, 22, (165.0 * entry_alpha).round() as u8],
+        );
+        if results.is_all_perfect {
+            // Subtle rainbow accent strip along bottom of AP banner.
+            let rainbow: [[u8; 4]; 5] = [
+                [118, 228, 255, (235.0 * entry_alpha).round() as u8],
+                [168, 255, 196, (235.0 * entry_alpha).round() as u8],
+                [255, 232, 118, (235.0 * entry_alpha).round() as u8],
+                [255, 148, 214, (235.0 * entry_alpha).round() as u8],
+                [184, 138, 255, (235.0 * entry_alpha).round() as u8],
+            ];
+            let seg_w = banner_w / rainbow.len() as f64;
+            let strip_h = (6.0 * unit).max(3.0);
+            for (i, col) in rainbow.iter().enumerate() {
+                fill_rounded_rect_rgba(
+                    rgb,
+                    width,
+                    height,
+                    banner_x + seg_w * i as f64,
+                    banner_y + banner_h - strip_h,
+                    seg_w + 1.0,
+                    strip_h,
+                    0.0,
+                    *col,
+                );
+            }
+        } else {
+            stroke_rounded_rect_rgba(
+                rgb,
+                width,
+                height,
+                banner_x,
+                banner_y,
+                banner_w,
+                banner_h,
+                16.0 * unit,
+                (2.5 * unit).max(1.0),
+                [
+                    status_color[0],
+                    status_color[1],
+                    status_color[2],
+                    (215.0 * entry_alpha).round() as u8,
+                ],
+            );
+        }
+        draw_text_centered(
+            rgb,
+            width,
+            height,
+            status_text,
+            status_color,
+            (96.0 * sy).max(20.0),
+            banner_center[0],
+            banner_center[1],
+            banner_w - 40.0 * sx,
+            entry_alpha,
         );
     }
-    draw_text_centered(
-        rgb,
-        width,
-        height,
-        status_text,
-        status_color,
-        (96.0 * sy).max(20.0),
-        banner_center[0],
-        banner_center[1],
-        banner_w - 40.0 * sx,
-        entry_alpha,
-    );
 
     // 3. Compact provenance badge (top-right) + incomplete forecast warning if needed.
     let prov_w = (320.0 * sx).max(130.0);
@@ -955,11 +987,17 @@ pub fn render_results_frame(
         false,
     );
 
-    // 5. Compact right-side score/combo/judgment readout.
+    // 5. Compact top-right score/combo/judgment readout (clear of bottom-left song title).
     let panel_w = (540.0 * sx).max(160.0);
-    let panel_h = (320.0 * sy).max(110.0);
-    let panel_x = f64::from(width) - panel_w - 48.0 * sx;
-    let panel_y = overlay_to_px(0.0, 120.0, width, height)[1];
+    let panel_h = (300.0 * sy).max(104.0);
+    let panel_x = f64::from(width) - panel_w - 42.0 * sx;
+    let panel_y = prov_y
+        + prov_h
+        + if results.potentially_incomplete {
+            prov_h + 24.0 * sy
+        } else {
+            14.0 * sy
+        };
     fill_rounded_rect_rgba(
         rgb,
         width,
