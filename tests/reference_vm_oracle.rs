@@ -2325,3 +2325,228 @@ fn ref_vm_rejects_malformed_and_cyclic_graphs() {
         "unexpected max_depth error: {err}"
     );
 }
+
+#[test]
+fn ref_vm_break_unwind_clears_signal_for_subsequent_calls() {
+    let mut g = Graph::new();
+    let one = g.val(1.0);
+    let two = g.val(2.0);
+    let v42 = g.val(42.0);
+    let v99 = g.val(99.0);
+    let v7 = g.val(7.0);
+
+    // Multi-level Break(2, 42) inside Block(Block(Execute(Break(2, 42), 99))).
+    let brk2 = g.call("Break", &[two, v42]);
+    let inner_seq = g.call("Execute", &[brk2, v99]);
+    let inner_blk = g.call("Block", &[inner_seq]);
+    let outer_blk = g.call("Block", &[inner_blk]);
+
+    // Unmatched Break(1, 7) outside any Block.
+    let unmatched = g.call("Break", &[one, v7]);
+
+    // Clean follow-up Block returning 99.
+    let clean_blk = g.call("Block", &[v99]);
+
+    let mut vm = RefVm::new(&g.nodes);
+    assert_eq!(vm.execute(outer_blk).unwrap(), 42.0);
+    assert_eq!(vm.break_signal, None);
+    assert_eq!(vm.block_depth, 0);
+    assert_eq!(vm.execute(clean_blk).unwrap(), 99.0);
+    assert_eq!(vm.break_signal, None);
+
+    // Unmatched Break returns Err cleanly and leaves VM reusable.
+    let err = vm.execute(unmatched).unwrap_err();
+    assert!(err.contains("outside a Block"), "unexpected error: {err}");
+    assert_eq!(vm.break_signal, None);
+    assert_eq!(vm.block_depth, 0);
+    assert_eq!(vm.execute(clean_blk).unwrap(), 99.0);
+    assert_eq!(vm.execute(v7).unwrap(), 7.0);
+}
+
+#[test]
+fn ref_vm_records_exact_read_write_side_effect_order() {
+    let mut g = Graph::new();
+    let blk = g.val(10000.0);
+    let s0 = g.val(0.0);
+    let s1 = g.val(1.0);
+    let s2 = g.val(2.0);
+    let s3 = g.val(3.0);
+    let two = g.val(2.0);
+
+    // Build all nodes before borrowing `g.nodes` for `RefVm`.
+    let g0 = g.call("Get", &[blk, s0]);
+    let g1 = g.call("Get", &[blk, s1]);
+    let add_n = g.call("Add", &[g0, g1]);
+    let g1_b = g.call("Get", &[blk, s1]);
+    let set_add = g.call("SetAdd", &[blk, s0, g1_b]);
+    let inc_pre = g.call("IncrementPre", &[blk, s0]);
+    let inc_post = g.call("IncrementPost", &[blk, s0]);
+    let copy_n = g.call("Copy", &[blk, s0, blk, s2, two]);
+    let _ = s3;
+
+    // 1. Add(Get(0), Get(1)): reads slot 0 then slot 1.
+    let mut vm = RefVm::new(&g.nodes);
+    vm.set_mem(10000, 0, 10.0);
+    vm.set_mem(10000, 1, 20.0);
+    assert_eq!(vm.execute(add_n).unwrap(), 30.0);
+    assert_eq!(
+        vm.effects,
+        vec![
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 10.0,
+            },
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 1,
+                value: 20.0,
+            },
+        ]
+    );
+
+    // 2. SetAdd(10000, 0, Get(1)): reads target slot 0, then rhs slot 1, then writes slot 0.
+    assert_eq!(vm.execute(set_add).unwrap(), 30.0);
+    assert_eq!(
+        vm.effects,
+        vec![
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 10.0,
+            },
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 1,
+                value: 20.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 0,
+                old: 10.0,
+                new: 30.0,
+            },
+        ]
+    );
+
+    // 3. IncrementPre(10000, 0): reads 30, writes 31, returns 30.
+    assert_eq!(vm.execute(inc_pre).unwrap(), 30.0);
+    assert_eq!(
+        vm.effects,
+        vec![
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 30.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 0,
+                old: 30.0,
+                new: 31.0,
+            },
+        ]
+    );
+
+    // 4. IncrementPost(10000, 0): reads 31, writes 32, returns 32.
+    assert_eq!(vm.execute(inc_post).unwrap(), 32.0);
+    assert_eq!(
+        vm.effects,
+        vec![
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 31.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 0,
+                old: 31.0,
+                new: 32.0,
+            },
+        ]
+    );
+
+    // 5. Copy(10000, 0, 10000, 2, 2): reads all source slots (0, 1) before writing dst slots (2, 3).
+    assert_eq!(vm.execute(copy_n).unwrap(), 0.0);
+    assert_eq!(
+        vm.effects,
+        vec![
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 0,
+                value: 32.0,
+            },
+            RefEffect::MemoryRead {
+                block: 10000,
+                slot: 1,
+                value: 20.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 2,
+                old: 0.0,
+                new: 32.0,
+            },
+            RefEffect::MemoryWrite {
+                block: 10000,
+                slot: 3,
+                old: 0.0,
+                new: 20.0,
+            },
+        ]
+    );
+}
+
+#[test]
+fn differential_subnormals_and_boundary_conversions() {
+    let mut g = Graph::new();
+    let min_pos = g.val(f64::from(f32::MIN_POSITIVE));
+    let half_min_pos = g.val(f64::from(f32::MIN_POSITIVE) / 2.0);
+    let neg_min_pos = g.val(-f64::from(f32::MIN_POSITIVE));
+    let f32_max = g.val(f64::from(f32::MAX));
+    let neg_f32_max = g.val(-f64::from(f32::MAX));
+    let two = g.val(2.0);
+    let zero = g.val(0.0);
+    let one = g.val(1.0);
+    let neg_one = g.val(-1.0);
+
+    let subnormal_div = g.call("Divide", &[min_pos, two]);
+    let pos_overflow = g.call("Multiply", &[f32_max, two]);
+    let neg_overflow = g.call("Multiply", &[neg_f32_max, two]);
+    let pos_div_zero = g.call("Divide", &[one, zero]);
+    let neg_div_zero = g.call("Divide", &[neg_one, zero]);
+    let zero_div_zero = g.call("Divide", &[zero, zero]);
+
+    for (label, entry) in [
+        ("f32::MIN_POSITIVE", min_pos),
+        ("f32::MIN_POSITIVE / 2.0 literal", half_min_pos),
+        ("-f32::MIN_POSITIVE", neg_min_pos),
+        ("Divide(MIN_POSITIVE, 2.0)", subnormal_div),
+        ("overflow +Inf", pos_overflow),
+        ("overflow -Inf", neg_overflow),
+        ("1 / 0", pos_div_zero),
+        ("-1 / 0", neg_div_zero),
+        ("0 / 0", zero_div_zero),
+    ] {
+        assert_parity_with_memory(&g.nodes, entry, &[], &[], label);
+        for op in ["Negate", "Abs", "Sign", "Not"] {
+            let n = g.call(op, &[entry]);
+            assert_parity_with_memory(&g.nodes, n, &[], &[], &format!("{op}({label})"));
+        }
+    }
+
+    // Subnormal stored to memory and read back.
+    let blk = g.val(10000.0);
+    let s0 = g.val(0.0);
+    let store = g.call("Set", &[blk, s0, subnormal_div]);
+    let load = g.call("Get", &[blk, s0]);
+    let roundtrip = g.call("Execute", &[store, load]);
+    assert_parity_with_memory(
+        &g.nodes,
+        roundtrip,
+        &[],
+        &[(10000, 0)],
+        "subnormal memory roundtrip",
+    );
+}

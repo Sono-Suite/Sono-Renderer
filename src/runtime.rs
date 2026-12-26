@@ -14846,4 +14846,54 @@ mod watch_spawn_function_tests {
             }
         }
     }
+
+    #[test]
+    fn eval_compiled_break_unwind_and_limit_error_preserve_reusability() {
+        use crate::runtime::CompiledWatchGraph;
+
+        // Node graph:
+        //   0: 1.0
+        //   1: 2.0
+        //   2: 42.0
+        //   3: Break(1, 42)        -- unmatched outside Block
+        //   4: Add(1, 2)           -- simple clean expression (3.0)
+        //   5: Block(Add(1, 2))    -- clean Block (3.0)
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0},
+            {"value": 2.0},
+            {"value": 42.0},
+            {"func": "Break", "args": [0, 2]},
+            {"func": "Add", "args": [0, 1]},
+            {"func": "Block", "args": [4]}
+        ]))
+        .unwrap();
+        let compiled_graph = CompiledWatchGraph::compile(&nodes);
+
+        // 1. After an unmatched Break unwind error, reusing the same WatchVm executes cleanly.
+        let mut ref_vm = WatchVm::new(&nodes);
+        ref_vm.compiled_graph = None;
+        let mut fast_vm = WatchVm::new(&nodes);
+        fast_vm.compiled_graph = Some(&compiled_graph);
+
+        assert!(ref_vm.execute(3).is_err());
+        assert!(fast_vm.execute(3).is_err());
+
+        let ref_after_break = ref_vm.execute(5).unwrap();
+        let fast_after_break = fast_vm.execute(5).unwrap();
+        assert_eq!(fast_after_break.to_bits(), ref_after_break.to_bits());
+        assert_eq!(fast_after_break, 3.0);
+
+        // 2. After a max_evaluations overflow, restoring the limit and reusing the same WatchVm matches eval.
+        ref_vm.max_evaluations = 2;
+        fast_vm.max_evaluations = 2;
+        assert!(ref_vm.execute(4).is_err());
+        assert!(fast_vm.execute(4).is_err());
+
+        ref_vm.max_evaluations = 1000;
+        fast_vm.max_evaluations = 1000;
+        let ref_after_limit = ref_vm.execute(4).unwrap();
+        let fast_after_limit = fast_vm.execute(4).unwrap();
+        assert_eq!(fast_after_limit.to_bits(), ref_after_limit.to_bits());
+        assert_eq!(fast_after_limit, 3.0);
+    }
 }

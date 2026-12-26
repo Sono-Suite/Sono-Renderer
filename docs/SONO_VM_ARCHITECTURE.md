@@ -114,8 +114,16 @@ Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
 
 ## 6. Recommended Phased Migration Order
 
-1. Expand `RefVm` & differential tests (gaps #1–#6 above) and record strict-mode VM throughput baseline.
+| Phase | Scope | Status | Evidence / Checkpoint |
+| --- | --- | --- | --- |
+| **Phase 1** | Expand `RefVm` & differential tests, record strict-mode baseline | **Complete** | Commits `364b168` + Phase 1 completion (`24/24` `RefVm`, `3/3` `legacy_memory_oracle`, `eval_compiled` 5×50 fuzz + reusability, `312/312` headless `renderer-core` in `12.57s`, `NATIVE_FUNCTION_COUNT = 80`) |
+| **Phase 2** | Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change) | **In progress** | Phase 1 complete; starting non-VM display-list extraction |
+| **Phase 3** | Split `src/runtime.rs` into focused submodules under `src/runtime/` | **Not started** | Waiting on Phase 2 |
+| **Phase 4** | Decouple `watch_runtime.rs` via minimal host traits; evaluate `crates/sono-vm` | **Not started** | Waiting on Phase 3 |
+| **Phase 5** | Experimental VM mode selection, registry, FP64/Int64 storage, core families | **Not started** | Premature WIP checkpointed on isolated branch `exp/vm-foundation-checkpoint` (`01755a0`); do not integrate until Phases 1–4 complete |
+
+1. Expand `RefVm` & differential tests (gaps #1–#8 above) and record strict-mode VM throughput baseline.
 2. Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change).
 3. Split `src/runtime.rs` into focused submodules under `src/runtime/` while keeping `wasm32` builds green.
 4. Decouple `watch_runtime.rs` from `ExportControl`/`ExportPhase` via minimal host traits; optionally extract `crates/sono-vm`.
-5. Only after phases 1–4 pass review: introduce Experimental VM mode selection, registry, FP64/integer storage, and core instruction families.
+5. Only after phases 1–4 pass review: recover/adapt Experimental VM from `exp/vm-foundation-checkpoint` and integrate incrementally.
