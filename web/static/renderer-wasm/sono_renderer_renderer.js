@@ -129,6 +129,18 @@ export class RendererSession {
         }
     }
     /**
+     * @param {number} frame_index
+     * @param {number} time_seconds
+     * @param {number} width
+     * @param {number} height
+     */
+    evaluate_frame_at_time(frame_index, time_seconds, width, height) {
+        const ret = wasm.renderersession_evaluate_frame_at_time(this.__wbg_ptr, frame_index, time_seconds, width, height);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @returns {string}
      */
     frame_audio_events_json() {

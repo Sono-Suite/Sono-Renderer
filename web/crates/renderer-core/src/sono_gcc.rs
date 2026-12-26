@@ -68,6 +68,10 @@ pub(crate) struct WatchMemView {
     pub engine_rom_len: usize,
     pub runtime_bg: *const f64,
     pub runtime_bg_len: usize,
+    pub entity_data_row: *const f64,
+    pub entity_data_row_len: usize,
+    pub entity_shared_row: *const f64,
+    pub entity_shared_row_len: usize,
 }
 
 #[repr(C)]

@@ -10,6 +10,34 @@ import type {
 
 type LoopSource = { source: AudioBufferSourceNode };
 
+export type PreviewAudioRateRange = { min: number; max: number };
+
+/** Detect the browser's audible HTMLMediaElement / AudioBufferSourceNode playbackRate bounds. */
+export function detectPreviewAudioRateRange(userAgent?: string): PreviewAudioRateRange {
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  if (/Firefox\//i.test(ua)) return { min: 0.25, max: 4 };
+  if (/Safari\//i.test(ua) && !/(Chrome|Chromium|Edg)\//i.test(ua)) return { min: 0.5, max: 2 };
+  // Chromium / Edge and modern Web Audio defaults
+  return { min: 0.0625, max: 16 };
+}
+
+/** Safely apply playbackRate to a media element or AudioBufferSourceNode without throwing. */
+export function trySetPlaybackRate(target: { playbackRate: number | { value: number } }, rate: number): boolean {
+  if (!Number.isFinite(rate) || rate <= 0) return false;
+  try {
+    if (typeof target.playbackRate === 'number') {
+      target.playbackRate = rate;
+    } else if (target.playbackRate && typeof target.playbackRate.value === 'number') {
+      target.playbackRate.value = rate;
+    } else {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Browser audio output for the audio commands emitted by the real Watch VM. */
 export class WatchEffectPlayer {
   private readonly bindings = new Map<number, EffectClipBinding>();
@@ -204,7 +232,9 @@ export class WatchEffectPlayer {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.loop = loop;
-    source.playbackRate.value = playbackRate;
+    if (!trySetPlaybackRate(source, playbackRate)) {
+      return;
+    }
     source.connect(this.output ?? this.destination);
     const when = this.context.currentTime + Math.max(0, startTime - chartTime) / playbackRate;
     const offset = loop ? audioOffset % buffer.duration : audioOffset;

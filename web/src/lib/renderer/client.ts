@@ -197,6 +197,11 @@ export class RendererWorkerClient {
     return this.send('evaluate_frame', { frameIndex, fps, width, height }) as Promise<FrameAudioEvents[]>;
   }
 
+  async evaluateFrameAtTime(frameIndex: number, timeSeconds: number, width: number, height: number): Promise<FrameAudioEvents[]> {
+    await this.ready;
+    return this.send('evaluate_frame_at_time', { frameIndex, timeSeconds, width, height }) as Promise<FrameAudioEvents[]>;
+  }
+
   cancelPending(): void {
     this.worker.postMessage({ id: 0, type: 'cancel' });
   }

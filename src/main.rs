@@ -36,6 +36,24 @@ enum VideoPresetArg {
     Veryslow,
 }
 
+#[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
+enum AudioSpeedModeArg {
+    #[default]
+    PreservePitch,
+    PitchShift,
+    Mute,
+}
+
+impl From<AudioSpeedModeArg> for renderer::export_timeline::AudioSpeedMode {
+    fn from(value: AudioSpeedModeArg) -> Self {
+        match value {
+            AudioSpeedModeArg::PreservePitch => Self::PreservePitch,
+            AudioSpeedModeArg::PitchShift => Self::PitchShift,
+            AudioSpeedModeArg::Mute => Self::Mute,
+        }
+    }
+}
+
 impl From<VideoPresetArg> for renderer::render::VideoPreset {
     fn from(value: VideoPresetArg) -> Self {
         match value {
@@ -800,6 +818,12 @@ enum Command {
         /// H.264 speed/compression preset.
         #[arg(long, value_enum)]
         video_preset: Option<VideoPresetArg>,
+        /// Playback speed multiplier in 1/128..=128 (default 1.0).
+        #[arg(long, default_value_t = renderer::export_timeline::DEFAULT_PLAYBACK_SPEED)]
+        playback_speed: f64,
+        /// Audio processing mode when playback speed != 1.0.
+        #[arg(long, value_enum, default_value_t = AudioSpeedModeArg::PreservePitch)]
+        audio_speed_mode: AudioSpeedModeArg,
         /// Load notification settings from a NotificationConfig JSON file.
         #[arg(long, value_name = "JSON")]
         notifications_config: Option<PathBuf>,
@@ -2954,6 +2978,8 @@ fn run_cli(cli: Cli) -> Result<()> {
             fps,
             video_crf,
             video_preset,
+            playback_speed,
+            audio_speed_mode,
             notifications_config,
             no_notifications,
             width,
@@ -3049,6 +3075,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 notifications.enabled = false;
             }
             print_notification_diagnostics(&notifications);
+            let playback_speed =
+                renderer::export_timeline::validate_playback_speed(playback_speed)?;
             let mut config = renderer::render::RenderConfig {
                 engine,
                 resources,
@@ -3084,6 +3112,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 layers: render_layers.layers(),
                 sfx_volume: render_layers.sfx_volume(),
                 bgm_volume: render_layers.bgm_volume(),
+                playback_speed,
+                audio_speed_mode: audio_speed_mode.into(),
                 direct_gpu_encode: true,
                 packed_gpu_readback: true,
                 ffmpeg_filter_threads: true,

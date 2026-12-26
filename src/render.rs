@@ -90,6 +90,12 @@ pub struct RenderConfig {
     pub sfx_volume: f64,
     #[serde(default = "default_bgm_volume")]
     pub bgm_volume: f64,
+    /// Playback speed multiplier (`1/128` to `128`, default `1.0`).
+    #[serde(default = "default_playback_speed")]
+    pub playback_speed: f64,
+    /// Audio speed processing mode when `playback_speed != 1.0`.
+    #[serde(default)]
+    pub audio_speed_mode: crate::export_timeline::AudioSpeedMode,
     pub ui: RendererUiConfig,
     /// Renderer-owned watermark configuration/profile. The master switch
     /// controls both fixed attribution and the subordinate moving mark.
@@ -262,6 +268,10 @@ fn default_bgm_volume() -> f64 {
     1.0
 }
 
+fn default_playback_speed() -> f64 {
+    crate::export_timeline::DEFAULT_PLAYBACK_SPEED
+}
+
 impl RenderConfig {
     /// Load a renderer-owned gameplay UI profile and attach it to this render.
     /// Relative image/font atlas and event-log paths resolve beside the profile.
@@ -423,6 +433,7 @@ impl RenderConfig {
         if !self.bgm_volume.is_finite() || !(0.0..=1.0).contains(&self.bgm_volume) {
             bail!("BGM volume must be finite and in 0.0..=1.0");
         }
+        crate::export_timeline::validate_playback_speed(self.playback_speed)?;
         self.ui.validate()?;
         self.watermark.validate()?;
         self.job_manager.validate()?;
@@ -1057,6 +1068,8 @@ impl Default for RenderConfig {
             layers: RenderLayers::default(),
             sfx_volume: default_sfx_volume(),
             bgm_volume: default_bgm_volume(),
+            playback_speed: default_playback_speed(),
+            audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
             direct_gpu_encode: true,
             packed_gpu_readback: true,
             ffmpeg_filter_threads: true,
@@ -1107,6 +1120,40 @@ mod tests {
         }
         for percent in [-0.01, 100.01, f64::NAN, f64::INFINITY] {
             config.mv_background = percent;
+            assert!(config.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn old_render_configs_default_to_unity_speed_and_preserve_pitch() {
+        let legacy: RenderConfig = serde_json::from_value(serde_json::json!({
+            "engine":"e", "resources":"r", "level":"l"
+        }))
+        .unwrap();
+        assert_eq!(legacy.playback_speed, 1.0);
+        assert_eq!(
+            legacy.audio_speed_mode,
+            crate::export_timeline::AudioSpeedMode::PreservePitch
+        );
+        legacy.validate().unwrap();
+
+        let mut config = legacy;
+        for (speed, mode) in [
+            (1.0 / 128.0, crate::export_timeline::AudioSpeedMode::Mute),
+            (0.25, crate::export_timeline::AudioSpeedMode::PreservePitch),
+            (1.37, crate::export_timeline::AudioSpeedMode::PitchShift),
+            (128.0, crate::export_timeline::AudioSpeedMode::PreservePitch),
+        ] {
+            config.playback_speed = speed;
+            config.audio_speed_mode = mode;
+            config.validate().unwrap();
+            let copy: RenderConfig =
+                serde_json::from_value(serde_json::to_value(&config).unwrap()).unwrap();
+            assert_eq!(copy.playback_speed, speed);
+            assert_eq!(copy.audio_speed_mode, mode);
+        }
+        for invalid in [0.0, -0.5, 1.0 / 256.0, 256.0, f64::NAN] {
+            config.playback_speed = invalid;
             assert!(config.validate().is_err());
         }
     }

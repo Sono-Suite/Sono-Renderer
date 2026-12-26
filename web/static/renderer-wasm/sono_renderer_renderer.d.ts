@@ -12,6 +12,7 @@ export class RendererSession {
     effect_clip_bytes(name: string): Uint8Array;
     engine_configuration_json(): string;
     evaluate_frame(frame_index: number, fps: number, width: number, height: number): void;
+    evaluate_frame_at_time(frame_index: number, time_seconds: number, width: number, height: number): void;
     frame_audio_events_json(): string;
     frame_scheduled_life_changes_json(): string;
     frame_summary_json(): string;
@@ -53,6 +54,7 @@ export interface InitOutput {
     readonly renderersession_effect_clip_bytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly renderersession_engine_configuration_json: (a: number) => [number, number, number, number];
     readonly renderersession_evaluate_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly renderersession_evaluate_frame_at_time: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_frame_audio_events_json: (a: number) => [number, number, number, number];
     readonly renderersession_frame_scheduled_life_changes_json: (a: number) => [number, number, number, number];
     readonly renderersession_frame_summary_json: (a: number) => [number, number, number, number];

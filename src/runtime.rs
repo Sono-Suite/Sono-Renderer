@@ -6851,6 +6851,58 @@ impl<'a> WatchVm<'a> {
                 self.memory
                     .ensure_entity_mem_mut_view(self.context.entity_memory_length)
             };
+        let (entity_data_row_ptr, entity_data_row_len) = {
+            let length = self
+                .context
+                .entity_data_length
+                .unwrap_or(LEGACY_ENTITY_DATA_LENGTH);
+            if self.context.has_entity_data {
+                if let (Some(id), Some(slice)) = (self.context.entity_id, refs.entity_data_array) {
+                    if let Some(start) = id.checked_mul(length) {
+                        if start <= slice.len() {
+                            let end = start.saturating_add(length).min(slice.len());
+                            let row = &slice[start..end];
+                            (row.as_ptr(), row.len())
+                        } else {
+                            (core::ptr::null(), 0)
+                        }
+                    } else {
+                        (core::ptr::null(), 0)
+                    }
+                } else {
+                    (core::ptr::null(), 0)
+                }
+            } else {
+                (core::ptr::null(), 0)
+            }
+        };
+        let (entity_shared_row_ptr, entity_shared_row_len) = {
+            let length = self
+                .context
+                .entity_shared_memory_length
+                .unwrap_or(LEGACY_ENTITY_SHARED_MEMORY_LENGTH);
+            if self.context.has_entity_shared_memory {
+                if let (Some(id), Some(slice)) =
+                    (self.context.entity_id, refs.entity_shared_memory_array)
+                {
+                    if let Some(start) = id.checked_mul(length) {
+                        if start <= slice.len() {
+                            let end = start.saturating_add(length).min(slice.len());
+                            let row = &slice[start..end];
+                            (row.as_ptr(), row.len())
+                        } else {
+                            (core::ptr::null(), 0)
+                        }
+                    } else {
+                        (core::ptr::null(), 0)
+                    }
+                } else {
+                    (core::ptr::null(), 0)
+                }
+            } else {
+                (core::ptr::null(), 0)
+            }
+        };
         let mem = crate::sono_gcc::WatchMemView {
             temp: if self.temp_fast_enabled {
                 self.temp_fast.as_mut_ptr()
@@ -6888,6 +6940,10 @@ impl<'a> WatchVm<'a> {
                 .runtime_background
                 .map_or(core::ptr::null(), |s| s.as_ptr()),
             runtime_bg_len: refs.runtime_background.map_or(0, |s| s.len()),
+            entity_data_row: entity_data_row_ptr,
+            entity_data_row_len,
+            entity_shared_row: entity_shared_row_ptr,
+            entity_shared_row_len,
         };
         let dispatch_started = self.profiling.then(std::time::Instant::now);
         let max_evaluations = self.max_evaluations;

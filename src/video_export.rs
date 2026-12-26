@@ -199,6 +199,8 @@ pub struct ExportRequest<'a> {
     pub sfx_volume: f64,
     pub bgm_enabled: bool,
     pub bgm_volume: f64,
+    pub playback_speed: f64,
+    pub audio_speed_mode: crate::export_timeline::AudioSpeedMode,
     pub direct_gpu_encode: bool,
     pub ffmpeg_filter_threads: bool,
     pub ui: &'a crate::render_ui::RendererUiConfig,
@@ -300,6 +302,8 @@ fn export_config_with_tools_controlled(
             sfx_volume: config.sfx_volume,
             bgm_enabled: config.layers.bgm,
             bgm_volume: config.bgm_volume,
+            playback_speed: config.playback_speed,
+            audio_speed_mode: config.audio_speed_mode,
             direct_gpu_encode: config.direct_gpu_encode,
             ffmpeg_filter_threads: config.ffmpeg_filter_threads,
             ui: &config.ui,
@@ -800,9 +804,41 @@ fn export_using_tools_controlled_once(
     };
     let range = FrameRange::new(request.start_time, request.duration, request.fps)?;
     let timeline =
-        crate::export_timeline::ExportTimeline::new(request.start_time, range, bgm_offset)?;
+        crate::export_timeline::ExportTimeline::new(request.start_time, range, bgm_offset)?
+            .with_playback_speed(request.playback_speed, request.audio_speed_mode)?;
+    let unity_speed = crate::export_timeline::is_unity_speed(timeline.playback_speed);
+    let output_frames = crate::export_timeline::output_frame_count(
+        timeline.chart_duration,
+        request.fps,
+        timeline.playback_speed,
+    );
+    if output_frames > crate::offline::MAX_EXPORT_FRAMES {
+        bail!(
+            "speed-scaled output has {output_frames} frames (limit: {})",
+            crate::offline::MAX_EXPORT_FRAMES
+        );
+    }
+    let output_range = if unity_speed {
+        range
+    } else {
+        FrameRange {
+            first_index: 0,
+            frame_count: output_frames,
+            fps: range.fps,
+        }
+    };
+    let projected_pcm_bytes = timeline.projected_audio_pcm_bytes();
+    if projected_pcm_bytes > crate::export_timeline::LARGE_AUDIO_PCM_WARN_BYTES {
+        let warning = format!(
+            "Warning: projected audio PCM size is {:.1} MiB (> {:.0} MiB). Consider switching audio speed mode to Mute or rendering a shorter range.",
+            projected_pcm_bytes as f64 / (1024.0 * 1024.0),
+            crate::export_timeline::LARGE_AUDIO_PCM_WARN_BYTES as f64 / (1024.0 * 1024.0),
+        );
+        control.log(&warning);
+        eprintln!("{warning}");
+    }
     let audio = crate::offline::audio_window(timeline.watch_start, bgm_offset)?;
-    progress.phase(ExportPhase::Preparing, Some(range.frame_count));
+    progress.phase(ExportPhase::Preparing, Some(output_range.frame_count));
 
     let watch_traversals = std::cell::Cell::new(0);
     let watch_execution_status = std::cell::RefCell::new(String::new());
@@ -831,6 +867,11 @@ fn export_using_tools_controlled_once(
             request.trace_entity_id.is_some(),
             request.resource_overrides,
         )?;
+        if !unity_speed {
+            session.set_playback_speed(timeline.playback_speed)?;
+            session.set_watch_start_time(timeline.watch_start)?;
+            session.set_watch_end_time(Some(timeline.watch_start + timeline.chart_duration));
+        }
         session.set_execution_mode_with_compile_policy(
             request.execution_mode,
             request.compile_sono_gcc_on_demand,
@@ -868,7 +909,7 @@ fn export_using_tools_controlled_once(
         let preflight_start = Instant::now();
         expected_frames = Some(render_diagnostic_pass(
             initialization,
-            range,
+            output_range,
             &package.watch,
             request.trace_entity_id,
             profile.as_mut(),
@@ -901,7 +942,7 @@ fn export_using_tools_controlled_once(
     });
     // FFmpeg process startup and the streaming FrameSession/resource setup are
     // preparation work. Keep them out of the Rendering phase wall span.
-    progress.phase(ExportPhase::Preparing, Some(range.frame_count));
+    progress.phase(ExportPhase::Preparing, Some(output_range.frame_count));
     let ffmpeg_start = request.profile.then(Instant::now);
     let mut command = Command::new(&installation.ffmpeg);
     crate::export_control::hide_child_window(&mut command);
@@ -955,9 +996,12 @@ fn export_using_tools_controlled_once(
         "-vf",
         "format=yuv420p",
         "-frames:v",
-        &range.frame_count.to_string(),
+        &output_range.frame_count.to_string(),
         "-t",
-        &format!("{:.12}", range.frame_count as f64 / f64::from(range.fps)),
+        &format!(
+            "{:.12}",
+            output_range.frame_count as f64 / f64::from(output_range.fps)
+        ),
     ]);
     let experimental_encoder = std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").ok();
     let encoder_selection = match encoder_override {
@@ -994,8 +1038,9 @@ fn export_using_tools_controlled_once(
 
     // Overlap independent BGM decode/prepare and SFX clip pre-decoding with
     // session creation, NVENC init, and the entire video Rendering phase.
-    let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0;
-    let sfx_active = request.sfx_enabled && request.sfx_volume > 0.0;
+    let audio_muted = timeline.audio_speed_mode == crate::export_timeline::AudioSpeedMode::Mute;
+    let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0 && !audio_muted;
+    let sfx_active = request.sfx_enabled && request.sfx_volume > 0.0 && !audio_muted;
     let mut bgm_prep_handle: Option<
         std::thread::JoinHandle<Result<Option<tempfile::NamedTempFile>>>,
     > = if bgm_active {
@@ -1105,53 +1150,125 @@ fn export_using_tools_controlled_once(
                     p.begin_render();
                 }
                 progress.phase(ExportPhase::Rendering, None);
-                let mut actual_frames = Vec::with_capacity(range.frame_count as usize);
-                for segment_index in 0..range.frame_count {
-                    control.check()?;
-                    let global_index = range.index(segment_index)?;
-                    let (report, ui_state) = streaming_session
-                        .encode_global_frame_to_nvenc(global_index, &mut nvenc, &mut writer, segment_index)
-                        .map_err(|e| {
-                            let msg = format!(
-                                "Warning: direct NVENC encode failed at frame {global_index} ({e:#}); falling back to FFmpeg pipeline."
-                            );
-                            control.log(&msg);
-                            eprintln!("{msg}");
-                            VideoEncoderFailure(format!("direct NVENC encode failed at frame {global_index}: {e:#}"))
+                let render_resources = streaming_session.render_resources();
+                let trace_entity_id = request.trace_entity_id;
+                let watch_pkg = &package.watch;
+                let frame_count = output_range.frame_count;
+                let nvenc_queue_depth = std::env::var("SONO_DIRECT_NVENC_QUEUE_DEPTH")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .map(|n| n.clamp(1, 8))
+                    .unwrap_or(FRAME_QUEUE_CAPACITY);
+                let (tx, rx) = std::sync::mpsc::sync_channel::<(
+                    u64,
+                    u64,
+                    f64,
+                    crate::offline::PreparedFrame,
+                )>(nvenc_queue_depth);
+                let cancelled = std::sync::atomic::AtomicBool::new(false);
+                let progress_ref = &progress;
+                let (producer_res, consumer_res) = std::thread::scope(|scope| {
+                    let cancelled_ref = &cancelled;
+                    let consumer = scope.spawn(move || -> Result<Vec<FrameDiagnostic>> {
+                        let mut actual_frames = Vec::with_capacity(frame_count as usize);
+                        while let Ok((segment_index, global_index, timeline, prepared)) = rx.recv()
+                        {
+                            if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed) {
+                                break;
+                            }
+                            let (report, ui_state) =
+                                crate::offline::FrameSession::encode_prepared_frame_to_nvenc(
+                                    &render_resources,
+                                    false,
+                                    prepared,
+                                    &mut nvenc,
+                                    &mut writer,
+                                    segment_index,
+                                )
+                                .map_err(|e| {
+                                    cancelled_ref.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    VideoEncoderFailure(format!(
+                                        "direct NVENC encode failed at frame {global_index}: {e:#}"
+                                    ))
+                                })?;
+                            let rendered = RenderedFrame {
+                                report,
+                                rgb: Vec::new(),
+                                mv_media_pts: None,
+                                profile: None,
+                                ui_state,
+                            };
+                            actual_frames.push(frame_diagnostic(
+                                segment_index,
+                                global_index,
+                                timeline,
+                                &rendered,
+                                watch_pkg,
+                                trace_entity_id,
+                                false,
+                            ));
+                            progress_ref.frame();
+                        }
+                        if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed) {
+                            return Ok(actual_frames);
+                        }
+                        nvenc.finish(&mut writer).map_err(|e| {
+                            VideoEncoderFailure(format!("direct NVENC finish/EOS failed: {e:#}"))
                         })?;
-                    let rendered = RenderedFrame {
-                        report,
-                        rgb: Vec::new(),
-                        mv_media_pts: None,
-                        profile: None,
-                        ui_state,
-                    };
-                    actual_frames.push(frame_diagnostic(
-                        segment_index,
-                        global_index,
-                        range.time(global_index),
-                        &rendered,
-                        &package.watch,
-                        request.trace_entity_id,
-                        false,
-                    ));
-                    progress.frame();
-                }
-                let audio_requests = collect_audio_requests(&actual_frames);
-                nvenc
-                    .finish(&mut writer)
-                    .map_err(|e| {
+                        writer
+                            .flush()
+                            .context("flushing direct NVENC Annex-B output")?;
+                        drop(writer);
+                        Ok(actual_frames)
+                    });
+
+                    let producer = (|| -> Result<()> {
+                        for segment_index in 0..frame_count {
+                            if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                                break;
+                            }
+                            control.check().inspect_err(|_| {
+                                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                            })?;
+                            let global_index = output_range.index(segment_index)?;
+                            let prepared = streaming_session
+                                .prepare_global_frame(global_index)
+                                .inspect_err(|_| {
+                                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                                })?;
+                            if tx
+                                .send((
+                                    segment_index,
+                                    global_index,
+                                    output_range.time(global_index),
+                                    prepared,
+                                ))
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Ok(())
+                    })();
+                    drop(tx);
+                    let consumer = consumer
+                        .join()
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("direct NVENC consumer panicked")));
+                    (producer, consumer)
+                });
+                let actual_frames = match (producer_res, consumer_res) {
+                    (Err(e), _) => return Err(e),
+                    (Ok(()), Err(e)) => {
                         let msg = format!(
-                            "Warning: direct NVENC finish/EOS failed ({e:#}); falling back to FFmpeg pipeline."
+                            "Warning: direct NVENC failed ({e:#}); falling back to FFmpeg pipeline."
                         );
                         control.log(&msg);
                         eprintln!("{msg}");
-                        VideoEncoderFailure(format!("direct NVENC finish/EOS failed: {e:#}"))
-                    })?;
-                writer
-                    .flush()
-                    .context("flushing direct NVENC Annex-B output")?;
-                drop(writer);
+                        return Err(e);
+                    }
+                    (Ok(()), Ok(frames)) => frames,
+                };
+                let audio_requests = collect_audio_requests(&actual_frames);
                 if let Some(p) = profile.as_mut() {
                     p.finish_render();
                 }
@@ -1228,7 +1345,7 @@ fn export_using_tools_controlled_once(
                 let frames = if request.frame_pipeline {
                     match stream_frames_pipelined(
                         streaming_session,
-                        range,
+                        output_range,
                         stdin,
                         expected_frames.as_deref(),
                         &package.watch,
@@ -1240,7 +1357,7 @@ fn export_using_tools_controlled_once(
                             frame_pipeline_stats = Some(result.stats.clone());
                             if let Some(p) = profile.as_mut() {
                                 p.set_pipeline_steady_window(
-                                    range.frame_count.saturating_sub(1),
+                                    output_range.frame_count.saturating_sub(1),
                                     Duration::from_secs_f64(
                                         (result.stats.render_phase_ms
                                             - result.stats.first_frame_latency_ms)
@@ -1296,7 +1413,7 @@ fn export_using_tools_controlled_once(
                 } else {
                     match stream_frames(
                         streaming_session,
-                        range,
+                        output_range,
                         stdin,
                         expected_frames.as_deref(),
                         &package.watch,
@@ -1394,8 +1511,15 @@ fn export_using_tools_controlled_once(
     if let Some(handle) = sfx_predecode_handle.take() {
         let _ = handle.join();
     }
-    let effect_mix = if sfx_active {
-        crate::audio::mix_effects_wav_with_pcm_hash(
+    let (
+        sfx_file,
+        sfx_pcm_sha1,
+        sfx_warnings,
+        sfx_playback_events,
+        sfx_unique_resources,
+        sfx_ffmpeg_decodes,
+    ) = if sfx_active && unity_speed {
+        let effect_mix = crate::audio::mix_effects_wav_with_pcm_hash(
             &effect_assets,
             &bindings,
             &events,
@@ -1406,25 +1530,67 @@ fn export_using_tools_controlled_once(
             timeline.duration,
             request.sfx_volume,
             request.profile,
-        )?
+        )?;
+        let file = effect_mix
+            .wav
+            .as_ref()
+            .map(|bytes| {
+                let mut file = tempfile::Builder::new().suffix(".wav").tempfile()?;
+                file.write_all(bytes)?;
+                Ok::<_, anyhow::Error>(file)
+            })
+            .transpose()?;
+        (
+            file,
+            effect_mix.pcm_sha1,
+            effect_mix.warnings,
+            effect_mix.playback_events,
+            effect_mix.unique_resources,
+            effect_mix.ffmpeg_decodes,
+        )
+    } else if sfx_active {
+        let mix = crate::audio::mix_effects_wav_to_file(
+            &effect_assets,
+            &bindings,
+            &events,
+            &scheduled,
+            &loop_starts,
+            &loop_stops,
+            timeline.watch_start,
+            timeline.chart_duration,
+            request.sfx_volume,
+            request.profile,
+        )?;
+        let filtered_file = if let Some(raw_wav) = &mix.wav_file {
+            crate::audio::apply_sfx_speed_filter(
+                &installation,
+                raw_wav.path(),
+                timeline,
+                timeline.audio_sample_frames,
+                &control,
+            )?
+        } else {
+            None
+        };
+        (
+            filtered_file,
+            mix.pcm_sha1,
+            mix.warnings,
+            mix.playback_events,
+            mix.unique_resources,
+            mix.ffmpeg_decodes,
+        )
     } else {
-        crate::audio::SfxMixResult {
-            wav: None,
-            pcm_sha1: None,
-            warnings: vec![],
-            unique_resources: 0,
-            ffmpeg_decodes: 0,
-            playback_events: 0,
-        }
+        (None, None, Vec::new(), 0, 0, 0)
     };
     control.check()?;
-    for warning in &effect_mix.warnings {
+    for warning in &sfx_warnings {
         control.log(format!("Warning: {warning}"));
         eprintln!("warning: {warning}");
     }
     control.log(format!(
         "SFX audio: {} playback events, {} unique resources, {} FFmpeg decodes",
-        effect_mix.playback_events, effect_mix.unique_resources, effect_mix.ffmpeg_decodes
+        sfx_playback_events, sfx_unique_resources, sfx_ffmpeg_decodes
     ));
     let sfx_decode_totals = crate::audio::decode_cache_stats();
     control.log(format!(
@@ -1434,15 +1600,6 @@ fn export_using_tools_controlled_once(
         sfx_decode_totals.0,
         sfx_decode_totals.1
     ));
-    let sfx_file = effect_mix
-        .wav
-        .as_ref()
-        .map(|bytes| {
-            let mut file = tempfile::Builder::new().suffix(".wav").tempfile()?;
-            file.write_all(bytes)?;
-            Ok::<_, anyhow::Error>(file)
-        })
-        .transpose()?;
     if let Some(p) = profile.as_mut() {
         p.record("Post-render audio preparation", audio_start.elapsed());
     }
@@ -1537,11 +1694,11 @@ fn export_using_tools_controlled_once(
         serde_json::from_slice(&probe_output.stdout).context("decoding FFprobe JSON result")?;
     validate_probe(
         &probe,
-        range.frame_count,
+        output_range.frame_count,
         request.width,
         request.height,
         request.fps,
-        range.frame_count as f64 / f64::from(range.fps),
+        output_range.frame_count as f64 / f64::from(output_range.fps),
         bgm_active || sfx_file.is_some(),
     )?;
     if let Some(p) = profile.as_mut() {
@@ -1633,6 +1790,8 @@ fn export_using_tools_controlled_once(
     };
     performance_config.sfx_volume = request.sfx_volume;
     performance_config.bgm_volume = request.bgm_volume;
+    performance_config.playback_speed = timeline.playback_speed;
+    performance_config.audio_speed_mode = timeline.audio_speed_mode;
     performance_config.ui = request.ui.clone();
     performance_config.backend = request.backend;
     performance_config.execution_mode = request.execution_mode;
@@ -1653,7 +1812,7 @@ fn export_using_tools_controlled_once(
         frame_pipeline_stats
             .as_ref()
             .map(crate::performance::pipeline),
-        range.frame_count,
+        output_range.frame_count,
         stream_runtime_frames,
         stream_callbacks,
         stream_evaluations,
@@ -1711,17 +1870,17 @@ fn export_using_tools_controlled_once(
         ffmpeg_source,
         ffmpeg_path: installation.ffmpeg.display().to_string(),
         ffprobe_path: installation.ffprobe.display().to_string(),
-        submitted_frames: range.frame_count,
+        submitted_frames: output_range.frame_count,
         fps: range.fps,
         timeline_start: range.start_time(),
         timeline_end: range.time(range.first_index + range.frame_count),
         bgm_offset,
         audio_window: audio,
         sfx_event_sha1,
-        sfx_pcm_sha1: effect_mix.pcm_sha1.clone(),
+        sfx_pcm_sha1: sfx_pcm_sha1.clone(),
         sfx_event_counts,
-        sfx_playback_events: effect_mix.playback_events,
-        sfx_resources_used: effect_mix.unique_resources,
+        sfx_playback_events,
+        sfx_resources_used: sfx_unique_resources,
         sfx_decoded_unique_resources: sfx_decode_totals.0.saturating_sub(sfx_decode_snapshot.0),
         sfx_ffmpeg_decodes: sfx_decode_totals.1.saturating_sub(sfx_decode_snapshot.1),
         event_pass_runtime_frames,
@@ -2748,19 +2907,39 @@ fn validate_probe(
     if has_audio && audio.is_some_and(|stream| stream["codec_name"] != "aac") {
         bail!("FFprobe audio codec differs from the configured MP4 output");
     }
+    let video_tol = 1.0 / f64::from(fps);
+    // AAC-LC encodes in 1024-sample frames (~23.22 ms @ 44.1 kHz), which exceeds
+    // a single 60 fps video frame (16.67 ms). Allow up to two AAC frames of upper
+    // quantization/priming slack on audio and container duration while keeping
+    // the video stream duration and truncation checks strict at 1/fps.
+    const AAC_FRAME_SECONDS: f64 = 1024.0 / 44_100.0;
+    let format_upper_tol = if has_audio {
+        video_tol + 2.0 * AAC_FRAME_SECONDS
+    } else {
+        video_tol
+    };
     let duration = probe["format"]["duration"]
         .as_str()
         .and_then(|value| value.parse::<f64>().ok())
         .context("FFprobe format duration is missing or invalid")?;
-    if (duration - expected_duration).abs() > 1.0 / f64::from(fps) {
+    if duration < expected_duration - video_tol || duration > expected_duration + format_upper_tol {
         bail!("FFprobe output duration differs from the requested frame sequence");
     }
-    for stream in std::iter::once(video).chain(audio.into_iter()) {
+    for (is_audio, stream) in
+        std::iter::once((false, video)).chain(audio.into_iter().map(|s| (true, s)))
+    {
         let stream_duration = stream["duration"]
             .as_str()
             .and_then(|value| value.parse::<f64>().ok())
             .context("FFprobe stream duration is missing or invalid")?;
-        if (stream_duration - expected_duration).abs() > 1.0 / f64::from(fps) {
+        let upper_tol = if is_audio {
+            video_tol + 2.0 * AAC_FRAME_SECONDS
+        } else {
+            video_tol
+        };
+        if stream_duration < expected_duration - video_tol
+            || stream_duration > expected_duration + upper_tol
+        {
             bail!("FFprobe stream duration differs from the requested segment");
         }
         let start = stream["start_time"]
@@ -3311,6 +3490,8 @@ mod tests {
                         sfx_volume: 1.0,
                         bgm_enabled: true,
                         bgm_volume: 1.0,
+                        playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
+                        audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                         direct_gpu_encode: false,
                         ffmpeg_filter_threads: true,
                         ui: &ui,
@@ -3854,6 +4035,8 @@ mod tests {
                 sfx_volume: 1.0,
                 bgm_enabled: false,
                 bgm_volume: 1.0,
+                playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
+                audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                 direct_gpu_encode: false,
                 ffmpeg_filter_threads: true,
                 ui: &ui,
@@ -3913,6 +4096,8 @@ mod tests {
                     sfx_volume: 1.0,
                     bgm_enabled: true,
                     bgm_volume: 1.0,
+                    playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
+                    audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                     direct_gpu_encode: false,
                     ffmpeg_filter_threads: true,
                     ui: &ui,
@@ -3979,6 +4164,8 @@ mod tests {
                 sfx_volume: 1.0,
                 bgm_enabled: false,
                 bgm_volume: 1.0,
+                playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
+                audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
                 direct_gpu_encode: false,
                 ffmpeg_filter_threads: true,
                 ui: &ui,
@@ -4714,7 +4901,7 @@ mod tests {
             events.callbacks
         );
         assert!(checkpoint.draw_commands > 0);
-        assert!(checkpoint.memory_entries_copied > 0);
+        assert!(checkpoint.global_memory_entries > 0);
     }
 
     #[test]
@@ -4896,5 +5083,48 @@ mod tests {
         assert!(sfx_only.contains("1:a:0"));
         assert!(!sfx_only.contains("atrim"));
         assert_eq!(audio_map_args(false, false), ["-map", "0:v:0"]);
+    }
+
+    #[test]
+    fn validate_probe_allows_bounded_aac_padding_and_rejects_truncation_or_overrun() {
+        let make_probe = |format_dur: &str, video_dur: &str, audio_dur: Option<&str>| {
+            let mut streams = vec![serde_json::json!({
+                "codec_type": "video",
+                "codec_name": "h264",
+                "pix_fmt": "yuv420p",
+                "width": 1920,
+                "height": 1080,
+                "nb_frames": "120",
+                "avg_frame_rate": "60/1",
+                "duration": video_dur,
+                "start_time": "0.000000"
+            })];
+            if let Some(adur) = audio_dur {
+                streams.push(serde_json::json!({
+                    "codec_type": "audio",
+                    "codec_name": "aac",
+                    "duration": adur,
+                    "start_time": "0.000000"
+                }));
+            }
+            serde_json::json!({
+                "streams": streams,
+                "format": { "duration": format_dur }
+            })
+        };
+
+        // 87 AAC frames @ 44.1 kHz = 89088 / 44100 = 2.020136 s (+20.14 ms > 1/60 = 16.67 ms).
+        let with_aac_pad = make_probe("2.020136", "2.000000", Some("2.020136"));
+        validate_probe(&with_aac_pad, 120, 1920, 1080, 60, 2.0, true).unwrap();
+
+        // Video-only export stays strict at 1/fps.
+        let video_only_over = make_probe("2.020136", "2.000000", None);
+        assert!(validate_probe(&video_only_over, 120, 1920, 1080, 60, 2.0, false).is_err());
+
+        // Truncation and gross overrun are still rejected.
+        let truncated = make_probe("1.900000", "2.000000", Some("1.900000"));
+        assert!(validate_probe(&truncated, 120, 1920, 1080, 60, 2.0, true).is_err());
+        let gross_overrun = make_probe("2.500000", "2.000000", Some("2.500000"));
+        assert!(validate_probe(&gross_overrun, 120, 1920, 1080, 60, 2.0, true).is_err());
     }
 }

@@ -88,6 +88,7 @@ pub struct BrowserRenderer {
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
     runtime_last_frame: Option<u32>,
+    runtime_last_time: Option<f64>,
     option_overrides: Vec<(usize, f64)>,
     last_summary: Option<FrameSummary>,
     last_audio_events: Vec<FrameAudioEvents>,
@@ -182,6 +183,7 @@ impl BrowserRenderer {
             runtime_fps: None,
             runtime_aspect_ratio: None,
             runtime_last_frame: None,
+            runtime_last_time: None,
             option_overrides: Vec::new(),
             last_summary: None,
             last_audio_events: Vec::new(),
@@ -485,12 +487,39 @@ impl BrowserRenderer {
         width: u32,
         height: u32,
     ) -> Result<FramePacket> {
+        ensure!((1..=240).contains(&fps), "FPS must be between 1 and 240");
+        let time_seconds = f64::from(frame_index) / f64::from(fps);
+        self.evaluate_frame_inner(frame_index, time_seconds, Some(fps), width, height, true)
+    }
+
+    pub fn evaluate_frame_at_time(
+        &mut self,
+        frame_index: u32,
+        time_seconds: f64,
+        width: u32,
+        height: u32,
+    ) -> Result<FramePacket> {
+        ensure!(
+            time_seconds.is_finite() && time_seconds >= 0.0,
+            "time_seconds must be finite and non-negative"
+        );
+        self.evaluate_frame_inner(frame_index, time_seconds, None, width, height, false)
+    }
+
+    fn evaluate_frame_inner(
+        &mut self,
+        frame_index: u32,
+        time_seconds: f64,
+        fps_override: Option<u32>,
+        width: u32,
+        height: u32,
+        exact_frame_stepping: bool,
+    ) -> Result<FramePacket> {
         self.last_audio_events.clear();
         ensure!(
             frame_index <= MAX_FRAME_INDEX,
             "frame index exceeds {MAX_FRAME_INDEX}"
         );
-        ensure!((1..=240).contains(&fps), "FPS must be between 1 and 240");
         ensure!(
             width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION,
             "frame dimensions must be between 1 and {MAX_DIMENSION}"
@@ -512,13 +541,19 @@ impl BrowserRenderer {
             .assets
             .as_ref()
             .context("load the engine resources first")?;
+        let effective_fps = fps_override.or(self.runtime_fps).unwrap_or(60);
         let aspect_ratio = f64::from(width) / f64::from(height);
+        let time_non_monotonic = self
+            .runtime_last_time
+            .is_some_and(|last| time_seconds < last);
         let must_reset = self.runtime.is_none()
-            || self.runtime_fps != Some(fps)
+            || (fps_override.is_some() && self.runtime_fps != fps_override)
             || self.runtime_aspect_ratio != Some(aspect_ratio)
-            || self
-                .runtime_last_frame
-                .is_some_and(|last| frame_index <= last);
+            || time_non_monotonic
+            || (exact_frame_stepping
+                && self
+                    .runtime_last_frame
+                    .is_some_and(|last| frame_index <= last));
         if must_reset {
             let runtime = create_runtime(
                 engine,
@@ -529,12 +564,12 @@ impl BrowserRenderer {
                 self.diagnostics_enabled,
             )?;
             self.runtime = Some(runtime);
-            self.runtime_fps = Some(fps);
+            self.runtime_fps = Some(effective_fps);
             self.runtime_aspect_ratio = Some(aspect_ratio);
             self.runtime_last_frame = None;
+            self.runtime_last_time = None;
         }
 
-        let first_frame = self.runtime_last_frame.map_or(0, |last| last + 1);
         let evaluation = (|| {
             let mut report = None;
             let mut audio_events = Vec::new();
@@ -542,19 +577,91 @@ impl BrowserRenderer {
                 .runtime
                 .as_mut()
                 .context("Watch runtime is unavailable")?;
-            for index in first_frame..=frame_index {
-                let frame_report = runtime.frame(f64::from(index) / f64::from(fps))?;
-                if !must_reset || index == frame_index {
+            if exact_frame_stepping {
+                let first_frame = self.runtime_last_frame.map_or(0, |last| last + 1);
+                for index in first_frame..=frame_index {
+                    let step_time = f64::from(index) / f64::from(effective_fps);
+                    let frame_report = runtime.frame(step_time)?;
+                    if !must_reset || index == frame_index {
+                        audio_events.push(FrameAudioEvents {
+                            frame_index: index,
+                            time_seconds: step_time,
+                            events: frame_report.audio_events.clone(),
+                            scheduled: frame_report.scheduled_effects.clone(),
+                            loop_starts: frame_report.scheduled_looped_effects.clone(),
+                            loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
+                        });
+                    }
+                    report = Some(frame_report);
+                }
+            } else {
+                const MAX_SIM_DT: f64 = 1.0 / 60.0;
+                if let Some(prev_time) = self.runtime_last_time {
+                    let delta = time_seconds - prev_time;
+                    if delta > MAX_SIM_DT {
+                        let steps = (delta / MAX_SIM_DT).ceil() as usize;
+                        for step in 1..=steps {
+                            let step_time = if step == steps {
+                                time_seconds
+                            } else {
+                                prev_time + delta * (step as f64 / steps as f64)
+                            };
+                            let frame_report = runtime.frame(step_time)?;
+                            audio_events.push(FrameAudioEvents {
+                                frame_index,
+                                time_seconds: step_time,
+                                events: frame_report.audio_events.clone(),
+                                scheduled: frame_report.scheduled_effects.clone(),
+                                loop_starts: frame_report.scheduled_looped_effects.clone(),
+                                loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
+                            });
+                            report = Some(frame_report);
+                        }
+                    } else {
+                        let frame_report = runtime.frame(time_seconds)?;
+                        audio_events.push(FrameAudioEvents {
+                            frame_index,
+                            time_seconds,
+                            events: frame_report.audio_events.clone(),
+                            scheduled: frame_report.scheduled_effects.clone(),
+                            loop_starts: frame_report.scheduled_looped_effects.clone(),
+                            loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
+                        });
+                        report = Some(frame_report);
+                    }
+                } else if time_seconds > MAX_SIM_DT {
+                    let steps = (time_seconds / MAX_SIM_DT).ceil() as usize;
+                    for step in 0..=steps {
+                        let step_time = if step == steps {
+                            time_seconds
+                        } else {
+                            time_seconds * (step as f64 / steps as f64)
+                        };
+                        let frame_report = runtime.frame(step_time)?;
+                        if step == steps {
+                            audio_events.push(FrameAudioEvents {
+                                frame_index,
+                                time_seconds: step_time,
+                                events: frame_report.audio_events.clone(),
+                                scheduled: frame_report.scheduled_effects.clone(),
+                                loop_starts: frame_report.scheduled_looped_effects.clone(),
+                                loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
+                            });
+                        }
+                        report = Some(frame_report);
+                    }
+                } else {
+                    let frame_report = runtime.frame(time_seconds)?;
                     audio_events.push(FrameAudioEvents {
-                        frame_index: index,
-                        time_seconds: f64::from(index) / f64::from(fps),
+                        frame_index,
+                        time_seconds,
                         events: frame_report.audio_events.clone(),
                         scheduled: frame_report.scheduled_effects.clone(),
                         loop_starts: frame_report.scheduled_looped_effects.clone(),
                         loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
                     });
+                    report = Some(frame_report);
                 }
-                report = Some(frame_report);
             }
             Ok::<_, anyhow::Error>((report, audio_events))
         })();
@@ -566,8 +673,8 @@ impl BrowserRenderer {
             }
         };
         self.runtime_last_frame = Some(frame_index);
+        self.runtime_last_time = Some(time_seconds);
         let mut report = report.context("Watch runtime returned no frame")?;
-        let time_seconds = f64::from(frame_index) / f64::from(fps);
         let background_quad = report.runtime_background_quad;
         let runtime_skin_transform = report.runtime_skin_transform;
         let runtime_particle_transform = report.runtime_particle_transform;
@@ -632,7 +739,7 @@ impl BrowserRenderer {
         if let Some(presentation) = &self.presentation {
             packet.ui_state = Some(presentation.state(
                 &packet,
-                fps,
+                effective_fps,
                 self.runtime.as_ref().unwrap().global_memory.clone(),
             )?);
         }
@@ -931,6 +1038,7 @@ impl BrowserRenderer {
         self.runtime_fps = None;
         self.runtime_aspect_ratio = None;
         self.runtime_last_frame = None;
+        self.runtime_last_time = None;
         self.last_audio_events.clear();
     }
 
