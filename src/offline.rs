@@ -197,7 +197,7 @@ pub struct FrameSession<'a> {
 
 /// Immutable renderer inputs shared with the render worker. Watch state is
 /// intentionally absent: only per-frame snapshots cross the pipeline boundary.
-#[cfg_attr(test, derive(Clone))]
+#[derive(Clone)]
 pub(crate) struct FrameRenderResources {
     requested_skin_mode: crate::skin_render_mode::SkinRenderModePreference,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -1326,6 +1326,18 @@ impl<'a> FrameSession<'a> {
 
     pub(crate) fn set_max_sim_dt(&mut self, max_sim_dt: f64) -> Result<()> {
         self.stepper.set_max_sim_dt(max_sim_dt)
+    }
+
+    pub(crate) fn set_watermark(
+        &mut self,
+        mut watermark: crate::watermark::WatermarkConfig,
+    ) -> Result<()> {
+        if watermark.enabled && watermark.loaded_assets.is_empty() && !watermark.assets.is_empty() {
+            watermark.load_external_data()?;
+        }
+        watermark.validate()?;
+        std::sync::Arc::make_mut(&mut self.render).watermark = watermark;
+        Ok(())
     }
 
     pub(crate) fn watch_time_for_frame(&self, frame_index: u64) -> f64 {

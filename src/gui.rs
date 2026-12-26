@@ -453,6 +453,7 @@ enum PreviewWorkerCmd {
     Pause,
     Seek(f64),
     SetFpsMode(PreviewFpsMode),
+    UpdateWatermark(crate::watermark::WatermarkConfig),
     Stop,
 }
 
@@ -19310,9 +19311,29 @@ impl Desktop {
         if !self.can_use_realtime_gpu_preview() {
             return false;
         }
-        let needs_restart = match self.preview_live.as_ref() {
+        let needs_restart = match self.preview_live.as_mut() {
             None => true,
-            Some(ctrl) => ctrl.config != self.config || ctrl.resolution != self.preview_resolution,
+            Some(ctrl) => {
+                if ctrl.resolution != self.preview_resolution {
+                    true
+                } else if ctrl.config == self.config {
+                    false
+                } else {
+                    // Hot-update watermark without restarting the preview worker
+                    // or reloading the engine/level/Watch session.
+                    let mut candidate = ctrl.config.clone();
+                    candidate.watermark = self.config.watermark.clone();
+                    if candidate == self.config {
+                        let _ = ctrl
+                            .cmd_tx
+                            .send(PreviewWorkerCmd::UpdateWatermark(self.config.watermark.clone()));
+                        ctrl.config.watermark = self.config.watermark.clone();
+                        false
+                    } else {
+                        true
+                    }
+                }
+            }
         };
         if !needs_restart {
             return true;
@@ -19367,6 +19388,12 @@ impl Desktop {
             .name("sono-realtime-preview".into())
             .spawn(move || {
                 let result = catch_export_panic(|| {
+                    if worker_config.engine.as_os_str().is_empty() {
+                        worker_config.engine = crate::nse_updater::resolve_active_nse_engine_path()
+                            .context(
+                                "no engine selected and bundled Next SEKAI Engine is unavailable",
+                            )?;
+                    }
                     let config = worker_config.materialized_config()?;
                     let package = config.load_engine_package()?;
                     let level = crate::formats::load_level(&config.level)?;
@@ -19406,6 +19433,7 @@ impl Desktop {
                         .iter()
                         .map(|item| (item.index, item.value))
                         .collect();
+                    let mut current_watermark = config.watermark.clone();
                     let mut session = crate::offline::FrameSession::new_for_preview(
                         &package.watch,
                         &package.rom,
@@ -19436,7 +19464,7 @@ impl Desktop {
                         false,
                         false,
                         &config.resource_overrides,
-                        config.watermark.clone(),
+                        current_watermark.clone(),
                         bundled_skin_path.as_deref(),
                     )?;
                     session.set_apply_engine_background_rotation(
@@ -19541,6 +19569,30 @@ impl Desktop {
                                 PreviewWorkerCmd::SetFpsMode(mode) => {
                                     fps_mode = mode;
                                 }
+                                PreviewWorkerCmd::UpdateWatermark(watermark) => {
+                                    current_watermark = watermark;
+                                    if let Err(err) =
+                                        session.set_watermark(current_watermark.clone())
+                                    {
+                                        if let Ok(mut s) = worker_snap.lock() {
+                                            s.error = Some(format!("Watermark update failed: {err:#}"));
+                                        }
+                                    } else if !playing {
+                                        let (_rep, ui_state) = session
+                                            .render_global_frame_to_preview_texture(
+                                                current_frame,
+                                                &gpu,
+                                                &preview_tex,
+                                            )?;
+                                        frame_seq += 1;
+                                        if let Ok(mut s) = worker_snap.lock() {
+                                            s.frame_seq = frame_seq;
+                                            s.ui_state = Some(ui_state);
+                                            s.error = None;
+                                        }
+                                        worker_ctx.request_repaint();
+                                    }
+                                }
                             }
                         }
 
@@ -19588,7 +19640,7 @@ impl Desktop {
                                         false,
                                         false,
                                         &config.resource_overrides,
-                                        config.watermark.clone(),
+                                        current_watermark.clone(),
                                         bundled_skin_path.as_deref(),
                                     )?;
                                     session.set_apply_engine_background_rotation(
@@ -19703,7 +19755,7 @@ impl Desktop {
                                     false,
                                     false,
                                     &config.resource_overrides,
-                                    config.watermark.clone(),
+                                    current_watermark.clone(),
                                     bundled_skin_path.as_deref(),
                                 )?;
                                 session.set_apply_engine_background_rotation(
