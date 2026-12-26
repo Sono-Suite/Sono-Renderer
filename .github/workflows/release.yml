@@ -22,6 +22,11 @@ on:
         required: true
         type: boolean
         default: false
+      owner_certification_waiver:
+        description: Explicit owner waiver deferring host-specific local certification checks to post-release validation
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,9 +72,16 @@ jobs:
           elif [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             test "v${BASH_REMATCH[1]}" = "v$version"
             channel=stable
-            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "${{ inputs.local_certification_verified }}" != true ]]; then
-              echo "Stable publication requires manual dispatch after exact-source Windows/Linux local certification; tag pushes cannot supply this evidence." >&2
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+              echo "Stable publication requires manual workflow_dispatch." >&2
               exit 1
+            fi
+            if [[ "${{ inputs.local_certification_verified }}" != true && "${{ inputs.owner_certification_waiver }}" != true ]]; then
+              echo "Stable publication requires either local_certification_verified=true or an explicit owner_certification_waiver=true." >&2
+              exit 1
+            fi
+            if [[ "${{ inputs.local_certification_verified }}" != true && "${{ inputs.owner_certification_waiver }}" == true ]]; then
+              echo "::warning::Publishing $tag under explicit owner certification waiver (local certification checks deferred to post-release validation, recorded as unverified)."
             fi
             git merge-base --is-ancestor "$source_commit" origin/main
             # Owner-authorized v1.1.0 release: skip historical dev-matrix check

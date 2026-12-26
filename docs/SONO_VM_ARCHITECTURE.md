@@ -184,6 +184,10 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
   - Independent frontend/backend evolution preserving existing egui/web functionality, performance, offline operation, and Sonolus compatibility.
   - **Sequencing:** `v1.1.2` headless export CLI (`docs/HEADLESS_EXPORT_API.md`) → post-`v1.1.2` interactive preview IPC → API-first Svelte frontend convergence.
   - **Other consolidated long-term post-`v1.1.2` improvements:**
+    - **`v1.1.3` Priority — Automatic Hardware Acceleration Policy with Explicit Opt-Out:**
+      - Prefer **CUDA/NVDEC MV decoding** (`505.8 FPS` vs `423.3 FPS` Gate 0 SW NV12, **+19.5%**) on supported NVIDIA hardware once qualified, with automatic fallback to Gate 0 SW NV12 when unavailable, disabled, or failing.
+      - Continue preferring **Direct NVENC encoding** on supported NVIDIA hardware with existing opt-out preserved and FFmpeg encoding fallback.
+      - Independent opt-out settings for hardware decoding and hardware encoding exposed consistently across GUI, saved profiles, and public headless export API (`docs/HEADLESS_EXPORT_API.md`); zero mandatory NVIDIA dependency.
     - True zero-CPU-copy Windows D3D12VA HW MV decoding via shared FFmpeg `libav*` DLLs or MediaFoundation `IMFSourceReader` (after Gate 0 `showinfo` elimination in `v1.1.2`).
     - Remaining runtime hierarchical organization stages 2–5 (`docs/RUNTIME_ORGANIZATION.md`).
     - Experimental Svelte desktop UI shell (`--features svelte-ui`, `wry` + `tao`, `docs/EXPERIMENTAL_SVELTE_UI.md`).
