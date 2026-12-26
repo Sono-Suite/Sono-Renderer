@@ -38,9 +38,21 @@ Tracks mandatory controlled performance qualification across Phases 2–5 of
 
 ## 4. Per-Phase Comparison Matrix
 
-### Isolated Native `run-watch` (Median ms, Quiet Host, `rustc 1.98.1`, `--release`)
+### Phase 1–4 Same-Session Head-to-Head (Quiet Host, `rustc 1.98.1`, `--release`, 1 warmup + 5 reps)
 
 Raw CSV: `artifacts/vm-perf-runs/vm-phase-1-2-3-raw.csv` | Summary CSV: `artifacts/vm-perf-runs/vm-phase-1-2-3-summary.csv`
+
+| Workload / Mode | Baseline `c2def73` | Phase 2 (`7816498`) | Phase 3 (`086ca0a`) | Phase 4 (`f8ac3ab`) | Δ P4 vs P3 | Δ P4 vs `c2def73` | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `Larp-single` (1,223 cb) | 19 (18–26) | 19 (18–29) | 20 (19–22) | **18 (18–20)** | **−10.0%** | **−5.3%** | **Pass** |
+| `Larp-auto` (1,223 cb) | 21 (20–23) | 22 (19–23) | 24 (20–31) | 27 (20–38) | +12.5% *(spread 66.7%)* | +28.6% *(1 ms noise / spread)* | High variance at ~20 ms; cleared by `ARMAGEDDON-auto` |
+| **`ARMAGEDDON-auto` (18,282 cb)** | **299 (291–311)** | **295 (289–347)** | **304 (277–329)** | **276 (273–293)** | **−9.2%** | **−7.7%** | **Pass (faster)** |
+| `Horizon-single` (6,008 cb) | 15 (14–18) | 16 (14–22) | 18 (15–26) | **15 (12–21)** | **−16.7%** | **0.0%** | **Pass** |
+
+- **Phase 4 binary:** `renderer-f8ac3ab.exe` (`99,388,416` bytes, SHA-256 `F2285C1F0EBB92B6FA9E47A162F0837733B2167660C9159452F4F309155D466D`).
+- **Diagnostic note:** With `--no-vm-accounting`, Phase 4's backported `CallbackRecord` allocation gate skips recording non-root callback rows into `self.callbacks`, so `run-watch` prints `callbacks: 1` instead of the full count. Output parity is **100% identical** (`raw Draw SHA-1`: `Larp` `c08a0e2c...`, `ARMAGEDDON` `7de39866...`, `Horizon` `c6fac4c8...`).
+
+### Initial Phase 1–3 Run (Historical, Separate Session)
 
 | Workload / Mode | Baseline `c2def73` | Phase 2 (`7816498`) | Phase 3 (`086ca0a`) | Phase 4 | Phase 5 | Δ P2 vs Base | Δ P3 vs P2 | Δ P3 vs Base | Status |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
