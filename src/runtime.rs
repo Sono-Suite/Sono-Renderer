@@ -377,6 +377,7 @@ impl<'a> WatchVm<'a> {
 
     pub fn set_experimental_mode(&mut self, mode: crate::experimental_vm::RuntimeMode) {
         self.experimental_mode = mode;
+        self.memory.set_fp64_mode(mode.uses_fp64_memory());
     }
 
     pub fn experimental_mode(&self) -> crate::experimental_vm::RuntimeMode {
@@ -892,8 +893,9 @@ impl<'a> WatchVm<'a> {
         }
         self.depth += 1;
         let particle_event_count = self.particle_events.len();
-        let result = if self.experimental_mode != crate::experimental_vm::RuntimeMode::Strict
-            && crate::experimental_vm::is_implemented_experimental(function)
+        let result = if self.experimental_mode.uses_fp64_memory()
+            || (self.experimental_mode != crate::experimental_vm::RuntimeMode::Strict
+                && crate::experimental_vm::is_implemented_experimental(function))
         {
             self.eval_function(index, function)
         } else {
@@ -1303,7 +1305,11 @@ impl<'a> WatchVm<'a> {
         value: f64,
         node: usize,
     ) -> Result<()> {
-        let value = watch_single(value);
+        let value = if self.experimental_mode.uses_fp64_memory() {
+            value
+        } else {
+            watch_single(value)
+        };
         // Enforce the official Watch write-access table before modifying the
         // memory overlay. Verified against Sonolus v1.1.5 ARM64
         // `Instructions.Set.Execute` (`0x2d8a5b8`) and
@@ -2863,10 +2869,25 @@ impl<'a> WatchVm<'a> {
             }
             "Add" | "Multiply" => {
                 let args = self.all_args(index)?;
-                match name {
-                    "Add" => add_values(&args),
-                    "Multiply" => multiply_values(&args),
-                    _ => unreachable!(),
+                if self.experimental_mode.uses_fp64_memory() {
+                    if args.is_empty() {
+                        bail!("{name} requires at least 1 argument");
+                    }
+                    let mut acc = args[0];
+                    for &v in &args[1..] {
+                        if name == "Add" {
+                            acc += v;
+                        } else {
+                            acc *= v;
+                        }
+                    }
+                    Ok(acc)
+                } else {
+                    match name {
+                        "Add" => add_values(&args),
+                        "Multiply" => multiply_values(&args),
+                        _ => unreachable!(),
+                    }
                 }
             }
             "Min" | "Max" => {
@@ -2887,14 +2908,36 @@ impl<'a> WatchVm<'a> {
             }
             "Subtract" => {
                 let args = self.all_args(index)?;
-                subtract_values(&args)
+                if self.experimental_mode.uses_fp64_memory() {
+                    if args.is_empty() {
+                        bail!("Subtract requires at least 1 argument");
+                    }
+                    let mut acc = args[0];
+                    for &v in &args[1..] {
+                        acc -= v;
+                    }
+                    Ok(acc)
+                } else {
+                    subtract_values(&args)
+                }
             }
             "Divide" | "Power" => {
                 let args = self.all_args(index)?;
-                match name {
-                    "Divide" => divide_values(&args),
-                    "Power" => power_values(&args),
-                    _ => unreachable!(),
+                if self.experimental_mode.uses_fp64_memory() && name == "Divide" {
+                    if args.is_empty() {
+                        bail!("Divide requires at least 1 argument");
+                    }
+                    let mut acc = args[0];
+                    for &v in &args[1..] {
+                        acc /= v;
+                    }
+                    Ok(acc)
+                } else {
+                    match name {
+                        "Divide" => divide_values(&args),
+                        "Power" => power_values(&args),
+                        _ => unreachable!(),
+                    }
                 }
             }
             "Equal" | "NotEqual" | "Greater" | "GreaterOr" | "Less" | "LessOr" => {
@@ -3199,7 +3242,11 @@ impl<'a> WatchVm<'a> {
             && block == TEMPORARY_MEMORY_BLOCK
             && slot < TEMPORARY_MEMORY_SLOTS
         {
-            let value = watch_single(value);
+            let value = if self.experimental_mode.uses_fp64_memory() {
+                value
+            } else {
+                watch_single(value)
+            };
             if slot >= self.temp_fast.len() {
                 let new_len = (slot + 1)
                     .next_power_of_two()

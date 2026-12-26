@@ -143,6 +143,11 @@ pub struct RenderConfig {
     /// because its engine-selection worker owns background precompilation.
     #[serde(default = "default_compile_sono_gcc_on_demand")]
     pub compile_sono_gcc_on_demand: bool,
+    /// Opt in to experimental VM functionality (interpreter-only). Official
+    /// instructions always take precedence; Sono-GCC/WASM JIT stay strict-only,
+    /// and full overrides additionally require `SONO_EXTENDED_OVERRIDES=1`.
+    #[serde(default)]
+    pub experimental_vm_enabled: bool,
     #[serde(default)]
     pub profile: bool,
     #[serde(default)]
@@ -682,6 +687,9 @@ impl RenderConfig {
             config.execution_mode,
             config.compile_sono_gcc_on_demand,
         );
+        if config.experimental_vm_enabled {
+            session.set_experimental_mode_enabled(true);
+        }
         session
             .set_watch_compatibility(config.watch_compatibility_policy, config.watch_random_seed)?;
         session.set_parallel_updates(config.parallel_watch_updates, config.watch_workers)?;
@@ -1084,6 +1092,7 @@ impl Default for RenderConfig {
             parallel_watch_updates: default_parallel_watch_updates(),
             watch_workers: None,
             compile_sono_gcc_on_demand: default_compile_sono_gcc_on_demand(),
+            experimental_vm_enabled: false,
             profile: false,
             profile_frames: false,
             validate_determinism: false,
@@ -1183,6 +1192,12 @@ mod tests {
             config.watch_compatibility_policy
         );
         assert_eq!(decoded.watch_random_seed, 17);
+        assert!(!decoded.experimental_vm_enabled);
+
+        config.experimental_vm_enabled = true;
+        let encoded_exp = serde_json::to_value(&config).unwrap();
+        let decoded_exp: RenderConfig = serde_json::from_value(encoded_exp).unwrap();
+        assert!(decoded_exp.experimental_vm_enabled);
     }
 
     #[test]
@@ -2163,6 +2178,9 @@ mod tests {
             config.execution_mode,
             config.compile_sono_gcc_on_demand,
         );
+        if config.experimental_vm_enabled {
+            session.set_experimental_mode_enabled(true);
+        }
         session
             .set_watch_compatibility(config.watch_compatibility_policy, config.watch_random_seed)
             .unwrap();

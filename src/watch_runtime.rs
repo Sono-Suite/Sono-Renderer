@@ -1146,6 +1146,11 @@ impl<'a> WatchRuntime<'a> {
             env_overrides_enabled,
             graph_uses_extended,
         );
+        let fp64 = self.runtime_mode.uses_fp64_memory();
+        self.global_memory.set_fp64_mode(fp64);
+        for entity in &mut self.entities {
+            entity.memory.set_fp64_mode(fp64);
+        }
         if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
             if self.experimental_memory.is_none() {
                 self.experimental_memory = Some(Box::new(
@@ -3020,6 +3025,7 @@ impl<'a> WatchRuntime<'a> {
             .ok_or_else(|| anyhow!("Spawn references unknown archetype id {archetype_id}"))?;
         let id = self.entities.len();
         let mut memory = Memory::new();
+        memory.set_fp64_mode(self.runtime_mode.uses_fp64_memory());
         let memory_length = self
             .context
             .entity_memory_length
@@ -4605,5 +4611,165 @@ mod standard_timescale_level_entity_tests {
         assert_eq!(runtime.experimental_memory().unwrap().get_u64(0, 0), 0);
         runtime.restore_checkpoint(&strict_cp).unwrap();
         assert!(runtime.experimental_memory().is_none());
+    }
+
+    #[test]
+    fn fp64_memory_opt_in_strict_additive_vs_full_experimental() {
+        use crate::experimental_vm::RuntimeMode;
+        let precise = 1.0_f64 + 1e-12;
+        let narrowed = crate::watch_numeric::watch_single(precise);
+        assert_eq!(narrowed, 1.0_f64);
+        assert_ne!(precise.to_bits(), narrowed.to_bits());
+
+        // Memory-level verification: Strict/default narrows via watch_single;
+        // fp64_mode preserves full f64 across entity_mem, BTreeMap, and COW views.
+        let mut strict_mem = Memory::new();
+        assert!(!strict_mem.fp64_mode());
+        strict_mem.set(ENTITY_MEMORY, 0, precise);
+        strict_mem.set(2000, 1, precise);
+        assert_eq!(
+            strict_mem.get(ENTITY_MEMORY, 0).to_bits(),
+            narrowed.to_bits()
+        );
+        assert_eq!(strict_mem.get(2000, 1).to_bits(), narrowed.to_bits());
+
+        let mut fp64_global = Memory::new();
+        fp64_global.set_fp64_mode(true);
+        let mut fp64_entity = Memory::new();
+        fp64_entity.set_fp64_mode(true);
+        let mut view = Memory::callback_view(&fp64_global, &fp64_entity);
+        assert!(view.fp64_mode());
+        view.set(ENTITY_MEMORY, 0, precise);
+        view.set(2000, 1, precise);
+        assert_eq!(view.get(ENTITY_MEMORY, 0).to_bits(), precise.to_bits());
+        assert_eq!(view.get(2000, 1).to_bits(), precise.to_bits());
+        let (out_global, out_entity) = view.into_watch_entity_parts(ENTITY_MEMORY, &[]);
+        assert!(out_global.fp64_mode());
+        assert!(out_entity.fp64_mode());
+        assert_eq!(
+            out_entity.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(out_global.get(2000, 1).to_bits(), precise.to_bits());
+
+        // WatchRuntime mode matrix verification.
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name": "Test",
+                "hasInput": false,
+                "preprocess": {"index": 0},
+                "spawnTime": {"index": 0},
+                "spawnOrder": {"index": 0},
+                "shouldSpawn": {"index": 0},
+                "initialize": {"index": 0},
+                "updateSequential": {"index": 0},
+                "updateParallel": {"index": 0},
+                "terminate": {"index": 0},
+                "exports": []
+            }],
+            "nodes": [{"value": 0.0}]
+        }))
+        .unwrap();
+        let watch_ext: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name": "Test",
+                "hasInput": false,
+                "preprocess": {"index": 0},
+                "spawnTime": {"index": 0},
+                "spawnOrder": {"index": 0},
+                "shouldSpawn": {"index": 0},
+                "initialize": {"index": 0},
+                "updateSequential": {"index": 0},
+                "updateParallel": {"index": 0},
+                "terminate": {"index": 0},
+                "exports": []
+            }],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": [{"archetype": "Test", "data": []}]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        // Strict (default) narrows.
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(!runtime.global_memory.fp64_mode());
+        runtime.global_memory.set(ENTITY_MEMORY, 0, precise);
+        runtime.global_memory.set(2000, 0, precise);
+        assert_eq!(runtime.global_memory.get(ENTITY_MEMORY, 0), 1.0);
+        assert_eq!(runtime.global_memory.get(2000, 0), 1.0);
+
+        // Additive (gui=true, env=false) stays narrowed.
+        let mut runtime_add = WatchRuntime::new(&watch_ext, &level).unwrap();
+        runtime_add.set_experimental_mode_enabled_with_env(true, false);
+        assert_eq!(runtime_add.runtime_mode(), RuntimeMode::Additive);
+        assert!(!runtime_add.global_memory.fp64_mode());
+        assert!(!runtime_add.entities[0].memory.fp64_mode());
+        runtime_add.entities[0]
+            .memory
+            .set(ENTITY_MEMORY, 0, precise);
+        assert_eq!(runtime_add.entities[0].memory.get(ENTITY_MEMORY, 0), 1.0);
+
+        // FullExperimental (gui=true, env=true) preserves full FP64 precision.
+        runtime.set_experimental_mode_enabled_with_env(true, true);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::FullExperimental);
+        assert!(runtime.global_memory.fp64_mode());
+        assert!(runtime.entities[0].memory.fp64_mode());
+        runtime.global_memory.set(2000, 2, precise);
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 0, precise);
+        assert_eq!(
+            runtime.global_memory.get(2000, 2).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(
+            runtime.entities[0].memory.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+
+        // Precision-sensitive VM arithmetic (Add(1.0, 1e-12)):
+        // Strict narrows to 1.0, FullExperimental preserves exact f64.
+        let arith_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [
+                {"func": "Add", "args": [1, 2]},
+                {"value": 1.0},
+                {"value": 1e-12}
+            ]
+        }))
+        .unwrap();
+        let mut strict_vm = WatchVm::new(&arith_watch.nodes);
+        assert_eq!(strict_vm.execute(0).unwrap(), 1.0);
+        let mut fp64_vm = WatchVm::new(&arith_watch.nodes);
+        fp64_vm.set_experimental_mode(RuntimeMode::FullExperimental);
+        let sum = fp64_vm.execute(0).unwrap();
+        assert_eq!(sum.to_bits(), precise.to_bits());
+        // Rendering-boundary conversion explicitly narrows to f32 while VM keeps f64.
+        assert_eq!((sum as f32), 1.0_f32);
+
+        // Checkpoint capture & restore preserve full FP64 precision and fp64_mode.
+        let fp64_cp = runtime.capture_checkpoint().unwrap();
+        runtime.global_memory.set(2000, 2, 0.0);
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 0, 0.0);
+        runtime.restore_checkpoint(&fp64_cp).unwrap();
+        assert!(runtime.global_memory.fp64_mode());
+        assert!(runtime.entities[0].memory.fp64_mode());
+        assert_eq!(
+            runtime.global_memory.get(2000, 2).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(
+            runtime.entities[0].memory.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+
+        // Switching back to Strict disables fp64_mode again.
+        runtime.set_experimental_mode_enabled_with_env(false, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(!runtime.global_memory.fp64_mode());
+        assert!(!runtime.entities[0].memory.fp64_mode());
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 1, precise);
+        assert_eq!(runtime.entities[0].memory.get(ENTITY_MEMORY, 1), 1.0);
     }
 }

@@ -3132,6 +3132,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 parallel_watch_updates: !single_threaded,
                 watch_workers,
                 compile_sono_gcc_on_demand: true,
+                experimental_vm_enabled: false,
                 profile,
                 profile_frames,
                 validate_determinism,
