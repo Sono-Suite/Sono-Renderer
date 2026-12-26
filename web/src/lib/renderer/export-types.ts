@@ -32,6 +32,15 @@ export type ExportDiagnostics = {
   ffmpegInitializationError?: string; ffmpegInitializationTrace?: FFmpegInitializationEvent[];
   deliveryStatus?: string; deliveredBytes?: number; watchdogWarnings: number;
   mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number; mvFramesUpdated?: number; mvFrameBytesTotal?: number;
+  renderPath?: 'direct-bitmap' | 'readback-composite' | 'cpu-fallback';
+  adapterInfo?: string;
+  textureUploadMs?: number;
+  encodeSubmitMs?: number;
+  mapAsyncWaitMs?: number;
+  rgbaToRgbCopyMs?: number;
+  transferToBitmapMs?: number;
+  videoFrameCreateMs?: number;
+  videoEncodeCallMs?: number;
 };
 export type ExportStageUpdate = {
   phase: ExportPhase; message?: string; phaseProgress?: number | null;

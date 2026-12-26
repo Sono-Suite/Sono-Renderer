@@ -241,8 +241,15 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
             prefetched = { chartFrame: nextChartFrame, promise };
           }
           collect(rendered.audioEvents); telemetry.backend = rendered.backend;
+          if (rendered.renderPath) telemetry.diagnostics.renderPath = rendered.renderPath;
+          if (rendered.adapterInfo) telemetry.diagnostics.adapterInfo = rendered.adapterInfo;
           if (rendered.backendReason && !warnings.includes(rendered.backendReason)) warnings.push(rendered.backendReason);
           telemetry.evaluationMs += rendered.timings?.evaluationMs ?? 0; telemetry.rasterMs += rendered.timings?.rasterMs ?? 0;
+          telemetry.diagnostics.textureUploadMs = (telemetry.diagnostics.textureUploadMs ?? 0) + (rendered.timings?.textureUploadMs ?? 0);
+          telemetry.diagnostics.encodeSubmitMs = (telemetry.diagnostics.encodeSubmitMs ?? 0) + (rendered.timings?.encodeSubmitMs ?? 0);
+          telemetry.diagnostics.mapAsyncWaitMs = (telemetry.diagnostics.mapAsyncWaitMs ?? 0) + (rendered.timings?.mapAsyncWaitMs ?? 0);
+          telemetry.diagnostics.rgbaToRgbCopyMs = (telemetry.diagnostics.rgbaToRgbCopyMs ?? 0) + (rendered.timings?.rgbaToRgbCopyMs ?? 0);
+          telemetry.diagnostics.transferToBitmapMs = (telemetry.diagnostics.transferToBitmapMs ?? 0) + (rendered.timings?.transferToBitmapMs ?? 0);
           telemetry.diagnostics.mvDecodeMs = (telemetry.diagnostics.mvDecodeMs ?? 0) + (rendered.timings?.mvDecodeMs ?? 0);
           telemetry.diagnostics.mvCompositeMs = (telemetry.diagnostics.mvCompositeMs ?? 0) + (rendered.timings?.mvCompositeMs ?? 0);
           const mvFrameBytes = rendered.timings?.mvFrameBytes ?? 0;
@@ -261,8 +268,14 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
       }
       const encodingStarted = performance.now();
       const timestamp = Math.round(index * 1e6 / settings.fps), nextTimestamp = Math.round((index + 1) * 1e6 / settings.fps);
+      const videoFrameStarted = performance.now();
       const frame = new VideoFrame(directBitmap ?? canvas, { timestamp, duration: nextTimestamp - timestamp });
-      try { video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 }); } finally { frame.close(); directBitmap?.close(); }
+      telemetry.diagnostics.videoFrameCreateMs = (telemetry.diagnostics.videoFrameCreateMs ?? 0) + (performance.now() - videoFrameStarted);
+      try {
+        const videoEncodeStarted = performance.now();
+        video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 });
+        telemetry.diagnostics.videoEncodeCallMs = (telemetry.diagnostics.videoEncodeCallMs ?? 0) + (performance.now() - videoEncodeStarted);
+      } finally { frame.close(); directBitmap?.close(); }
       if (changed) { voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume); changed = false; }
       const until = Math.min(sampleFrames, Math.ceil((index + 1) * 48000 / settings.fps - 1e-8));
       while (withAudio && audioSamplesWritten < until) {

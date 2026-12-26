@@ -1,3 +1,5 @@
+import type { RenderPath } from './webgpu-lifecycle';
+
 export type RendererSummary = {
   frame_index: number;
   time_seconds: number;
@@ -72,9 +74,23 @@ export type RenderedPixels = {
   audioEvents: FrameAudioEvents[];
   scheduledLifeChanges: ScheduledLifeChange[];
   backend: 'cpu' | 'webgpu';
+  renderPath?: RenderPath;
   backendReason?: string;
   adapterInfo?: string;
-  timings?: { evaluationMs: number; rasterMs: number; presentationMs?: number; mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number };
+  timings?: {
+    evaluationMs: number;
+    rasterMs: number;
+    presentationMs?: number;
+    mvDecodeMs?: number;
+    mvCompositeMs?: number;
+    mvFrameBytes?: number;
+    renderPath?: RenderPath;
+    textureUploadMs?: number;
+    encodeSubmitMs?: number;
+    mapAsyncWaitMs?: number;
+    rgbaToRgbCopyMs?: number;
+    transferToBitmapMs?: number;
+  };
   presentationState?: { gameplay?: { score: number; combo: number; life: number; variables: Record<string, number> }; scoring_status?: string; diagnostics?: string[] } | null;
 };
 
@@ -88,6 +104,7 @@ export type PreviewFrameResult = {
   audioEvents?: FrameAudioEvents[];
   scheduledLifeChanges?: ScheduledLifeChange[];
   backend?: 'webgpu';
+  renderPath?: RenderPath;
   adapterInfo?: string;
   timings?: RenderedPixels['timings'];
   presentationState?: RenderedPixels['presentationState'];

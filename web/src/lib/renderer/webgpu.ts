@@ -1,6 +1,15 @@
 import shader from './sprites.wgsl?raw';
 import uiQuadShader from './ui-quad.wgsl?raw';
 import uiEffectShader from './ui-effect.wgsl?raw';
+import {
+  BoundedReadbackRing,
+  CanvasContextConfigTracker,
+  MvUploadTracker,
+  emptyWebGpuStageTimings,
+  type RenderPath,
+  type RingTicket,
+  type WebGpuStageTimings
+} from './webgpu-lifecycle';
 
 // WebGPU IDL bit flags, kept local because the installed TypeScript DOM
 // declarations expose the GPU interfaces but omit these namespace globals.
@@ -52,9 +61,9 @@ export type PreparedGpuUi = {
   plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
 };
 export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; ui?: PreparedGpuUi };
-export type ReadbackTicket = { slot: number; width: number; height: number; padded: number; generation: number };
-export type MvGpuUpload = { canvas: OffscreenCanvas; brightnessPercent: number };
-type ReadbackSlot = { buffer: GPUBuffer; busy: boolean; generation: number; mapped?: Promise<void> };
+export type ReadbackTicket = RingTicket;
+export type MvGpuUpload = { canvas: OffscreenCanvas; brightnessPercent: number; changed?: boolean; frameToken?: number };
+export type { RenderPath, WebGpuStageTimings };
 type TextureInfo = { id: number; width: number; height: number; revision?: number };
 type TextureSource = { texture_info_json(): string; texture_bytes(id: number): Uint8Array };
 type CachedTexture = { texture: GPUTexture; view: GPUTextureView; bindGroup: GPUBindGroup; uiBindGroup: GPUBindGroup; width: number; height: number; revision: number };
@@ -111,10 +120,13 @@ export class WebGpuRenderer {
   private target?: GPUTexture;
   private directCanvas?: OffscreenCanvas;
   private directContext?: GPUCanvasContext;
+  private directConfigTracker = new CanvasContextConfigTracker();
   private externalDirectCanvas?: OffscreenCanvas;
   private externalDirectContext?: GPUCanvasContext;
-  private readbacks: ReadbackSlot[] = [];
-  private observedMaxReadbackSlots = 0;
+  private externalDirectConfigTracker = new CanvasContextConfigTracker();
+  private readbackRing = new BoundedReadbackRing<GPUBuffer>(2);
+  private mvUploadTracker = new MvUploadTracker();
+  private lastStageTimings: WebGpuStageTimings = emptyWebGpuStageTimings();
   private instanceBuffer?: GPUBuffer;
   private instanceCapacity = 0;
   private instanceData?: Float32Array<ArrayBuffer>;
@@ -293,9 +305,10 @@ export class WebGpuRenderer {
     this.uiInstanceCapacity = 0; this.uiInstanceData = undefined;
     this.target?.destroy(); this.target = undefined;
     this.directCanvas = undefined; this.directContext = undefined;
-    for (const slot of this.readbacks) slot.buffer.destroy();
-    this.readbacks = [];
-    this.observedMaxReadbackSlots = 0;
+    this.directConfigTracker.invalidate();
+    this.externalDirectConfigTracker.invalidate();
+    this.readbackRing.clear();
+    this.mvUploadTracker.reset();
     this.instanceBuffer?.destroy(); this.instanceBuffer = undefined;
     this.instanceCapacity = 0;
     this.instanceData = undefined;
@@ -312,17 +325,33 @@ export class WebGpuRenderer {
     this.experimentalHalfResolutionBlur = mode === 'half-resolution';
   }
 
-  get observedReadbackSlotHighWater(): number { return this.observedMaxReadbackSlots; }
+  get observedReadbackSlotHighWater(): number { return this.readbackRing.observedMaxConcurrentSlots; }
+
+  get stageTimings(): WebGpuStageTimings { return { ...this.lastStageTimings }; }
+
+  get isDeviceLost(): boolean { return Boolean(this.lost); }
+
+  invalidateCanvasConfig(): void {
+    this.directConfigTracker.invalidate();
+    this.externalDirectConfigTracker.invalidate();
+  }
+
+  async cancelPendingReadbacks(): Promise<void> {
+    await this.readbackRing.cancelAll();
+  }
 
   setDirectCanvas(canvas?: OffscreenCanvas): void {
     if (this.externalDirectCanvas === canvas) return;
     this.externalDirectCanvas = canvas;
     this.externalDirectContext = undefined;
+    this.externalDirectConfigTracker.invalidate();
     if (canvas) {
       const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
       if (!context) throw new Error('OffscreenCanvas WebGPU context is unavailable.');
       this.externalDirectContext = context;
-      context.configure({ device: this.device, format: 'rgba8unorm', alphaMode: 'opaque' });
+      if (canvas.width > 0 && canvas.height > 0) {
+        this.externalDirectConfigTracker.ensureConfigured(context, canvas, this.device, canvas.width, canvas.height, 'rgba8unorm', 'opaque', false);
+      }
     }
   }
 
@@ -331,6 +360,7 @@ export class WebGpuRenderer {
     this.clearTextures();
     this.externalDirectCanvas = undefined;
     this.externalDirectContext = undefined;
+    this.externalDirectConfigTracker.invalidate();
     this.uiDummyTex.destroy();
     this.device.destroy();
   }
@@ -340,10 +370,14 @@ export class WebGpuRenderer {
     const { width, height } = frame;
     const max = this.device.limits.maxTextureDimension2D;
     if (width > max || height > max) throw new Error(`Resolution exceeds GPU texture limit ${max}.`);
+    const useDirect = direct || presentOnly;
+    this.lastStageTimings = emptyWebGpuStageTimings(useDirect ? 'direct-bitmap' : 'readback-composite');
+    const uploadStarted = performance.now();
     const textureInfo = JSON.parse(source.texture_info_json()) as TextureInfo[];
     const activeTextures = new Set(textureInfo.map((info) => info.id));
     for (const [id, entry] of this.textures) if (!activeTextures.has(id)) {
       entry.texture.destroy(); this.textures.delete(id);
+      if (id === 1) this.mvUploadTracker.reset();
     }
     let bytes = 0;
     for (const info of textureInfo) {
@@ -354,13 +388,17 @@ export class WebGpuRenderer {
       const cached = this.textures.get(info.id);
       if (mvGpu && info.id === 1) {
         const mvWidth = mvGpu.canvas.width, mvHeight = mvGpu.canvas.height;
-        const reusableMv = cached && cached.width === mvWidth && cached.height === mvHeight;
-        const texture = reusableMv ? cached.texture : this.device.createTexture({ size: [mvWidth, mvHeight], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+        const reusableMv = Boolean(cached && cached.width === mvWidth && cached.height === mvHeight);
+        if (!this.mvUploadTracker.shouldUpload(mvGpu.frameToken, mvGpu.changed, mvWidth, mvHeight, mvGpu.brightnessPercent, reusableMv)) {
+          continue;
+        }
+        const texture = reusableMv ? cached!.texture : this.device.createTexture({ size: [mvWidth, mvHeight], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
         if (cached && !reusableMv) cached.texture.destroy();
-        const view = reusableMv ? cached.view : texture.createView();
-        const bindGroup = reusableMv ? cached.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
-        const uiBindGroup = reusableMv ? cached.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
+        const view = reusableMv ? cached!.view : texture.createView();
+        const bindGroup = reusableMv ? cached!.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
+        const uiBindGroup = reusableMv ? cached!.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
         this.device.queue.copyExternalImageToTexture({ source: mvGpu.canvas }, { texture }, [mvWidth, mvHeight]);
+        this.mvUploadTracker.recordUpload(mvGpu.frameToken, mvWidth, mvHeight, mvGpu.brightnessPercent);
         this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: mvWidth, height: mvHeight, revision });
         continue;
       }
@@ -378,46 +416,41 @@ export class WebGpuRenderer {
       this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
       this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: info.width, height: info.height, revision });
     }
+    this.lastStageTimings.textureUploadMs = performance.now() - uploadStarted;
     const padded = Math.ceil(width * 4 / 256) * 256;
     const resized = this.size !== `${width}x${height}`;
-    if (resized && this.readbacks.some((slot) => slot.busy)) throw new Error('Cannot resize WebGPU targets while readback tickets are outstanding.');
+    if (resized && this.readbackRing.hasBusySlots) throw new Error('Cannot resize WebGPU targets while readback tickets are outstanding.');
     const validateFrame = resized || this.debugValidation;
     if (validateFrame) this.device.pushErrorScope('validation');
     let slotIndex = -1;
+    let slotGeneration = 0;
     if (resized) {
       this.target?.destroy(); this.target = undefined;
-      for (const slot of this.readbacks) slot.buffer.destroy();
-      this.readbacks = [];
+      this.readbackRing.clear();
       this.size = `${width}x${height}`;
     }
-    const useDirect = direct || presentOnly;
     if (presentOnly) {
       if (!this.externalDirectCanvas || !this.externalDirectContext) throw new Error('No preview OffscreenCanvas is attached.');
-      if (this.externalDirectCanvas.width !== width || this.externalDirectCanvas.height !== height) {
-        this.externalDirectCanvas.width = width;
-        this.externalDirectCanvas.height = height;
-      }
+      this.externalDirectConfigTracker.ensureConfigured(this.externalDirectContext, this.externalDirectCanvas, this.device, width, height, 'rgba8unorm', 'opaque', true);
     } else if (direct) {
       if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is unavailable.');
-      if (!this.directCanvas || this.directCanvas.width !== width || this.directCanvas.height !== height) {
+      if (!this.directCanvas || !this.directContext || this.directCanvas.width !== width || this.directCanvas.height !== height) {
         this.directCanvas = new OffscreenCanvas(width, height);
         const context = this.directCanvas.getContext('webgpu') as GPUCanvasContext | null;
         if (!context) throw new Error('OffscreenCanvas WebGPU context is unavailable.');
         this.directContext = context;
-        context.configure({ device: this.device, format: 'rgba8unorm', alphaMode: 'opaque' });
+        this.directConfigTracker.invalidate();
       }
+      this.directConfigTracker.ensureConfigured(this.directContext, this.directCanvas, this.device, width, height, 'rgba8unorm', 'opaque', false);
     } else {
       if (!this.target) this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-      slotIndex = this.readbacks.findIndex((slot) => !slot.busy);
-      if (slotIndex < 0 && this.readbacks.length < (deferReadback ? 2 : 1)) {
-        slotIndex = this.readbacks.length;
-        this.readbacks.push({ buffer: this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false, generation: 0 });
-      }
-      if (slotIndex < 0) throw new Error('Both WebGPU readback slots are busy; resolve one before submitting another.');
-      const slot = this.readbacks[slotIndex];
-      if (slot.buffer.size < padded * height) { slot.buffer.destroy(); slot.buffer = this.device.createBuffer({ size: padded * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
-      slot.busy = true; slot.generation++;
-      this.observedMaxReadbackSlots = Math.max(this.observedMaxReadbackSlots, this.readbacks.filter((candidate) => candidate.busy).length);
+      const acquired = this.readbackRing.acquire(
+        padded * height,
+        deferReadback,
+        (byteLength) => this.device.createBuffer({ size: byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+      );
+      slotIndex = acquired.slotIndex;
+      slotGeneration = acquired.generation;
     }
     const drawCount = frame.instance_data ? frame.instance_data.length / INSTANCE_FLOATS : (frame.draws?.length ?? 0);
     if (!Number.isInteger(drawCount)) throw new Error('Invalid binary GPU draw buffer length.');
@@ -590,6 +623,7 @@ export class WebGpuRenderer {
     if (uiInstanceCount > 0) {
       this.device.queue.writeBuffer(this.uiInstanceBuffer!, 0, this.uiInstanceData!, 0, uiInstanceCount * UI_INSTANCE_FLOATS);
     }
+    const encodeStarted = performance.now();
     const encoder = this.device.createCommandEncoder();
     for (const step of uiSteps) {
       if (step.kind === 'layer') {
@@ -622,7 +656,11 @@ export class WebGpuRenderer {
       }
     }
     const targetContext = presentOnly ? this.externalDirectContext! : this.directContext!;
-    const outputView = useDirect ? targetContext.getCurrentTexture().createView() : this.target!.createView();
+    const targetCanvas = presentOnly ? this.externalDirectCanvas! : this.directCanvas!;
+    const targetTracker = presentOnly ? this.externalDirectConfigTracker : this.directConfigTracker;
+    const outputView = useDirect
+      ? targetTracker.acquireCurrentTexture(targetContext, targetCanvas, this.device, width, height, 'rgba8unorm', 'opaque', presentOnly).texture.createView()
+      : this.target!.createView();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
     if (batches.length > 0) {
       pass.setPipeline(this.pipeline);
@@ -643,33 +681,41 @@ export class WebGpuRenderer {
       this.drawUiItems(pass, this.uiQuadRgba8, uiMainItems);
     }
     pass.end();
-    if (!useDirect) encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readbacks[slotIndex].buffer, bytesPerRow: padded }, [width, height]);
+    if (!useDirect) encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readbackRing.slots[slotIndex].buffer, bytesPerRow: padded }, [width, height]);
     this.device.queue.submit([encoder.finish()]);
-    const submittedSlot = useDirect ? undefined : this.readbacks[slotIndex];
-    const submittedGeneration = submittedSlot?.generation;
+    this.lastStageTimings.encodeSubmitMs = performance.now() - encodeStarted;
+    const submittedSlot = useDirect ? undefined : this.readbackRing.slots[slotIndex];
+    const submittedGeneration = useDirect ? 0 : slotGeneration;
     if (submittedSlot) submittedSlot.mapped = submittedSlot.buffer.mapAsync(GPUMapMode.READ);
     if (validateFrame) {
       const validation = await this.device.popErrorScope();
       if (validation) {
         if (submittedSlot && submittedSlot.generation === submittedGeneration) {
-          try { await submittedSlot.mapped; if (submittedSlot.buffer.mapState === 'mapped') submittedSlot.buffer.unmap(); } catch { /* validation error takes precedence */ }
-          submittedSlot.busy = false; submittedSlot.mapped = undefined;
+          try { await submittedSlot.mapped; } catch { /* validation error takes precedence */ }
+          this.readbackRing.release({ slot: slotIndex, generation: submittedGeneration });
         }
         throw new Error(validation.message);
       }
     }
     if (presentOnly) return undefined;
-    if (direct) return this.directCanvas!.transferToImageBitmap();
-    const ticket: ReadbackTicket = { slot: slotIndex, width, height, padded, generation: this.readbacks[slotIndex].generation };
+    if (direct) {
+      const transferStarted = performance.now();
+      const bitmap = this.directCanvas!.transferToImageBitmap();
+      this.lastStageTimings.transferToBitmapMs = performance.now() - transferStarted;
+      return bitmap;
+    }
+    const ticket: ReadbackTicket = { slot: slotIndex, width, height, padded, generation: submittedGeneration };
     if (deferReadback) return ticket;
     return this.resolveReadback(ticket);
   }
 
   async resolveReadback(ticket: ReadbackTicket): Promise<Uint8Array<ArrayBuffer>> {
-    const slot = this.readbacks[ticket.slot];
-    if (!slot || !slot.busy || slot.generation !== ticket.generation) throw new Error('Invalid or stale WebGPU readback ticket.');
+    const slot = this.readbackRing.validateForResolve(ticket);
+    const waitStarted = performance.now();
     await slot.mapped;
+    this.lastStageTimings.mapAsyncWaitMs = performance.now() - waitStarted;
     try {
+      const copyStarted = performance.now();
       const mapped = new Uint8Array(slot.buffer.getMappedRange());
       const rgb = new Uint8Array(new ArrayBuffer(ticket.width * ticket.height * 3));
       for (let y = 0; y < ticket.height; y++) {
@@ -682,8 +728,9 @@ export class WebGpuRenderer {
           offset += 4;
         }
       }
+      this.lastStageTimings.rgbaToRgbCopyMs = performance.now() - copyStarted;
       return rgb;
-    } finally { if (slot.buffer.mapState === 'mapped') slot.buffer.unmap(); slot.busy = false; slot.mapped = undefined; }
+    } finally { this.readbackRing.release(ticket); }
   }
 
   async renderReadbackBatch(frames: Array<{ frame: GpuFrame; source: TextureSource }>): Promise<Uint8Array<ArrayBuffer>[]> {
@@ -717,13 +764,7 @@ export class WebGpuRenderer {
       for (const ticket of tickets) result.push(await this.resolveReadback(ticket));
       return result;
     } catch (error) {
-      for (const ticket of tickets) {
-        const slot = this.readbacks[ticket.slot];
-        if (slot?.busy && slot.generation === ticket.generation) {
-          try { await slot.mapped; if (slot.buffer.mapState === 'mapped') slot.buffer.unmap(); } catch { /* canceled or device lost */ }
-          slot.busy = false; slot.mapped = undefined;
-        }
-      }
+      await this.readbackRing.cancelAll();
       throw error;
     }
   }
