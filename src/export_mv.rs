@@ -340,7 +340,8 @@ impl MvDecoder {
             Some("pc" | "jpeg" | "full")
         );
         let use_nv12 = prefer_nv12 && width % 2 == 0 && height % 2 == 0;
-        let time_base = ratio(stream["time_base"].as_str().unwrap_or("0/0"), '/').unwrap_or(f64::NAN);
+        let time_base =
+            ratio(stream["time_base"].as_str().unwrap_or("0/0"), '/').unwrap_or(f64::NAN);
         let indexed_timestamps = probe_packet_timestamps(tools, path, seek, origin, time_base);
         let use_showinfo = indexed_timestamps.is_none();
         let pix_fmt = if use_nv12 { "nv12" } else { "rgba" };

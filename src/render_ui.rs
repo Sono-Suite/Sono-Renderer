@@ -13210,7 +13210,10 @@ mod tests {
                 _ => None,
             })
             .sum();
-        assert!(faithful_effects > 0, "faithful mode should emit raster effects");
+        assert!(
+            faithful_effects > 0,
+            "faithful mode should emit raster effects"
+        );
 
         config.hud_render_mode = HudRenderMode::Fast;
         let fast_plan = build_gameplay_ui_gpu_plan(640, 360, &config, &state)
@@ -13230,6 +13233,9 @@ mod tests {
             })
             .sum();
         assert!(fast_quads > 0, "fast mode must retain HUD quads");
-        assert_eq!(fast_effects, 0, "fast mode must skip glow/backlight effects");
+        assert_eq!(
+            fast_effects, 0,
+            "fast mode must skip glow/backlight effects"
+        );
     }
 }

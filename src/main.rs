@@ -1877,11 +1877,16 @@ fn run_cli(cli: Cli) -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&payload)?);
             } else {
-                println!("Sono-Renderer {} (headless export protocol v1)", renderer::build_info::VERSION);
+                println!(
+                    "Sono-Renderer {} (headless export protocol v1)",
+                    renderer::build_info::VERSION
+                );
                 println!("Backends: cpu, wgpu");
                 println!("Execution modes: interpreter, sono-gcc");
                 println!("HUD modes: faithful, fast");
-                println!("Experimental capabilities: experimental_vm_fp64, additive_particle_blending");
+                println!(
+                    "Experimental capabilities: experimental_vm_fp64, additive_particle_blending"
+                );
                 println!("Export: Sono-Renderer render-config <config.json> --json-events");
             }
         }
@@ -1898,7 +1903,8 @@ fn run_cli(cli: Cli) -> Result<()> {
                 }
             };
             let config = if let Some(selector) = profile {
-                match open_profile_manager(profile_store.clone()).and_then(|m| m.resolve(&selector)) {
+                match open_profile_manager(profile_store.clone()).and_then(|m| m.resolve(&selector))
+                {
                     Ok(cfg) => cfg,
                     Err(err) => {
                         if json_events {
