@@ -11,9 +11,20 @@
     type NseDefaultsVersions,
     type NseUpdateCheckResult
   } from '$lib/renderer/bundled-assets';
-  import { WatchEffectPlayer } from '$lib/renderer/audio-effects';
+  import { WatchEffectPlayer, detectPreviewAudioRateRange, trySetPlaybackRate } from '$lib/renderer/audio-effects';
   import { exportManager } from '$lib/renderer/export-manager';
-  import { exportPresets, type ExportSettings, type ExportTelemetry, type ExportResult } from '$lib/renderer/export-types';
+  import {
+    DEFAULT_PLAYBACK_SPEED,
+    MAX_PLAYBACK_SPEED,
+    MIN_PLAYBACK_SPEED,
+    PLAYBACK_SPEED_PRESETS,
+    exportPresets,
+    type AudioSpeedMode,
+    type ExportSettings,
+    type ExportTelemetry,
+    type ExportResult
+  } from '$lib/renderer/export-types';
+  import { estimatePcmBytes, LARGE_PCM_WARNING_BYTES } from '$lib/renderer/offline-audio';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
   type EngineOption = {
@@ -128,7 +139,31 @@
   let frameGeneration = 0;
   let frameIndex = $state(0);
   let fps = $state(60);
-  let playbackSpeed = $state(1);
+  let playbackSpeed = $state(DEFAULT_PLAYBACK_SPEED);
+  let audioSpeedMode = $state<AudioSpeedMode>('preserve-pitch');
+  const previewAudioRateRange = detectPreviewAudioRateRange();
+  const previewAudioMuted = $derived.by(() => {
+    const rate = currentPlaybackRate();
+    return rate < previewAudioRateRange.min || rate > previewAudioRateRange.max;
+  });
+  const speedEstimate = $derived.by(() => {
+    const safeFps = Math.max(1, Math.min(240, Math.trunc(Number(fps) || 60)));
+    const speed = currentPlaybackRate();
+    const startSec = entireChart ? 0 : Math.max(0, Number(exportStart) || 0);
+    const endSec = entireChart
+      ? (audioDurationSeconds && Number.isFinite(audioDurationSeconds) && audioDurationSeconds > 0
+        ? audioDurationSeconds
+        : Math.max(startSec + 1, Number(presentationDuration) || 10))
+      : Math.max(startSec + 0.001, Number(exportEnd) || startSec + 10);
+    const chartDuration = Math.max(0, endSec - startSec);
+    const frames = speed === 1
+      ? Math.max(1, Math.ceil(endSec * safeFps - 1e-8) - Math.ceil(startSec * safeFps - 1e-8))
+      : Math.max(1, Math.ceil((chartDuration * safeFps) / speed - 1e-10));
+    const outputDuration = frames / safeFps;
+    const deltaWatch = speed / safeFps;
+    const pcmBytes = estimatePcmBytes(outputDuration);
+    return { frames, outputDuration, deltaWatch, pcmBytes, largePcm: audioSpeedMode !== 'mute' && pcmBytes > LARGE_PCM_WARNING_BYTES };
+  });
   let bgmVolume = $state(1);
   let sfxVolume = $state(1);
   let width = $state(960);
@@ -198,6 +233,7 @@
           bgmVolume: Number(bgmVolume),
           sfxVolume: Number(sfxVolume),
           playbackSpeed: Number(playbackSpeed),
+          audioSpeedMode,
           previewFpsMode,
           optInDirectPreview,
           optInRenderPrefetch,
@@ -245,7 +281,8 @@
         if (typeof p.entireChart === 'boolean') entireChart = p.entireChart;
         if (typeof p.bgmVolume === 'number' && Number.isFinite(p.bgmVolume)) bgmVolume = Math.max(0, Math.min(1, p.bgmVolume));
         if (typeof p.sfxVolume === 'number' && Number.isFinite(p.sfxVolume)) sfxVolume = Math.max(0, Math.min(1, p.sfxVolume));
-        if (typeof p.playbackSpeed === 'number' && Number.isFinite(p.playbackSpeed) && p.playbackSpeed >= 0.25 && p.playbackSpeed <= 2) playbackSpeed = p.playbackSpeed;
+        if (typeof p.playbackSpeed === 'number' && Number.isFinite(p.playbackSpeed) && p.playbackSpeed >= MIN_PLAYBACK_SPEED && p.playbackSpeed <= MAX_PLAYBACK_SPEED) playbackSpeed = p.playbackSpeed;
+        if (p.audioSpeedMode === 'preserve-pitch' || p.audioSpeedMode === 'pitch-shift' || p.audioSpeedMode === 'mute') audioSpeedMode = p.audioSpeedMode;
         if (p.previewFpsMode === 'display' || p.previewFpsMode === '30' || p.previewFpsMode === '60' || p.previewFpsMode === '120' || p.previewFpsMode === 'uncapped') previewFpsMode = p.previewFpsMode;
         if (typeof p.optInDirectPreview === 'boolean') optInDirectPreview = p.optInDirectPreview;
         if (typeof p.optInRenderPrefetch === 'boolean') optInRenderPrefetch = p.optInRenderPrefetch;
@@ -797,7 +834,7 @@
   function changePlaybackSpeed() {
     if (!playing) return;
     const newRate = Number(playbackSpeed);
-    if (!Number.isFinite(newRate) || newRate < 0.25 || newRate > 2) return;
+    if (!Number.isFinite(newRate) || newRate < MIN_PLAYBACK_SPEED || newRate > MAX_PLAYBACK_SPEED) return;
     const nowPerf = performance.now();
     if (wallClockAnchor) {
       const currentChart = wallClockAnchor.chartTime + ((nowPerf - wallClockAnchor.perfTime) / 1000) * wallClockAnchor.rate;
@@ -807,13 +844,16 @@
       const nowCtx = liveAudioContext.currentTime;
       const currentChart = liveClockAnchor.chartTime + (nowCtx - liveClockAnchor.contextTime) * liveClockAnchor.rate;
       liveClockAnchor = { contextTime: nowCtx, chartTime: currentChart, rate: newRate };
-      if (activeBgmSource) activeBgmSource.playbackRate.value = newRate;
+      const audible = newRate >= previewAudioRateRange.min && newRate <= previewAudioRateRange.max;
+      if (activeBgmGain) activeBgmGain.gain.value = audible ? bgmVolume : 0;
+      if (activeEffectPlayer) activeEffectPlayer.setVolume(audible ? sfxVolume : 0);
+      if (activeBgmSource && audible) trySetPlaybackRate(activeBgmSource, newRate);
     }
   }
 
   function currentPlaybackRate(): number {
     const rate = Number(playbackSpeed);
-    return Number.isFinite(rate) && rate >= 0.25 && rate <= 2 ? rate : 1;
+    return Number.isFinite(rate) && rate >= MIN_PLAYBACK_SPEED && rate <= MAX_PLAYBACK_SPEED ? rate : 1;
   }
 
   function waitNextPreviewTick(lastPresentPerf: number): Promise<void> {
@@ -920,12 +960,15 @@
       if (!playing || playbackRun !== run) return;
 
       if (audioContext && bgmBuffer) {
+        const audible = startRate >= previewAudioRateRange.min && startRate <= previewAudioRateRange.max;
         bgmGain = audioContext.createGain();
-        bgmGain.gain.value = bgmVolume;
+        bgmGain.gain.value = audible ? bgmVolume : 0;
         bgmGain.connect(audioContext.destination);
         bgmSource = audioContext.createBufferSource();
         bgmSource.buffer = bgmBuffer;
-        bgmSource.playbackRate.value = startRate;
+        const rateApplied = audible && trySetPlaybackRate(bgmSource, startRate);
+        if (!rateApplied) bgmGain.gain.value = 0;
+        if (effectPlayer) effectPlayer.setVolume(audible ? sfxVolume : 0);
         bgmSource.connect(bgmGain);
         const startMediaTime = startChartTime + bgmOffset;
         const nowCtx = audioContext.currentTime;
@@ -1034,6 +1077,8 @@
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
         hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, watermark: watermarkEnabled, animateScore, presentationDuration,
         entireChart, leadIn: Number(leadIn), tail: Number(endingTail), bgmVolume, sfxVolume, crf: Number(exportCrf),
+        playbackSpeed: currentPlaybackRate(),
+        audioSpeedMode,
         mvEnabled, mvBrightness: Number(mvBrightness), mvFollowRuntimeBackground,
         ffmpegInputLimitMiB: Number(ffmpegInputLimitMiB),
         renderPrefetch: optInRenderPrefetch,
@@ -1497,15 +1542,16 @@
       </label>
       <label class="grid gap-2 font-semibold">
         <span>Playback speed</span>
-        <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={playbackSpeed} onchange={() => { changePlaybackSpeed(); persistRenderSettings(); }} disabled={busy && !playing}>
-          <option value={0.25}>0.25×</option>
-          <option value={0.5}>0.5×</option>
-          <option value={0.75}>0.75×</option>
-          <option value={1}>1×</option>
-          <option value={1.25}>1.25×</option>
-          <option value={1.5}>1.5×</option>
-          <option value={2}>2×</option>
-        </select>
+        <div class="flex gap-2">
+          <select class="min-h-11 rounded-lg border border-slate-400 bg-white p-2 text-sm dark:bg-slate-900" value={PLAYBACK_SPEED_PRESETS.includes(Number(playbackSpeed) as (typeof PLAYBACK_SPEED_PRESETS)[number]) ? Number(playbackSpeed) : ''} onchange={(event) => { const v = Number((event.currentTarget as HTMLSelectElement).value); if (Number.isFinite(v) && v > 0) { playbackSpeed = v; changePlaybackSpeed(); persistRenderSettings(); } }} aria-label="Playback speed preset" disabled={busy && !playing}>
+            <option value="">Custom</option>
+            {#each PLAYBACK_SPEED_PRESETS as preset}<option value={preset}>{preset}×</option>{/each}
+          </select>
+          <input class="min-w-0 flex-1 rounded-lg border border-slate-400 p-2 text-sm dark:bg-slate-900" type="number" min={MIN_PLAYBACK_SPEED} max={MAX_PLAYBACK_SPEED} step="any" bind:value={playbackSpeed} onchange={() => { playbackSpeed = Math.max(MIN_PLAYBACK_SPEED, Math.min(MAX_PLAYBACK_SPEED, Number(playbackSpeed) || 1)); changePlaybackSpeed(); persistRenderSettings(); }} aria-label="Custom playback speed" disabled={busy && !playing} />
+        </div>
+        {#if previewAudioMuted}
+          <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Preview audio muted (outside browser {previewAudioRateRange.min}–{previewAudioRateRange.max}× range)</span>
+        {/if}
       </label>
       <div class="grid grid-cols-2 gap-2">
         <label class="grid gap-2 font-semibold">
@@ -1596,6 +1642,20 @@
           <p class="m-0 text-sm">Uses proven Watch schedules, decoded audio tails, then the ending tail. Indeterminate engines require a manual end. Lead-in holds the initial frame.</p>
         {/if}
         <label class="flex items-center gap-2"><input type="checkbox" bind:checked={exportAudio} onchange={persistRenderSettings} disabled={busy} />Include audio ({exportContainer === 'mp4' ? 'AAC' : 'Opus'})</label>
+        <label class="grid gap-2 font-semibold">
+          <span>Audio speed mode</span>
+          <select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={audioSpeedMode} onchange={persistRenderSettings} disabled={busy}>
+            <option value="preserve-pitch">Preserve pitch (default)</option>
+            <option value="pitch-shift">Pitch shift (linear resample)</option>
+            <option value="mute">Mute</option>
+          </select>
+        </label>
+        <p class="m-0 w-full text-xs text-slate-600 dark:text-slate-300">
+          Est. output: {speedEstimate.outputDuration.toFixed(2)} s · {speedEstimate.frames.toLocaleString()} frames · Δwatch {speedEstimate.deltaWatch.toFixed(6)} s · PCM {(speedEstimate.pcmBytes / 1048576).toFixed(1)} MiB
+        </p>
+        {#if speedEstimate.largePcm}
+          <p class="m-0 w-full text-xs font-medium text-amber-800 dark:text-amber-300">Warning: projected uncompressed PCM exceeds 512 MiB. Consider Mute or a partial-range export.</p>
+        {/if}
         <label class="grid w-36 gap-2"><span>Audio bitrate</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportAudioBitrate} onchange={persistRenderSettings} disabled={busy}><option value={128000}>128 kbps</option><option value={192000}>192 kbps</option><option value={256000}>256 kbps</option></select></label>
         {#if exportPipeline === 'ffmpeg-software'}<label class="grid w-28 gap-2"><span>H.264 CRF</span><input class="min-w-0 rounded-lg border p-3 dark:bg-slate-900" type="number" min="0" max="51" bind:value={exportCrf} onchange={persistRenderSettings} disabled={busy} /></label>{/if}
         {#if exportPipeline === 'direct'}<label class="flex items-center gap-2"><input type="checkbox" bind:checked={streamToFile} disabled={busy || !savePickerSupported} />Stream to selected file{savePickerSupported ? '' : ' (unavailable in this browser)'}</label>{/if}

@@ -791,3 +791,35 @@ fast paths when `!values_dirty`, dense preservation in `retain_only` /
   not yet exposed as direct slab pointers in `WatchMemView`, and `CfgEmitter`
   still emits dynamic `watch_int`/`watch_idx` + `Result<f64, i32>` checking on
   every constant-block memory access.
+
+## Direct NVENC Producer/Consumer Pipeline Depth Sweep & Win32 Event Fence (2026-12-25)
+
+Moved `NvencD3d12Encoder` and `BufWriter` strictly onto the consumer thread behind a bounded queue (`SONO_DIRECT_NVENC_QUEUE_DEPTH`, default `2`, clamped `1..=8`) and replaced the busy-spin `wait_encode_fence` with a 64-iteration bounded spin followed by `SetEventOnCompletion` + `WaitForSingleObject`. Controlled quiet-host `1920×1080 @ 60fps` sweep (`artifacts/native-export-cycle/nvenc-pipeline-depth-bench.json`, 3 runs per depth, zero software encoding):
+
+| Chart | Depth | Median Wall | Median Wall FPS | Render FPS (min–max) | Median `lock_wait` |
+|---|---:|---:|---:|---:|---:|
+| **Horizon (2,400f)** | 1 | `8.197 s` | `292.81` | `392.8–397.5` | `1.702 ms/f` |
+| **Horizon (2,400f)** | 2 | `8.397 s` | `285.83` | `393.5–396.8` | `1.585 ms/f` |
+| **Horizon (2,400f)** | 4 | `8.449 s` | `284.04` | `398.4–399.2` | `1.581 ms/f` |
+| **Larp (600f)** | 1 | `4.493 s` | `133.53` | `366.7–379.2` | `1.339 ms/f` |
+| **Larp (600f)** | 2 | **`4.406 s`** | **`136.18`** | `367.9–379.4` | `1.440 ms/f` |
+| **Larp (600f)** | 4 | `4.449 s` | `134.87` | `375.3–379.8` | `1.420 ms/f` |
+| **DisplayHolic (2,400f)** | 1 | `15.429 s` | `155.55` | `196.8–214.4` | `0.165 ms/f` |
+| **DisplayHolic (2,400f)** | 2 | `15.652 s` *(best `14.195 s`)* | `153.34` *(best `169.07`)* | `194.9–228.9` | `0.165 ms/f` |
+| **DisplayHolic (2,400f)** | 4 | `15.430 s` | `155.54` | `204.2–214.2` | `0.185 ms/f` |
+
+Depth `2` is retained as the default: Horizon and Larp are already NVENC-bound (`lock_wait` `1.3–1.7 ms/f`), while DisplayHolic improved dramatically from `17.311 s` / `128–139 fps` render to `14.20–15.65 s` / `195–229 fps` render.
+
+## Decisive Quiet-Host Benchmark: Sono-GCC `v17-cfg-compact` vs Optimized Interpreter (2026-12-25)
+
+Compact flat SSA CFG emission, batched `ctx.evaluations += K`, constant-block/slot specialization across shifted/compound/inc/dec ops, and `MIN_CFG_CALLBACK_NODES = 8` (`artifacts/native-export-cycle/sono-gcc-v17-compact-quiet-bench.json`, Direct DX12 + NVENC 2-slot pipeline + Win32 Event fence, 1 warmup + 2 interleaved pairs, quiet host):
+
+- Precompile times: Horizon `9.687 s` (`0.019 s` codegen, `9.666 s` rustc, `0.026 s` DLL load, `222` regions); Next Sekai Engine `16.203 s` (`0.990 s` codegen, `15.204 s` rustc, `0.028 s` DLL load, `7,337` regions).
+
+| Chart | Optimized Interpreter (`eval_compiled`) | Sono-GCC `v17-cfg-compact` | Speedup | 300f RGB SHA-1 Parity |
+|---|---:|---:|---:|---|
+| **DisplayHolic (2,400f)** *(decisive)* | **`13.943 s` (`172.1 fps`, best `13.329 s` / `242.9 fps` render)** | `14.849 s` (`161.6 fps`, render `209.9–229.4 fps`) | **`0.939×`** | Bit-exact (`585c91d6...`) |
+| **Larp (600f)** | **`4.112 s` (`145.9 fps`, `377 fps` render)** | `4.359 s` (`137.7 fps`, `376 fps` render) | **`0.943×`** | Bit-exact (`21337e2b...`) |
+| **Horizon (2,400f)** | **`8.224 s` (`291.8 fps`, `401–402 fps` render)** | `8.529 s` (`281.4 fps`, `400 fps` render) | **`0.964×`** | Bit-exact (`9e5e4bef...`) |
+
+**Classification Decision:** Because `v17-cfg-compact` remained `3.6%–6.1%` slower than the optimized interpreter across all three charts — including the decisive DisplayHolic benchmark — **`Optimized Interpreter (Recommended)`** remains the default for v1.1.0, and **`Sono-GCC (Experimental)`** (along with **`WASM JIT (Experimental)`** in the browser) is kept opt-in only with an explicit warning.

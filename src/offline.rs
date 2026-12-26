@@ -96,6 +96,8 @@ struct WatchFrameCheckpoint {
     frame_index: u64,
     runtime: crate::watch_runtime::WatchRuntimeCheckpoint,
     stepper_last_frame_index: Option<u64>,
+    stepper_last_watch_time: Option<f64>,
+    playback_speed_bits: u64,
     ui_event_index: usize,
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
     last_used: u64,
@@ -106,6 +108,7 @@ struct WatchFrameCheckpoint {
 struct WatchCheckpointCache {
     interval_frames: u64,
     max_entries: usize,
+    playback_speed_bits: u64,
     clock: u64,
     entries: Vec<WatchFrameCheckpoint>,
 }
@@ -115,8 +118,17 @@ impl WatchCheckpointCache {
         Self {
             interval_frames: interval_frames.max(1),
             max_entries: max_entries.max(1),
+            playback_speed_bits: crate::export_timeline::DEFAULT_PLAYBACK_SPEED.to_bits(),
             clock: 0,
             entries: Vec::new(),
+        }
+    }
+
+    fn set_playback_speed(&mut self, speed: f64) {
+        let bits = speed.to_bits();
+        if self.playback_speed_bits != bits {
+            self.clear();
+            self.playback_speed_bits = bits;
         }
     }
 
@@ -323,11 +335,17 @@ pub fn particle_effect_bindings(watch: &WatchData) -> Result<BTreeMap<i64, Strin
 }
 
 /// A stateful, deterministic Watch timeline advanced at one configured rate.
-/// Frame index `N` always maps to absolute Sonolus time `N/F`.
+/// Frame index `N` maps to absolute Sonolus time `N/F` at unity speed, or
+/// `watch_start_time + N * playback_speed / F` (clamped to `watch_end_time`).
 pub struct WatchFrameStepper<'a> {
     runtime: WatchRuntime<'a>,
     fps: u32,
+    playback_speed: f64,
+    watch_start_time: f64,
+    watch_end_time: Option<f64>,
+    max_sim_dt: f64,
     last_frame_index: Option<u64>,
+    last_watch_time: Option<f64>,
 }
 
 impl<'a> WatchFrameStepper<'a> {
@@ -338,8 +356,51 @@ impl<'a> WatchFrameStepper<'a> {
         Ok(Self {
             runtime: WatchRuntime::new(watch, level)?,
             fps,
+            playback_speed: crate::export_timeline::DEFAULT_PLAYBACK_SPEED,
+            watch_start_time: 0.0,
+            watch_end_time: None,
+            max_sim_dt: 1.0 / 60.0,
             last_frame_index: None,
+            last_watch_time: None,
         })
+    }
+
+    pub(crate) fn set_playback_speed(&mut self, speed: f64) -> Result<()> {
+        let speed = crate::export_timeline::validate_playback_speed(speed)?;
+        self.playback_speed = speed;
+        Ok(())
+    }
+
+    pub(crate) fn set_watch_start_time(&mut self, start_time: f64) -> Result<()> {
+        if !start_time.is_finite() || start_time < 0.0 {
+            bail!("watch start time must be finite and nonnegative");
+        }
+        self.watch_start_time = start_time;
+        Ok(())
+    }
+
+    pub(crate) fn set_watch_end_time(&mut self, end_time: Option<f64>) {
+        self.watch_end_time = end_time;
+    }
+
+    pub(crate) fn set_max_sim_dt(&mut self, max_sim_dt: f64) -> Result<()> {
+        if !max_sim_dt.is_finite() || max_sim_dt <= 0.0 {
+            bail!("max_sim_dt must be finite and positive");
+        }
+        self.max_sim_dt = max_sim_dt;
+        Ok(())
+    }
+
+    pub(crate) fn watch_time_for_frame(&self, frame_index: u64) -> f64 {
+        let raw = if crate::export_timeline::is_unity_speed(self.playback_speed) {
+            self.watch_start_time + frame_index as f64 / f64::from(self.fps)
+        } else {
+            self.watch_start_time + (frame_index as f64) * self.playback_speed / f64::from(self.fps)
+        };
+        match self.watch_end_time {
+            Some(end) => raw.min(end),
+            None => raw,
+        }
     }
 
     pub fn new_with_engine_options(
@@ -421,16 +482,47 @@ impl<'a> WatchFrameStepper<'a> {
         let mut scheduled_looped_effects = Vec::new();
         let mut scheduled_looped_effect_stops = Vec::new();
         for index in start..=frame_index {
-            let time = index as f64 / f64::from(self.fps);
-            let mut report = self.runtime.frame(time)?;
+            let t_target = self.watch_time_for_frame(index);
+            let t_prev = self.last_watch_time.unwrap_or(0.0);
+            let need_substeps = !crate::export_timeline::is_unity_speed(self.playback_speed)
+                && self.playback_speed > 1.0
+                && t_target > t_prev
+                && (t_target - t_prev) > self.max_sim_dt;
+            let mut report = if need_substeps {
+                let steps = ((t_target - t_prev) / self.max_sim_dt).ceil().max(1.0) as usize;
+                let mut last_report = None;
+                let mut substep_profile = crate::watch_runtime::FrameRuntimeProfile::default();
+                for s in 1..=steps {
+                    let t_sub = if s == steps {
+                        t_target
+                    } else {
+                        t_prev + (t_target - t_prev) * (s as f64 / steps as f64)
+                    };
+                    let r = self.runtime.frame(t_sub)?;
+                    audio_events.extend(r.audio_events.iter().cloned());
+                    scheduled_effects.extend(r.scheduled_effects.iter().cloned());
+                    scheduled_looped_effects.extend(r.scheduled_looped_effects.iter().cloned());
+                    scheduled_looped_effect_stops
+                        .extend(r.scheduled_looped_effect_stops.iter().cloned());
+                    substep_profile.accumulate(&r.runtime_profile);
+                    last_report = Some(r);
+                }
+                let mut r = last_report.context("substep Watch frame was not evaluated")?;
+                r.runtime_profile = substep_profile;
+                r
+            } else {
+                let r = self.runtime.frame(t_target)?;
+                audio_events.extend(r.audio_events.iter().cloned());
+                scheduled_effects.extend(r.scheduled_effects.iter().cloned());
+                scheduled_looped_effects.extend(r.scheduled_looped_effects.iter().cloned());
+                scheduled_looped_effect_stops
+                    .extend(r.scheduled_looped_effect_stops.iter().cloned());
+                r
+            };
             let aggregation_start =
                 (report.runtime_profile.frame_count > 0).then(std::time::Instant::now);
-            audio_events.extend(report.audio_events.iter().cloned());
-            scheduled_effects.extend(report.scheduled_effects.iter().cloned());
-            scheduled_looped_effects.extend(report.scheduled_looped_effects.iter().cloned());
-            scheduled_looped_effect_stops
-                .extend(report.scheduled_looped_effect_stops.iter().cloned());
             self.last_frame_index = Some(index);
+            self.last_watch_time = Some(t_target);
             on_frame(index, &self.runtime)?;
             if index == frame_index {
                 report.audio_events = audio_events.clone();
@@ -1174,7 +1266,33 @@ impl<'a> FrameSession<'a> {
     }
 
     pub(crate) fn enable_checkpoints(&mut self, interval_frames: u64, max_entries: usize) {
-        self.checkpoints = Some(WatchCheckpointCache::new(interval_frames, max_entries));
+        let mut cache = WatchCheckpointCache::new(interval_frames, max_entries);
+        cache.playback_speed_bits = self.stepper.playback_speed.to_bits();
+        self.checkpoints = Some(cache);
+    }
+
+    pub(crate) fn set_playback_speed(&mut self, speed: f64) -> Result<()> {
+        self.stepper.set_playback_speed(speed)?;
+        if let Some(cache) = &mut self.checkpoints {
+            cache.set_playback_speed(self.stepper.playback_speed);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_watch_start_time(&mut self, start_time: f64) -> Result<()> {
+        self.stepper.set_watch_start_time(start_time)
+    }
+
+    pub(crate) fn set_watch_end_time(&mut self, end_time: Option<f64>) {
+        self.stepper.set_watch_end_time(end_time);
+    }
+
+    pub(crate) fn set_max_sim_dt(&mut self, max_sim_dt: f64) -> Result<()> {
+        self.stepper.set_max_sim_dt(max_sim_dt)
+    }
+
+    pub(crate) fn watch_time_for_frame(&self, frame_index: u64) -> f64 {
+        self.stepper.watch_time_for_frame(frame_index)
     }
 
     pub(crate) fn checkpoint_count(&self) -> usize {
@@ -1191,14 +1309,25 @@ impl<'a> FrameSession<'a> {
     /// Returns `Some(restored_frame_index)` if a checkpoint was restored so the
     /// caller only steps `restored_frame_index + 1 ..= target_frame`.
     pub(crate) fn restore_nearest_checkpoint(&mut self, target_frame: u64) -> Result<Option<u64>> {
+        let current_speed_bits = self.stepper.playback_speed.to_bits();
         let Some(cache) = &mut self.checkpoints else {
             return Ok(None);
         };
+        if cache.playback_speed_bits != current_speed_bits {
+            cache.clear();
+            cache.playback_speed_bits = current_speed_bits;
+            return Ok(None);
+        }
         let Some(cp) = cache.nearest_le(target_frame).cloned() else {
             return Ok(None);
         };
+        if cp.playback_speed_bits != current_speed_bits {
+            cache.clear();
+            return Ok(None);
+        }
         self.stepper.runtime.restore_checkpoint(&cp.runtime)?;
         self.stepper.last_frame_index = cp.stepper_last_frame_index;
+        self.stepper.last_watch_time = cp.stepper_last_watch_time;
         self.ui_event_index = cp.ui_event_index;
         self.ui_gameplay_state = cp.ui_gameplay_state;
         Ok(Some(cp.frame_index))
@@ -1422,9 +1551,10 @@ impl<'a> FrameSession<'a> {
     }
 
     #[cfg(windows)]
-    pub(crate) fn encode_global_frame_to_nvenc(
-        &mut self,
-        frame_index: u64,
+    pub(crate) fn encode_prepared_frame_to_nvenc(
+        resources: &FrameRenderResources,
+        profile: bool,
+        prepared: PreparedFrame,
         nvenc: &mut crate::nvenc_d3d12::NvencD3d12Encoder,
         out: &mut dyn std::io::Write,
         encode_idx: u64,
@@ -1432,7 +1562,6 @@ impl<'a> FrameSession<'a> {
         crate::watch_runtime::FrameReport,
         crate::render_ui::UiFrameState,
     )> {
-        let prepared = self.prepare_global_frame(frame_index)?;
         let PreparedFrame {
             report,
             mv_frame,
@@ -1441,7 +1570,6 @@ impl<'a> FrameSession<'a> {
             ui_state,
             ..
         } = prepared;
-        let resources = &self.render;
         let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
             let q = &report.runtime_background_quad;
             [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]
@@ -1518,13 +1646,34 @@ impl<'a> FrameSession<'a> {
                     )
                 }),
             ui_rendered_on_gpu.then_some(&ui_plan),
-            self.profile,
+            profile,
             resources.skin_mode,
             nvenc,
             out,
             encode_idx,
         )?;
         Ok((report, ui_state))
+    }
+
+    pub(crate) fn encode_global_frame_to_nvenc(
+        &mut self,
+        frame_index: u64,
+        nvenc: &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+        out: &mut dyn std::io::Write,
+        encode_idx: u64,
+    ) -> Result<(
+        crate::watch_runtime::FrameReport,
+        crate::render_ui::UiFrameState,
+    )> {
+        let prepared = self.prepare_global_frame(frame_index)?;
+        Self::encode_prepared_frame_to_nvenc(
+            &self.render,
+            self.profile,
+            prepared,
+            nvenc,
+            out,
+            encode_idx,
+        )
     }
 
     /// Attach bounded diagnostics to this session's single Watch traversal.
@@ -1539,13 +1688,26 @@ impl<'a> FrameSession<'a> {
         let total_start = self.profile.then(std::time::Instant::now);
         let vm_start = self.profile.then(std::time::Instant::now);
         let fps = f64::from(self.stepper.fps);
+        let playback_speed = self.stepper.playback_speed;
+        let playback_speed_bits = playback_speed.to_bits();
+        let watch_start_time = self.stepper.watch_start_time;
+        let watch_end_time = self.stepper.watch_end_time;
         let report = if self.checkpoints.is_some() {
             let ui_ref = &self.render.ui;
             let mut ui_event_index = self.ui_event_index;
             let mut ui_gameplay_state = self.ui_gameplay_state.clone();
             let cache = self.checkpoints.as_mut().unwrap();
+            cache.set_playback_speed(playback_speed);
             let mut hook = |index: u64, runtime: &WatchRuntime<'a>| -> Result<()> {
-                let t = index as f64 / fps;
+                let raw_t = if crate::export_timeline::is_unity_speed(playback_speed) {
+                    watch_start_time + index as f64 / fps
+                } else {
+                    watch_start_time + (index as f64) * playback_speed / fps
+                };
+                let t = match watch_end_time {
+                    Some(end) => raw_t.min(end),
+                    None => raw_t,
+                };
                 match ui_ref.resolved_scoring_source() {
                     crate::render_ui::UiScoringSource::EventTrack
                         if !ui_ref.animate_score_count =>
@@ -1582,6 +1744,8 @@ impl<'a> FrameSession<'a> {
                         frame_index: index,
                         runtime: runtime.capture_checkpoint()?,
                         stepper_last_frame_index: Some(index),
+                        stepper_last_watch_time: Some(t),
+                        playback_speed_bits,
                         ui_event_index,
                         ui_gameplay_state: cp_ui_state,
                         last_used: 0,
@@ -1699,10 +1863,11 @@ impl<'a> FrameSession<'a> {
             presentation_values: Default::default(),
             presentation_categories: Default::default(),
         };
+        let mv_watch_time = self.stepper.watch_time_for_frame(frame_index);
         let mv_frame = self
             .mv
             .as_mut()
-            .map(|mv| mv.at_watch_time(frame_index as f64 / f64::from(self.stepper.fps)))
+            .map(|mv| mv.at_watch_time(mv_watch_time))
             .transpose()?
             .flatten();
         let preparation = preparation_start.map(|t| t.elapsed()).unwrap_or_default();
@@ -2620,6 +2785,8 @@ mod tests {
                             frame_index: idx,
                             runtime: rt.capture_checkpoint()?,
                             stepper_last_frame_index: Some(idx),
+                            stepper_last_watch_time: Some(idx as f64 / 60.0),
+                            playback_speed_bits: 1.0_f64.to_bits(),
                             ui_event_index: 0,
                             ui_gameplay_state: None,
                             last_used: 0,

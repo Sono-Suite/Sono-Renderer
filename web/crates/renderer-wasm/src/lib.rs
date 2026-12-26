@@ -224,6 +224,24 @@ impl RendererSession {
         Ok(())
     }
 
+    pub fn evaluate_frame_at_time(
+        &mut self,
+        frame_index: u32,
+        time_seconds: f64,
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        self.last_packet = None;
+        let packet = self
+            .renderer
+            .evaluate_frame_at_time(frame_index, time_seconds, width, height)
+            .map_err(js_error_chain)?;
+        self.width = width;
+        self.height = height;
+        self.last_packet = Some(packet);
+        Ok(())
+    }
+
     pub fn rasterize_last_frame(&self) -> Result<Vec<u8>, JsValue> {
         let packet = self
             .last_packet

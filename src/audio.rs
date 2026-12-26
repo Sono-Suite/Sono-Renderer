@@ -10,13 +10,34 @@ use anyhow::{bail, Context, Result};
 use sha1::Digest;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    io::{Read, Write},
+    io::{BufWriter, Read, Write},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex, OnceLock, Weak,
     },
 };
+
+const CHUNK_FRAMES: usize = 16_384;
+
+#[derive(Debug)]
+pub(crate) struct SfxFileMixResult {
+    pub wav_file: Option<tempfile::NamedTempFile>,
+    pub pcm_sha1: Option<String>,
+    pub warnings: Vec<String>,
+    pub unique_resources: usize,
+    pub ffmpeg_decodes: usize,
+    pub playback_events: usize,
+}
+
+struct PreparedMixEvent {
+    clip: Arc<PcmClip>,
+    source_frame: usize,
+    output_frame: usize,
+    max_output: usize,
+    source_step: f64,
+    looping: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SfxMixResult {
@@ -189,7 +210,176 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
             playback_events: 0,
         });
     }
-    let mut decoded = BTreeMap::new();
+    let active =
+        collect_active_effect_events(bindings, events, scheduled, loop_starts, loop_stops)?;
+    if active.is_empty() {
+        return Ok(SfxMixResult {
+            wav: None,
+            pcm_sha1: None,
+            warnings: Vec::new(),
+            unique_resources: 0,
+            ffmpeg_decodes: 0,
+            playback_events: 0,
+        });
+    }
+
+    let sample_rate = 44_100_u32;
+    let frames = crate::export_timeline::sample_frames(duration) as usize;
+    let mut wav_out = Vec::new();
+    let (pcm_sha1, warnings, unique_resources, ffmpeg_decodes, playback_events, has_playable_event) =
+        mix_effects_wav_streaming(
+            assets,
+            active,
+            timeline_start,
+            duration,
+            sample_rate,
+            frames,
+            sfx_volume,
+            capture_pcm_hash,
+            &mut wav_out,
+        )?;
+    if !has_playable_event {
+        return Ok(SfxMixResult {
+            wav: None,
+            pcm_sha1: None,
+            warnings,
+            unique_resources,
+            ffmpeg_decodes,
+            playback_events,
+        });
+    }
+    Ok(SfxMixResult {
+        wav: Some(wav_out),
+        pcm_sha1,
+        warnings,
+        unique_resources,
+        ffmpeg_decodes,
+        playback_events,
+    })
+}
+
+/// Bounded-memory SFX mixer that streams deterministic stereo PCM16 WAV directly
+/// to a temporary file using a fixed `CHUNK_FRAMES` working window.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mix_effects_wav_to_file(
+    assets: &EffectAssets,
+    bindings: &BTreeMap<i64, String>,
+    events: &[AudioEffectEvent],
+    scheduled: &[ScheduledEffect],
+    loop_starts: &[ScheduledLoopedEffect],
+    loop_stops: &[ScheduledLoopedEffectStop],
+    timeline_start: f64,
+    duration: f64,
+    sfx_volume: f64,
+    capture_pcm_hash: bool,
+) -> Result<SfxFileMixResult> {
+    if !timeline_start.is_finite() || !duration.is_finite() || duration <= 0.0 {
+        bail!("SFX mix timeline must be finite and duration positive");
+    }
+    if !sfx_volume.is_finite() || !(0.0..=1.0).contains(&sfx_volume) {
+        bail!("SFX volume must be finite and in 0.0..=1.0");
+    }
+    if sfx_volume == 0.0 {
+        return Ok(SfxFileMixResult {
+            wav_file: None,
+            pcm_sha1: None,
+            warnings: Vec::new(),
+            unique_resources: 0,
+            ffmpeg_decodes: 0,
+            playback_events: 0,
+        });
+    }
+    let active =
+        collect_active_effect_events(bindings, events, scheduled, loop_starts, loop_stops)?;
+    if active.is_empty() {
+        return Ok(SfxFileMixResult {
+            wav_file: None,
+            pcm_sha1: None,
+            warnings: Vec::new(),
+            unique_resources: 0,
+            ffmpeg_decodes: 0,
+            playback_events: 0,
+        });
+    }
+    let sample_rate = 44_100_u32;
+    let frames = crate::export_timeline::sample_frames(duration) as usize;
+    let file = tempfile::Builder::new().suffix(".wav").tempfile()?;
+    let (pcm_sha1, warnings, unique_resources, ffmpeg_decodes, playback_events, has_playable_event) = {
+        let mut writer = BufWriter::new(file.as_file().try_clone()?);
+        let result = mix_effects_wav_streaming(
+            assets,
+            active,
+            timeline_start,
+            duration,
+            sample_rate,
+            frames,
+            sfx_volume,
+            capture_pcm_hash,
+            &mut writer,
+        )?;
+        writer.flush()?;
+        result
+    };
+    Ok(SfxFileMixResult {
+        wav_file: has_playable_event.then_some(file),
+        pcm_sha1,
+        warnings,
+        unique_resources,
+        ffmpeg_decodes,
+        playback_events,
+    })
+}
+
+/// Apply the timeline's playback speed mode (`PreservePitch`, `PitchShift`, or
+/// `Mute`) to an already-mixed 44.1 kHz stereo SFX WAV stem via FFmpeg.
+pub(crate) fn apply_sfx_speed_filter(
+    installation: &crate::ffmpeg::FfmpegInstallation,
+    input_wav: &std::path::Path,
+    timeline: crate::export_timeline::ExportTimeline,
+    output_sample_frames: u64,
+    control: &crate::export_control::ExportControl,
+) -> Result<Option<tempfile::NamedTempFile>> {
+    if timeline.audio_speed_mode == crate::export_timeline::AudioSpeedMode::Mute {
+        return Ok(None);
+    }
+    let out = tempfile::Builder::new().suffix(".wav").tempfile()?;
+    let filter = timeline.sfx_filter(output_sample_frames);
+    let output = control
+        .output(
+            crate::export_control::hide_child_window(&mut Command::new(&installation.ffmpeg))
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+                .arg(input_wav)
+                .args([
+                    "-af",
+                    &filter,
+                    "-ar",
+                    &crate::export_timeline::AUDIO_RATE.to_string(),
+                    "-ac",
+                    "2",
+                    "-c:a",
+                    "pcm_s16le",
+                    "-f",
+                    "wav",
+                ])
+                .arg(out.path()),
+        )
+        .context("applying playback speed filter to SFX stem")?;
+    if !output.status.success() {
+        bail!(
+            "SFX speed filter failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(Some(out))
+}
+
+fn collect_active_effect_events(
+    bindings: &BTreeMap<i64, String>,
+    events: &[AudioEffectEvent],
+    scheduled: &[ScheduledEffect],
+    loop_starts: &[ScheduledLoopedEffect],
+    loop_stops: &[ScheduledLoopedEffectStop],
+) -> Result<Vec<(String, f64, Option<f64>, f64, bool)>> {
     let mut active = Vec::<(String, f64, Option<f64>, f64, bool)>::new();
     for event in events {
         match *event {
@@ -228,7 +418,6 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
             .map(|stop| stop.end_time);
         active.push((name, start.start_time, end, start.instance_id as f64, true));
     }
-    // Pair immediate loop stops with starts by instance handle; event records preserve order.
     let mut immediate = HashMap::<i64, (String, f64)>::new();
     for event in events {
         match event {
@@ -261,30 +450,37 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
             .into_iter()
             .map(|(id, (name, start))| (name, start, None, id as f64, true)),
     );
-    if active.is_empty() {
-        return Ok(SfxMixResult {
-            wav: None,
-            pcm_sha1: None,
-            warnings: Vec::new(),
-            unique_resources: 0,
-            ffmpeg_decodes: 0,
-            playback_events: 0,
-        });
+    Ok(active)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mix_effects_wav_streaming<W: Write>(
+    assets: &EffectAssets,
+    mut active: Vec<(String, f64, Option<f64>, f64, bool)>,
+    timeline_start: f64,
+    duration: f64,
+    sample_rate: u32,
+    frames: usize,
+    sfx_volume: f64,
+    capture_pcm_hash: bool,
+    writer: &mut W,
+) -> Result<(Option<String>, Vec<String>, usize, usize, usize, bool)> {
+    let data_bytes = (frames as u64)
+        .checked_mul(4)
+        .context("SFX PCM byte count overflow")?;
+    if data_bytes > u32::MAX as u64 - 36 {
+        bail!("SFX WAV output exceeds 4 GiB RIFF/WAVE limit ({data_bytes} PCM bytes)");
     }
 
-    let sample_rate = 44_100_u32;
-    let frames = crate::export_timeline::sample_frames(duration) as usize;
-    if frames > sample_rate as usize * 60 * 30 {
-        bail!("offline SFX mixing is limited to 30 minutes per export");
-    }
-    let mut mix = vec![[0.0_f32; 2]; frames];
+    let mut decoded = BTreeMap::new();
     let mut last_play = BTreeMap::<String, f64>::new();
     let mut warned = BTreeSet::<String>::new();
     let mut warnings = Vec::new();
-    let mut has_playable_event = false;
+    let mut prepared = Vec::<PreparedMixEvent>::new();
     active.sort_by(|a, b| a.1.total_cmp(&b.1));
     let playback_events = active.len();
     let mut ffmpeg_decodes = 0;
+
     for (name, start, end, minimum_distance, looping) in active {
         let Some(source_start) = start
             .max(timeline_start)
@@ -322,77 +518,140 @@ pub(crate) fn mix_effects_wav_with_pcm_hash(
             ffmpeg_decodes += usize::from(was_decoded);
             decoded.insert(name.clone(), clip);
         }
-        let clip = decoded.get(&name).unwrap();
-        has_playable_event = true;
+        let clip = Arc::clone(decoded.get(&name).unwrap());
         let source_frame = ((source_start - start).max(0.0) * f64::from(clip.rate)) as usize;
         let output_frame = ((start - timeline_start).max(0.0) * f64::from(sample_rate)) as usize;
         let until = end
             .unwrap_or(timeline_start + duration)
             .min(timeline_start + duration);
-        let max_output =
-            crate::export_timeline::sample_frames((until - timeline_start).max(0.0)) as usize;
-        let source_frames = clip.samples.len() / clip.channels;
-        let mut out = output_frame;
-        let source_step = f64::from(clip.rate) / f64::from(sample_rate);
-        while out < frames && out < max_output {
-            let position = source_frame as f64 + (out - output_frame) as f64 * source_step;
-            let mut src = position.floor() as usize;
-            if looping {
-                src %= source_frames.max(1);
-            } else if src >= source_frames {
-                break;
-            }
-            let next = if looping {
-                (src + 1) % source_frames.max(1)
-            } else {
-                (src + 1).min(source_frames.saturating_sub(1))
-            };
-            let fraction = (position.fract()) as f32;
-            let left0 = clip.samples[src * clip.channels];
-            let right0 = if clip.channels == 2 {
-                clip.samples[src * 2 + 1]
-            } else {
-                left0
-            };
-            let left1 = clip.samples[next * clip.channels];
-            let right1 = if clip.channels == 2 {
-                clip.samples[next * 2 + 1]
-            } else {
-                left1
-            };
-            let left = left0 + (left1 - left0) * fraction;
-            let right = right0 + (right1 - right0) * fraction;
-            mix[out][0] += left;
-            mix[out][1] += right;
-            out += 1;
+        let max_output = (crate::export_timeline::sample_frames((until - timeline_start).max(0.0))
+            as usize)
+            .min(frames);
+        if output_frame < max_output {
+            prepared.push(PreparedMixEvent {
+                source_step: f64::from(clip.rate) / f64::from(sample_rate),
+                clip,
+                source_frame,
+                output_frame,
+                max_output,
+                looping,
+            });
         }
     }
-    if !has_playable_event {
-        return Ok(SfxMixResult {
-            wav: None,
-            pcm_sha1: None,
+
+    if prepared.is_empty() {
+        return Ok((
+            None,
             warnings,
-            unique_resources: decoded.len(),
+            decoded.len(),
             ffmpeg_decodes,
             playback_events,
-        });
+            false,
+        ));
     }
-    let mut pcm = Vec::with_capacity(frames * 4);
-    for frame in mix {
-        for channel in frame {
-            let value = (channel * sfx_volume as f32).clamp(-1.0, 1.0);
-            pcm.extend_from_slice(&((value * 32767.0).round() as i16).to_le_bytes());
+
+    write_wav_header(writer, sample_rate, 2, data_bytes as u32)?;
+
+    let mut mix_chunk = vec![[0.0_f32; 2]; CHUNK_FRAMES];
+    let mut pcm_chunk = vec![0_u8; CHUNK_FRAMES * 4];
+    let mut hasher = capture_pcm_hash.then(sha1::Sha1::new);
+    let volume = sfx_volume as f32;
+
+    let mut chunk_start = 0_usize;
+    while chunk_start < frames {
+        let chunk_end = (chunk_start + CHUNK_FRAMES).min(frames);
+        let chunk_len = chunk_end - chunk_start;
+        for sample in &mut mix_chunk[..chunk_len] {
+            *sample = [0.0_f32; 2];
         }
+        for ev in &prepared {
+            if ev.max_output <= chunk_start || ev.output_frame >= chunk_end {
+                continue;
+            }
+            let source_frames = ev.clip.samples.len() / ev.clip.channels;
+            let start_out = ev.output_frame.max(chunk_start);
+            let end_out = ev.max_output.min(chunk_end);
+            for out in start_out..end_out {
+                let position =
+                    ev.source_frame as f64 + (out - ev.output_frame) as f64 * ev.source_step;
+                let mut src = position.floor() as usize;
+                if ev.looping {
+                    src %= source_frames.max(1);
+                } else if src >= source_frames {
+                    break;
+                }
+                let next = if ev.looping {
+                    (src + 1) % source_frames.max(1)
+                } else {
+                    (src + 1).min(source_frames.saturating_sub(1))
+                };
+                let fraction = (position.fract()) as f32;
+                let left0 = ev.clip.samples[src * ev.clip.channels];
+                let right0 = if ev.clip.channels == 2 {
+                    ev.clip.samples[src * 2 + 1]
+                } else {
+                    left0
+                };
+                let left1 = ev.clip.samples[next * ev.clip.channels];
+                let right1 = if ev.clip.channels == 2 {
+                    ev.clip.samples[next * 2 + 1]
+                } else {
+                    left1
+                };
+                let left = left0 + (left1 - left0) * fraction;
+                let right = right0 + (right1 - right0) * fraction;
+                let slot = &mut mix_chunk[out - chunk_start];
+                slot[0] += left;
+                slot[1] += right;
+            }
+        }
+        let byte_len = chunk_len * 4;
+        for (idx, frame) in mix_chunk[..chunk_len].iter().enumerate() {
+            let l = ((frame[0] * volume).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            let r = ((frame[1] * volume).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            let base = idx * 4;
+            pcm_chunk[base..base + 2].copy_from_slice(&l.to_le_bytes());
+            pcm_chunk[base + 2..base + 4].copy_from_slice(&r.to_le_bytes());
+        }
+        if let Some(h) = hasher.as_mut() {
+            h.update(&pcm_chunk[..byte_len]);
+        }
+        writer.write_all(&pcm_chunk[..byte_len])?;
+        chunk_start = chunk_end;
     }
-    let pcm_sha1 = capture_pcm_hash.then(|| format!("{:x}", sha1::Sha1::digest(&pcm)));
-    Ok(SfxMixResult {
-        wav: Some(wav_header(sample_rate, 2, &pcm)),
+
+    let pcm_sha1 = hasher.map(|h| format!("{:x}", h.finalize()));
+    Ok((
         pcm_sha1,
         warnings,
-        unique_resources: decoded.len(),
+        decoded.len(),
         ffmpeg_decodes,
         playback_events,
-    })
+        true,
+    ))
+}
+
+fn write_wav_header<W: Write>(
+    writer: &mut W,
+    rate: u32,
+    channels: u16,
+    data_bytes: u32,
+) -> Result<()> {
+    let mut header = [0_u8; 44];
+    header[0..4].copy_from_slice(b"RIFF");
+    header[4..8].copy_from_slice(&(36_u32 + data_bytes).to_le_bytes());
+    header[8..16].copy_from_slice(b"WAVEfmt ");
+    header[16..20].copy_from_slice(&16_u32.to_le_bytes());
+    header[20..22].copy_from_slice(&1_u16.to_le_bytes());
+    header[22..24].copy_from_slice(&channels.to_le_bytes());
+    header[24..28].copy_from_slice(&rate.to_le_bytes());
+    header[28..32].copy_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+    header[32..34].copy_from_slice(&(channels * 2).to_le_bytes());
+    header[34..36].copy_from_slice(&16_u16.to_le_bytes());
+    header[36..40].copy_from_slice(b"data");
+    header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+    writer.write_all(&header)?;
+    Ok(())
 }
 
 fn resolve(bindings: &BTreeMap<i64, String>, id: i64) -> Result<String> {
@@ -1166,6 +1425,65 @@ mod tests {
             "expected half amplitude ~{}, got {max_half}",
             (max_full as f64 * 0.5).round()
         );
+    }
+
+    #[test]
+    fn chunked_file_mixer_matches_memory_mixer_across_chunk_boundaries() {
+        let clip_samples: Vec<_> = (0..1000_i16)
+            .flat_map(|i| ((i % 200) * 60).to_le_bytes())
+            .collect();
+        let assets = EffectAssets {
+            clips: [("span".into(), Some(wav_header(44_100, 1, &clip_samples)))].into(),
+        };
+        let bindings = [(1, "span".into())].into();
+        let duration = (CHUNK_FRAMES * 2 + 500) as f64 / 44_100.0;
+        let events = [
+            AudioEffectEvent::Play {
+                clip_id: 1,
+                minimum_distance: 0.0,
+                requested_at: (CHUNK_FRAMES - 250) as f64 / 44_100.0,
+            },
+            AudioEffectEvent::StartLoop {
+                instance_id: 7,
+                clip_id: 1,
+                requested_at: (CHUNK_FRAMES / 2) as f64 / 44_100.0,
+            },
+            AudioEffectEvent::StopLoop {
+                instance_id: 7,
+                requested_at: (CHUNK_FRAMES * 2 + 100) as f64 / 44_100.0,
+            },
+        ];
+        let mem = mix_effects_wav_with_pcm_hash(
+            &assets,
+            &bindings,
+            &events,
+            &[],
+            &[],
+            &[],
+            0.0,
+            duration,
+            0.8,
+            true,
+        )
+        .unwrap();
+        let file = mix_effects_wav_to_file(
+            &assets,
+            &bindings,
+            &events,
+            &[],
+            &[],
+            &[],
+            0.0,
+            duration,
+            0.8,
+            true,
+        )
+        .unwrap();
+        let mem_wav = mem.wav.unwrap();
+        let file_wav = std::fs::read(file.wav_file.unwrap().path()).unwrap();
+        assert_eq!(file_wav, mem_wav);
+        assert_eq!(file.pcm_sha1, mem.pcm_sha1);
+        assert!(file.pcm_sha1.is_some());
     }
 
     #[test]

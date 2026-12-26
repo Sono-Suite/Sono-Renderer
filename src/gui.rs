@@ -383,6 +383,7 @@ struct PreviewSharedClock {
     playing: std::sync::atomic::AtomicBool,
     stop: std::sync::atomic::AtomicBool,
     speed_bits: std::sync::atomic::AtomicU64,
+    audio_speed_mode: std::sync::atomic::AtomicU8,
     bgm_volume_bits: std::sync::atomic::AtomicU64,
     sfx_volume_bits: std::sync::atomic::AtomicU64,
     audio_frames_played: std::sync::atomic::AtomicU64,
@@ -391,11 +392,27 @@ struct PreviewSharedClock {
 }
 
 impl PreviewSharedClock {
-    fn new(speed: f64, bgm_volume: f64, sfx_volume: f64) -> Self {
+    fn encode_audio_speed_mode(mode: crate::export_timeline::AudioSpeedMode) -> u8 {
+        match mode {
+            crate::export_timeline::AudioSpeedMode::PreservePitch => 0,
+            crate::export_timeline::AudioSpeedMode::PitchShift => 1,
+            crate::export_timeline::AudioSpeedMode::Mute => 2,
+        }
+    }
+
+    fn new(
+        speed: f64,
+        audio_speed_mode: crate::export_timeline::AudioSpeedMode,
+        bgm_volume: f64,
+        sfx_volume: f64,
+    ) -> Self {
         Self {
             playing: std::sync::atomic::AtomicBool::new(false),
             stop: std::sync::atomic::AtomicBool::new(false),
             speed_bits: std::sync::atomic::AtomicU64::new(speed.to_bits()),
+            audio_speed_mode: std::sync::atomic::AtomicU8::new(Self::encode_audio_speed_mode(
+                audio_speed_mode,
+            )),
             bgm_volume_bits: std::sync::atomic::AtomicU64::new(bgm_volume.to_bits()),
             sfx_volume_bits: std::sync::atomic::AtomicU64::new(sfx_volume.to_bits()),
             audio_frames_played: std::sync::atomic::AtomicU64::new(0),
@@ -405,7 +422,21 @@ impl PreviewSharedClock {
     }
 
     fn speed(&self) -> f64 {
-        f64::from_bits(self.speed_bits.load(std::sync::atomic::Ordering::Relaxed)).clamp(0.25, 2.0)
+        f64::from_bits(self.speed_bits.load(std::sync::atomic::Ordering::Relaxed)).clamp(
+            crate::export_timeline::MIN_PLAYBACK_SPEED,
+            crate::export_timeline::MAX_PLAYBACK_SPEED,
+        )
+    }
+
+    fn audio_speed_mode(&self) -> crate::export_timeline::AudioSpeedMode {
+        match self
+            .audio_speed_mode
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            1 => crate::export_timeline::AudioSpeedMode::PitchShift,
+            2 => crate::export_timeline::AudioSpeedMode::Mute,
+            _ => crate::export_timeline::AudioSpeedMode::PreservePitch,
+        }
     }
 
     fn bgm_volume(&self) -> f32 {
@@ -489,6 +520,11 @@ fn start_preview_bgm_audio(
     clock
         .audio_frames_played
         .store(0, std::sync::atomic::Ordering::Relaxed);
+    let speed = clock.speed();
+    let audio_mode = clock.audio_speed_mode();
+    if audio_mode == crate::export_timeline::AudioSpeedMode::Mute {
+        return None;
+    }
     let start_arg = format!("{:.6}", media_start_seconds.max(0.0));
     let mut cmd = std::process::Command::new(&ffmpeg.ffmpeg);
     cmd.args([
@@ -499,8 +535,20 @@ fn start_preview_bgm_audio(
         &start_arg,
         "-i",
     ])
-    .arg(bgm_path)
-    .args([
+    .arg(bgm_path);
+    if !crate::export_timeline::is_unity_speed(speed) {
+        let filter = match audio_mode {
+            crate::export_timeline::AudioSpeedMode::PreservePitch => {
+                crate::export_timeline::build_atempo_chain(speed)
+            }
+            crate::export_timeline::AudioSpeedMode::PitchShift => {
+                crate::export_timeline::build_varispeed_filter(sample_rate, speed)
+            }
+            crate::export_timeline::AudioSpeedMode::Mute => return None,
+        };
+        cmd.args(["-af", &filter]);
+    }
+    cmd.args([
         "-vn",
         "-sn",
         "-dn",
@@ -13170,6 +13218,103 @@ impl Desktop {
         if self.config.whole_chart {
             ui.label("Uses the existing chart-end inference. Manual duration is disabled.");
         }
+        ui.add_space(12.0);
+        ui.heading("Playback speed");
+        ui.horizontal(|ui| {
+            ui.label("Speed");
+            let selected_speed_label = if self.config.playback_speed < 0.1 {
+                format!("{:.4}×", self.config.playback_speed)
+            } else {
+                format!("{:.2}×", self.config.playback_speed)
+            };
+            egui::ComboBox::from_id_salt("export_speed_preset_combo")
+                .width(78.0)
+                .selected_text(selected_speed_label)
+                .show_ui(ui, |ui| {
+                    for &preset in &crate::export_timeline::PLAYBACK_SPEED_PRESETS {
+                        ui.selectable_value(
+                            &mut self.config.playback_speed,
+                            preset,
+                            format!("{preset:.2}×"),
+                        );
+                    }
+                });
+            ui.add(
+                egui::DragValue::new(&mut self.config.playback_speed)
+                    .speed(0.05)
+                    .range(
+                        crate::export_timeline::MIN_PLAYBACK_SPEED
+                            ..=crate::export_timeline::MAX_PLAYBACK_SPEED,
+                    )
+                    .max_decimals(4)
+                    .suffix("×"),
+            );
+            if ui.button("1.0×").clicked() {
+                self.config.playback_speed = crate::export_timeline::DEFAULT_PLAYBACK_SPEED;
+            }
+            egui::ComboBox::from_id_salt("export_audio_speed_mode_combo")
+                .width(126.0)
+                .selected_text(match self.config.audio_speed_mode {
+                    crate::export_timeline::AudioSpeedMode::PreservePitch => "Preserve pitch",
+                    crate::export_timeline::AudioSpeedMode::PitchShift => "Pitch shift",
+                    crate::export_timeline::AudioSpeedMode::Mute => "Mute audio",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.config.audio_speed_mode,
+                        crate::export_timeline::AudioSpeedMode::PreservePitch,
+                        "Preserve pitch",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.audio_speed_mode,
+                        crate::export_timeline::AudioSpeedMode::PitchShift,
+                        "Pitch shift",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.audio_speed_mode,
+                        crate::export_timeline::AudioSpeedMode::Mute,
+                        "Mute audio",
+                    );
+                });
+        });
+        {
+            let speed = self.config.playback_speed.clamp(
+                crate::export_timeline::MIN_PLAYBACK_SPEED,
+                crate::export_timeline::MAX_PLAYBACK_SPEED,
+            );
+            let est_chart_dur = self.config.duration.max(0.01);
+            let est_out_dur = est_chart_dur / speed;
+            let est_frames = crate::export_timeline::output_frame_count(
+                est_chart_dur,
+                self.config.fps.max(1),
+                speed,
+            );
+            let delta_watch = speed / f64::from(self.config.fps.max(1));
+            let est_pcm_bytes =
+                if self.config.audio_speed_mode == crate::export_timeline::AudioSpeedMode::Mute {
+                    0
+                } else {
+                    crate::export_timeline::sample_frames(est_out_dur).saturating_mul(4)
+                };
+            ui.label(
+                egui::RichText::new(format!(
+                    "Est. output: {:.2}s · {} frames · Δwatch {:.5}s/frame",
+                    est_out_dur, est_frames, delta_watch
+                ))
+                .small()
+                .weak(),
+            );
+            if est_pcm_bytes > crate::export_timeline::LARGE_AUDIO_PCM_WARN_BYTES {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Warning: projected audio PCM is {:.1} MiB (> 512 MiB). Consider Mute audio or a shorter render range.",
+                        est_pcm_bytes as f64 / (1024.0 * 1024.0)
+                    ))
+                    .small()
+                    .color(egui::Color32::from_rgb(230, 160, 40)),
+                );
+            }
+        }
         ui.add_space(16.0);
         ui.heading("Video");
         ui.horizontal(|ui| {
@@ -13301,25 +13446,30 @@ impl Desktop {
                     ui.label("Uses ordered single-thread Watch execution for compatibility/debugging.");
                 }
                 ui.horizontal(|ui| {
-                    ui.label("Watch execution").on_hover_text("Sono VM / Interpreter is the default compatibility path. Sono-GCC optionally compiles eligible regions; unsupported regions continue in the interpreter. A speedup is not guaranteed.");
+                    ui.label("Watch execution").on_hover_text("Optimized Interpreter (Recommended) is the default backend. Sono-GCC (Experimental) optionally compiles eligible regions; unsupported regions continue in the interpreter.");
                     ui.selectable_value(
                         &mut self.config.execution_mode,
                         crate::sono_gcc::WatchExecutionMode::Interpreter,
-                        "Sono VM / Interpreter",
+                        "Optimized Interpreter (Recommended)",
                     );
                     ui.selectable_value(
                         &mut self.config.execution_mode,
                         crate::sono_gcc::WatchExecutionMode::SonoGcc,
-                        "Sono-GCC",
+                        "Sono-GCC (Experimental)",
                     );
                 });
                 if self.config.execution_mode == crate::sono_gcc::WatchExecutionMode::SonoGcc {
-                    ui.label("Sono-GCC compiles eligible scalar regions; other paths use Sono VM.");
+                    ui.label(
+                        egui::RichText::new(
+                            "This experimental compilation backend may be slower than the optimized interpreter, encounter compilation failures, produce unexpected behaviour or break compatibility with certain engines. The optimized interpreter is recommended for normal use.",
+                        )
+                        .color(ui.visuals().warn_fg_color),
+                    );
                     ui.checkbox(
                         &mut self.config.compile_sono_gcc_on_demand,
                         "Allow compilation on demand during export",
                     );
-                    ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use Sono VM.");
+                    ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use the optimized interpreter.");
                 }
             });
         ui.add_space(16.0);
@@ -19066,6 +19216,7 @@ impl Desktop {
         let initial_playing = self.preview_playing;
         let clock = Arc::new(PreviewSharedClock::new(
             self.preview_speed,
+            self.config.audio_speed_mode,
             self.config.bgm_volume,
             self.config.sfx_volume,
         ));
@@ -19230,8 +19381,10 @@ impl Desktop {
                                         .store(true, std::sync::atomic::Ordering::Release);
                                     anchor_wall = Instant::now();
                                     anchor_watch = current_frame as f64 / fps;
-                                    let speed = worker_clock.speed();
-                                    if (speed - 1.0).abs() < 0.01 {
+                                    let _speed = worker_clock.speed();
+                                    if worker_clock.audio_speed_mode()
+                                        != crate::export_timeline::AudioSpeedMode::Mute
+                                    {
                                         if let Some(ref p) = bgm_path {
                                             audio_handle = start_preview_bgm_audio(
                                                 p,
@@ -19347,8 +19500,9 @@ impl Desktop {
                                 anchor_wall = Instant::now();
                                 anchor_watch = current_frame as f64 / fps;
                                 if playing {
-                                    let speed = worker_clock.speed();
-                                    if (speed - 1.0).abs() < 0.01 {
+                                    if worker_clock.audio_speed_mode()
+                                        != crate::export_timeline::AudioSpeedMode::Mute
+                                    {
                                         if let Some(ref p) = bgm_path {
                                             audio_handle = start_preview_bgm_audio(
                                                 p,
@@ -19457,8 +19611,9 @@ impl Desktop {
                             anchor_wall = Instant::now();
                             anchor_watch = current_frame as f64 / fps;
                             if playing {
-                                let speed = worker_clock.speed();
-                                if (speed - 1.0).abs() < 0.01 {
+                                if worker_clock.audio_speed_mode()
+                                    != crate::export_timeline::AudioSpeedMode::Mute
+                                {
                                     if let Some(ref p) = bgm_path {
                                         audio_handle = start_preview_bgm_audio(
                                             p,
@@ -19492,7 +19647,10 @@ impl Desktop {
                         }
 
                         let speed = worker_clock.speed();
-                        if (speed - 1.0).abs() >= 0.01 && audio_handle.is_some() {
+                        let audio_mode = worker_clock.audio_speed_mode();
+                        if audio_mode == crate::export_timeline::AudioSpeedMode::Mute
+                            && audio_handle.is_some()
+                        {
                             anchor_watch = current_frame as f64 / fps;
                             anchor_wall = Instant::now();
                             audio_handle = None;
@@ -19511,7 +19669,7 @@ impl Desktop {
                                 .audio_frames_played
                                 .load(std::sync::atomic::Ordering::Relaxed)
                                 as f64;
-                            a_start + frames_played / rate
+                            a_start + (frames_played / rate) * speed
                         } else {
                             anchor_watch + anchor_wall.elapsed().as_secs_f64() * speed
                         };
@@ -19519,7 +19677,7 @@ impl Desktop {
                         if next_frame > target_frame {
                             let sleep_for = ((next_frame as f64 / fps) - target_watch)
                                 .clamp(0.001, 0.016)
-                                / speed.max(0.25);
+                                / speed.max(crate::export_timeline::MIN_PLAYBACK_SPEED);
                             std::thread::sleep(Duration::from_secs_f64(sleep_for));
                             continue;
                         }
@@ -19788,11 +19946,16 @@ impl Desktop {
                         seek_to = Some(end);
                     }
                     ui.separator();
+                    let selected_preview_speed = if self.preview_speed < 0.1 {
+                        format!("{:.4}×", self.preview_speed)
+                    } else {
+                        format!("{:.2}×", self.preview_speed)
+                    };
                     egui::ComboBox::from_id_salt("preview_speed_combo")
                         .width(74.0)
-                        .selected_text(format!("{:.2}×", self.preview_speed))
+                        .selected_text(selected_preview_speed)
                         .show_ui(ui, |ui| {
-                            for &s in &[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0] {
+                            for &s in &crate::export_timeline::PLAYBACK_SPEED_PRESETS {
                                 if ui
                                     .selectable_value(
                                         &mut self.preview_speed,
@@ -19810,6 +19973,24 @@ impl Desktop {
                                 }
                             }
                         });
+                    let speed_drag = ui.add(
+                        egui::DragValue::new(&mut self.preview_speed)
+                            .speed(0.05)
+                            .range(
+                                crate::export_timeline::MIN_PLAYBACK_SPEED
+                                    ..=crate::export_timeline::MAX_PLAYBACK_SPEED,
+                            )
+                            .max_decimals(4)
+                            .suffix("×"),
+                    );
+                    if speed_drag.changed() {
+                        if let Some(ctrl) = &self.preview_live {
+                            ctrl.clock.speed_bits.store(
+                                self.preview_speed.to_bits(),
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                        }
+                    }
                     egui::ComboBox::from_id_salt("preview_res_combo")
                         .width(108.0)
                         .selected_text(self.preview_resolution.label())

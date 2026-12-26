@@ -8,6 +8,7 @@ type RendererWorkerRequest = {
   bytes?: ArrayBuffer;
   json?: string;
   frameIndex?: number;
+  timeSeconds?: number;
   fps?: number;
   width?: number;
   height?: number;
@@ -37,6 +38,7 @@ type RendererSession = {
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
   render_frame(frameIndex: number, fps: number, width: number, height: number): Uint8Array;
   evaluate_frame(frameIndex: number, fps: number, width: number, height: number): void;
+  evaluate_frame_at_time(frameIndex: number, timeSeconds: number, width: number, height: number): void;
   rasterize_last_frame(): Uint8Array;
   load_presentation(bytes: Uint8Array): void;
   set_presentation_options(enabled: boolean, animate: boolean, duration: number): void;
@@ -309,6 +311,18 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       case 'evaluate_frame':
         result = await advance(request, requestedEpoch);
         break;
+      case 'evaluate_frame_at_time': {
+        const renderer = requireSession();
+        renderer.evaluate_frame_at_time(
+          request.frameIndex ?? 0,
+          request.timeSeconds ?? 0,
+          request.width ?? 0,
+          request.height ?? 0
+        );
+        lastFrame = undefined;
+        result = JSON.parse(renderer.frame_audio_events_json());
+        break;
+      }
       case 'render_frame': {
         const renderer = requireSession();
         renderer.set_diagnostics_enabled(request.diagnostics === true);

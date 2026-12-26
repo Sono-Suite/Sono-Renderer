@@ -24,8 +24,9 @@ use windows::Win32::Graphics::Direct3D12::{
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
-use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
+use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
 
 // ---------------------------------------------------------------------------
 // NVENC 12.1 constants & GUIDs (verified from nvEncodeAPI-12.1.h)
@@ -503,6 +504,7 @@ pub struct NvencD3d12Encoder {
     cmd_list: ID3D12GraphicsCommandList,
     copy_fence: ID3D12Fence,
     encode_fence: ID3D12Fence,
+    encode_event: HANDLE,
     fence_value: u64,
     slots: Vec<NvencSlot>,
     in_flight: std::collections::VecDeque<InFlightFrame>,
@@ -542,6 +544,12 @@ impl Drop for NvencD3d12Encoder {
                 (self.lib.fn_destroy_encoder())(self.encoder);
             }
             self.encoder = ptr::null_mut();
+        }
+        if !self.encode_event.is_null() {
+            unsafe {
+                CloseHandle(self.encode_event);
+            }
+            self.encode_event = ptr::null_mut();
         }
     }
 }
@@ -629,6 +637,10 @@ impl NvencD3d12Encoder {
                 .CreateFence(0, D3D12_FENCE_FLAG_NONE)
                 .context("creating D3D12 encode fence")?
         };
+        let encode_event = unsafe { CreateEventW(ptr::null(), 0, 0, ptr::null()) };
+        if encode_event.is_null() {
+            bail!("creating Win32 event for D3D12 encode fence failed");
+        }
 
         let swizzle_shader = wgpu_device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("nvenc rgba->bgra swizzle"),
@@ -705,6 +717,7 @@ impl NvencD3d12Encoder {
             cmd_list,
             copy_fence,
             encode_fence,
+            encode_event,
             fence_value: 0,
             slots: Vec::new(),
             in_flight: std::collections::VecDeque::new(),
@@ -905,6 +918,25 @@ impl NvencD3d12Encoder {
             return;
         }
         unsafe {
+            // Fast bounded spin to avoid kernel transition latency when NVENC is nearly done.
+            for _ in 0..64 {
+                if self.encode_fence.GetCompletedValue() >= target {
+                    return;
+                }
+                std::hint::spin_loop();
+            }
+            if !self.encode_event.is_null()
+                && self
+                    .encode_fence
+                    .SetEventOnCompletion(
+                        target,
+                        windows::Win32::Foundation::HANDLE(self.encode_event),
+                    )
+                    .is_ok()
+            {
+                let _ = WaitForSingleObject(self.encode_event, INFINITE) == WAIT_OBJECT_0;
+                return;
+            }
             while self.encode_fence.GetCompletedValue() < target {
                 std::hint::spin_loop();
             }

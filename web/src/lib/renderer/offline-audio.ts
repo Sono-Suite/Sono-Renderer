@@ -1,8 +1,35 @@
 import type { FrameAudioEvents } from './client';
+import { DEFAULT_PLAYBACK_SPEED, type AudioSpeedMode } from './export-types.ts';
 
 export type PcmClip = { sampleRate: number; channels: Float32Array[] };
 export type AudioVoice = { clip: PcmClip; start: number; end: number; loop: boolean; gain: number };
 export const EXPORT_AUDIO_RATE = 48000;
+export const LARGE_PCM_WARNING_BYTES = 512 * 1024 * 1024;
+
+/** Build an FFmpeg `atempo` filter chain decomposing any positive speed into [0.5, 2.0] stages. */
+export function buildAtempoChain(speed: number): string[] {
+  if (!Number.isFinite(speed) || speed <= 0) throw new Error('Playback speed must be finite and positive.');
+  const stages: string[] = [];
+  let remaining = speed;
+  while (remaining < 0.5) {
+    stages.push('atempo=0.5');
+    remaining /= 0.5;
+  }
+  while (remaining > 2.0) {
+    stages.push('atempo=2.0');
+    remaining /= 2.0;
+  }
+  if (Math.abs(remaining - 1) > 1e-12 || stages.length === 0) {
+    stages.push(`atempo=${remaining.toFixed(6).replace(/\.?0+$/, '')}`);
+  }
+  return stages;
+}
+
+/** Estimate uncompressed stereo f32le PCM bytes for the rendered output duration. */
+export function estimatePcmBytes(outputDurationSeconds: number, sampleRate = EXPORT_AUDIO_RATE, channels = 2): number {
+  if (!Number.isFinite(outputDurationSeconds) || outputDurationSeconds <= 0) return 0;
+  return Math.ceil(outputDurationSeconds * sampleRate - 1e-8) * channels * 4;
+}
 
 export function pcmClip(buffer: AudioBuffer): PcmClip {
   return { sampleRate: buffer.sampleRate, channels: Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index)) };
@@ -41,17 +68,47 @@ export function buildAudioPlan(frames: FrameAudioEvents[], clips: Map<number, Pc
   return voices;
 }
 
-/** Sample-domain mixing: chart time is independent of rendering wall time. */
-export function mixAudioBlock(voices: AudioVoice[], watchStart: number, sampleStart: number, count: number): Float32Array<ArrayBuffer> {
+/**
+ * Sample-domain mixing: chart time is independent of rendering wall time.
+ *
+ * Variable-speed modes:
+ * - `playbackSpeed === 1`: preserves the exact 1× expression `watchStart + (sampleStart + index) / EXPORT_AUDIO_RATE`.
+ * - `'mute'`: returns silence.
+ * - `'pitch-shift'`: resamples directly via linear interpolation at `watchStart + ((sampleStart + index) / EXPORT_AUDIO_RATE) * speed`.
+ *   Note: linear interpolation aliases without band-limiting when `speed > 1×`.
+ * - `'preserve-pitch'`: when FFmpeg `atempo` post-processing is not invoked externally,
+ *   falls back to `'pitch-shift'` resampling and callers can invoke `onWarning` / `buildAtempoChain(speed)`.
+ */
+export function mixAudioBlock(
+  voices: AudioVoice[],
+  watchStart: number,
+  sampleStart: number,
+  count: number,
+  playbackSpeed = DEFAULT_PLAYBACK_SPEED,
+  audioSpeedMode: AudioSpeedMode = 'preserve-pitch',
+  onWarning?: (message: string) => void
+): Float32Array<ArrayBuffer> {
   const output = new Float32Array(count * 2);
-  const blockStart = watchStart + sampleStart / EXPORT_AUDIO_RATE;
-  const blockEnd = blockStart + count / EXPORT_AUDIO_RATE;
+  if (audioSpeedMode === 'mute') return output;
+  const speed = Number.isFinite(playbackSpeed) && playbackSpeed > 0 ? playbackSpeed : 1;
+  const isOneX = speed === 1;
+  if (!isOneX && audioSpeedMode === 'preserve-pitch' && onWarning) {
+    onWarning(`Pitch-preserving audio stretching (${buildAtempoChain(speed).join(',')}) requires FFmpeg/WASM; falling back to pitch-shift linear resampling.`);
+  }
+  const blockStart = isOneX
+    ? watchStart + sampleStart / EXPORT_AUDIO_RATE
+    : watchStart + (sampleStart / EXPORT_AUDIO_RATE) * speed;
+  const blockEnd = isOneX
+    ? blockStart + count / EXPORT_AUDIO_RATE
+    : watchStart + ((sampleStart + count) / EXPORT_AUDIO_RATE) * speed;
   for (const voice of voices) {
     if (voice.end <= blockStart || voice.start >= blockEnd || voice.gain === 0) continue;
     const length = voice.clip.channels[0].length;
     if (length === 0) continue;
     for (let index = 0; index < count; index++) {
-      const time = watchStart + (sampleStart + index) / EXPORT_AUDIO_RATE;
+      const time = isOneX
+        ? watchStart + (sampleStart + index) / EXPORT_AUDIO_RATE
+        : watchStart + ((sampleStart + index) / EXPORT_AUDIO_RATE) * speed;
       if (time < voice.start || time >= voice.end) continue;
       let position = (time - voice.start) * voice.clip.sampleRate;
       if (voice.loop) position %= length;

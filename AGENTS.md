@@ -13,13 +13,13 @@ their goals.
 
 ## Orchestration
 
-Default to one lightweight orchestrator and exactly one worker. For Codex,
-Astra orchestrates and Luna is the worker. Delegate repository exploration,
-implementation, testing, and documentation. Reuse the worker for related
-tasks, keep reports concise, avoid duplicate investigations, and do not add
-nested orchestration or more workers unless the owner explicitly requests it.
-If the platform lacks those named agents, use its available equivalent without
-inventing capabilities.
+Orchestrate with up to 4 active parallel subagents with non-overlapping file
+ownership (reusing workers for related follow-ups, keeping reports concise, and
+avoiding duplicate investigations). Run read-only research, audits, and design
+subagents concurrently with builds and benchmarks whenever practical (avoid
+CPU-intensive parallel builds during quiet-host benchmarks). For Codex, Astra
+orchestrates and Luna is the primary worker. If the platform lacks those named
+agents, use its available equivalent without inventing capabilities.
 
 ## Scope and safeguards
 

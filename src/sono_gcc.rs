@@ -26,7 +26,7 @@ pub enum WatchExecutionMode {
 const MAX_REGION_EVALUATIONS: usize = 16_384;
 const MAX_REGION_DEPTH: usize = 256;
 const MAX_NATIVE_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v15-cfg-compound";
+const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v17-cfg-compact";
 const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-callback-abi-v5";
 const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;cgu=16;strict-fp-defaults";
 
@@ -1296,8 +1296,32 @@ fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
             }
         }
     }
+    fn subtree_at_least(nodes: &[EngineNode], root: usize, target: usize) -> bool {
+        let mut stack = vec![root];
+        let mut visited = std::collections::HashSet::new();
+        while let Some(idx) = stack.pop() {
+            if !visited.insert(idx) {
+                continue;
+            }
+            if visited.len() >= target {
+                return true;
+            }
+            if let Some(node) = nodes.get(idx) {
+                if let Ok(children) = child_indices(node, idx) {
+                    stack.extend(children);
+                }
+            }
+        }
+        false
+    }
+    const MIN_CFG_CALLBACK_NODES: usize = 8;
     let callback_roots: Vec<usize> = (0..nodes.len())
-        .filter(|&idx| !referenced[idx] && !is_numeric(&nodes[idx]) && nodes[idx].func.is_some())
+        .filter(|&idx| {
+            !referenced[idx]
+                && !is_numeric(&nodes[idx])
+                && nodes[idx].func.is_some()
+                && subtree_at_least(nodes, idx, MIN_CFG_CALLBACK_NODES)
+        })
         .collect();
     if !callback_roots.is_empty()
         && source.len() < MAX_NATIVE_SOURCE_BYTES.saturating_sub(64 * 1024)
@@ -2984,6 +3008,10 @@ pub(crate) struct WatchMemView {
     pub engine_rom_len: usize,
     pub runtime_bg: *const f64,
     pub runtime_bg_len: usize,
+    pub entity_data_row: *const f64,
+    pub entity_data_row_len: usize,
+    pub entity_shared_row: *const f64,
+    pub entity_shared_row_len: usize,
 }
 
 impl Default for WatchMemView {
@@ -3005,6 +3033,10 @@ impl Default for WatchMemView {
             engine_rom_len: 0,
             runtime_bg: core::ptr::null(),
             runtime_bg_len: 0,
+            entity_data_row: core::ptr::null(),
+            entity_data_row_len: 0,
+            entity_shared_row: core::ptr::null(),
+            entity_shared_row_len: 0,
         }
     }
 }
@@ -3053,6 +3085,18 @@ impl WatchMemView {
         if block == 1004 {
             if !self.runtime_bg.is_null() && slot < self.runtime_bg_len {
                 return Some(*self.runtime_bg.add(slot));
+            }
+            return None;
+        }
+        if block == 4001 {
+            if !self.entity_data_row.is_null() && slot < self.entity_data_row_len {
+                return Some(*self.entity_data_row.add(slot));
+            }
+            return None;
+        }
+        if block == 4002 {
+            if !self.entity_shared_row.is_null() && slot < self.entity_shared_row_len {
+                return Some(*self.entity_shared_row.add(slot));
             }
             return None;
         }
@@ -3132,6 +3176,10 @@ pub struct WatchMemView {\n\
     pub engine_rom_len: usize,\n\
     pub runtime_bg: *const f64,\n\
     pub runtime_bg_len: usize,\n\
+    pub entity_data_row: *const f64,\n\
+    pub entity_data_row_len: usize,\n\
+    pub entity_shared_row: *const f64,\n\
+    pub entity_shared_row_len: usize,\n\
 }\n\
 impl WatchMemView {\n\
     #[inline(always)]\n\
@@ -3162,6 +3210,14 @@ impl WatchMemView {\n\
         }\n\
         if block == 1004 {\n\
             if !self.runtime_bg.is_null() && slot < self.runtime_bg_len { return Some(*self.runtime_bg.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == 4001 {\n\
+            if !self.entity_data_row.is_null() && slot < self.entity_data_row_len { return Some(*self.entity_data_row.add(slot)); }\n\
+            return None;\n\
+        }\n\
+        if block == 4002 {\n\
+            if !self.entity_shared_row.is_null() && slot < self.entity_shared_row_len { return Some(*self.entity_shared_row.add(slot)); }\n\
             return None;\n\
         }\n\
         None\n\
@@ -3264,24 +3320,23 @@ pub(crate) fn emit_cfg_callback_source(
     root: usize,
     fn_name: &str,
 ) -> Result<String> {
-    let mut out = String::new();
+    let mut body = String::new();
     let mut emitter = CfgEmitter {
         nodes,
         block_depth: 0,
         next_tmp: 0,
     };
-    let expr = emitter.emit_node(root, 0)?;
-    out.push_str(&format!(
+    let mut pending_evals = 0usize;
+    let val = emitter.emit_stmt_expr(root, 0, &mut body, &mut pending_evals)?;
+    CfgEmitter::flush_evals(&mut body, &mut pending_evals);
+    Ok(format!(
         "pub unsafe extern \"C\" fn {fn_name}(ctx: *mut WatchHostCtx, out: *mut f64) -> i32 {{\n\
          if ctx.is_null() || out.is_null() {{ return 2; }}\n\
          let ctx = &mut *ctx;\n\
-         let result = (|| -> Result<f64, i32> {{\n{expr}\n}})();\n\
-         match result {{\n\
-         Ok(v) => {{ *out = watch_single(v); 0 }}\n\
-         Err(code) => code,\n\
-         }}\n}}\n"
-    ));
-    Ok(out)
+         {body}\n\
+         *out = watch_single({val});\n\
+         0\n}}\n"
+    ))
 }
 
 #[cfg(windows)]
@@ -3299,10 +3354,501 @@ impl<'a> CfgEmitter<'a> {
         format!("_{prefix}_{id}")
     }
 
+    #[inline]
+    fn flush_evals(out: &mut String, pending_evals: &mut usize) {
+        if *pending_evals > 0 {
+            let k = *pending_evals;
+            out.push_str(&format!(
+                "ctx.evaluations += {k}; if ctx.evaluations > ctx.max_evaluations {{ return 2; }}\n"
+            ));
+            *pending_evals = 0;
+        }
+    }
+
+    fn const_read_expr(b: i64, slot: &str) -> Option<String> {
+        match b {
+            10000 => Some(format!(
+                "if !ctx.mem.temp.is_null() && {slot} < ctx.mem.temp_len {{ watch_single(*ctx.mem.temp.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4000 => Some(format!(
+                "if ctx.mem.entity_mem_block == 4000 && !ctx.mem.entity_mem.is_null() && {slot} < ctx.mem.entity_mem_len {{ watch_single(*ctx.mem.entity_mem.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4001 => Some(format!(
+                "if !ctx.mem.entity_data_row.is_null() && {slot} < ctx.mem.entity_data_row_len {{ watch_single(*ctx.mem.entity_data_row.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4002 => Some(format!(
+                "if !ctx.mem.entity_shared_row.is_null() && {slot} < ctx.mem.entity_shared_row_len {{ watch_single(*ctx.mem.entity_shared_row.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4101 => Some(format!(
+                "if !ctx.mem.entity_data.is_null() && {slot} < ctx.mem.entity_data_len {{ watch_single(*ctx.mem.entity_data.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4102 => Some(format!(
+                "if !ctx.mem.entity_shared.is_null() && {slot} < ctx.mem.entity_shared_len {{ watch_single(*ctx.mem.entity_shared.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            4103 => Some(format!(
+                "if !ctx.mem.entity_info.is_null() && {slot} < ctx.mem.entity_info_len {{ watch_single(*ctx.mem.entity_info.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            3000 => Some(format!(
+                "if !ctx.mem.engine_rom.is_null() && {slot} < ctx.mem.engine_rom_len {{ watch_single(*ctx.mem.engine_rom.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            1004 => Some(format!(
+                "if !ctx.mem.runtime_bg.is_null() && {slot} < ctx.mem.runtime_bg_len {{ watch_single(*ctx.mem.runtime_bg.add({slot})) }} else {{ match watch_read(ctx, {b}, {slot}) {{ Ok(v) => v, Err(_) => return 2 }} }}"
+            )),
+            _ => None,
+        }
+    }
+
+    fn const_write_stmt(b: i64, slot: &str, val: &str) -> String {
+        match b {
+            10000 => format!(
+                "if !ctx.mem.temp.is_null() && {slot} < ctx.mem.temp_len {{ *ctx.mem.temp.add({slot}) = {val}; }} else if watch_write(ctx, {b}, {slot}, {val}).is_err() {{ return 2; }}\n"
+            ),
+            4000 => format!(
+                "if ctx.mem.entity_mem_block == 4000 && !ctx.mem.entity_mem.is_null() && {slot} < ctx.mem.entity_mem_len {{ *ctx.mem.entity_mem.add({slot}) = {val}; }} else if watch_write(ctx, {b}, {slot}, {val}).is_err() {{ return 2; }}\n"
+            ),
+            4102 => format!(
+                "if ctx.mem.entity_shared_writable != 0 && !ctx.mem.entity_shared.is_null() && {slot} < ctx.mem.entity_shared_len {{ *ctx.mem.entity_shared.add({slot}) = {val}; }} else if watch_write(ctx, {b}, {slot}, {val}).is_err() {{ return 2; }}\n"
+            ),
+            _ => format!("if watch_write(ctx, {b}, {slot}, {val}).is_err() {{ return 2; }}\n"),
+        }
+    }
+
+    fn const_mem_idx_expr(b: i64, idx_expr: &str) -> String {
+        if matches!(b, 4000..=4002) {
+            format!("match watch_mem_idx({b}, {idx_expr}) {{ Ok(v) => v, Err(_) => return 2 }}")
+        } else {
+            format!("match watch_idx({idx_expr}) {{ Ok(v) => Some(v), Err(_) => return 2 }}")
+        }
+    }
+
+    fn emit_stmt_expr(
+        &mut self,
+        index: usize,
+        depth: usize,
+        out: &mut String,
+        pending_evals: &mut usize,
+    ) -> Result<String> {
+        if depth >= MAX_REGION_DEPTH {
+            bail!("CFG callback exceeded max lowering depth at node {index}");
+        }
+        let node = self
+            .nodes
+            .get(index)
+            .with_context(|| format!("missing Watch node {index}"))?;
+        if is_numeric(node) {
+            let value = node
+                .value
+                .as_ref()
+                .and_then(|v| v.as_f64())
+                .map(|v| f64::from(v as f32))
+                .with_context(|| format!("invalid numeric Watch node {index}"))?;
+            *pending_evals += 1;
+            return Ok(format!("f64::from_bits({:#x})", value.to_bits()));
+        }
+        let Some(name) = node.func.as_deref() else {
+            Self::flush_evals(out, pending_evals);
+            let t = self.tmp("ev");
+            out.push_str(&format!(
+                "let mut {t} = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut {t}) != 0 {{ return 2; }} let {t} = watch_single({t});\n"
+            ));
+            return Ok(t);
+        };
+        let args = child_indices(node, index)?;
+        match name {
+            "Execute0" => {
+                *pending_evals += 1;
+                Ok("0.0_f64".to_owned())
+            }
+            "Execute" => {
+                *pending_evals += 1;
+                let last = self.tmp("ex");
+                out.push_str(&format!("let mut {last} = 0.0_f64;\n"));
+                let label = self.tmp("exl");
+                out.push_str(&format!("'{label}: loop {{\n"));
+                for child in args {
+                    let cv = self.emit_stmt_expr(child, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str(&format!(
+                        "{last} = {cv}; if ctx.break_target != 0 {{ break '{label}; }}\n"
+                    ));
+                }
+                Self::flush_evals(out, pending_evals);
+                out.push_str(&format!("break '{label}; }}\n"));
+                Ok(last)
+            }
+            "If" if args.len() == 3 => {
+                *pending_evals += 1;
+                let cond = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let mut then_buf = String::new();
+                let mut then_evals = 0usize;
+                let then_v =
+                    self.emit_stmt_expr(args[1], depth + 1, &mut then_buf, &mut then_evals)?;
+                Self::flush_evals(&mut then_buf, &mut then_evals);
+                let mut else_buf = String::new();
+                let mut else_evals = 0usize;
+                let else_v =
+                    self.emit_stmt_expr(args[2], depth + 1, &mut else_buf, &mut else_evals)?;
+                Self::flush_evals(&mut else_buf, &mut else_evals);
+                let res = self.tmp("ifv");
+                out.push_str(&format!(
+                    "let {res} = if {cond} != 0.0 {{\n{then_buf}{then_v}\n}} else {{\n{else_buf}{else_v}\n}};\n"
+                ));
+                Ok(res)
+            }
+            "And" => {
+                *pending_evals += 1;
+                Self::flush_evals(out, pending_evals);
+                let res = self.tmp("andv");
+                let label = self.tmp("and");
+                out.push_str(&format!("let mut {res} = 1.0_f64;\n'{label}: loop {{\n"));
+                for child in args {
+                    let cv = self.emit_stmt_expr(child, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str(&format!(
+                        "{res} = {cv}; if ctx.break_target != 0 || {res} == 0.0 {{ if ctx.break_target == 0 {{ {res} = 0.0_f64; }} break '{label}; }}\n"
+                    ));
+                }
+                out.push_str("break; }\n");
+                Ok(res)
+            }
+            "Or" => {
+                *pending_evals += 1;
+                Self::flush_evals(out, pending_evals);
+                let res = self.tmp("orv");
+                let label = self.tmp("or");
+                out.push_str(&format!("let mut {res} = 0.0_f64;\n'{label}: loop {{\n"));
+                for child in args {
+                    let cv = self.emit_stmt_expr(child, depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    out.push_str(&format!(
+                        "{res} = {cv}; if ctx.break_target != 0 || {res} != 0.0 {{ break '{label}; }}\n"
+                    ));
+                }
+                out.push_str("break; }\n");
+                Ok(res)
+            }
+            "Block" if args.len() == 1 => {
+                *pending_evals += 1;
+                Self::flush_evals(out, pending_evals);
+                self.block_depth += 1;
+                let my_depth = self.block_depth;
+                out.push_str("ctx.block_depth += 1;\n");
+                let bv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                self.block_depth -= 1;
+                let res = self.tmp("blk");
+                out.push_str(&format!(
+                    "ctx.block_depth -= 1;\nlet {res} = if ctx.break_target == {my_depth} {{ ctx.break_target = 0; ctx.break_value }} else {{ {bv} }};\n"
+                ));
+                Ok(res)
+            }
+            "Break" if args.len() == 2 => {
+                *pending_evals += 1;
+                let count_v = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let val_v = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let cur = self.block_depth;
+                out.push_str(&format!(
+                    "let _levels = (({count_v}) as isize).max(1) as usize; let _cur: usize = {cur}; ctx.break_target = _cur.saturating_sub(_levels.saturating_sub(1)).max(1); ctx.break_value = watch_single({val_v});\n"
+                ));
+                Ok("ctx.break_value".to_owned())
+            }
+            "While" if args.len() == 2 => {
+                *pending_evals += 1;
+                Self::flush_evals(out, pending_evals);
+                out.push_str("loop {\n");
+                let cv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                out.push_str(&format!("if {cv} == 0.0 {{ break; }}\n"));
+                let _ = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                out.push_str("if ctx.break_target != 0 { break; }\n}\n");
+                Ok("0.0_f64".to_owned())
+            }
+            "DoWhile" if args.len() == 2 => {
+                *pending_evals += 1;
+                Self::flush_evals(out, pending_evals);
+                out.push_str("loop {\n");
+                let _ = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                out.push_str("if ctx.break_target != 0 { break; }\n");
+                let cv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                out.push_str(&format!("if {cv} == 0.0 {{ break; }}\n}}\n"));
+                Ok("0.0_f64".to_owned())
+            }
+            "Get" if args.len() == 2 => {
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    if let Some(expr) = Self::const_read_expr(b, &s.to_string()) {
+                        *pending_evals += 3;
+                        let t = self.tmp("g");
+                        out.push_str(&format!("let {t} = {expr};\n"));
+                        return Ok(t);
+                    }
+                }
+                *pending_evals += 1;
+                let bv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let sv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                let t = self.tmp("g");
+                out.push_str(&format!(
+                    "let {t} = match (watch_int({bv}).ok(), watch_idx({sv}).ok()) {{ (Some(_b), Some(_s)) => match watch_read(ctx, _b, _s) {{ Ok(v) => v, Err(_) => return 2 }}, _ => 0.0_f64 }};\n"
+                ));
+                Ok(t)
+            }
+            "GetShifted" if args.len() == 4 => {
+                *pending_evals += 1;
+                let const_b = self.const_int(args[0]);
+                let bv = if const_b.is_some() {
+                    *pending_evals += 1;
+                    String::new()
+                } else {
+                    self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?
+                };
+                let x = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                let y = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                let st = self.emit_stmt_expr(args[3], depth + 1, out, pending_evals)?;
+                let t = self.tmp("gs");
+                if let Some(b) = const_b {
+                    if let Some(rd) = Self::const_read_expr(b, "_s") {
+                        out.push_str(&format!(
+                            "let {t} = match watch_idx({x} + {y} * {st}).ok() {{ Some(_s) => {rd}, None => 0.0_f64 }};\n"
+                        ));
+                        return Ok(t);
+                    }
+                }
+                out.push_str(&format!(
+                    "let {t} = match (watch_int({bv}).ok(), watch_idx({x} + {y} * {st}).ok()) {{ (Some(_b), Some(_s)) => match watch_read(ctx, _b, _s) {{ Ok(v) => v, Err(_) => return 2 }}, _ => 0.0_f64 }};\n"
+                ));
+                Ok(t)
+            }
+            "Set" if args.len() == 3 => {
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    *pending_evals += 3;
+                    let val_v = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                    Self::flush_evals(out, pending_evals);
+                    let t = self.tmp("sv");
+                    out.push_str(&format!("let {t} = watch_single({val_v});\n"));
+                    out.push_str(&Self::const_write_stmt(b, &s.to_string(), &t));
+                    return Ok(t);
+                }
+                *pending_evals += 1;
+                let bv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let sv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                let val_v = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let t = self.tmp("sv");
+                out.push_str(&format!(
+                    "let _b = match watch_int({bv}) {{ Ok(v) => v, Err(_) => return 2 }}; let _si = match watch_mem_idx(_b, {sv}) {{ Ok(v) => v, Err(_) => return 2 }}; let {t} = watch_single({val_v}); if let Some(_s) = _si {{ if watch_write(ctx, _b, _s, {t}).is_err() {{ return 2; }} }}\n"
+                ));
+                Ok(t)
+            }
+            "SetShifted" if args.len() == 5 => {
+                *pending_evals += 1;
+                let const_b = self.const_int(args[0]);
+                let bv = if const_b.is_some() {
+                    *pending_evals += 1;
+                    String::new()
+                } else {
+                    self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?
+                };
+                let x = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                let y = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                let st = self.emit_stmt_expr(args[3], depth + 1, out, pending_evals)?;
+                let val_v = self.emit_stmt_expr(args[4], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let t = self.tmp("ssv");
+                if let Some(b) = const_b {
+                    let idx_m = Self::const_mem_idx_expr(b, &format!("{x} + {y} * {st}"));
+                    let ws = Self::const_write_stmt(b, "_s", &t);
+                    out.push_str(&format!(
+                        "let _si = {idx_m}; let {t} = watch_single({val_v}); if let Some(_s) = _si {{ {ws} }}\n"
+                    ));
+                    return Ok(t);
+                }
+                out.push_str(&format!(
+                    "let _b = match watch_int({bv}) {{ Ok(v) => v, Err(_) => return 2 }}; let _si = match watch_mem_idx(_b, {x} + {y} * {st}) {{ Ok(v) => v, Err(_) => return 2 }}; let {t} = watch_single({val_v}); if let Some(_s) = _si {{ if watch_write(ctx, _b, _s, {t}).is_err() {{ return 2; }} }}\n"
+                ));
+                Ok(t)
+            }
+            "SetAdd" | "SetSubtract" | "SetMultiply" | "SetDivide" | "SetMod" | "SetRem"
+            | "SetPower"
+                if args.len() == 3 =>
+            {
+                let op_expr = compound_op_expr(name);
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    if let Some(rd) = Self::const_read_expr(b, &s.to_string()) {
+                        *pending_evals += 3;
+                        let t_old = self.tmp("old");
+                        out.push_str(&format!("let {t_old} = {rd};\n"));
+                        let val_v = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                        Self::flush_evals(out, pending_evals);
+                        let t_res = self.tmp("cres");
+                        let op_r = op_expr.replace("_old", &t_old).replace("_val", &val_v);
+                        out.push_str(&format!("let {t_res} = watch_single({op_r});\n"));
+                        out.push_str(&Self::const_write_stmt(b, &s.to_string(), &t_res));
+                        return Ok(t_res);
+                    }
+                }
+                *pending_evals += 1;
+                let bv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let sv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                let t_old = self.tmp("old");
+                let t_b = self.tmp("cb");
+                let t_si = self.tmp("csi");
+                out.push_str(&format!(
+                    "let {t_b} = match watch_int({bv}) {{ Ok(v) => v, Err(_) => return 2 }}; let {t_si} = match watch_mem_idx({t_b}, {sv}) {{ Ok(v) => v, Err(_) => return 2 }}; let {t_old} = match {t_si} {{ Some(_s) => match watch_read(ctx, {t_b}, _s) {{ Ok(v) => v, Err(_) => return 2 }}, None => 0.0_f64 }};\n"
+                ));
+                let val_v = self.emit_stmt_expr(args[2], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let t_res = self.tmp("cres");
+                let op_r = op_expr.replace("_old", &t_old).replace("_val", &val_v);
+                out.push_str(&format!(
+                    "let {t_res} = watch_single({op_r}); if let Some(_s) = {t_si} {{ if watch_write(ctx, {t_b}, _s, {t_res}).is_err() {{ return 2; }} }}\n"
+                ));
+                Ok(t_res)
+            }
+            "IncrementPre" | "IncrementPost" | "DecrementPre" | "DecrementPost"
+                if args.len() == 2 =>
+            {
+                let is_inc = name.starts_with("Increment");
+                let is_pre = name.contains("Pre");
+                let delta = if is_inc { "+ 1.0_f64" } else { "- 1.0_f64" };
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    if let Some(rd) = Self::const_read_expr(b, &s.to_string()) {
+                        *pending_evals += 3;
+                        Self::flush_evals(out, pending_evals);
+                        let t_old = self.tmp("old");
+                        let t_new = self.tmp("new");
+                        out.push_str(&format!(
+                            "let {t_old} = {rd}; let {t_new} = watch_single({t_old} {delta});\n"
+                        ));
+                        out.push_str(&Self::const_write_stmt(b, &s.to_string(), &t_new));
+                        return Ok(if is_pre { t_old } else { t_new });
+                    }
+                }
+                *pending_evals += 1;
+                let bv = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let sv = self.emit_stmt_expr(args[1], depth + 1, out, pending_evals)?;
+                Self::flush_evals(out, pending_evals);
+                let t_old = self.tmp("old");
+                let t_new = self.tmp("new");
+                out.push_str(&format!(
+                    "let _b = match watch_int({bv}) {{ Ok(v) => v, Err(_) => return 2 }}; let _si = match watch_mem_idx(_b, {sv}) {{ Ok(v) => v, Err(_) => return 2 }}; let {t_old} = match _si {{ Some(_s) => match watch_read(ctx, _b, _s) {{ Ok(v) => v, Err(_) => return 2 }}, None => 0.0_f64 }}; let {t_new} = watch_single({t_old} {delta}); if let Some(_s) = _si {{ if watch_write(ctx, _b, _s, {t_new}).is_err() {{ return 2; }} }}\n"
+                ));
+                Ok(if is_pre { t_old } else { t_new })
+            }
+            "Switch" | "SwitchWithDefault" | "SwitchInteger" | "SwitchIntegerWithDefault"
+                if !args.is_empty() =>
+            {
+                *pending_evals += 1;
+                let has_default = matches!(name, "SwitchWithDefault" | "SwitchIntegerWithDefault");
+                let is_int = matches!(name, "SwitchInteger" | "SwitchIntegerWithDefault");
+                let disc_v = self.emit_stmt_expr(args[0], depth + 1, out, pending_evals)?;
+                let mut rest = &args[1..];
+                let default_node = if has_default {
+                    let last = *rest.last().unwrap();
+                    rest = &rest[..rest.len() - 1];
+                    Some(last)
+                } else {
+                    None
+                };
+                if rest.len() % 2 != 0 {
+                    Self::flush_evals(out, pending_evals);
+                    let t = self.tmp("swfb");
+                    out.push_str(&format!(
+                        "let mut {t} = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut {t}) != 0 {{ return 2; }} let {t} = watch_single({t});\n"
+                    ));
+                    return Ok(t);
+                }
+                Self::flush_evals(out, pending_evals);
+                let disc_var = self.tmp("sw");
+                let label = self.tmp("swl");
+                out.push_str(&format!(
+                    "let {disc_var} = watch_single({disc_v}){};\nlet {disc_var}_out = '{label}: loop {{\n",
+                    if is_int { ".trunc()" } else { "" }
+                ));
+                for pair in rest.chunks_exact(2) {
+                    let mut case_buf = String::new();
+                    let mut case_evals = 0usize;
+                    let cv =
+                        self.emit_stmt_expr(pair[0], depth + 1, &mut case_buf, &mut case_evals)?;
+                    Self::flush_evals(&mut case_buf, &mut case_evals);
+                    let mut body_buf = String::new();
+                    let mut body_evals = 0usize;
+                    let bv =
+                        self.emit_stmt_expr(pair[1], depth + 1, &mut body_buf, &mut body_evals)?;
+                    Self::flush_evals(&mut body_buf, &mut body_evals);
+                    let cmp_rhs = if is_int {
+                        format!("watch_single({cv}).trunc()")
+                    } else {
+                        format!("watch_single({cv})")
+                    };
+                    out.push_str(&format!(
+                        "{case_buf}if {disc_var} == {cmp_rhs} {{ {body_buf}break '{label} {bv}; }}\n"
+                    ));
+                }
+                if let Some(def) = default_node {
+                    let mut def_buf = String::new();
+                    let mut def_evals = 0usize;
+                    let dv = self.emit_stmt_expr(def, depth + 1, &mut def_buf, &mut def_evals)?;
+                    Self::flush_evals(&mut def_buf, &mut def_evals);
+                    out.push_str(&format!("{def_buf}break '{label} {dv};\n}};\n"));
+                } else {
+                    out.push_str(&format!("break '{label} 0.0_f64;\n}};\n"));
+                }
+                Ok(format!("{disc_var}_out"))
+            }
+            _ => {
+                if !is_vm_cut_function(name) && NATIVE_FUNCTION_NAMES.binary_search(&name).is_ok() {
+                    if let Ok(used) = used_children(name, &args) {
+                        *pending_evals += 1;
+                        let mut var_names = Vec::with_capacity(used.len());
+                        for child in used {
+                            let v = self.emit_stmt_expr(child, depth + 1, out, pending_evals)?;
+                            var_names.push(v);
+                        }
+                        if let Ok(pure_expr) = apply_pure_op(name, &var_names) {
+                            let t = self.tmp("p");
+                            out.push_str(&format!("let {t} = watch_single({pure_expr});\n"));
+                            return Ok(t);
+                        }
+                    }
+                }
+                Self::flush_evals(out, pending_evals);
+                let t = self.tmp("fb");
+                out.push_str(&format!(
+                    "let mut {t} = 0.0_f64; if (ctx.eval_node)(ctx, {index}, &mut {t}) != 0 {{ return 2; }} let {t} = watch_single({t});\n"
+                ));
+                Ok(t)
+            }
+        }
+    }
+
+    fn const_int(&self, index: usize) -> Option<i64> {
+        let node = self.nodes.get(index)?;
+        let v = node.value.as_ref().and_then(|v| v.as_f64())?;
+        if !v.is_finite()
+            || v.fract() != 0.0
+            || v < i64::MIN as f64
+            || v >= 9_223_372_036_854_775_808.0
+        {
+            return None;
+        }
+        Some(v as i64)
+    }
+
+    fn const_slot(&self, index: usize) -> Option<usize> {
+        let v = self.const_int(index)?;
+        usize::try_from(v).ok()
+    }
+
+    #[allow(dead_code)]
     fn eval_tick() -> &'static str {
         "ctx.evaluations += 1; if ctx.evaluations > ctx.max_evaluations { return Err(2); }"
     }
 
+    #[allow(dead_code)]
     fn emit_node(&mut self, index: usize, depth: usize) -> Result<String> {
         if depth >= MAX_REGION_DEPTH {
             bail!("CFG callback exceeded max lowering depth at node {index}");
@@ -3430,6 +3976,43 @@ impl<'a> CfgEmitter<'a> {
                 ))
             }
             "Get" if args.len() == 2 => {
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    let fast_read = match b {
+                        10000 => Some(format!(
+                            "if !ctx.mem.temp.is_null() && {s} < ctx.mem.temp_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.temp.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4000 => Some(format!(
+                            "if ctx.mem.entity_mem_block == 4000 && !ctx.mem.entity_mem.is_null() && {s} < ctx.mem.entity_mem_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_mem.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4001 => Some(format!(
+                            "if !ctx.mem.entity_data_row.is_null() && {s} < ctx.mem.entity_data_row_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_data_row.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4002 => Some(format!(
+                            "if !ctx.mem.entity_shared_row.is_null() && {s} < ctx.mem.entity_shared_row_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_shared_row.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4101 => Some(format!(
+                            "if !ctx.mem.entity_data.is_null() && {s} < ctx.mem.entity_data_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_data.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4102 => Some(format!(
+                            "if !ctx.mem.entity_shared.is_null() && {s} < ctx.mem.entity_shared_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_shared.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        4103 => Some(format!(
+                            "if !ctx.mem.entity_info.is_null() && {s} < ctx.mem.entity_info_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.entity_info.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        3000 => Some(format!(
+                            "if !ctx.mem.engine_rom.is_null() && {s} < ctx.mem.engine_rom_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.engine_rom.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        1004 => Some(format!(
+                            "if !ctx.mem.runtime_bg.is_null() && {s} < ctx.mem.runtime_bg_len {{ Ok::<f64, i32>(watch_single(*ctx.mem.runtime_bg.add({s}))) }} else {{ watch_read(ctx, {b}, {s}) }}"
+                        )),
+                        _ => None,
+                    };
+                    if let Some(expr) = fast_read {
+                        return Ok(format!(
+                            "{{ ctx.evaluations += 3; if ctx.evaluations > ctx.max_evaluations {{ return Err(2); }} {expr} }}"
+                        ));
+                    }
+                }
                 let block_expr = self.emit_node(args[0], depth + 1)?;
                 let slot_expr = self.emit_node(args[1], depth + 1)?;
                 Ok(format!(
@@ -3462,6 +4045,23 @@ impl<'a> CfgEmitter<'a> {
                 ))
             }
             "Set" if args.len() == 3 => {
+                if let (Some(b), Some(s)) = (self.const_int(args[0]), self.const_slot(args[1])) {
+                    let val_expr = self.emit_node(args[2], depth + 1)?;
+                    let fast_write = match b {
+                        10000 => Some(format!(
+                            "if !ctx.mem.temp.is_null() && {s} < ctx.mem.temp_len {{ *ctx.mem.temp.add({s}) = _v; }} else {{ watch_write(ctx, {b}, {s}, _v)?; }}"
+                        )),
+                        4000 => Some(format!(
+                            "if ctx.mem.entity_mem_block == 4000 && !ctx.mem.entity_mem.is_null() && {s} < ctx.mem.entity_mem_len {{ *ctx.mem.entity_mem.add({s}) = _v; }} else {{ watch_write(ctx, {b}, {s}, _v)?; }}"
+                        )),
+                        _ => None,
+                    };
+                    if let Some(write_stmt) = fast_write {
+                        return Ok(format!(
+                            "{{ ctx.evaluations += 3; if ctx.evaluations > ctx.max_evaluations {{ return Err(2); }} let _v = watch_single(({val_expr})?); {write_stmt} Ok::<f64, i32>(_v) }}"
+                        ));
+                    }
+                }
                 let block_expr = self.emit_node(args[0], depth + 1)?;
                 let slot_expr = self.emit_node(args[1], depth + 1)?;
                 let val_expr = self.emit_node(args[2], depth + 1)?;
@@ -4870,15 +5470,18 @@ mod tests {
         assert!(src.contains("pub unsafe extern \"C\" fn sono_cb_test"));
         assert!(src.contains("watch_read(ctx, "));
         assert!(src.contains("watch_write(ctx, "));
-        assert!(src.contains("ctx.evaluations += 1"));
+        assert!(src.contains("ctx.evaluations += "));
         assert!(src.contains("ctx.break_target"));
 
-        // Verify compile_source emits exactly ONE #[no_mangle] symbol (`sono_get_table`).
+        // Verify compile_source emits both #[no_mangle] table accessors.
         let multi: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 1.0}, {"value": 2.0}, {"func": "Add", "args": [0, 1]},
             {"value": 3.0}, {"func": "Add", "args": [2, 3]},
             {"value": 4.0}, {"value": 5.0}, {"func": "Multiply", "args": [5, 6]},
-            {"value": 6.0}, {"func": "Multiply", "args": [7, 8]}
+            {"value": 6.0}, {"func": "Multiply", "args": [7, 8]},
+            {"func": "Add", "args": [4, 9]},
+            {"value": 7.0}, {"value": 8.0}, {"func": "Add", "args": [11, 12]},
+            {"value": 9.0}, {"func": "Multiply", "args": [13, 14]}
         ]))
         .unwrap();
         let (units, dll_src) = compile_source(&multi).unwrap();

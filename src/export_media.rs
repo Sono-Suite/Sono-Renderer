@@ -1,6 +1,6 @@
 //! Bounded media preparation through the application's managed FFmpeg pair.
 use crate::{
-    export_timeline::{ExportTimeline, AUDIO_RATE},
+    export_timeline::{AudioSpeedMode, ExportTimeline, AUDIO_RATE},
     ffmpeg::FfmpegInstallation,
 };
 use anyhow::{bail, Context, Result};
@@ -60,6 +60,9 @@ pub(crate) fn prepare_bgm_controlled(
     control: &crate::export_control::ExportControl,
 ) -> Result<tempfile::NamedTempFile> {
     let file = tempfile::Builder::new().suffix(".pcm").tempfile()?;
+    if timeline.audio_speed_mode == AudioSpeedMode::Mute {
+        return Ok(file);
+    }
     let output = control
         .output(
             crate::export_control::hide_child_window(&mut Command::new(&installation.ffmpeg))
@@ -102,6 +105,21 @@ pub(crate) fn prepare_bgm_controlled(
 mod tests {
     use super::*;
     use crate::offline::FrameRange;
+    #[test]
+    fn mute_mode_skips_ffmpeg_and_returns_empty_pcm() {
+        let installation = FfmpegInstallation {
+            source: crate::ffmpeg::FfmpegSource::Managed,
+            ffmpeg: Path::new("nonexistent-ffmpeg-should-not-run").to_path_buf(),
+            ffprobe: Path::new("nonexistent-ffprobe-should-not-run").to_path_buf(),
+        };
+        let timeline = ExportTimeline::new(0.0, FrameRange::new(0.0, 0.2, 20).unwrap(), 0.0)
+            .unwrap()
+            .with_playback_speed(0.5, AudioSpeedMode::Mute)
+            .unwrap();
+        let file = prepare_bgm(&installation, Path::new("missing.wav"), timeline).unwrap();
+        assert_eq!(file.as_file().metadata().unwrap().len(), 0);
+    }
+
     #[test]
     fn managed_pcm_clips_and_pads_exact_sample_intervals() {
         // Exercise installed managed tools without making unit tests provision tools.
