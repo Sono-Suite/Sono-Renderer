@@ -4849,15 +4849,27 @@ mod tests {
         let mut uv = [0.5_f32, 0.5_f32];
         for _ in 0..12 {
             let point = [
-                p00[0] + uv[0] * (p10[0] - p00[0]) + uv[1] * (p01[0] - p00[0]) + uv[0] * uv[1] * cross[0],
-                p00[1] + uv[0] * (p10[1] - p00[1]) + uv[1] * (p01[1] - p00[1]) + uv[0] * uv[1] * cross[1],
+                p00[0]
+                    + uv[0] * (p10[0] - p00[0])
+                    + uv[1] * (p01[0] - p00[0])
+                    + uv[0] * uv[1] * cross[0],
+                p00[1]
+                    + uv[0] * (p10[1] - p00[1])
+                    + uv[1] * (p01[1] - p00[1])
+                    + uv[0] * uv[1] * cross[1],
             ];
             let err = [point[0] - coord[0], point[1] - coord[1]];
             if err[0].abs().max(err[1].abs()) < 1e-7 {
                 return uv;
             }
-            let du = [p10[0] - p00[0] + uv[1] * cross[0], p10[1] - p00[1] + uv[1] * cross[1]];
-            let dv = [p01[0] - p00[0] + uv[0] * cross[0], p01[1] - p00[1] + uv[0] * cross[1]];
+            let du = [
+                p10[0] - p00[0] + uv[1] * cross[0],
+                p10[1] - p00[1] + uv[1] * cross[1],
+            ];
+            let dv = [
+                p01[0] - p00[0] + uv[0] * cross[0],
+                p01[1] - p00[1] + uv[0] * cross[1],
+            ];
             let det = du[0] * dv[1] - dv[0] * du[1];
             if det.abs() < 1e-12 {
                 return [-1000.0, -1000.0];
@@ -4866,8 +4878,14 @@ mod tests {
             uv[1] -= (du[0] * err[1] - err[0] * du[1]) / det;
         }
         let point = [
-            p00[0] + uv[0] * (p10[0] - p00[0]) + uv[1] * (p01[0] - p00[0]) + uv[0] * uv[1] * cross[0],
-            p00[1] + uv[0] * (p10[1] - p00[1]) + uv[1] * (p01[1] - p00[1]) + uv[0] * uv[1] * cross[1],
+            p00[0]
+                + uv[0] * (p10[0] - p00[0])
+                + uv[1] * (p01[0] - p00[0])
+                + uv[0] * uv[1] * cross[0],
+            p00[1]
+                + uv[0] * (p10[1] - p00[1])
+                + uv[1] * (p01[1] - p00[1])
+                + uv[0] * uv[1] * cross[1],
         ];
         if (point[0] - coord[0]).abs().max((point[1] - coord[1]).abs()) < 1e-5 {
             uv
@@ -4956,7 +4974,10 @@ mod tests {
         let (v1, v2) = if q.abs() > 1e-12 {
             (q / k2, k0 / q)
         } else {
-            ((-k1 - sqrt_disc) / (2.0 * k2), (-k1 + sqrt_disc) / (2.0 * k2))
+            (
+                (-k1 - sqrt_disc) / (2.0 * k2),
+                (-k1 + sqrt_disc) / (2.0 * k2),
+            )
         };
 
         if (-1e-5..=1.00001).contains(&v1) {
@@ -4976,25 +4997,38 @@ mod tests {
 
     #[test]
     fn invbilinear_closed_form_matches_newton_reference() {
-        let eval_quad = |p00: [f32; 2], p01: [f32; 2], p11: [f32; 2], p10: [f32; 2], u: f32, v: f32| {
-            let cx = p11[0] - p10[0] - p01[0] + p00[0];
-            let cy = p11[1] - p10[1] - p01[1] + p00[1];
-            [
-                p00[0] + u * (p10[0] - p00[0]) + v * (p01[0] - p00[0]) + u * v * cx,
-                p00[1] + u * (p10[1] - p00[1]) + v * (p01[1] - p00[1]) + u * v * cy,
-            ]
-        };
+        let eval_quad =
+            |p00: [f32; 2], p01: [f32; 2], p11: [f32; 2], p10: [f32; 2], u: f32, v: f32| {
+                let cx = p11[0] - p10[0] - p01[0] + p00[0];
+                let cy = p11[1] - p10[1] - p01[1] + p00[1];
+                [
+                    p00[0] + u * (p10[0] - p00[0]) + v * (p01[0] - p00[0]) + u * v * cx,
+                    p00[1] + u * (p10[1] - p00[1]) + v * (p01[1] - p00[1]) + u * v * cy,
+                ]
+            };
         let quads: [(&str, [[f32; 2]; 4]); 5] = [
             // Axis-aligned rectangle (parallelogram fast path)
             ("rect", [[-0.5, -0.4], [-0.5, 0.6], [0.7, 0.6], [0.7, -0.4]]),
             // Skewed / rotated parallelogram (parallelogram fast path)
-            ("parallelogram", [[-0.8, -0.3], [-0.4, 0.5], [0.6, 0.7], [0.2, -0.1]]),
+            (
+                "parallelogram",
+                [[-0.8, -0.3], [-0.4, 0.5], [0.6, 0.7], [0.2, -0.1]],
+            ),
             // Horizontal-horizon perspective trapezoid (trapezoid fast path, k2 == 0)
-            ("trapezoid_h", [[-0.9, -0.8], [-0.35, 0.7], [0.35, 0.7], [0.9, -0.8]]),
+            (
+                "trapezoid_h",
+                [[-0.9, -0.8], [-0.35, 0.7], [0.35, 0.7], [0.9, -0.8]],
+            ),
             // General convex quad (quadratic fast path, k2 != 0)
-            ("convex_a", [[-0.8, -0.6], [-0.6, 0.5], [0.8, 0.75], [0.55, -0.45]]),
+            (
+                "convex_a",
+                [[-0.8, -0.6], [-0.6, 0.5], [0.8, 0.75], [0.55, -0.45]],
+            ),
             // Strongly perspective-warped convex quad (quadratic fast path)
-            ("convex_b", [[-1.1, -0.9], [-0.25, 0.85], [0.45, 0.6], [0.95, -0.7]]),
+            (
+                "convex_b",
+                [[-1.1, -0.9], [-0.25, 0.85], [0.45, 0.6], [0.95, -0.7]],
+            ),
         ];
         let mut max_err = 0.0_f32;
         for (name, [p00, p01, p11, p10]) in quads {
@@ -5030,12 +5064,24 @@ mod tests {
         // Degenerate quads: zero-area, collinear, and collapsed point.
         let degenerates: [(&str, [[f32; 2]; 4], [f32; 2]); 3] = [
             ("point", [[0.1, 0.2]; 4], [0.1, 0.2]),
-            ("collinear", [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.25, 0.25]], [0.5, 0.5]),
-            ("line_edge", [[-0.5, 0.0], [0.5, 0.0], [0.5, 0.0], [-0.5, 0.0]], [0.0, 0.0]),
+            (
+                "collinear",
+                [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.25, 0.25]],
+                [0.5, 0.5],
+            ),
+            (
+                "line_edge",
+                [[-0.5, 0.0], [0.5, 0.0], [0.5, 0.0], [-0.5, 0.0]],
+                [0.0, 0.0],
+            ),
         ];
         for (name, [p00, p01, p11, p10], coord) in degenerates {
             let got = invbilinear_closed_form(coord, p00, p01, p11, p10);
-            assert_eq!(got, [-1000.0, -1000.0], "{name} degenerate quad not rejected: {got:?}");
+            assert_eq!(
+                got,
+                [-1000.0, -1000.0],
+                "{name} degenerate quad not rejected: {got:?}"
+            );
         }
         assert!(max_err < 1e-4, "max_err={max_err}");
     }
