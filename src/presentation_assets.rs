@@ -159,6 +159,16 @@ pub struct VideoAssetMetadata {
     pub duration_seconds: f64,
 }
 
+/// Read a single member directly from the embedded presentation pack ZIP in
+/// memory (e.g. `assets/start_grad.png`, `assets/master_bg.png`, `assets/ap.mp4`).
+pub(crate) fn read_embedded_pack_member(name: &str) -> Option<Vec<u8>> {
+    let mut archive = ZipArchive::new(Cursor::new(EMBEDDED_PRESENTATION_PACK_ZIP)).ok()?;
+    let mut entry = archive.by_name(name).ok()?;
+    let mut bytes = Vec::with_capacity(entry.size() as usize);
+    std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// Target path for the lazily extracted embedded Sekai UI Presentation Pack.
 pub fn embedded_presentation_pack_path() -> PathBuf {
     crate::store_paths::user_data_root()
