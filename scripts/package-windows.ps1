@@ -46,17 +46,25 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
     throw "Release packaging requires a stable numeric Cargo version; found $version."
 }
 
-$status = @(git status --porcelain=v1 --untracked-files=no)
+$status = @(git diff --ignore-cr-at-eol --name-only)
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not inspect Git worktree state.'
 }
-$dirty = $status.Count -gt 0
+$staged = @(git diff --cached --name-only)
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not inspect Git index state.'
+}
+$dirtyFiles = @($status + $staged | Sort-Object -Unique)
+$dirty = $dirtyFiles.Count -gt 0
 $commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
 if ($LASTEXITCODE -ne 0 -or -not $commit) {
     throw 'Could not determine the source commit for build identity.'
 }
 if ($Channel -eq 'stable') {
-    if ($dirty) { throw 'Stable artifacts must be built from a clean source checkout.' }
+    if ($dirty) {
+        $list = $dirtyFiles -join ', '
+        throw "Stable artifacts must be built from a clean source checkout (modified: $list)."
+    }
     $releaseTag = if ($env:SONO_RELEASE_TAG) { $env:SONO_RELEASE_TAG } else { $env:GITHUB_REF_NAME }
     if ($releaseTag -ne "v$version") {
         throw "Stable tag $releaseTag does not match Cargo.toml version v$version."
