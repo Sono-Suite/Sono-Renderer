@@ -1199,9 +1199,16 @@ impl DisplayList {
                     let offset = (row_offset + px as usize) * 3;
                     for channel in 0..3 {
                         let tinted = f64::from(sample[channel]) * tint[channel];
-                        rgb[offset + channel] = round_u8_nonneg(
-                            f64::from(rgb[offset + channel]) * inv_alpha + tinted * source_alpha,
-                        );
+                        let blended = match draw.blend_mode {
+                            crate::particles::ParticleBlendMode::Normal => {
+                                f64::from(rgb[offset + channel]) * inv_alpha + tinted * source_alpha
+                            }
+                            crate::particles::ParticleBlendMode::Additive => {
+                                (f64::from(rgb[offset + channel]) + tinted * source_alpha)
+                                    .clamp(0.0, 255.0)
+                            }
+                        };
+                        rgb[offset + channel] = round_u8_nonneg(blended);
                     }
                 }
             }

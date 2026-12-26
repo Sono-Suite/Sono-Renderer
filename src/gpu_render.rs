@@ -226,6 +226,7 @@ struct DrawOp {
     background: bool,
     mask: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
+    blend_mode: crate::particles::ParticleBlendMode,
 }
 
 enum FrameBase {
@@ -353,6 +354,7 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    pipeline_additive: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     pack_pipeline: wgpu::ComputePipeline,
     pack_layout: wgpu::BindGroupLayout,
@@ -982,7 +984,7 @@ const MAX_IDLE_GPU_SLOTS: usize = 4;
 struct FrameScratch {
     idle_slots: Vec<ReadbackSlot>,
     instance_bytes: Vec<u8>,
-    batches: Vec<(usize, std::ops::Range<u32>)>,
+    batches: Vec<(usize, crate::particles::ParticleBlendMode, std::ops::Range<u32>)>,
     ui_instance_bytes: Vec<u8>,
 }
 
@@ -1895,6 +1897,39 @@ fn gpu_from_parts(
         multiview_mask: None,
         cache: None,
     });
+    let pipeline_additive = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Sonolus ordered sprite pipeline (additive)"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Params>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCE_ATTRIBUTES,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: Some(ui_blend_state(1)),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
     let pack_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("GPU RGBA-to-RGB readback packer"),
         source: wgpu::ShaderSource::Wgsl(PACK_RGB_SHADER.into()),
@@ -2041,6 +2076,7 @@ fn gpu_from_parts(
         device,
         queue,
         pipeline,
+        pipeline_additive,
         layout,
         pack_pipeline,
         pack_layout,
@@ -3160,13 +3196,13 @@ fn submit_frame_inner_ext<'a>(
         };
         instance_bytes.extend_from_slice(bytemuck::bytes_of(&params));
         let idx = draw_index as u32;
-        if let Some((last_atlas, range)) = batches.last_mut() {
-            if *last_atlas == draw.atlas {
+        if let Some((last_atlas, last_blend, range)) = batches.last_mut() {
+            if *last_atlas == draw.atlas && *last_blend == draw.blend_mode {
                 range.end = idx + 1;
                 continue;
             }
         }
-        batches.push((draw.atlas, idx..idx + 1));
+        batches.push((draw.atlas, draw.blend_mode, idx..idx + 1));
     }
     if collect_profile {
         frame_profile.draw_calls = batches.len();
@@ -3314,11 +3350,19 @@ fn submit_frame_inner_ext<'a>(
                 pass.set_pipeline(&gpu.pipeline);
                 pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
                 let mut bound_atlas: Option<usize> = None;
-                for (atlas, range) in batches.iter() {
+                let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+                for (atlas, blend_mode, range) in batches.iter() {
                     if range.start >= after_bg_end_draw {
                         break;
                     }
                     let end = range.end.min(after_bg_end_draw);
+                    if bound_blend != Some(*blend_mode) {
+                        pass.set_pipeline(match blend_mode {
+                            crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                            crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                        });
+                        bound_blend = Some(*blend_mode);
+                    }
                     if bound_atlas != Some(*atlas) {
                         pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
                         bound_atlas = Some(*atlas);
@@ -3342,11 +3386,19 @@ fn submit_frame_inner_ext<'a>(
                 pass.set_pipeline(&gpu.pipeline);
                 pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
                 let mut bound_atlas: Option<usize> = None;
-                for (atlas, range) in batches.iter() {
+                let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+                for (atlas, blend_mode, range) in batches.iter() {
                     if range.end <= after_bg_end_draw {
                         continue;
                     }
                     let start = range.start.max(after_bg_end_draw);
+                    if bound_blend != Some(*blend_mode) {
+                        pass.set_pipeline(match blend_mode {
+                            crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                            crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                        });
+                        bound_blend = Some(*blend_mode);
+                    }
                     if bound_atlas != Some(*atlas) {
                         pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
                         bound_atlas = Some(*atlas);
@@ -3359,7 +3411,15 @@ fn submit_frame_inner_ext<'a>(
             pass.set_pipeline(&gpu.pipeline);
             pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
             let mut bound_atlas: Option<usize> = None;
-            for (atlas, range) in batches.iter() {
+            let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+            for (atlas, blend_mode, range) in batches.iter() {
+                if bound_blend != Some(*blend_mode) {
+                    pass.set_pipeline(match blend_mode {
+                        crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                        crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                    });
+                    bound_blend = Some(*blend_mode);
+                }
                 if bound_atlas != Some(*atlas) {
                     pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
                     bound_atlas = Some(*atlas);
@@ -4083,6 +4143,7 @@ fn prepare_draw_list<'a>(
             background: true,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
         let full = [
             [-aspect, -1.0],
@@ -4106,6 +4167,7 @@ fn prepare_draw_list<'a>(
             background: false,
             mask: true,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
     }
     for resolved in crate::runtime::resolve_skin_draws(list, skin, bindings)? {
@@ -4131,6 +4193,7 @@ fn prepare_draw_list<'a>(
             background: false,
             mask: false,
             skin_mode,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
     }
     if let Some((assets, particle_draws, particle_runtime, particle_identity)) = particles {
@@ -4181,6 +4244,7 @@ fn prepare_draw_list<'a>(
                 background: false,
                 mask: false,
                 skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+                blend_mode: d.blend_mode,
             });
         }
     }
@@ -4335,6 +4399,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         // Background sampling, full-screen mask, skin and tinted particle paths
         // all blend in the same pass. Compare with the former initialization,
@@ -4424,6 +4489,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let output = render(
             gpu,
@@ -4602,6 +4668,7 @@ mod tests {
             color: [128, 255, 255],
             alpha: 0.5,
             order: (0, 0, 0, 0),
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let transform = [
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -4681,6 +4748,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let packed = render(
             renderer,
