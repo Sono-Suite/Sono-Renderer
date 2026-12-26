@@ -232,6 +232,72 @@ fn base_clear_color(rgb: [u8; 3]) -> wgpu::Color {
     }
 }
 
+struct Nv12Pipeline {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniform_buf: wgpu::Buffer,
+}
+
+const NV12_TO_RGBA_SHADER: &str = r#"
+@group(0) @binding(0) var y_tex: texture_2d<f32>;
+@group(0) @binding(1) var uv_tex: texture_2d<f32>;
+@group(0) @binding(2) var uv_sampler: sampler;
+struct Nv12Params {
+  brightness: f32,
+  matrix_id: f32,
+  full_range: f32,
+  _pad: f32,
+}
+@group(0) @binding(3) var<uniform> params: Nv12Params;
+
+@vertex fn vs(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+  let pos = array<vec2<f32>, 3>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>(3.0, -1.0),
+    vec2<f32>(-1.0, 3.0),
+  );
+  return vec4<f32>(pos[idx], 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let dims = vec2<f32>(textureDimensions(y_tex, 0));
+  let uv = pos.xy / dims;
+  let y_raw = textureSampleLevel(y_tex, uv_sampler, uv, 0.0).r;
+  let cbcr = textureSampleLevel(uv_tex, uv_sampler, uv, 0.0).rg - vec2<f32>(128.0 / 255.0);
+  let y = select((y_raw - 16.0 / 255.0) * (255.0 / 219.0), y_raw, params.full_range > 0.5);
+  let scale = select(255.0 / 224.0, 1.0, params.full_range > 0.5);
+  let u = cbcr.x * scale;
+  let v = cbcr.y * scale;
+  var rgb: vec3<f32>;
+  if params.matrix_id < 0.5 {
+    // BT.601
+    rgb = vec3<f32>(
+      y + 1.402 * v,
+      y - 0.344136 * u - 0.714136 * v,
+      y + 1.772 * u,
+    );
+  } else if params.matrix_id < 1.5 {
+    // BT.709
+    rgb = vec3<f32>(
+      y + 1.5748 * v,
+      y - 0.187324 * u - 0.468124 * v,
+      y + 1.8556 * u,
+    );
+  } else {
+    // BT.2020
+    rgb = vec3<f32>(
+      y + 1.4746 * v,
+      y - 0.164553 * u - 0.571353 * v,
+      y + 1.8814 * u,
+    );
+  }
+  let clamped = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+  let dimmed = clamp(clamped * params.brightness, vec3<f32>(0.0), vec3<f32>(1.0));
+  return vec4<f32>(floor(dimmed * 255.0 + 0.5) / 255.0, 1.0);
+}
+"#;
+
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -239,6 +305,7 @@ struct Gpu {
     layout: wgpu::BindGroupLayout,
     pack_pipeline: wgpu::ComputePipeline,
     pack_layout: wgpu::BindGroupLayout,
+    nv12: Nv12Pipeline,
     ui: UiPipelines,
     max_storage_binding: u64,
     adapter_info: wgpu::AdapterInfo,
@@ -1033,7 +1100,11 @@ struct StreamingMvAtlas {
     width: u32,
     height: u32,
     texture: Arc<wgpu::Texture>,
+    target_view: wgpu::TextureView,
     bind_group: Arc<wgpu::BindGroup>,
+    nv12_y_tex: Option<wgpu::Texture>,
+    nv12_uv_tex: Option<wgpu::Texture>,
+    nv12_bind_group: Option<wgpu::BindGroup>,
     uploaded_generation: Option<u64>,
 }
 
@@ -1273,17 +1344,12 @@ impl GpuRenderer {
         }
     }
 
-    fn streaming_mv_texture(
+    fn ensure_streaming_mv_slot<'a>(
         &self,
-        rgba: &[u8],
+        slot: &'a mut Option<StreamingMvAtlas>,
         width: u32,
         height: u32,
-        generation: u64,
-    ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
-        let mut slot = self
-            .streaming_mv
-            .lock()
-            .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
+    ) -> &'a mut StreamingMvAtlas {
         let needs_recreate = slot
             .as_ref()
             .is_none_or(|mv| mv.width != width || mv.height != height);
@@ -1299,7 +1365,9 @@ impl GpuRenderer {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             }));
             let view = texture.create_view(&Default::default());
@@ -1317,12 +1385,196 @@ impl GpuRenderer {
                 width,
                 height,
                 texture,
+                target_view: view,
                 bind_group,
+                nv12_y_tex: None,
+                nv12_uv_tex: None,
+                nv12_bind_group: None,
                 uploaded_generation: None,
             });
         }
-        let mv = slot.as_mut().expect("streaming MV slot initialized");
+        slot.as_mut().expect("streaming MV slot initialized")
+    }
+
+    pub(crate) fn upload_streaming_mv_nv12(
+        &self,
+        nv12: &crate::export_mv::MvNv12Frame,
+        generation: u64,
+    ) -> Result<bool> {
+        let mut slot = self
+            .streaming_mv
+            .lock()
+            .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
+        let mv = self.ensure_streaming_mv_slot(&mut slot, nv12.width, nv12.height);
         if mv.uploaded_generation == Some(generation) {
+            return Ok(false);
+        }
+        let w = nv12.width;
+        let h = nv12.height;
+        if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
+            bail!("NV12 MV frame dimensions must be non-zero and even, got {w}x{h}");
+        }
+        let y_bytes = (w as usize) * (h as usize);
+        let uv_w = w / 2;
+        let uv_h = h / 2;
+        if nv12.data.len() < y_bytes + (uv_w as usize) * (uv_h as usize) * 2 {
+            bail!("NV12 MV frame buffer is shorter than expected for {w}x{h}");
+        }
+        if mv.nv12_y_tex.is_none() || mv.nv12_uv_tex.is_none() || mv.nv12_bind_group.is_none() {
+            let y_tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("streaming MV NV12 Y plane"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let uv_tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("streaming MV NV12 UV plane"),
+                size: wgpu::Extent3d {
+                    width: uv_w,
+                    height: uv_h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let y_view = y_tex.create_view(&Default::default());
+            let uv_view = uv_tex.create_view(&Default::default());
+            let bg = self
+                .gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("streaming MV NV12 bind group"),
+                    layout: &self.gpu.nv12.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&y_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&uv_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&self.gpu.nv12.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: self.gpu.nv12.uniform_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+            mv.nv12_y_tex = Some(y_tex);
+            mv.nv12_uv_tex = Some(uv_tex);
+            mv.nv12_bind_group = Some(bg);
+        }
+        let y_tex = mv.nv12_y_tex.as_ref().unwrap();
+        let uv_tex = mv.nv12_uv_tex.as_ref().unwrap();
+        let nv12_bg = mv.nv12_bind_group.as_ref().unwrap();
+        self.gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: y_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &nv12.data[..y_bytes],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: uv_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &nv12.data[y_bytes..y_bytes + (uv_w as usize) * (uv_h as usize) * 2],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(uv_w * 2),
+                rows_per_image: Some(uv_h),
+            },
+            wgpu::Extent3d {
+                width: uv_w,
+                height: uv_h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let params: [f32; 4] = [
+            nv12.brightness,
+            nv12.color_matrix.id() as f32,
+            if nv12.full_range { 1.0 } else { 0.0 },
+            0.0,
+        ];
+        self.gpu
+            .queue
+            .write_buffer(&self.gpu.nv12.uniform_buf, 0, bytemuck::cast_slice(&params));
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("streaming MV NV12->RGBA pass"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("streaming MV NV12->RGBA render pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &mv.target_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.gpu.nv12.pipeline);
+            pass.set_bind_group(0, nv12_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.gpu.queue.submit(Some(encoder.finish()));
+        mv.uploaded_generation = Some(generation);
+        Ok(true)
+    }
+
+    fn streaming_mv_texture(
+        &self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        generation: u64,
+    ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
+        let mut slot = self
+            .streaming_mv
+            .lock()
+            .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
+        let mv = self.ensure_streaming_mv_slot(&mut slot, width, height);
+        if mv.uploaded_generation == Some(generation) || rgba.is_empty() {
             return Ok((mv.texture.clone(), mv.bind_group.clone(), false));
         }
         self.gpu.queue.write_texture(
@@ -1634,6 +1886,101 @@ fn gpu_from_parts(
         compilation_options: Default::default(),
         cache: None,
     });
+    let nv12_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("GPU NV12-to-RGBA shader"),
+        source: wgpu::ShaderSource::Wgsl(NV12_TO_RGBA_SHADER.into()),
+    });
+    let nv12_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("GPU NV12-to-RGBA layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let nv12_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("GPU NV12-to-RGBA pipeline layout"),
+        bind_group_layouts: &[Some(&nv12_layout)],
+        immediate_size: 0,
+    });
+    let nv12_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("GPU NV12-to-RGBA pipeline"),
+        layout: Some(&nv12_pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &nv12_shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &nv12_shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let nv12_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("GPU NV12 linear sampler"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        ..Default::default()
+    });
+    let nv12_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("GPU NV12 uniform buffer"),
+        size: 16,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let nv12 = Nv12Pipeline {
+        pipeline: nv12_pipeline,
+        layout: nv12_layout,
+        sampler: nv12_sampler,
+        uniform_buf: nv12_uniform_buf,
+    };
     let ui = create_ui_pipelines(&device, &queue);
     let max_storage_binding = device.limits().max_storage_buffer_binding_size as u64;
     if let Some(error) = pollster::block_on(validation_scope.pop()) {
@@ -1646,6 +1993,7 @@ fn gpu_from_parts(
         layout,
         pack_pipeline,
         pack_layout,
+        nv12,
         ui,
         max_storage_binding,
         adapter_info,
@@ -3535,7 +3883,8 @@ fn prepare_draw_list<'a>(
         }
         if bg.width == 0
             || bg.height == 0
-            || bg.rgba.len() != bg.width as usize * bg.height as usize * 4
+            || (bg.rgba.len() != bg.width as usize * bg.height as usize * 4
+                && !(matches!(bg_identity, AtlasIdentity::Streaming(_)) && bg.rgba.is_empty()))
             || !quad.iter().flatten().all(|v| v.is_finite())
         {
             bail!("background asset or Runtime Background quad is invalid");

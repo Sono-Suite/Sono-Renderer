@@ -10,8 +10,45 @@ use std::{
     thread::JoinHandle,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MvColorMatrix {
+    Bt601,
+    Bt709,
+    Bt2020,
+}
+
+impl MvColorMatrix {
+    pub(crate) fn id(self) -> u32 {
+        match self {
+            Self::Bt601 => 0,
+            Self::Bt709 => 1,
+            Self::Bt2020 => 2,
+        }
+    }
+
+    fn from_ffprobe(color_space: Option<&str>, height: u32) -> Self {
+        match color_space.map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("bt709") => Self::Bt709,
+            Some("bt2020nc" | "bt2020c" | "bt2020") => Self::Bt2020,
+            Some("bt470bg" | "smpte170m" | "smpte240m" | "fcc" | "bt470m") => Self::Bt601,
+            _ if height >= 720 => Self::Bt709,
+            _ => Self::Bt601,
+        }
+    }
+}
+
+pub(crate) struct MvNv12Frame {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+    pub brightness: f32,
+    pub color_matrix: MvColorMatrix,
+    pub full_range: bool,
+}
+
 pub(crate) struct MvFrame {
     pub assets: formats::BackgroundAssets,
+    pub nv12: Option<MvNv12Frame>,
     pub quad: [[f64; 2]; 4],
     pub identity: crate::gpu_render::AtlasIdentity,
     pub media_pts: f64,
@@ -38,6 +75,9 @@ pub(crate) struct MvDecoder {
     eof: bool,
     width: u32,
     height: u32,
+    use_nv12: bool,
+    color_matrix: MvColorMatrix,
+    full_range: bool,
     quad: [[f64; 2]; 4],
     configuration: formats::BackgroundConfiguration,
     nominal_duration: f64,
@@ -58,9 +98,21 @@ impl MvDecoder {
         height: u32,
         configuration: formats::BackgroundConfiguration,
     ) -> Result<Self> {
+        Self::new_with_format(tools, path, timeline, width, height, configuration, false)
+    }
+
+    pub fn new_with_format(
+        tools: &FfmpegInstallation,
+        path: &Path,
+        timeline: ExportTimeline,
+        width: u32,
+        height: u32,
+        configuration: formats::BackgroundConfiguration,
+        prefer_nv12: bool,
+    ) -> Result<Self> {
         let probe = crate::export_control::hide_child_window(&mut Command::new(&tools.ffprobe))
             .args(["-v", "error", "-select_streams", "v:0", "-show_entries",
-                "stream=width,height,sample_aspect_ratio,avg_frame_rate,start_time,duration:stream_side_data=rotation:format=start_time,duration", "-of", "json"])
+                "stream=width,height,sample_aspect_ratio,avg_frame_rate,start_time,duration,color_space,color_range:stream_side_data=rotation:format=start_time,duration", "-of", "json"])
             .arg(path).output().context("probing MV")?;
         if !probe.status.success() {
             bail!(
@@ -131,13 +183,23 @@ impl MvDecoder {
         let seek = (timeline.output_to_media(0.0) - 1.0 / fps)
             .max(0.0)
             .min(source_end);
+        let color_matrix = MvColorMatrix::from_ffprobe(stream["color_space"].as_str(), height);
+        let full_range = matches!(
+            stream["color_range"]
+                .as_str()
+                .map(|s| s.to_ascii_lowercase())
+                .as_deref(),
+            Some("pc" | "jpeg" | "full")
+        );
+        let use_nv12 = prefer_nv12 && width % 2 == 0 && height % 2 == 0;
+        let pix_fmt = if use_nv12 { "nv12" } else { "rgba" };
         let needs_scale = (sw - f64::from(width)).abs() > 0.5
             || (sh - f64::from(height)).abs() > 0.5
             || (sar - 1.0).abs() > 1e-4;
         let vf = if needs_scale {
-            format!("scale={width}:{height},setsar=1,format=rgba,showinfo")
+            format!("scale={width}:{height},setsar=1,format={pix_fmt},showinfo")
         } else {
-            "setsar=1,format=rgba,showinfo".to_owned()
+            format!("setsar=1,format={pix_fmt},showinfo")
         };
         let mut child = crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
             .args([
@@ -161,7 +223,7 @@ impl MvDecoder {
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
-                "rgba",
+                pix_fmt,
                 "pipe:1",
             ])
             .stdin(Stdio::null())
@@ -220,6 +282,9 @@ impl MvDecoder {
             eof: false,
             width,
             height,
+            use_nv12,
+            color_matrix,
+            full_range,
             quad,
             configuration,
             nominal_duration: 1.0 / fps,
@@ -230,12 +295,20 @@ impl MvDecoder {
 
     fn retire_frame(&mut self, frame: Arc<MvFrame>) {
         if let Some(recycle_tx) = &self.recycle_tx {
+            let take_buffer = |owned: &mut MvFrame| -> Vec<u8> {
+                owned
+                    .nv12
+                    .take()
+                    .map(|n| n.data)
+                    .filter(|b| !b.is_empty())
+                    .unwrap_or_else(|| std::mem::take(&mut owned.assets.rgba))
+            };
             let mut idx = 0;
             while idx < self.retired.len() {
                 if Arc::strong_count(&self.retired[idx]) == 1 {
                     let entry = self.retired.swap_remove(idx);
                     if let Ok(mut owned) = Arc::try_unwrap(entry) {
-                        let buf = std::mem::take(&mut owned.assets.rgba);
+                        let buf = take_buffer(&mut owned);
                         if !buf.is_empty() {
                             let _ = recycle_tx.try_send(buf);
                         }
@@ -246,7 +319,7 @@ impl MvDecoder {
             }
             match Arc::try_unwrap(frame) {
                 Ok(mut owned) => {
-                    let buf = std::mem::take(&mut owned.assets.rgba);
+                    let buf = take_buffer(&mut owned);
                     if !buf.is_empty() {
                         let _ = recycle_tx.try_send(buf);
                     }
@@ -280,7 +353,14 @@ impl MvDecoder {
         let (recycle_tx, recycle_rx) = mpsc::sync_channel::<Vec<u8>>(8);
         let width = self.width;
         let height = self.height;
-        let expected_len = width as usize * height as usize * 4;
+        let use_nv12 = self.use_nv12;
+        let color_matrix = self.color_matrix;
+        let full_range = self.full_range;
+        let expected_len = if use_nv12 {
+            width as usize * height as usize * 3 / 2
+        } else {
+            width as usize * height as usize * 4
+        };
         let background_percentage = self.background_percentage;
         let quad = self.quad;
         let configuration = self.configuration.clone();
@@ -288,11 +368,11 @@ impl MvDecoder {
         let handle = std::thread::Builder::new()
             .name("sono-mv-decode".into())
             .spawn(move || loop {
-                let mut rgba = match recycle_rx.try_recv() {
+                let mut buf = match recycle_rx.try_recv() {
                     Ok(buf) if buf.len() == expected_len => buf,
                     _ => vec![0; expected_len],
                 };
-                match stdout.read(&mut rgba[..1]) {
+                match stdout.read(&mut buf[..1]) {
                     Ok(0) => {
                         let _ = frame_tx.send(Ok(None));
                         break;
@@ -305,7 +385,7 @@ impl MvDecoder {
                         break;
                     }
                 }
-                if let Err(err) = stdout.read_exact(&mut rgba[1..]) {
+                if let Err(err) = stdout.read_exact(&mut buf[1..]) {
                     let _ =
                         frame_tx.send(Err(anyhow::Error::from(err).context("truncated MV frame")));
                     break;
@@ -321,7 +401,23 @@ impl MvDecoder {
                     let _ = frame_tx.send(Err(anyhow::anyhow!("invalid MV timestamp")));
                     break;
                 }
-                scale_background(&mut rgba, background_percentage);
+                let (rgba, nv12) = if use_nv12 {
+                    let brightness = (background_percentage.clamp(0.0, 100.0) / 100.0) as f32;
+                    (
+                        Vec::new(),
+                        Some(MvNv12Frame {
+                            width,
+                            height,
+                            data: buf,
+                            brightness,
+                            color_matrix,
+                            full_range,
+                        }),
+                    )
+                } else {
+                    scale_background(&mut buf, background_percentage);
+                    (buf, None)
+                };
                 let identity = crate::gpu_render::next_streaming_atlas_identity();
                 let timed = TimedFrame {
                     frame: Arc::new(MvFrame {
@@ -338,6 +434,7 @@ impl MvDecoder {
                             },
                             configuration: configuration.clone(),
                         },
+                        nv12,
                         quad,
                         identity,
                         media_pts,
