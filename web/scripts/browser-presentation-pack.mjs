@@ -77,8 +77,9 @@ try {
   await send('Runtime.enable');
   let result;
   for (let attempt = 0; attempt < 240; attempt++) {
-    const evaluated = await send('Runtime.evaluate', { expression: '({state:document.body.dataset.state,result:document.body.dataset.result,error:document.body.dataset.error})', returnByValue: true });
-    const state = evaluated.result.value;
+    const evaluated = await send('Runtime.evaluate', { expression: '({state:document.body?.dataset?.state,result:document.body?.dataset?.result,error:document.body?.dataset?.error})', returnByValue: true });
+    const state = evaluated?.result?.value;
+    if (!state) { await delay(250); continue; }
     if (state.state === 'complete') { result = JSON.parse(state.result); break; }
     if (state.state === 'failed') throw new Error(state.error ?? 'browser presentation test failed');
     await delay(250);
