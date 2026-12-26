@@ -66,22 +66,73 @@ struct Out {
   return out;
 }
 
+fn cross2d(a: vec2<f32>, b: vec2<f32>) -> f32 {
+  return a.x * b.y - a.y * b.x;
+}
+fn solve_bilinear_axis(e: vec2<f32>, f: vec2<f32>, g: vec2<f32>, h: vec2<f32>, t: f32) -> f32 {
+  let denom = e + t * g;
+  if max(abs(denom.x), abs(denom.y)) < 1e-12 { return -1000.0; }
+  let num = h - t * f;
+  return select(num.y / denom.y, num.x / denom.x, abs(denom.x) > abs(denom.y));
+}
 fn invbilinear(coord: vec2<f32>, p00: vec2<f32>, p01: vec2<f32>, p11: vec2<f32>, p10: vec2<f32>) -> vec2<f32> {
-  let cross=p11-p10-p01+p00;
-  var uv=vec2<f32>(0.5,0.5);
-  for (var i=0u; i<12u; i=i+1u) {
-    let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-    let error=point-coord;
-    if max(abs(error.x),abs(error.y)) < 1e-7 { return uv; }
-    let du=p10-p00+uv.y*cross; let dv=p01-p00+uv.x*cross;
-    let det=du.x*dv.y-dv.x*du.y;
-    if abs(det)<1e-12 { return vec2(-1000.0,-1000.0); }
-    uv.x -= (error.x*dv.y-dv.x*error.y)/det;
-    uv.y -= (du.x*error.y-error.x*du.y)/det;
+  let e = p10 - p00;
+  let f = p01 - p00;
+  let g = p11 - p10 - p01 + p00;
+  let h = coord - p00;
+
+  let edge_scale = max(dot(e, e), dot(f, f));
+  if edge_scale < 1e-24 { return vec2<f32>(-1000.0, -1000.0); }
+
+  // Parallelogram fast path: opposite edges parallel within epsilon (no sqrt).
+  if dot(g, g) <= 1e-12 * edge_scale {
+    let det = cross2d(e, f);
+    if abs(det) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let inv_det = 1.0 / det;
+    return vec2<f32>(cross2d(h, f) * inv_det, cross2d(e, h) * inv_det);
   }
-  let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-  if max(abs(point.x-coord.x),abs(point.y-coord.y))<1e-5 { return uv; }
-  return vec2(-1000.0,-1000.0);
+
+  let k2 = cross2d(g, f);
+  let k1 = cross2d(e, f) + cross2d(h, g);
+  let k0 = cross2d(h, e);
+
+  // Trapezoid fast path A: vertical opposite edges parallel (g || f -> linear in v, no sqrt).
+  if abs(k2) <= 1e-6 * abs(k1) || abs(k2) < 1e-12 {
+    if abs(k1) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let v = -k0 / k1;
+    let u = solve_bilinear_axis(e, f, g, h, v);
+    if u < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // Trapezoid fast path B: horizontal opposite edges parallel (g || e -> linear in u, no sqrt).
+  let k2_u = cross2d(g, e);
+  let k1_u = cross2d(f, e) + cross2d(h, g);
+  if abs(k2_u) <= 1e-6 * abs(k1_u) || abs(k2_u) < 1e-12 {
+    if abs(k1_u) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let u = -cross2d(h, f) / k1_u;
+    let v = solve_bilinear_axis(f, e, g, h, u);
+    if v < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // General convex quad: numerically stable quadratic formula.
+  let disc = k1 * k1 - 4.0 * k2 * k0;
+  if disc < 0.0 { return vec2<f32>(-1000.0, -1000.0); }
+  let sqrt_disc = sqrt(max(disc, 0.0));
+  let q = -0.5 * (k1 + select(-sqrt_disc, sqrt_disc, k1 >= 0.0));
+  let v1 = select((-k1 - sqrt_disc) / (2.0 * k2), q / k2, abs(q) > 1e-12);
+  let v2 = select((-k1 + sqrt_disc) / (2.0 * k2), k0 / q, abs(q) > 1e-12);
+
+  if v1 >= -1e-5 && v1 <= 1.00001 {
+    let u1 = solve_bilinear_axis(e, f, g, h, v1);
+    if u1 >= -1e-5 && u1 <= 1.00001 { return vec2<f32>(u1, v1); }
+  }
+  if v2 >= -1e-5 && v2 <= 1.00001 {
+    let u2 = solve_bilinear_axis(e, f, g, h, v2);
+    if u2 >= -1e-5 && u2 <= 1.00001 { return vec2<f32>(u2, v2); }
+  }
+  return vec2<f32>(-1000.0, -1000.0);
 }
 fn scale_mv(texel: vec4<f32>, brightness: f32) -> vec4<f32> {
   return vec4(floor(clamp(texel.rgb * brightness, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + 0.5) / 255.0, texel.a);
