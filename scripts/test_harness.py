@@ -18,7 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts" / "test-harness.json"
 
 SUITES = {
-    "development": ["native-focused", "web-unit"],
+    "development": [
+        "native-focused",
+        "native-presentation",
+        "native-acquisition",
+        "native-resolver",
+        "native-vm-oracle",
+        "web-unit",
+    ],
     "integration": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "real-chart", "native-wasm"],
     "conformance": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "real-chart", "native-wasm"],
     "full": ["native-full", "renderer-core", "wasm-build", "web-unit", "web-check", "resources", "real-chart", "scoring-benchmark", "native-wasm"],
@@ -26,10 +33,15 @@ SUITES = {
 }
 JOBS = {
     "native-focused": ("cargo", "test", "--locked", "--lib", "sono_overlay_scoring::tests"),
+    "native-presentation": ("cargo", "test", "--locked", "--lib", "chart_presentation::"),
+    "native-acquisition": ("cargo", "test", "--locked", "--lib", "chart_acquisition::"),
+    "native-resolver": ("cargo", "test", "--locked", "--lib", "resource_resolver::"),
+    "native-vm-oracle": ("cargo", "test", "--locked", "--test", "reference_vm_oracle"),
     "native-full": ("cargo", "test", "--locked", "--no-fail-fast"),
     "renderer-core": ("cargo", "test", "--locked", "-p", "renderer-core"),
     "wasm-build": ("npm", "run", "renderer:wasm"),
     "web-unit": ("npm", "test"),
+    "web-presentation-parity": ("node", "--experimental-strip-types", "--test", "tests/presentation-parity.test.ts"),
     "web-check": ("npm", "run", "check"),
     "resources": ("npm", "run", "nse:verify"),
     "web-build": ("npm", "run", "build"),
@@ -37,8 +49,21 @@ JOBS = {
     "scoring-benchmark": ("cargo", "test", "--locked", "--release", "--test", "scoring_state_at_benchmark", "--", "--ignored", "--nocapture"),
     "native-wasm": ("node", "scripts/native-wasm-differential.mjs", ".."),
 }
-WEB_JOBS = {"wasm-build", "web-unit", "web-check", "web-build", "resources", "native-wasm"}
-TEST_JOBS = {"native-focused", "native-full", "renderer-core", "web-unit", "real-chart", "scoring-benchmark"}
+WEB_JOBS = {"wasm-build", "web-unit", "web-presentation-parity", "web-check", "web-build", "resources", "native-wasm"}
+NODE_TEST_JOBS = {"web-unit", "web-presentation-parity"}
+TEST_JOBS = {
+    "native-focused",
+    "native-presentation",
+    "native-acquisition",
+    "native-resolver",
+    "native-vm-oracle",
+    "native-full",
+    "renderer-core",
+    "web-unit",
+    "web-presentation-parity",
+    "real-chart",
+    "scoring-benchmark",
+}
 WASM_STAGE = ROOT / "target" / "test-harness" / "renderer-wasm-stage"
 
 def job_spec(name: str) -> tuple[list[str], Path]:
@@ -244,7 +269,7 @@ def parse_test_case_counts(name, output):
     if name not in TEST_JOBS:
         return None
     import re
-    if name == "web-unit":
+    if name in NODE_TEST_JOBS:
         text = output.replace("\ufffd", "ℹ")
         def total(label):
             return sum(int(n) for n in re.findall(rf"^(?:#|ℹ) {label} (\d+)$", text, re.MULTILINE))
@@ -292,7 +317,7 @@ def summarize_test_cases(results):
 
 def has_test_execution(name, output):
     import re
-    if name == "web-unit":
+    if name in NODE_TEST_JOBS:
         text = output.replace("�", "ℹ")
         counts = [int(n) for n in re.findall(r"^(?:#|ℹ) tests (\d+)$", text, re.MULTILINE)]
         passed = [int(n) for n in re.findall(r"^(?:#|ℹ) pass (\d+)$", text, re.MULTILINE)]
@@ -314,6 +339,12 @@ def self_test() -> None:
     assert successful([{"status":"passed"}])
     assert job_spec("renderer-core")[0] == ["cargo", "test", "--locked"]
     assert job_spec("renderer-core")[1] == ROOT / "web" / "crates" / "renderer-core"
+    for enrolled in ("native-presentation", "native-acquisition", "native-resolver", "native-vm-oracle", "web-unit"):
+        assert enrolled in SUITES["development"] and enrolled in TEST_JOBS
+    assert job_spec("web-presentation-parity")[1] == ROOT / "web"
+    assert has_test_execution("web-presentation-parity", "\u2139 tests 2\n\u2139 pass 2\n\u2139 fail 0")
+    assert not has_test_execution("web-presentation-parity", "\u2139 tests 0\n\u2139 pass 0\n\u2139 fail 0")
+    assert parse_test_case_counts("web-presentation-parity", "# tests 2\n# pass 1\n# fail 0\n# skipped 1\n") == {"passed": 1, "failed": 0, "ignored": 0, "skipped": 1, "filtered": 0, "unexecuted": 0}
     assert not has_test_execution("renderer-core", "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
     c_counts = parse_test_case_counts("renderer-core", "test result: ok. 12 passed; 1 failed; 2 ignored; 0 measured; 3 filtered out; finished in 0.10s")
     assert c_counts == {"passed": 12, "failed": 1, "ignored": 2, "skipped": 0, "filtered": 3, "unexecuted": 0}
@@ -351,6 +382,12 @@ def self_test() -> None:
     assert any("/step" in e for e in differences) and any("/extra" in e for e in differences)
     gold.write_text('{"step":2}\n', encoding="utf-8")
     assert any("hash mismatch" in e for e in validate_golden(manifest, actual))
+    empty_manifest = scratch / "empty-manifest.json"
+    empty_manifest.write_text(json.dumps({"schema":1,"provenance":{},"artifact":"","sha256":""}), encoding="utf-8")
+    assert any("immutable provenance" in e for e in validate_golden(empty_manifest, actual))
+    missing_artifact_manifest = scratch / "missing-artifact-manifest.json"
+    missing_artifact_manifest.write_text(json.dumps({"schema":1,"provenance":{"revision":"test-rev","source":"self-test"},"artifact":"missing.json","sha256":"0"*64}), encoding="utf-8")
+    assert any("missing" in e for e in validate_golden(missing_artifact_manifest, actual))
 
 def benchmark_summary_from_data(data):
     # Shared validator for filesystem and self-test callers.

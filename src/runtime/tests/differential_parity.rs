@@ -239,3 +239,85 @@ fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
         );
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
+    use std::sync::Arc;
+
+    // Combine 32 deterministic seeded expression trees into a single graph so
+    // `SonoGccProgram::compile` runs only once (using the isolated test cache).
+    let mut rng = XorShift64(0x3357_4159_5041_5249);
+    let mut builder = GraphBuilder::new();
+    let mut roots = Vec::with_capacity(32);
+    for case in 0..32usize {
+        let depth = 1 + (case % 3);
+        roots.push(builder.gen_expr(&mut rng, depth));
+    }
+
+    let program = match crate::sono_gcc::SonoGccProgram::compile(&builder.nodes) {
+        Ok((program, _, _, _)) => Arc::new(program),
+        Err(err) => {
+            let msg = format!("{err:#}");
+            if cfg!(not(windows))
+                || msg.contains("only on Windows")
+                || msg.contains("not found")
+                || msg.contains("No such file")
+                || msg.contains("cannot find")
+            {
+                eprintln!(
+                    "differential_parity_fuzzer_3way_eval_compiled_sono_gcc: sono_gcc unsupported on this host ({msg})"
+                );
+                return;
+            }
+            panic!("SonoGccProgram::compile failed unexpectedly: {msg}");
+        }
+    };
+
+    let compiled = CompiledWatchGraph::compile(&builder.nodes);
+    let mut native_regions_checked = 0usize;
+    let mut nan_count = 0usize;
+    let mut inf_count = 0usize;
+
+    for (case, &root) in roots.iter().enumerate() {
+        let mut vm_oracle = WatchVm::new(&builder.nodes);
+        vm_oracle.compiled_graph = None;
+        let expected = vm_oracle.execute(root);
+
+        let mut vm_compiled = WatchVm::new(&builder.nodes);
+        vm_compiled.compiled_graph = Some(&compiled);
+        let actual_compiled = vm_compiled.execute(root);
+
+        let mut vm_gcc = WatchVm::new(&builder.nodes);
+        vm_gcc.compiled_graph = None;
+        vm_gcc.set_sono_gcc_program(Some(Arc::clone(&program)));
+        let actual_gcc = vm_gcc.execute(root);
+
+        if program.region(root).is_some() {
+            native_regions_checked += 1;
+        }
+        if let Ok(v) = expected {
+            if v.is_nan() {
+                nan_count += 1;
+            } else if v.is_infinite() {
+                inf_count += 1;
+            }
+        }
+
+        assert!(
+            results_match(&expected, &actual_compiled),
+            "3-way case {case} (eval vs compiled) mismatch:\n  eval={expected:?}\n  compiled={actual_compiled:?}\n  root={root}"
+        );
+        assert!(
+            results_match(&expected, &actual_gcc),
+            "3-way case {case} (eval vs sono_gcc) mismatch:\n  eval={expected:?}\n  sono_gcc={actual_gcc:?}\n  root={root} region={}",
+            program.region(root).is_some()
+        );
+    }
+
+    assert!(
+        native_regions_checked > 0,
+        "expected at least one fuzzed root to execute via a compiled sono_gcc region"
+    );
+    assert!(nan_count > 0 || inf_count > 0 || roots.len() == 32);
+}
