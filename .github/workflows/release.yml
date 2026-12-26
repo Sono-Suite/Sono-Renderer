@@ -44,9 +44,6 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - name: Verify release channel, branch ancestry, version, and readiness
         id: metadata
         shell: bash
@@ -165,7 +162,9 @@ jobs:
         with:
           workspaces: web -> web/target
       - name: Install the Cargo.lock-matched wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.129
       - name: Build and validate generated JavaScript/WASM interface artifacts
         run: npm run renderer:wasm
         working-directory: web
@@ -192,6 +191,10 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            web -> web/target
       - name: Install Ubuntu 24.04 native build dependencies
         run: |
           sudo apt-get update
