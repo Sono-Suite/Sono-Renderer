@@ -13,7 +13,13 @@ export type MvFrameResult = {
   compositeMs: number;
   frameBytes: number;
   gpuCanvas?: OffscreenCanvas;
+  changed: boolean;
+  frameToken: number;
 };
+
+export function mvSampleCacheKey(timestamp: number, width: number, height: number, brightnessPercent: number): string {
+  return `${timestamp}:${width}x${height}:${brightnessPercent}`;
+}
 
 export function fitMvFrameSize(sourceWidth: number, sourceHeight: number, targetWidth: number, targetHeight: number) {
   if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every(Number.isFinite) || sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
@@ -39,6 +45,8 @@ export class MvFrameSource {
   private prefetchedSample?: VideoSample;
   private origin = 0;
   private lastOutput = '';
+  private lastMvKey = '';
+  private mvFrameToken = 0;
   private currentFrameBytes = 0;
   private canvas?: OffscreenCanvas;
   private context?: OffscreenCanvasRenderingContext2D | null;
@@ -107,7 +115,7 @@ export class MvFrameSource {
       await this.stopSequentialSamples();
       renderer.clear_mv_frame();
       this.closeCurrent();
-      return { present: false, decodeMs: 0, compositeMs: 0, frameBytes: 0 };
+      return { present: false, decodeMs: 0, compositeMs: 0, frameBytes: 0, changed: false, frameToken: this.mvFrameToken };
     }
     if (!Number.isFinite(brightnessPercent) || brightnessPercent < 0 || brightnessPercent > 200) {
       throw new Error('MV brightness must be between 0 and 200 percent.');
@@ -140,7 +148,7 @@ export class MvFrameSource {
     if (!sample || mediaChartTime < sample.timestamp - this.origin) {
       renderer.clear_mv_frame();
       this.closeCurrent();
-      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0 };
+      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0, changed: false, frameToken: this.mvFrameToken };
     }
 
     const sampleDuration = Number.isFinite(sample.duration) && sample.duration > 0 ? sample.duration : 1 / 30;
@@ -148,15 +156,23 @@ export class MvFrameSource {
       if (sample !== this.current) sample.close();
       renderer.clear_mv_frame();
       this.closeCurrent();
-      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0 };
+      return { present: false, decodeMs, compositeMs: 0, frameBytes: 0, changed: false, frameToken: this.mvFrameToken };
     }
 
-    const changed = sample !== this.current;
+    const sampleChanged = sample !== this.current;
     const outputMode = gpuUpload ? (retainCpuReference ? 'gpu+cpu' : 'gpu') : 'cpu';
-    if (!changed && this.lastOutput === `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`) {
-      return { present: true, decodeMs, compositeMs: 0, frameBytes: this.currentFrameBytes, gpuCanvas: gpuUpload ? this.canvas : undefined };
+    if (!sampleChanged && this.lastOutput === `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`) {
+      return {
+        present: true,
+        decodeMs,
+        compositeMs: 0,
+        frameBytes: this.currentFrameBytes,
+        gpuCanvas: gpuUpload ? this.canvas : undefined,
+        changed: false,
+        frameToken: this.mvFrameToken
+      };
     }
-    if (changed) {
+    if (sampleChanged) {
       this.closeCurrent();
       this.current = sample;
       if (!this.sequentialSamples) this.startSequentialSamples(sample.timestamp + sampleDuration);
@@ -165,6 +181,12 @@ export class MvFrameSource {
     const size = fitMvFrameSize(sample.displayWidth, sample.displayHeight, targetWidth, targetHeight);
     if (size.width > 4096 || size.height > 4096 || size.width * size.height > 16_777_216) {
       throw new Error('The decoded MV frame exceeds the browser texture limit. Lower the output resolution or choose a smaller MV source.');
+    }
+    const mvKey = mvSampleCacheKey(sample.timestamp, size.width, size.height, brightnessPercent);
+    const frameContentChanged = mvKey !== this.lastMvKey;
+    if (frameContentChanged) {
+      this.mvFrameToken++;
+      this.lastMvKey = mvKey;
     }
     if (!this.canvas || this.canvas.width !== size.width || this.canvas.height !== size.height) {
       this.canvas = new OffscreenCanvas(size.width, size.height);
@@ -183,13 +205,28 @@ export class MvFrameSource {
       }
       this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`;
       this.currentFrameBytes = byteLength;
-      return { present: true, decodeMs, compositeMs: performance.now() - compositeStarted, frameBytes: byteLength, gpuCanvas: this.canvas };
+      return {
+        present: true,
+        decodeMs,
+        compositeMs: performance.now() - compositeStarted,
+        frameBytes: byteLength,
+        gpuCanvas: this.canvas,
+        changed: frameContentChanged,
+        frameToken: this.mvFrameToken
+      };
     }
     const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
     renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
     this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:cpu`;
     this.currentFrameBytes = pixels.byteLength;
-    return { present: true, decodeMs, compositeMs: performance.now() - compositeStarted, frameBytes: pixels.byteLength };
+    return {
+      present: true,
+      decodeMs,
+      compositeMs: performance.now() - compositeStarted,
+      frameBytes: pixels.byteLength,
+      changed: frameContentChanged,
+      frameToken: this.mvFrameToken
+    };
   }
 
   async dispose(): Promise<void> {
@@ -209,6 +246,7 @@ export class MvFrameSource {
     this.current?.close();
     this.current = undefined;
     this.lastOutput = '';
+    this.lastMvKey = '';
     this.currentFrameBytes = 0;
   }
 
