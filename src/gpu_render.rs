@@ -74,22 +74,73 @@ struct Out {
   return out;
 }
 
+fn cross2d(a: vec2<f32>, b: vec2<f32>) -> f32 {
+  return a.x * b.y - a.y * b.x;
+}
+fn solve_bilinear_axis(e: vec2<f32>, f: vec2<f32>, g: vec2<f32>, h: vec2<f32>, t: f32) -> f32 {
+  let denom = e + t * g;
+  if max(abs(denom.x), abs(denom.y)) < 1e-12 { return -1000.0; }
+  let num = h - t * f;
+  return select(num.y / denom.y, num.x / denom.x, abs(denom.x) > abs(denom.y));
+}
 fn invbilinear(coord: vec2<f32>, p00: vec2<f32>, p01: vec2<f32>, p11: vec2<f32>, p10: vec2<f32>) -> vec2<f32> {
-  let cross=p11-p10-p01+p00;
-  var uv=vec2<f32>(0.5,0.5);
-  for (var i=0u; i<12u; i=i+1u) {
-    let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-    let error=point-coord;
-    if max(abs(error.x),abs(error.y)) < 1e-7 { return uv; }
-    let du=p10-p00+uv.y*cross; let dv=p01-p00+uv.x*cross;
-    let det=du.x*dv.y-dv.x*du.y;
-    if abs(det)<1e-12 { return vec2(-1000.0,-1000.0); }
-    uv.x -= (error.x*dv.y-dv.x*error.y)/det;
-    uv.y -= (du.x*error.y-error.x*du.y)/det;
+  let e = p10 - p00;
+  let f = p01 - p00;
+  let g = p11 - p10 - p01 + p00;
+  let h = coord - p00;
+
+  let edge_scale = max(dot(e, e), dot(f, f));
+  if edge_scale < 1e-24 { return vec2<f32>(-1000.0, -1000.0); }
+
+  // Parallelogram fast path: opposite edges parallel within epsilon (no sqrt).
+  if dot(g, g) <= 1e-12 * edge_scale {
+    let det = cross2d(e, f);
+    if abs(det) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let inv_det = 1.0 / det;
+    return vec2<f32>(cross2d(h, f) * inv_det, cross2d(e, h) * inv_det);
   }
-  let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-  if max(abs(point.x-coord.x),abs(point.y-coord.y))<1e-5 { return uv; }
-  return vec2(-1000.0,-1000.0);
+
+  let k2 = cross2d(g, f);
+  let k1 = cross2d(e, f) + cross2d(h, g);
+  let k0 = cross2d(h, e);
+
+  // Trapezoid fast path A: vertical opposite edges parallel (g || f -> linear in v, no sqrt).
+  if abs(k2) <= 1e-6 * abs(k1) || abs(k2) < 1e-12 {
+    if abs(k1) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let v = -k0 / k1;
+    let u = solve_bilinear_axis(e, f, g, h, v);
+    if u < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // Trapezoid fast path B: horizontal opposite edges parallel (g || e -> linear in u, no sqrt).
+  let k2_u = cross2d(g, e);
+  let k1_u = cross2d(f, e) + cross2d(h, g);
+  if abs(k2_u) <= 1e-6 * abs(k1_u) || abs(k2_u) < 1e-12 {
+    if abs(k1_u) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let u = -cross2d(h, f) / k1_u;
+    let v = solve_bilinear_axis(f, e, g, h, u);
+    if v < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // General convex quad: numerically stable quadratic formula.
+  let disc = k1 * k1 - 4.0 * k2 * k0;
+  if disc < 0.0 { return vec2<f32>(-1000.0, -1000.0); }
+  let sqrt_disc = sqrt(max(disc, 0.0));
+  let q = -0.5 * (k1 + select(-sqrt_disc, sqrt_disc, k1 >= 0.0));
+  let v1 = select((-k1 - sqrt_disc) / (2.0 * k2), q / k2, abs(q) > 1e-12);
+  let v2 = select((-k1 + sqrt_disc) / (2.0 * k2), k0 / q, abs(q) > 1e-12);
+
+  if v1 >= -1e-5 && v1 <= 1.00001 {
+    let u1 = solve_bilinear_axis(e, f, g, h, v1);
+    if u1 >= -1e-5 && u1 <= 1.00001 { return vec2<f32>(u1, v1); }
+  }
+  if v2 >= -1e-5 && v2 <= 1.00001 {
+    let u2 = solve_bilinear_axis(e, f, g, h, v2);
+    if u2 >= -1e-5 && u2 <= 1.00001 { return vec2<f32>(u2, v2); }
+  }
+  return vec2<f32>(-1000.0, -1000.0);
 }
 fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32) -> vec4<f32> {
   let xlo=i32(atlas.x); let ylo=i32(atlas.y);
@@ -4782,5 +4833,210 @@ mod tests {
             mae < 0.10,
             "GPU UI MAE too high: max_err={max_err}, mae={mae:.6}, gt1={gt1}, gt2={gt2}"
         );
+    }
+
+    fn invbilinear_newton_ref(
+        coord: [f32; 2],
+        p00: [f32; 2],
+        p01: [f32; 2],
+        p11: [f32; 2],
+        p10: [f32; 2],
+    ) -> [f32; 2] {
+        let cross = [
+            p11[0] - p10[0] - p01[0] + p00[0],
+            p11[1] - p10[1] - p01[1] + p00[1],
+        ];
+        let mut uv = [0.5_f32, 0.5_f32];
+        for _ in 0..12 {
+            let point = [
+                p00[0] + uv[0] * (p10[0] - p00[0]) + uv[1] * (p01[0] - p00[0]) + uv[0] * uv[1] * cross[0],
+                p00[1] + uv[0] * (p10[1] - p00[1]) + uv[1] * (p01[1] - p00[1]) + uv[0] * uv[1] * cross[1],
+            ];
+            let err = [point[0] - coord[0], point[1] - coord[1]];
+            if err[0].abs().max(err[1].abs()) < 1e-7 {
+                return uv;
+            }
+            let du = [p10[0] - p00[0] + uv[1] * cross[0], p10[1] - p00[1] + uv[1] * cross[1]];
+            let dv = [p01[0] - p00[0] + uv[0] * cross[0], p01[1] - p00[1] + uv[0] * cross[1]];
+            let det = du[0] * dv[1] - dv[0] * du[1];
+            if det.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            uv[0] -= (err[0] * dv[1] - dv[0] * err[1]) / det;
+            uv[1] -= (du[0] * err[1] - err[0] * du[1]) / det;
+        }
+        let point = [
+            p00[0] + uv[0] * (p10[0] - p00[0]) + uv[1] * (p01[0] - p00[0]) + uv[0] * uv[1] * cross[0],
+            p00[1] + uv[0] * (p10[1] - p00[1]) + uv[1] * (p01[1] - p00[1]) + uv[0] * uv[1] * cross[1],
+        ];
+        if (point[0] - coord[0]).abs().max((point[1] - coord[1]).abs()) < 1e-5 {
+            uv
+        } else {
+            [-1000.0, -1000.0]
+        }
+    }
+
+    fn invbilinear_closed_form(
+        coord: [f32; 2],
+        p00: [f32; 2],
+        p01: [f32; 2],
+        p11: [f32; 2],
+        p10: [f32; 2],
+    ) -> [f32; 2] {
+        let cross2d = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
+        let dot2d = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1];
+        let e = [p10[0] - p00[0], p10[1] - p00[1]];
+        let f = [p01[0] - p00[0], p01[1] - p00[1]];
+        let g = [
+            p11[0] - p10[0] - p01[0] + p00[0],
+            p11[1] - p10[1] - p01[1] + p00[1],
+        ];
+        let h = [coord[0] - p00[0], coord[1] - p00[1]];
+        let solve_axis = |a: [f32; 2], b: [f32; 2], t: f32| -> f32 {
+            let denom = [a[0] + t * g[0], a[1] + t * g[1]];
+            if denom[0].abs().max(denom[1].abs()) < 1e-12 {
+                return -1000.0;
+            }
+            let num = [h[0] - t * b[0], h[1] - t * b[1]];
+            if denom[0].abs() > denom[1].abs() {
+                num[0] / denom[0]
+            } else {
+                num[1] / denom[1]
+            }
+        };
+
+        let edge_scale = dot2d(e, e).max(dot2d(f, f));
+        if edge_scale < 1e-24 {
+            return [-1000.0, -1000.0];
+        }
+        if dot2d(g, g) <= 1e-12 * edge_scale {
+            let det = cross2d(e, f);
+            if det.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let inv_det = 1.0 / det;
+            return [cross2d(h, f) * inv_det, cross2d(e, h) * inv_det];
+        }
+
+        let k2 = cross2d(g, f);
+        let k1 = cross2d(e, f) + cross2d(h, g);
+        let k0 = cross2d(h, e);
+        if k2.abs() <= 1e-6 * k1.abs() || k2.abs() < 1e-12 {
+            if k1.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let v = -k0 / k1;
+            let u = solve_axis(e, f, v);
+            if u < -999.0 {
+                return [-1000.0, -1000.0];
+            }
+            return [u, v];
+        }
+
+        let k2_u = cross2d(g, e);
+        let k1_u = cross2d(f, e) + cross2d(h, g);
+        if k2_u.abs() <= 1e-6 * k1_u.abs() || k2_u.abs() < 1e-12 {
+            if k1_u.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let u = -cross2d(h, f) / k1_u;
+            let v = solve_axis(f, e, u);
+            if v < -999.0 {
+                return [-1000.0, -1000.0];
+            }
+            return [u, v];
+        }
+
+        let disc = k1 * k1 - 4.0 * k2 * k0;
+        if disc < 0.0 {
+            return [-1000.0, -1000.0];
+        }
+        let sqrt_disc = disc.max(0.0).sqrt();
+        let q = -0.5 * (k1 + if k1 >= 0.0 { sqrt_disc } else { -sqrt_disc });
+        let (v1, v2) = if q.abs() > 1e-12 {
+            (q / k2, k0 / q)
+        } else {
+            ((-k1 - sqrt_disc) / (2.0 * k2), (-k1 + sqrt_disc) / (2.0 * k2))
+        };
+
+        if (-1e-5..=1.00001).contains(&v1) {
+            let u1 = solve_axis(e, f, v1);
+            if (-1e-5..=1.00001).contains(&u1) {
+                return [u1, v1];
+            }
+        }
+        if (-1e-5..=1.00001).contains(&v2) {
+            let u2 = solve_axis(e, f, v2);
+            if (-1e-5..=1.00001).contains(&u2) {
+                return [u2, v2];
+            }
+        }
+        [-1000.0, -1000.0]
+    }
+
+    #[test]
+    fn invbilinear_closed_form_matches_newton_reference() {
+        let eval_quad = |p00: [f32; 2], p01: [f32; 2], p11: [f32; 2], p10: [f32; 2], u: f32, v: f32| {
+            let cx = p11[0] - p10[0] - p01[0] + p00[0];
+            let cy = p11[1] - p10[1] - p01[1] + p00[1];
+            [
+                p00[0] + u * (p10[0] - p00[0]) + v * (p01[0] - p00[0]) + u * v * cx,
+                p00[1] + u * (p10[1] - p00[1]) + v * (p01[1] - p00[1]) + u * v * cy,
+            ]
+        };
+        let quads: [(&str, [[f32; 2]; 4]); 5] = [
+            // Axis-aligned rectangle (parallelogram fast path)
+            ("rect", [[-0.5, -0.4], [-0.5, 0.6], [0.7, 0.6], [0.7, -0.4]]),
+            // Skewed / rotated parallelogram (parallelogram fast path)
+            ("parallelogram", [[-0.8, -0.3], [-0.4, 0.5], [0.6, 0.7], [0.2, -0.1]]),
+            // Horizontal-horizon perspective trapezoid (trapezoid fast path, k2 == 0)
+            ("trapezoid_h", [[-0.9, -0.8], [-0.35, 0.7], [0.35, 0.7], [0.9, -0.8]]),
+            // General convex quad (quadratic fast path, k2 != 0)
+            ("convex_a", [[-0.8, -0.6], [-0.6, 0.5], [0.8, 0.75], [0.55, -0.45]]),
+            // Strongly perspective-warped convex quad (quadratic fast path)
+            ("convex_b", [[-1.1, -0.9], [-0.25, 0.85], [0.45, 0.6], [0.95, -0.7]]),
+        ];
+        let mut max_err = 0.0_f32;
+        for (name, [p00, p01, p11, p10]) in quads {
+            for iu in 0..=10 {
+                for iv in 0..=10 {
+                    let u = iu as f32 / 10.0;
+                    let v = iv as f32 / 10.0;
+                    let coord = eval_quad(p00, p01, p11, p10, u, v);
+                    let got = invbilinear_closed_form(coord, p00, p01, p11, p10);
+                    let want = invbilinear_newton_ref(coord, p00, p01, p11, p10);
+                    let err = (got[0] - want[0]).abs().max((got[1] - want[1]).abs());
+                    assert!(
+                        err < 1e-4,
+                        "{name} at ({u},{v}): got={got:?} want={want:?} err={err}"
+                    );
+                    max_err = max_err.max(err);
+                    // Verify true UV recovery too.
+                    let uv_err = (got[0] - u).abs().max((got[1] - v).abs());
+                    assert!(
+                        uv_err < 1e-4,
+                        "{name} true UV mismatch at ({u},{v}): got={got:?} uv_err={uv_err}"
+                    );
+                }
+            }
+            // Outside point should be rejected (discarded).
+            let outside = eval_quad(p00, p01, p11, p10, 1.5, 0.5);
+            let got = invbilinear_closed_form(outside, p00, p01, p11, p10);
+            assert!(
+                got[0] < -1e-7 || got[0] > 1.0000001 || got[1] < -1e-7 || got[1] > 1.0000001,
+                "{name} outside point unexpectedly accepted: {got:?}"
+            );
+        }
+        // Degenerate quads: zero-area, collinear, and collapsed point.
+        let degenerates: [(&str, [[f32; 2]; 4], [f32; 2]); 3] = [
+            ("point", [[0.1, 0.2]; 4], [0.1, 0.2]),
+            ("collinear", [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.25, 0.25]], [0.5, 0.5]),
+            ("line_edge", [[-0.5, 0.0], [0.5, 0.0], [0.5, 0.0], [-0.5, 0.0]], [0.0, 0.0]),
+        ];
+        for (name, [p00, p01, p11, p10], coord) in degenerates {
+            let got = invbilinear_closed_form(coord, p00, p01, p11, p10);
+            assert_eq!(got, [-1000.0, -1000.0], "{name} degenerate quad not rejected: {got:?}");
+        }
+        assert!(max_err < 1e-4, "max_err={max_err}");
     }
 }
