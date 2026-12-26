@@ -140,15 +140,9 @@ fn paired_sample(tex: texture_2d<f32>, x: i32, y: i32, offset: f32, axis: u32, b
   let orig = textureLoad(src_tex, vec2<i32>(x, y), 0);
   if mode == 1u {
     let emission = blurred * params.scalars.x;
-    return vec4<f32>(
-      clamp(orig.rgb + vec3<f32>(emission), vec3<f32>(0.0), vec3<f32>(1.0)),
-      min(orig.a + emission, 1.0)
-    );
+    return vec4<f32>(orig.rgb + vec3<f32>(emission), min(orig.a + emission, 1.0));
   }
   let diff = max(blurred - orig.a, 0.0);
   let emission = diff * params.scalars.x;
-  return vec4<f32>(
-    clamp(orig.rgb + vec3<f32>(emission), vec3<f32>(0.0), vec3<f32>(1.0)),
-    min(orig.a + emission, 1.0)
-  );
+  return vec4<f32>(orig.rgb + vec3<f32>(emission), min(orig.a + emission, 1.0));
 }

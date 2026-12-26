@@ -151,7 +151,7 @@ pub(crate) fn discover(
         sfx_watch_end: sfx_end,
         discovery_frames: 0,
         discovery_seconds: started.elapsed().as_secs_f64(),
-        discovery_callbacks: report.callbacks.len(),
+        discovery_callbacks: report.callback_invocations.max(report.callbacks.len()),
         persistent_lifetime_threshold: supported_span,
     })
 }

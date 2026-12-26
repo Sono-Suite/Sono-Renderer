@@ -29,6 +29,73 @@ export const OVERLAY_COORDS = {
   author: { x: -380.0, y: 413.0 }
 } as const;
 
+/** Exact recovered `Sono-Overlay` 60 FPS intro & ending timeline constants (seconds). */
+export const OVERLAY_INTRO_DURATION_SECS = 300 / 60;
+export const OVERLAY_INTRO_BLACK_FADE_END_SECS = 59 / 60;
+export const OVERLAY_INTRO_SLIDE_END_SECS = 111 / 60;
+export const OVERLAY_INTRO_SWEEP1_START_SECS = 60 / 60;
+export const OVERLAY_INTRO_SWEEP1_END_SECS = 179 / 60;
+export const OVERLAY_INTRO_SWEEP2_START_SECS = 180 / 60;
+export const OVERLAY_INTRO_SWEEP2_END_SECS = 299 / 60;
+export const OVERLAY_INTRO_EXIT_START_SECS = 270 / 60;
+export const OVERLAY_INTRO_EXIT_END_SECS = 299 / 60;
+export const OVERLAY_ENDING_FADE_START_SECS = (3891 - 3620) / 60;
+export const OVERLAY_ENDING_FADE_END_SECS = (3935 - 3620) / 60;
+export const OVERLAY_ENDING_HOLD_END_SECS = (4000 - 3620) / 60;
+
+function decelQuad(t: number): number {
+  const x = clamp01(t);
+  const inv = 1 - x;
+  return 1 - inv * inv;
+}
+
+/** Intro black fade overlay opacity: `1.0 -> 0.0` over `0..59/60s`. */
+export function introBlackFadeOpacity(localSeconds: number): number {
+  if (!Number.isFinite(localSeconds) || localSeconds <= 0) return 1.0;
+  if (localSeconds >= OVERLAY_INTRO_BLACK_FADE_END_SECS) return 0.0;
+  return 1.0 - localSeconds / OVERLAY_INTRO_BLACK_FADE_END_SECS;
+}
+
+/** Intro exit opacity: `1.0` until `270/60s`, fading linearly to `0.0` at `299/60s`. */
+export function introExitOpacity(localSeconds: number): number {
+  if (!Number.isFinite(localSeconds) || localSeconds <= OVERLAY_INTRO_EXIT_START_SECS) return 1.0;
+  if (localSeconds >= OVERLAY_INTRO_EXIT_END_SECS) return 0.0;
+  const span = OVERLAY_INTRO_EXIT_END_SECS - OVERLAY_INTRO_EXIT_START_SECS;
+  return 1.0 - (localSeconds - OVERLAY_INTRO_EXIT_START_SECS) / span;
+}
+
+/** Dual `start_grad` sweep Y offset (`+1500 -> 0` quadratic decel) for `60..179` & `180..299`. */
+export function introSweepYOffset(localSeconds: number): number | null {
+  if (!Number.isFinite(localSeconds)) return null;
+  if (
+    localSeconds >= OVERLAY_INTRO_SWEEP1_START_SECS &&
+    localSeconds <= OVERLAY_INTRO_SWEEP1_END_SECS
+  ) {
+    const t =
+      (localSeconds - OVERLAY_INTRO_SWEEP1_START_SECS) /
+      (OVERLAY_INTRO_SWEEP1_END_SECS - OVERLAY_INTRO_SWEEP1_START_SECS);
+    return 1500 * (1 - decelQuad(t));
+  }
+  if (
+    localSeconds >= OVERLAY_INTRO_SWEEP2_START_SECS &&
+    localSeconds <= OVERLAY_INTRO_SWEEP2_END_SECS
+  ) {
+    const t =
+      (localSeconds - OVERLAY_INTRO_SWEEP2_START_SECS) /
+      (OVERLAY_INTRO_SWEEP2_END_SECS - OVERLAY_INTRO_SWEEP2_START_SECS);
+    return 1500 * (1 - decelQuad(t));
+  }
+  return null;
+}
+
+/** Ending black fade opacity: `0.0` until `271/60s`, `1.0` at `315/60s`, held at `1.0`. */
+export function endingBlackFadeOpacity(localSeconds: number): number {
+  if (!Number.isFinite(localSeconds) || localSeconds <= OVERLAY_ENDING_FADE_START_SECS) return 0.0;
+  if (localSeconds >= OVERLAY_ENDING_FADE_END_SECS) return 1.0;
+  const span = OVERLAY_ENDING_FADE_END_SECS - OVERLAY_ENDING_FADE_START_SECS;
+  return (localSeconds - OVERLAY_ENDING_FADE_START_SECS) / span;
+}
+
 export type RgbaColor = [number, number, number, number];
 
 export type PresentationAnimationPreset = 'fade' | 'slide' | 'none';
