@@ -551,9 +551,26 @@ pub struct EventSession<'a> {
     stepper: WatchFrameStepper<'a>,
 }
 
+pub(crate) fn watch_compile_metrics_to_performance(
+    metrics: crate::watch_runtime::WatchCompileMetrics,
+) -> crate::performance::SonoGccCompilationMetrics {
+    crate::performance::SonoGccCompilationMetrics {
+        cache_state: metrics.cache_state,
+        cache_lookup_ms: metrics.cache_lookup_ms,
+        compilation_ms: metrics.compilation_ms,
+        native_load_ms: metrics.native_load_ms,
+        graph_identity_ms: metrics.graph_identity_ms,
+        disk_validation_ms: metrics.disk_validation_ms,
+        metadata_reconstruction_ms: metrics.metadata_reconstruction_ms,
+        cache_write_ms: metrics.cache_write_ms,
+    }
+}
+
 impl<'a> EventSession<'a> {
     pub(crate) fn set_export_control(&mut self, control: crate::export_control::ExportControl) {
-        self.stepper.runtime_mut().set_export_control(control);
+        self.stepper
+            .runtime_mut()
+            .set_host_control(std::sync::Arc::new(control));
     }
 
     pub(crate) fn set_execution_mode_with_compile_policy(
@@ -584,7 +601,10 @@ impl<'a> EventSession<'a> {
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {
-        self.stepper.runtime.performance_compile_metrics()
+        self.stepper
+            .runtime
+            .performance_compile_metrics()
+            .map(watch_compile_metrics_to_performance)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -755,7 +775,9 @@ impl<'a> FrameSession<'a> {
                 );
             }
         }
-        self.stepper.runtime_mut().set_export_control(control);
+        self.stepper
+            .runtime_mut()
+            .set_host_control(std::sync::Arc::new(control));
     }
 
     pub(crate) fn set_execution_mode_with_compile_policy(
@@ -790,7 +812,10 @@ impl<'a> FrameSession<'a> {
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {
-        self.stepper.runtime.performance_compile_metrics()
+        self.stepper
+            .runtime
+            .performance_compile_metrics()
+            .map(watch_compile_metrics_to_performance)
     }
 
     pub(crate) fn parallel_updates_status(&self) -> String {

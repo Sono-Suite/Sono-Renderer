@@ -8,15 +8,15 @@ pub mod presentation_assets;
 pub mod render_ui;
 #[path = "../../../../src/runtime.rs"]
 pub mod runtime;
-#[path = "upstream/skin_render_mode.rs"]
+#[path = "../../../../src/skin_render_mode.rs"]
 pub mod skin_render_mode;
 #[path = "upstream/sono_overlay_scoring.rs"]
 pub mod sono_overlay_scoring;
-#[path = "upstream/watch.rs"]
+#[path = "../../../../src/watch.rs"]
 pub mod watch;
-#[path = "upstream/watch_diagnostics.rs"]
+#[path = "../../../../src/watch_diagnostics.rs"]
 pub mod watch_diagnostics;
-#[path = "upstream/watch_runtime.rs"]
+#[path = "../../../../src/watch_runtime.rs"]
 pub mod watch_runtime;
 
 #[path = "../../../../src/watch_block_policy.rs"]
@@ -32,9 +32,6 @@ pub(crate) mod zip_member;
 #[path = "runtime_browser_tests.rs"]
 mod runtime_browser_tests;
 
-mod export_control;
-mod export_progress;
-mod performance;
 mod sono_gcc;
 pub mod watch_wasm_jit;
 
