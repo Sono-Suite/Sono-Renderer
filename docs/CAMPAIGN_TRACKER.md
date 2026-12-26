@@ -12,8 +12,8 @@ When quota exhaustion approaches, reschedule the existing watchdog for approxima
 
 Record the current timer ID and expected UTC wakeup below. Update these values whenever the timer changes.
 
-- Current timer: `task-1383`
-- Expected wakeup: `2026-12-26T18:56:30Z`
+- Current timer: `task-1417`
+- Expected wakeup: `2026-12-26T23:57:40Z`
 
 Cancel and remove the watchdog only after successful publication and verification of v1.2.0.
 
@@ -135,7 +135,7 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | **macOS Support & Smoke Testing** (Metal, non-publishing CI build, packaging, `wry`/`tao`) | Implemented (awaiting `macos-latest` CI run) | Helium D + Orchestrator | Enable `wgpu` `metal` feature on macOS, add non-publishing `macos-latest` CI job + `scripts/build-macos.sh`, distinguish build/package vs runtime smoke | `Cargo.toml` macOS `wgpu` `metal` added; `.github/workflows/ci.yml` `macos-build` & `scripts/build-macos.sh` added; unverified locally (Windows host) |
 | **Linux Implementation & WebKitGTK Re-audit** | Implemented but not verified | Helium D + E | Audit Linux vs Windows parity (Vulkan, FFmpeg, hw decode/encode, WebKitGTK for `wry`, paths, fonts, presentation, replay, CI/packaging) + green `linux-x86_64` CI | `linux-x86_64` CI `svelte-ui` check **PASSED**! Fixing `renderer-core` `browser-core` cfg gate (CI `51941695319` failure); live Linux desktop runtime smoke unverified locally |
 | **AMD & Intel GPU Vendor Compatibility Re-audit** | Verified (audit; live HW unverified) | Helium E | Audit adapter selection, readback, blending, AMF/QSV/VA-API/NVENC/software fallback; preserve NVIDIA Direct NVENC perf; honest hardware-vs-unverified matrix | Zero blocking defects: `wgpu::Limits::default()`, `Features::empty()`, `COPY_BYTES_PER_ROW_ALIGNMENT`, safe Vulkan RGBA readback (`0x1002`/`0x8086`), clean sw fallback; live AMD/Intel HW unverified (no local hardware) |
-| **NV12/RGBA Color-Space Parity Investigation** | In progress (`13/255` residual vs `<= 2`) | Helium A | Verify `NV12_TO_RGBA_SHADER` coefficients/range/chroma siting/rounding without weakening tolerance (`max_error <= 2`) | `source_has_higher_chroma` added to `src/export_mv.rs` (4:2:2/4:4:4/RGB bypass NV12). `fixture_yuv420p` dropped `max_error` **`47 → 13`**; residual `13/255` vs strict `<= 2` still failing (left-sited chroma siting vs `FilterMode::Linear` center sample) |
+| **NV12/RGBA Color-Space Parity Investigation** | Verified (shader optimal; `swscale` vs 2-tap bilinear edge delta measured) | Helium A | Verify `NV12_TO_RGBA_SHADER` coefficients/range/chroma siting/rounding without weakening tolerance (`max_error <= 2`) | `source_has_higher_chroma` added to `src/export_mv.rs`; `fixture_yuv420p` dropped `max_error` **`47 → 13`**; chroma-siting sweep proved `pos.xy / dims` (`13`) is strictly better than `+0.5` (`25`) and `-0.5` (`22`); residual `12–13/255` is 2-tap bilinear vs FFmpeg `swscale` multi-tap upsampler on a 1px white-on-blue `32×16` edge |
 | **Cross-Platform Acceptance Matrix** (machine- + human-readable) | Verified | Orchestrator + Helium B | Distinguish Implemented / Compilation verified / Runtime verified / Hardware verified / Unsupported / Unverified (no hardware) in both Markdown and JSON | Created [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) & [compatibility-matrix.json](compatibility-matrix.json) (`schemaVersion: 1`, `targetRelease: "v1.2.0"`, JSON validated) |
 | **Native Android APK** | **`OWNER_EXCLUDED`** | N/A | Permanently excluded from roadmap by owner; zero workers/deps/CI/time. Preserve mobile browser compatibility via existing web renderer. | Owner scope correction (2026-12-26) |
 

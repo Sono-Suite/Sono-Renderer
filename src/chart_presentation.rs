@@ -24,6 +24,21 @@ pub const DEFAULT_AP_VIDEO_DURATION_SECONDS: f64 = 10.28335;
 pub const MIN_FONT_SIZE: f64 = 8.0;
 pub const MAX_FONT_SIZE: f64 = 192.0;
 
+pub const AUTO_SCALING_WARNING: &str =
+    "ULTRA EXPERIMENTAL — Arbitrary aspect-ratio auto-scaling may produce visual inconsistencies.";
+
+/// Output aspect-ratio policy for presentation and viewport scaling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AspectMode {
+    #[default]
+    #[serde(rename = "16:9")]
+    SixteenNine,
+    #[serde(rename = "4:3")]
+    FourThree,
+    #[serde(rename = "auto")]
+    Auto,
+}
+
 const DEFAULT_BACKGROUND_COLOR: [u8; 4] = [12, 14, 22, 255];
 const DEFAULT_ACCENT_COLOR: [u8; 4] = [82, 196, 255, 255];
 const DEFAULT_TEXT_COLOR: [u8; 4] = [245, 247, 250, 255];
@@ -56,6 +71,9 @@ pub struct ChartPresentationConfig {
     /// Optional manual results override (used when `results_source == Manual`,
     /// or as fallback under `Auto` if present).
     pub manual_results: Option<ChartResultsSummary>,
+    /// Output aspect-ratio mode (`16:9` default preserves legacy behavior).
+    #[serde(default)]
+    pub aspect_mode: AspectMode,
 }
 
 impl Default for ChartPresentationConfig {
@@ -71,6 +89,7 @@ impl Default for ChartPresentationConfig {
             results: StageTiming::default(),
             results_source: ResultDataMode::default(),
             manual_results: None,
+            aspect_mode: AspectMode::default(),
         }
     }
 }
@@ -591,5 +610,35 @@ mod tests {
         assert!(incomplete.potentially_incomplete);
         assert!(!incomplete.is_all_perfect);
         assert!(!incomplete.is_full_combo);
+    }
+
+    #[test]
+    fn aspect_mode_defaults_to_16_9_and_roundtrips() {
+        let legacy: ChartPresentationConfig = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(legacy.aspect_mode, AspectMode::SixteenNine);
+        assert_eq!(
+            serde_json::to_value(AspectMode::SixteenNine).unwrap(),
+            json!("16:9")
+        );
+        assert_eq!(
+            serde_json::to_value(AspectMode::FourThree).unwrap(),
+            json!("4:3")
+        );
+        assert_eq!(
+            serde_json::to_value(AspectMode::Auto).unwrap(),
+            json!("auto")
+        );
+
+        for mode in [
+            AspectMode::SixteenNine,
+            AspectMode::FourThree,
+            AspectMode::Auto,
+        ] {
+            let mut cfg = ChartPresentationConfig::default();
+            cfg.aspect_mode = mode;
+            let encoded = serde_json::to_value(&cfg).unwrap();
+            let decoded: ChartPresentationConfig = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded.aspect_mode, mode);
+        }
     }
 }

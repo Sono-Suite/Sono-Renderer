@@ -16,31 +16,31 @@
       "platform": "Windows x86_64",
       "renderer": "CPU + WGPU (dx12, vulkan, gles)",
       "nativeEguiUi": "Runtime verified",
-      "experimentalSvelteUi": "Compilation checking (--features svelte-ui)",
+      "experimentalSvelteUi": "Compilation verified (--features svelte-ui)",
       "ffmpegMedia": "Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback",
-      "packagingCi": "windows-2022 CI + package-windows.ps1",
+      "packagingCi": "windows-x86_64 CI 51957770288 PASSED (11m27s) + package-windows.ps1",
       "statusCategory": "Hardware verified",
-      "statusDetail": "Runtime & NVIDIA hardware verified"
+      "statusDetail": "Runtime & NVIDIA hardware verified (CI 51957770288 PASSED in 11m27s)"
     },
     {
       "platform": "Linux x86_64",
       "renderer": "CPU + WGPU (vulkan, gles)",
       "nativeEguiUi": "CI-verified (ubuntu-24.04)",
-      "experimentalSvelteUi": "Missing WebKitGTK dev deps (libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev)",
+      "experimentalSvelteUi": "CI-verified (--features svelte-ui WebKitGTK check passed)",
       "ffmpegMedia": "System ffmpeg/ffprobe on PATH; sw encode",
-      "packagingCi": "ubuntu-24.04 CI + scripts/build-linux.sh",
+      "packagingCi": "linux-x86_64 CI 51957770288 PASSED (6m29s): WebKitGTK svelte-ui check, renderer-core tests, third_party_licenses/ (NotoSansJP-OFL-1.1.txt) & NotoSansJP-VF.ttf packaging smoke test",
       "statusCategory": "Compilation verified",
-      "statusDetail": "CI-verified (no desktop runtime smoke locally)"
+      "statusDetail": "CI-verified (CI 51957770288 PASSED in 6m29s; no desktop runtime smoke locally)"
     },
     {
       "platform": "macOS (Apple Silicon / Intel)",
-      "renderer": "wgpu \"metal\" feature queued in Cargo.toml",
-      "nativeEguiUi": "Unverified (no macOS runner run yet)",
-      "experimentalSvelteUi": "Unverified (macos-build CI job added)",
+      "renderer": "wgpu \"metal\" feature enabled in Cargo.toml",
+      "nativeEguiUi": "Compilation verified (cargo check --locked)",
+      "experimentalSvelteUi": "Compilation verified (cargo check --locked --features svelte-ui)",
       "ffmpegMedia": "System ffmpeg expected",
-      "packagingCi": "macos-latest non-publishing CI job + scripts/build-macos.sh added",
-      "statusCategory": "Unverified (no hardware)",
-      "statusDetail": "Unverified (awaiting macos-latest CI run)"
+      "packagingCi": "macos-build CI 51957770288 PASSED (8m22s) on macos-latest: cargo check --locked, cargo check --locked --features svelte-ui, chart_presentation:: smoke test",
+      "statusCategory": "Compilation verified",
+      "statusDetail": "CI-verified compilation & chart_presentation:: smoke test (8m22s on macos-latest); live desktop GUI/Metal runtime smoke unverified locally"
     },
     {
       "platform": "Browser (Desktop & Mobile)",
@@ -48,9 +48,9 @@
       "nativeEguiUi": null,
       "experimentalSvelteUi": "N/A (native Svelte frontend)",
       "ffmpegMedia": "Browser / WebCodecs / FFmpeg.wasm",
-      "packagingCi": "Standalone Node-only npm --prefix web run build",
+      "packagingCi": "browser-renderer-wasm (1m48s) + both browser-renderer-production CI 51957770288 jobs PASSED; standalone Node-only npm --prefix web run build",
       "statusCategory": "Runtime verified",
-      "statusDetail": "Verified (110/110 tests, 35/35 bindings)"
+      "statusDetail": "Verified (CI 51957770288 PASSED; 110/110 tests, 35/35 bindings)"
     },
     {
       "platform": "Native Android APK",
