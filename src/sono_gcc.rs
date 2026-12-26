@@ -276,6 +276,12 @@ pub fn precompile_with_progress<F>(
 where
     F: FnOnce() + Send,
 {
+    // Defense-in-depth: sono_gcc is restricted strictly to RuntimeMode::Strict.
+    if crate::experimental_vm::graph_uses_implemented_experimental(
+        nodes.iter().filter_map(|node| node.func.as_deref()),
+    ) {
+        bail!("sono_gcc compilation is restricted to Strict mode (experimental instruction found)");
+    }
     let result = SonoGccProgram::compile_cached_detailed_with_progress(nodes, on_compile_start)?;
     Ok(SonoGccPrecompileReport {
         cache_key: result.cache_key,
@@ -394,6 +400,14 @@ impl SonoGccProgram {
 
     pub(crate) fn compile(nodes: &[EngineNode]) -> Result<(Self, Duration, Duration, Duration)> {
         let started = Instant::now();
+        // Defense-in-depth: sono_gcc is restricted strictly to RuntimeMode::Strict.
+        if crate::experimental_vm::graph_uses_implemented_experimental(
+            nodes.iter().filter_map(|node| node.func.as_deref()),
+        ) {
+            bail!(
+                "sono_gcc compilation is restricted to Strict mode (experimental instruction found)"
+            );
+        }
         #[cfg(not(windows))]
         {
             let _ = nodes;

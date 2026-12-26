@@ -148,6 +148,12 @@ fn zeroed_watch_values(length: usize, label: &str) -> Result<Vec<f64>> {
     Ok(values)
 }
 
+fn watch_graph_uses_extended(nodes: &[crate::watch::EngineNode]) -> bool {
+    crate::experimental_vm::graph_uses_implemented_experimental(
+        nodes.iter().filter_map(|node| node.func.as_deref()),
+    )
+}
+
 fn checked_replay_entry_total(total: usize, additional: usize) -> Result<usize> {
     let total = total
         .checked_add(additional)
@@ -819,6 +825,8 @@ pub struct WatchRuntime<'a> {
     profiling: bool,
     collect_vm_accounting: bool,
     execution_mode: WatchExecutionMode,
+    runtime_mode: crate::experimental_vm::RuntimeMode,
+    experimental_gui_enabled: bool,
     parallel_updates_enabled: bool,
     parallel_worker_count: Option<usize>,
     parallel_workers: Option<ParallelWorkerPool>,
@@ -1067,6 +1075,42 @@ impl<'a> WatchRuntime<'a> {
         self.set_execution_mode_with_compile_policy(mode, true);
     }
 
+    pub fn runtime_mode(&self) -> crate::experimental_vm::RuntimeMode {
+        self.runtime_mode
+    }
+
+    /// Enables or disables experimental VM mode (GUI toggle). When disabled,
+    /// the runtime always stays in [`crate::experimental_vm::RuntimeMode::Strict`].
+    pub fn set_experimental_mode_enabled(&mut self, gui_enabled: bool) {
+        self.set_experimental_mode_enabled_with_env(
+            gui_enabled,
+            crate::experimental_vm::env_overrides_enabled(),
+        );
+    }
+
+    pub(crate) fn set_experimental_mode_enabled_with_env(
+        &mut self,
+        gui_enabled: bool,
+        env_overrides_enabled: bool,
+    ) {
+        self.experimental_gui_enabled = gui_enabled;
+        let graph_uses_extended = if gui_enabled && !env_overrides_enabled {
+            watch_graph_uses_extended(&self.watch.nodes)
+        } else {
+            false
+        };
+        self.runtime_mode = crate::experimental_vm::resolve_runtime_mode(
+            gui_enabled,
+            env_overrides_enabled,
+            graph_uses_extended,
+        );
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict
+            && self.execution_mode != WatchExecutionMode::Interpreter
+        {
+            self.set_execution_mode_with_compile_policy(WatchExecutionMode::Interpreter, false);
+        }
+    }
+
     /// Configure UpdateParallel execution. `worker_count = None` uses the
     /// machine's available parallelism. Disabling it keeps the legacy ordered
     /// callback path and never creates a worker pool.
@@ -1103,6 +1147,11 @@ impl<'a> WatchRuntime<'a> {
         mode: WatchExecutionMode,
         compile_on_demand: bool,
     ) {
+        let mode = if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            WatchExecutionMode::Interpreter
+        } else {
+            mode
+        };
         if self.execution_mode == mode
             && (mode == WatchExecutionMode::Interpreter
                 || self.sono_gcc_program.is_some()
@@ -1295,6 +1344,16 @@ impl<'a> WatchRuntime<'a> {
         let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
         let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
+        let experimental_gui_enabled = false;
+        let runtime_mode = if experimental_gui_enabled {
+            crate::experimental_vm::resolve_runtime_mode(
+                true,
+                crate::experimental_vm::env_overrides_enabled(),
+                watch_graph_uses_extended(&watch.nodes),
+            )
+        } else {
+            crate::experimental_vm::RuntimeMode::Strict
+        };
         let mut runtime = Self {
             host_control: Arc::new(NoopWatchHostControl),
             watch,
@@ -1342,6 +1401,8 @@ impl<'a> WatchRuntime<'a> {
             profiling: false,
             collect_vm_accounting: true,
             execution_mode: WatchExecutionMode::Interpreter,
+            runtime_mode,
+            experimental_gui_enabled,
             parallel_updates_enabled: true,
             parallel_worker_count: None,
             parallel_workers: None,
@@ -4295,6 +4356,68 @@ mod standard_timescale_level_entity_tests {
             .unwrap();
             let error = WatchRuntime::new(&watch, &level).err().unwrap().to_string();
             assert!(error.contains(expected), "{archetype}: {error}");
+        }
+    }
+
+    #[test]
+    fn runtime_mode_activation_matrix_and_compiler_gating() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let standard_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Add", "args": []}]
+        }))
+        .unwrap();
+        let extended_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let cases = [
+            (false, false, false, RuntimeMode::Strict),
+            (false, false, true, RuntimeMode::Strict),
+            (false, true, false, RuntimeMode::Strict),
+            (false, true, true, RuntimeMode::Strict),
+            (true, false, false, RuntimeMode::Strict),
+            (true, false, true, RuntimeMode::Additive),
+            (true, true, false, RuntimeMode::FullExperimental),
+            (true, true, true, RuntimeMode::FullExperimental),
+        ];
+
+        for (gui, env, is_extended, expected) in cases {
+            let watch = if is_extended {
+                &extended_watch
+            } else {
+                &standard_watch
+            };
+            let mut runtime = WatchRuntime::new(watch, &empty_level).unwrap();
+            assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+
+            runtime.set_experimental_mode_enabled_with_env(gui, env);
+            assert_eq!(
+                runtime.runtime_mode(),
+                expected,
+                "matrix mismatch for (gui={gui}, env={env}, ext={is_extended})"
+            );
+
+            // Standard engine in Additive toggle stays Strict and retains compiler eligibility.
+            if expected == RuntimeMode::Strict {
+                assert!(runtime.runtime_mode().allows_sono_gcc());
+                runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
+                assert_eq!(runtime.execution_mode, WatchExecutionMode::SonoGcc);
+            } else {
+                // Extended engine in Additive mode and ANY engine in FullExperimental
+                // must force Interpreter and cannot enter SonoGcc.
+                assert!(!runtime.runtime_mode().allows_sono_gcc());
+                runtime.set_execution_mode(WatchExecutionMode::SonoGcc);
+                assert_eq!(runtime.execution_mode, WatchExecutionMode::Interpreter);
+                assert!(runtime.sono_gcc_program.is_none());
+            }
         }
     }
 }

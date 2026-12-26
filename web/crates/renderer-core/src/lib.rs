@@ -6,6 +6,8 @@ pub mod particles;
 pub mod presentation_assets;
 #[path = "upstream/render_ui.rs"]
 pub mod render_ui;
+#[path = "../../../../src/experimental_vm.rs"]
+pub mod experimental_vm;
 #[path = "../../../../src/runtime.rs"]
 pub mod runtime;
 #[path = "../../../../src/skin_render_mode.rs"]
