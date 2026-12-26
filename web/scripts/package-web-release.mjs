@@ -71,6 +71,7 @@ entries['package.json'] = new TextEncoder().encode(`${JSON.stringify({
   scripts: { start: 'node server.js' },
 }, null, 2)}\n`);
 entries['LICENSE'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE')));
+entries['LICENSE-EXCEPTIONS.md'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE-EXCEPTIONS.md')));
 entries['ASSET_LICENSES.md'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'ASSET_LICENSES.md')));
 
 const packageLock = JSON.parse(await readFile(resolve(webRoot, 'package-lock.json'), 'utf8'));
