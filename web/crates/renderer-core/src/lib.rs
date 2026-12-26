@@ -20,6 +20,8 @@ pub mod watch;
 pub mod watch_diagnostics;
 #[path = "../../../../src/watch_runtime.rs"]
 pub mod watch_runtime;
+#[path = "../../../../src/watermark.rs"]
+pub mod watermark;
 
 #[path = "../../../../src/watch_block_policy.rs"]
 pub(crate) mod watch_block_policy;

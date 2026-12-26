@@ -2143,6 +2143,35 @@ fn render_into(
     mut profile: Option<&mut GpuFrameProfile>,
     out_rgb: &mut Vec<u8>,
 ) -> Result<()> {
+    render_into_with_after_background(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        None,
+        ui_plan,
+        profile.as_deref_mut(),
+        out_rgb,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_into_with_after_background(
+    renderer: &GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    mut profile: Option<&mut GpuFrameProfile>,
+    out_rgb: &mut Vec<u8>,
+) -> Result<()> {
     #[cfg(test)]
     let validation_scope = renderer
         .gpu
@@ -2151,7 +2180,7 @@ fn render_into(
     let draw_preparation = profile
         .as_deref()
         .map_or(std::time::Duration::ZERO, |p| p.draw_preparation);
-    let pending = submit_frame(
+    let pending = submit_frame_with_after_background(
         renderer,
         atlases,
         width,
@@ -2159,6 +2188,7 @@ fn render_into(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         profile.is_some(),
         draw_preparation,
@@ -2693,7 +2723,7 @@ enum FrameSubmitResult<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn submit_frame<'a>(
+fn submit_frame_with_after_background<'a>(
     renderer: &'a GpuRenderer,
     atlases: &[(&[u8], u32, u32, AtlasIdentity)],
     width: u32,
@@ -2701,11 +2731,12 @@ fn submit_frame<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
 ) -> Result<PendingGpuFrame<'a>> {
-    match submit_frame_inner(
+    match submit_frame_inner_ext(
         renderer,
         atlases,
         width,
@@ -2713,9 +2744,11 @@ fn submit_frame<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
+        None,
         None,
     )? {
         FrameSubmitResult::Pending(pending) => Ok(pending),
@@ -2734,6 +2767,7 @@ fn submit_frame_inner<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
@@ -2752,6 +2786,7 @@ fn submit_frame_inner<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -2769,6 +2804,7 @@ fn submit_frame_inner_ext<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
@@ -2985,12 +3021,48 @@ fn submit_frame_inner_ext<'a>(
     instance_bytes.reserve(instance_buffer_len);
     batches.clear();
     // Upload/cache UI bitmaps and build UI layer/effect steps outside the main pass.
+    let mut after_bg_tex_views: Vec<Arc<wgpu::TextureView>> = Vec::new();
+    let mut after_bg_tex_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::new();
+    let mut after_bg_main_items: Vec<UiDrawItem> = Vec::new();
     let mut ui_tex_views: Vec<Arc<wgpu::TextureView>> = Vec::new();
     let mut ui_tex_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::new();
     let mut ui_steps: Vec<PreparedUiStep> = Vec::new();
     let mut ui_main_items: Vec<UiDrawItem> = Vec::new();
     let mut ui_instance_count: u32 = 0;
     ui_instance_bytes.clear();
+    let mut next_layer_idx = 2_usize; // 0 = blur_h, 1 = temp
+    let mut next_uniform_idx = 0_usize;
+    if let Some(plan) = after_background_plan.filter(|p| !p.is_empty()) {
+        after_bg_tex_views.reserve(plan.textures.len());
+        after_bg_tex_bgs.reserve(plan.textures.len());
+        for tex in &plan.textures {
+            let (v, bg, uploaded) = renderer.ui_texture(tex)?;
+            if uploaded && collect_profile {
+                frame_profile.atlas_uploads += 1;
+            }
+            after_bg_tex_views.push(v);
+            after_bg_tex_bgs.push(bg);
+        }
+        let mut cursor = 0_usize;
+        after_bg_main_items = build_ui_execution_steps(
+            gpu,
+            &plan.commands,
+            &mut cursor,
+            None,
+            width,
+            height,
+            &after_bg_tex_views,
+            ui_instance_bytes,
+            &mut ui_instance_count,
+            &mut current_slot.ui_layers,
+            &mut next_layer_idx,
+            0,
+            1,
+            &mut current_slot.ui_effect_uniforms,
+            &mut next_uniform_idx,
+            &mut ui_steps,
+        );
+    }
     if let Some(plan) = ui_plan.filter(|p| !p.is_empty()) {
         ui_tex_views.reserve(plan.textures.len());
         ui_tex_bgs.reserve(plan.textures.len());
@@ -3003,8 +3075,6 @@ fn submit_frame_inner_ext<'a>(
             ui_tex_bgs.push(bg);
         }
         let mut cursor = 0_usize;
-        let mut next_layer_idx = 2_usize; // 0 = blur_h, 1 = temp
-        let mut next_uniform_idx = 0_usize;
         ui_main_items = build_ui_execution_steps(
             gpu,
             &plan.commands,
@@ -3023,27 +3093,28 @@ fn submit_frame_inner_ext<'a>(
             &mut next_uniform_idx,
             &mut ui_steps,
         );
-        if ui_instance_count > 0 {
-            let ui_buf_size = ui_instance_bytes.len() as u64;
-            let need_new_ui_buf = current_slot
-                .ui_instance_buffer
-                .as_ref()
-                .is_none_or(|(cap, _)| *cap < ui_buf_size);
-            if need_new_ui_buf {
-                let ui_stride = std::mem::size_of::<UiQuadInstance>() as u64;
-                let new_cap = ui_buf_size.next_power_of_two().max(ui_stride * 64);
-                let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Runtime UI instance buffer"),
-                    size: new_cap,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                current_slot.ui_instance_buffer = Some((new_cap, buf));
-            }
-            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
-            gpu.queue.write_buffer(ui_buf, 0, ui_instance_bytes);
-        }
     }
+    if ui_instance_count > 0 {
+        let ui_buf_size = ui_instance_bytes.len() as u64;
+        let need_new_ui_buf = current_slot
+            .ui_instance_buffer
+            .as_ref()
+            .is_none_or(|(cap, _)| *cap < ui_buf_size);
+        if need_new_ui_buf {
+            let ui_stride = std::mem::size_of::<UiQuadInstance>() as u64;
+            let new_cap = ui_buf_size.next_power_of_two().max(ui_stride * 64);
+            let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Runtime UI instance buffer"),
+                size: new_cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            current_slot.ui_instance_buffer = Some((new_cap, buf));
+        }
+        let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+        gpu.queue.write_buffer(ui_buf, 0, ui_instance_bytes);
+    }
+    let after_bg_end_draw = draws.iter().take_while(|d| d.background || d.mask).count() as u32;
     for (draw_index, draw) in draws.iter().enumerate() {
         let [x, y, w, h] = draw.rect;
         let params = Params {
@@ -3237,7 +3308,53 @@ fn submit_frame_inner_ext<'a>(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if !batches.is_empty() {
+        if !after_bg_main_items.is_empty() {
+            if !batches.is_empty() && after_bg_end_draw > 0 {
+                let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
+                let mut bound_atlas: Option<usize> = None;
+                for (atlas, range) in batches.iter() {
+                    if range.start >= after_bg_end_draw {
+                        break;
+                    }
+                    let end = range.end.min(after_bg_end_draw);
+                    if bound_atlas != Some(*atlas) {
+                        pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
+                        bound_atlas = Some(*atlas);
+                    }
+                    pass.draw(0..6, range.start..end);
+                }
+            }
+            let ui_buf_size = ui_instance_bytes.len() as u64;
+            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+            pass.set_vertex_buffer(0, ui_buf.slice(0..ui_buf_size));
+            draw_ui_items(
+                &mut pass,
+                &gpu.ui.quad_rgba8,
+                &gpu.ui.dummy_bind_group,
+                &after_bg_tex_bgs,
+                &current_slot.ui_layers,
+                &after_bg_main_items,
+            );
+            if !batches.is_empty() && after_bg_end_draw < draws.len() as u32 {
+                let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
+                let mut bound_atlas: Option<usize> = None;
+                for (atlas, range) in batches.iter() {
+                    if range.end <= after_bg_end_draw {
+                        continue;
+                    }
+                    let start = range.start.max(after_bg_end_draw);
+                    if bound_atlas != Some(*atlas) {
+                        pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
+                        bound_atlas = Some(*atlas);
+                    }
+                    pass.draw(0..6, start..range.end);
+                }
+            }
+        } else if !batches.is_empty() {
             let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
             pass.set_pipeline(&gpu.pipeline);
             pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
@@ -3410,6 +3527,7 @@ pub(crate) fn encode_display_list_to_nvenc(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3440,6 +3558,7 @@ pub(crate) fn encode_display_list_to_nvenc(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -3473,6 +3592,7 @@ pub(crate) fn render_display_list_to_preview_texture(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3501,6 +3621,7 @@ pub(crate) fn render_display_list_to_preview_texture(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -3718,6 +3839,7 @@ pub(crate) fn render_display_list_rgb_with_skin_mode_into(
         background,
         particles,
         None,
+        None,
         profile,
         skin_mode,
         out_rgb,
@@ -3746,6 +3868,7 @@ pub(crate) fn render_display_list_with_ui_into(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     mut profile: Option<&mut GpuFrameProfile>,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3768,7 +3891,7 @@ pub(crate) fn render_display_list_with_ui_into(
     if let (Some(start), Some(p)) = (draw_prep_start.take(), profile.as_deref_mut()) {
         p.draw_preparation = start.elapsed();
     }
-    render_into(
+    render_into_with_after_background(
         renderer,
         &atlases,
         width,
@@ -3776,6 +3899,7 @@ pub(crate) fn render_display_list_with_ui_into(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         profile.as_deref_mut(),
         out_rgb,
@@ -3821,6 +3945,7 @@ pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
         background,
         particles,
         None,
+        None,
         collect_profile,
         skin_mode,
     )
@@ -3848,6 +3973,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3867,7 +3993,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         skin_mode,
     )?;
     let draw_preparation = draw_prep_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
-    submit_frame(
+    submit_frame_with_after_background(
         renderer,
         &atlases,
         width,
@@ -3875,6 +4001,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,

@@ -5706,9 +5706,6 @@ impl Desktop {
             &mut self.config.watermark.enabled,
             "Enable watermark system",
         );
-        if !self.config.watermark.enabled {
-            self.config.watermark.moving.enabled = false;
-        }
         ui.horizontal(|ui| {
             if ui.button("Load watermark profile...").clicked() {
                 let mut dialog = rfd::FileDialog::new()
@@ -5932,6 +5929,11 @@ impl Desktop {
                 egui::ComboBox::from_label("Layer")
                     .selected_text(format!("{:?}", moving.layer))
                     .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut moving.layer,
+                            crate::watermark::WatermarkLayer::AfterBackground,
+                            "After background",
+                        );
                         ui.selectable_value(
                             &mut moving.layer,
                             crate::watermark::WatermarkLayer::BeforeGameplayUi,

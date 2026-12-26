@@ -849,6 +849,35 @@ impl DisplayList {
         background: Option<(&crate::formats::BackgroundAssets, [[f64; 2]; 4])>,
         mode: crate::skin_render_mode::SkinRenderMode,
     ) -> Result<Vec<u8>> {
+        self.render_skin_rgb_with_mode_and_after_background(
+            width,
+            height,
+            aspect_ratio,
+            skin,
+            bindings,
+            runtime_transform,
+            background,
+            mode,
+            None::<fn(&mut [u8]) -> Result<()>>,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_skin_rgb_with_mode_and_after_background<F>(
+        &self,
+        width: u32,
+        height: u32,
+        aspect_ratio: f64,
+        skin: &crate::formats::SkinAssets,
+        bindings: &BTreeMap<u32, String>,
+        runtime_transform: &[f64; 16],
+        background: Option<(&crate::formats::BackgroundAssets, [[f64; 2]; 4])>,
+        mode: crate::skin_render_mode::SkinRenderMode,
+        after_background: Option<F>,
+    ) -> Result<Vec<u8>>
+    where
+        F: FnOnce(&mut [u8]) -> Result<()>,
+    {
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             bail!("frame dimensions must be in 1..=8192");
         }
@@ -871,6 +900,9 @@ impl DisplayList {
         let mut rgb = vec![0u8; byte_count];
         if let Some((background, quad)) = background {
             render_background(&mut rgb, width, height, aspect_ratio, background, quad)?;
+        }
+        if let Some(hook) = after_background {
+            hook(&mut rgb)?;
         }
         for resolved in resolve_skin_draws(self, skin, bindings)? {
             let draw = resolved.draw;

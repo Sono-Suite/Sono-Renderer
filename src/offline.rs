@@ -1516,6 +1516,12 @@ impl<'a> FrameSession<'a> {
         } else {
             resources.background.as_ref().map(|assets| (assets, quad))
         };
+        let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_after_background_gpu_plan(
+            &mut after_bg_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
         let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_before_gameplay_ui_gpu_plan(
             &mut ui_plan,
@@ -1568,6 +1574,7 @@ impl<'a> FrameSession<'a> {
                             .expect("particle identity follows loaded particles"),
                     )
                 }),
+            (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
             ui_rendered_on_gpu.then_some(&ui_plan),
             self.profile,
             resources.skin_mode,
@@ -1628,6 +1635,12 @@ impl<'a> FrameSession<'a> {
         } else {
             resources.background.as_ref().map(|assets| (assets, quad))
         };
+        let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_after_background_gpu_plan(
+            &mut after_bg_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
         let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_before_gameplay_ui_gpu_plan(
             &mut ui_plan,
@@ -1695,6 +1708,7 @@ impl<'a> FrameSession<'a> {
                             .expect("particle identity follows loaded particles"),
                     )
                 }),
+            (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
             ui_rendered_on_gpu.then_some(&ui_plan),
             profile,
             resources.skin_mode,
@@ -2080,6 +2094,12 @@ pub(crate) fn submit_prepared_gpu_frame(
         resources.background.as_ref().map(|assets| (assets, quad))
     };
     let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+    let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+    crate::watermark::append_after_background_gpu_plan(
+        &mut after_bg_plan,
+        &resources.watermark,
+        ui_state.time,
+    )?;
     let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
     crate::watermark::append_before_gameplay_ui_gpu_plan(
         &mut ui_plan,
@@ -2146,6 +2166,7 @@ pub(crate) fn submit_prepared_gpu_frame(
                         .expect("particle identity follows loaded particles"),
                 )
             }),
+        (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
         ui_rendered_on_gpu.then_some(&ui_plan),
         profile_enabled,
         resources.skin_mode,
@@ -2222,19 +2243,37 @@ pub(crate) fn render_prepared_frame_into(
     let mut ui_plan_build = std::time::Duration::ZERO;
     match resources.backend {
         crate::render::RenderBackend::Cpu => {
-            rgb = report.display_list.render_skin_rgb_with_mode(
-                resources.width,
-                resources.height,
-                f64::from(resources.width) / f64::from(resources.height),
-                &resources.skin,
-                &resources.bindings,
-                &report.runtime_skin_transform,
-                background,
-                resources.skin_mode,
-            )?;
+            rgb = report
+                .display_list
+                .render_skin_rgb_with_mode_and_after_background(
+                    resources.width,
+                    resources.height,
+                    f64::from(resources.width) / f64::from(resources.height),
+                    &resources.skin,
+                    &resources.bindings,
+                    &report.runtime_skin_transform,
+                    background,
+                    resources.skin_mode,
+                    Some(|buf: &mut [u8]| {
+                        crate::watermark::render_after_background(
+                            buf,
+                            resources.width,
+                            resources.height,
+                            &resources.watermark,
+                            ui_state.time,
+                        )
+                    }),
+                )?;
         }
         crate::render::RenderBackend::Wgpu => {
             let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+            let mut after_bg_plan =
+                crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+            crate::watermark::append_after_background_gpu_plan(
+                &mut after_bg_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
             let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
             crate::watermark::append_before_gameplay_ui_gpu_plan(
                 &mut ui_plan,
@@ -2304,6 +2343,7 @@ pub(crate) fn render_prepared_frame_into(
                                 .expect("particle identity follows loaded particles"),
                         )
                     }),
+                (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
                 ui_rendered_on_gpu.then_some(&ui_plan),
                 gpu_profile.as_mut(),
                 resources.skin_mode,

@@ -60,7 +60,7 @@ export type PreparedGpuUi = {
   texture_ids: number[];
   plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
 };
-export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; ui?: PreparedGpuUi };
+export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; after_background_ui?: PreparedGpuUi; after_background_end_draw?: number; ui?: PreparedGpuUi };
 export type ReadbackTicket = RingTicket;
 export type MvGpuUpload = {
   source?: VideoFrame | OffscreenCanvas;
@@ -556,13 +556,15 @@ export class WebGpuRenderer {
 
       // Build Runtime UI instance buffer + pre-pass layer/effect steps.
       const uiSteps: UiStep[] = [];
+      let afterBgMainItems: UiDrawItem[] = [];
       let uiMainItems: UiDrawItem[] = [];
       let uiInstanceCount = 0;
-      if (frame.ui && frame.ui.plan.commands.length > 0) {
-        const ui = frame.ui;
-        const cmds = ui.plan.commands;
+      const afterBgCmds = frame.after_background_ui?.plan.commands ?? [];
+      const uiCmds = frame.ui?.plan.commands ?? [];
+      if (afterBgCmds.length > 0 || uiCmds.length > 0) {
         let maxInstances = 0;
-        for (const c of cmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+        for (const c of afterBgCmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+        for (const c of uiCmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
         const neededBytes = maxInstances * UI_INSTANCE_STRIDE;
         if (!this.uiInstanceBuffer || this.uiInstanceCapacity < neededBytes) {
           this.uiInstanceBuffer?.destroy();
@@ -572,6 +574,41 @@ export class WebGpuRenderer {
           this.uiInstanceCapacity = nextCap;
           this.uiInstanceData = new Float32Array(new ArrayBuffer(nextCap));
         }
+        const data = this.uiInstanceData!;
+        const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
+          const idx = uiInstanceCount++;
+          const o = idx * UI_INSTANCE_FLOATS;
+          data[o] = bounds[0]; data[o + 1] = bounds[1]; data[o + 2] = bounds[2]; data[o + 3] = bounds[3];
+          data[o + 4] = m[0]; data[o + 5] = m[1]; data[o + 6] = m[2]; data[o + 7] = m[3];
+          data[o + 8] = m[4]; data[o + 9] = m[5]; data[o + 10] = tw; data[o + 11] = th;
+          data[o + 12] = rect[0]; data[o + 13] = rect[1]; data[o + 14] = rect[2]; data[o + 15] = rect[3];
+          data[o + 16] = src[0]; data[o + 17] = src[1]; data[o + 18] = src[2]; data[o + 19] = src[3];
+          data[o + 20] = color[0]; data[o + 21] = color[1]; data[o + 22] = color[2]; data[o + 23] = color[3];
+          data[o + 24] = flags[0]; data[o + 25] = flags[1]; data[o + 26] = flags[2]; data[o + 27] = flags[3];
+          return idx;
+        };
+        if (frame.after_background_ui && afterBgCmds.length > 0) {
+          const abUi = frame.after_background_ui;
+          for (const cmd of afterBgCmds) {
+            if (cmd.kind === 'quad') {
+              const mode = cmd.texture_index === U32_MAX ? 0 : cmd.mask_index !== U32_MAX ? 2 : 1;
+              const instIdx = pushInst(cmd.bounds, cmd.matrix, width, height, cmd.rect, cmd.source, cmd.color, [cmd.opacity, cmd.radius, cmd.border, mode]);
+              let bindGroup = this.uiDummyBindGroup;
+              let bindKey = 'd';
+              if (cmd.texture_index !== U32_MAX) {
+                const tEntry = this.textures.get(abUi.texture_ids[cmd.texture_index]);
+                if (!tEntry) throw new Error('AfterBackground watermark quad references a missing texture.');
+                bindGroup = tEntry.uiBindGroup;
+                bindKey = `t${abUi.texture_ids[cmd.texture_index]}`;
+              }
+              afterBgMainItems.push({ instanceIndex: instIdx, blendIdx: uiBlendIndex(cmd.blend), bindGroup, bindKey });
+            }
+          }
+        }
+      }
+      if (frame.ui && frame.ui.plan.commands.length > 0) {
+        const ui = frame.ui;
+        const cmds = ui.plan.commands;
         const data = this.uiInstanceData!;
         const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
           const idx = uiInstanceCount++;
@@ -747,7 +784,45 @@ export class WebGpuRenderer {
         ? targetTracker.acquireCurrentTexture(targetContext, targetCanvas, this.device, width, height, 'rgba8unorm', 'opaque', presentOnly).texture.createView()
         : this.targetView!;
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
-      if (batches.length > 0) {
+      if (afterBgMainItems.length > 0) {
+        const afterBgEnd = frame.after_background_end_draw ?? 0;
+        if (batches.length > 0 && afterBgEnd > 0) {
+          pass.setPipeline(this.pipeline);
+          pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+          let boundTexture: number | undefined;
+          for (const batch of batches) {
+            if (batch.first >= afterBgEnd) break;
+            const count = Math.min(batch.first + batch.count, afterBgEnd) - batch.first;
+            if (boundTexture !== batch.texture) {
+              const entry = this.textures.get(batch.texture);
+              if (!entry) throw new Error('GPU draw references a missing texture.');
+              pass.setBindGroup(0, entry.bindGroup);
+              boundTexture = batch.texture;
+            }
+            pass.draw(6, count, 0, batch.first);
+          }
+        }
+        pass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+        this.drawUiItems(pass, this.uiQuadRgba8, afterBgMainItems);
+        if (batches.length > 0) {
+          pass.setPipeline(this.pipeline);
+          pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+          let boundTexture: number | undefined;
+          for (const batch of batches) {
+            const batchEnd = batch.first + batch.count;
+            if (batchEnd <= afterBgEnd) continue;
+            const first = Math.max(batch.first, afterBgEnd);
+            const count = batchEnd - first;
+            if (boundTexture !== batch.texture) {
+              const entry = this.textures.get(batch.texture);
+              if (!entry) throw new Error('GPU draw references a missing texture.');
+              pass.setBindGroup(0, entry.bindGroup);
+              boundTexture = batch.texture;
+            }
+            pass.draw(6, count, 0, first);
+          }
+        }
+      } else if (batches.length > 0) {
         pass.setPipeline(this.pipeline);
         pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
         let boundTexture: number | undefined;

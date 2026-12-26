@@ -158,6 +158,8 @@ impl RendererSession {
             "width": frame.width,
             "height": frame.height,
             "base": frame.base,
+            "after_background_ui": frame.after_background_ui,
+            "after_background_end_draw": frame.after_background_end_draw,
             "ui": frame.ui,
             "batches": batches,
         })).map_err(js_error)
