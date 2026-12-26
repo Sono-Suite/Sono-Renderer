@@ -214,6 +214,8 @@ pub(crate) struct FrameRenderResources {
     particles_enabled: bool,
     ui: crate::render_ui::RendererUiConfig,
     watermark: crate::watermark::WatermarkConfig,
+    replay_touch_track: Option<crate::replay_touch::ReplayTouchTrack>,
+    replay_touch_config: crate::replay_touch::ReplayTouchOverlayConfig,
     ui_segment_start: f64,
     ui_segment_duration: f64,
     width: u32,
@@ -1279,6 +1281,8 @@ impl<'a> FrameSession<'a> {
             particles_enabled,
             ui,
             watermark,
+            replay_touch_track: None,
+            replay_touch_config: crate::replay_touch::ReplayTouchOverlayConfig::default(),
             ui_segment_start,
             ui_segment_duration,
             width,
@@ -1340,6 +1344,20 @@ impl<'a> FrameSession<'a> {
         }
         watermark.validate()?;
         std::sync::Arc::make_mut(&mut self.render).watermark = watermark;
+        Ok(())
+    }
+
+    /// Configure the optional native replay touch overlay. Strict no-op when
+    /// disabled or when no authentic replay touch track is supplied.
+    pub(crate) fn set_replay_touch(
+        &mut self,
+        track: Option<crate::replay_touch::ReplayTouchTrack>,
+        config: crate::replay_touch::ReplayTouchOverlayConfig,
+    ) -> Result<()> {
+        config.validate()?;
+        let render = std::sync::Arc::make_mut(&mut self.render);
+        render.replay_touch_track = track;
+        render.replay_touch_config = config;
         Ok(())
     }
 
@@ -2010,6 +2028,7 @@ impl PendingGpuPreparedFrame<'_> {
                 self.ui_state.time,
             )?;
         }
+        apply_replay_touch_overlay(&mut rgb, &self.resources, self.ui_state.time);
         let runtime_ui = self.ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
         let profile = self.total_start.map(|_| FrameStageProfile {
             vm: self.vm,
@@ -2390,6 +2409,7 @@ pub(crate) fn render_prepared_frame_into(
             ui_state.time,
         )?;
     }
+    apply_replay_touch_overlay(&mut rgb, &resources, ui_state.time);
     let runtime_ui = ui_plan_build + ui_start.map(|t| t.elapsed()).unwrap_or_default();
     let profile = total_start.map(|_| FrameStageProfile {
         vm,
@@ -3013,6 +3033,22 @@ fn select_effective_background<'a>(
     }
 }
 
+fn apply_replay_touch_overlay(rgb: &mut [u8], resources: &FrameRenderResources, time: f64) {
+    if !resources.replay_touch_config.enabled {
+        return;
+    }
+    if let Some(track) = resources.replay_touch_track.as_ref() {
+        crate::replay_touch::render_replay_touches_rgb24(
+            rgb,
+            resources.width,
+            resources.height,
+            track,
+            time,
+            &resources.replay_touch_config,
+        );
+    }
+}
+
 #[cfg(test)]
 mod mv_background_policy_tests {
     use super::*;
@@ -3104,6 +3140,63 @@ mod mv_background_policy_tests {
         .expect("MV frame must be selected when present");
         assert_eq!(assets.rgba, mv_frame.assets.rgba);
         assert_eq!(out_quad, mv_quad);
+    }
+
+    #[test]
+    fn replay_touch_overlay_is_noop_when_disabled_and_draws_ring_when_enabled() {
+        let track = crate::replay_touch::ReplayTouchTrack {
+            play_area: crate::replay_touch::PlayArea {
+                width: 16.0,
+                height: 16.0,
+            },
+            touches: vec![crate::replay_touch::ReplayTouch {
+                start_time: 1.0,
+                lifetime: 0.5,
+                x: 0.0,
+                y: 0.0,
+            }],
+        };
+        let width = 128u32;
+        let height = 128u32;
+        let base = vec![12u8; (width * height * 3) as usize];
+
+        let mut disabled_buf = base.clone();
+        let disabled_cfg = crate::replay_touch::ReplayTouchOverlayConfig::default();
+        crate::replay_touch::render_replay_touches_rgb24(
+            &mut disabled_buf,
+            width,
+            height,
+            &track,
+            1.25,
+            &disabled_cfg,
+        );
+        assert_eq!(
+            disabled_buf, base,
+            "disabled replay touch must be bit-identical"
+        );
+
+        let mut enabled_buf = base.clone();
+        let enabled_cfg = crate::replay_touch::ReplayTouchOverlayConfig {
+            enabled: true,
+            opacity: 0.65,
+            radius: 28.0,
+            thickness: 4.0,
+        };
+        crate::replay_touch::render_replay_touches_rgb24(
+            &mut enabled_buf,
+            width,
+            height,
+            &track,
+            1.25,
+            &enabled_cfg,
+        );
+        assert_ne!(enabled_buf, base, "enabled replay touch must draw ring");
+        // Center stays transparent (exact base background).
+        let center_idx = ((64 * width + 64) * 3) as usize;
+        assert_eq!(&enabled_buf[center_idx..center_idx + 3], &[12, 12, 12]);
+        // Perimeter at radius 28 is blended grey (> base).
+        let ring_idx = ((64 * width + 92) * 3) as usize;
+        assert!(enabled_buf[ring_idx] > 100);
     }
 }
 
