@@ -668,9 +668,15 @@ pub(crate) fn clip_duration(bytes: &[u8]) -> Result<f64> {
 
 /// Warm the thread-safe SFX decode cache for the supplied clip payloads
 /// concurrently with video rendering so post-render mixing hits memory.
-pub(crate) fn predecode_clip_payloads(clips: &[Vec<u8>]) -> usize {
+pub(crate) fn predecode_clip_payloads(
+    clips: &[Vec<u8>],
+    cancel: &std::sync::atomic::AtomicBool,
+) -> usize {
     let mut warmed = 0usize;
     for bytes in clips {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
         if !bytes.is_empty() {
             if let Ok((_, true)) = decode_sfx_cached(bytes) {
                 warmed += 1;

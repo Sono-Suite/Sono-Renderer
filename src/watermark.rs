@@ -106,7 +106,7 @@ impl Default for AttributionConfig {
     fn default() -> Self {
         Self {
             font: None,
-            font_size: 18.0,
+            font_size: 27.0,
             opacity: 0.72,
             margin: 10.0,
         }
@@ -1491,6 +1491,43 @@ mod tests {
             let mut pixels = vec![0; width as usize * height as usize * 3];
             render_after_gameplay_ui(&mut pixels, width, height, &config, 0.0).unwrap();
             assert!(pixels.chunks_exact(3).any(|p| *p != [0, 0, 0]));
+        }
+    }
+
+    #[test]
+    fn default_attribution_badge_matches_web_1_5x_reference_layout() {
+        let config = WatermarkConfig::default();
+        assert_eq!(config.attribution.font_size, 27.0);
+        assert_eq!(config.attribution.opacity, 0.72);
+        assert_eq!(config.attribution.margin, 10.0);
+        let bitmap = attribution_badge_bitmap();
+        let aspect = f64::from(bitmap.width) / f64::from(bitmap.height.max(1));
+        for (width, height) in [
+            (1280, 720),
+            (1920, 1080),
+            (2560, 1440),
+            (3840, 2160),
+            (1080, 1920),
+            (320, 180),
+        ] {
+            let (center, size, source) = attribution_badge_layout(width, height, &config);
+            let [w, h] = [f64::from(width), f64::from(height)];
+            let margin = 10.0_f64.min(w * 0.25).min(h * 0.25);
+            let target_h = 27.0;
+            let target_w = target_h * aspect;
+            let scale = 1.0_f64
+                .min((w - margin * 2.0).max(0.1) / target_w.max(0.1))
+                .min((h - margin * 2.0).max(0.1) / target_h.max(0.1));
+            let expected_size = [target_w * scale, target_h * scale];
+            let expected_center = [
+                margin + expected_size[0] * 0.5,
+                h - margin - expected_size[1] * 0.5,
+            ];
+            assert!((size[0] - expected_size[0]).abs() < 1e-9);
+            assert!((size[1] - expected_size[1]).abs() < 1e-9);
+            assert!((center[0] - expected_center[0]).abs() < 1e-9);
+            assert!((center[1] - expected_center[1]).abs() < 1e-9);
+            assert_eq!(source, [0, 0, bitmap.width, bitmap.height]);
         }
     }
 }

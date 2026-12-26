@@ -34,6 +34,7 @@ export class RendererSession {
     set_diagnostics_enabled(enabled: boolean): void;
     set_engine_option_overrides_json(overrides_json: string): void;
     set_mv_follow_runtime_background(enabled: boolean): void;
+    set_mv_frame_metadata(width: number, height: number): void;
     set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightness_percent: number): void;
     set_presentation_options(enabled: boolean, animate_score: boolean, duration: number): void;
     set_watermark_enabled(enabled: boolean): void;
@@ -76,6 +77,7 @@ export interface InitOutput {
     readonly renderersession_set_diagnostics_enabled: (a: number, b: number) => void;
     readonly renderersession_set_engine_option_overrides_json: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];
+    readonly renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
     readonly renderersession_set_watermark_enabled: (a: number, b: number) => void;

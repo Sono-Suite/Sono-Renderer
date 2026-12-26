@@ -363,6 +363,7 @@ impl RenderProject {
         let base = project_path
             .as_ref()
             .parent()
+            .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let resolved = self.resolved_inputs(base);
         let mut errors = Vec::new();

@@ -259,6 +259,50 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Register GPU-resident MV dimensions without allocating a CPU RGBA buffer.
+    /// The external texture is uploaded directly by WebGPU, while `texture_info`
+    /// and `background_for_packet` continue to report exact MV geometry.
+    pub fn set_mv_frame_metadata(&mut self, width: u32, height: u32) -> Result<()> {
+        ensure!(
+            width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION,
+            "MV frame dimensions must be between 1 and {MAX_DIMENSION}"
+        );
+        ensure!(
+            u64::from(width) * u64::from(height) <= MAX_PIXELS,
+            "MV frame exceeds the browser pixel limit"
+        );
+        if matches!(
+            self.mv_background.as_ref(),
+            Some(bg) if bg.width == width && bg.height == height && bg.rgba.is_empty()
+        ) {
+            return Ok(());
+        }
+        let dims_changed = !matches!(
+            self.mv_background.as_ref(),
+            Some(bg) if bg.width == width && bg.height == height
+        );
+        self.mv_background = Some(BackgroundAssets {
+            width,
+            height,
+            rgba: Vec::new(),
+            data: crate::formats::BackgroundData {
+                aspect_ratio: None,
+                fit: "contain".to_owned(),
+                color: "#000".to_owned(),
+                scale_x: None,
+                scale_y: None,
+            },
+            configuration: crate::formats::BackgroundConfiguration {
+                blur: 0.0,
+                mask: "#0000".to_owned(),
+            },
+        });
+        if dims_changed {
+            self.mv_background_revision = self.mv_background_revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
     pub fn clear_mv_frame(&mut self) {
         self.mv_background = None;
         self.mv_background_revision = self.mv_background_revision.wrapping_add(1);
@@ -1004,12 +1048,17 @@ impl BrowserRenderer {
         let assets = self.assets.as_ref().context("load resources first")?;
         match id {
             0 => Ok(&assets.skin.rgba),
-            1 => self
-                .mv_background
-                .as_ref()
-                .or(assets.background.as_ref())
-                .map(|a| a.rgba.as_slice())
-                .context("no background texture"),
+            1 => {
+                let bg = self
+                    .mv_background
+                    .as_ref()
+                    .or(assets.background.as_ref())
+                    .context("no background texture")?;
+                if self.mv_background.is_some() && bg.rgba.is_empty() {
+                    anyhow::bail!("GPU-resident MV frame has no CPU RGBA buffer");
+                }
+                Ok(bg.rgba.as_slice())
+            }
             2 => assets
                 .particles
                 .as_ref()
@@ -1383,5 +1432,67 @@ mod mv_browser_tests {
         assert!(renderer
             .set_mv_frame_rgba(1, 1, &[0, 0, 0, 255], 201.0)
             .is_err());
+    }
+
+    #[test]
+    fn mv_frame_metadata_sets_texture_info_and_quad_without_rgba_allocation() {
+        let mut renderer = BrowserRenderer::new();
+        renderer.assets = Some(crate::browser_formats::BrowserAssets {
+            skin: std::sync::Arc::new(crate::formats::SkinAssets {
+                width: 1,
+                height: 1,
+                rgba: vec![0, 0, 0, 255],
+                sprites: Default::default(),
+                interpolation: false,
+            }),
+            background: None,
+            effects: None,
+            particles: None,
+        });
+        assert!(renderer.set_mv_frame_metadata(0, 720).is_err());
+        assert!(renderer.set_mv_frame_metadata(5000, 720).is_err());
+
+        let initial_rev = renderer.mv_background_revision;
+        renderer.set_mv_frame_metadata(1280, 720).unwrap();
+        let rev_after_first = renderer.mv_background_revision;
+        assert_eq!(rev_after_first, initial_rev + 1);
+        assert!(renderer.mv_background.as_ref().unwrap().rgba.is_empty());
+
+        // Same dimensions must not bump revision.
+        renderer.set_mv_frame_metadata(1280, 720).unwrap();
+        assert_eq!(renderer.mv_background_revision, rev_after_first);
+
+        // Changing dimensions bumps revision.
+        renderer.set_mv_frame_metadata(1920, 1080).unwrap();
+        assert_eq!(renderer.mv_background_revision, rev_after_first + 1);
+
+        let info = renderer.texture_info().unwrap();
+        let mv_info = info.iter().find(|t| t.id == 1).expect("texture id 1 present");
+        assert_eq!(mv_info.width, 1920);
+        assert_eq!(mv_info.height, 1080);
+        assert_eq!(mv_info.revision, rev_after_first + 1);
+
+        // CPU bytes lookup fails cleanly for GPU-resident MV metadata.
+        assert!(renderer.texture_bytes(1).is_err());
+
+        let packet = super::FramePacket {
+            frame_index: 0,
+            time_seconds: 0.0,
+            display_list: crate::runtime::DisplayList::default(),
+            particle_draws: Vec::new(),
+            layers: Vec::new(),
+            runtime_skin_transform: [0.0; 16],
+            runtime_particle_transform: [0.0; 16],
+            runtime_background_quad: [0.0; 8],
+            report: crate::watch_runtime::FrameReport::default(),
+            ui_state: None,
+        };
+        let (bg, quad) = renderer
+            .background_for_packet(&packet, 1920, 1080)
+            .unwrap()
+            .expect("mv background quad present");
+        assert_eq!((bg.width, bg.height), (1920, 1080));
+        assert!(bg.rgba.is_empty());
+        assert!(quad.iter().flat_map(|p| p.iter()).all(|v| v.is_finite()));
     }
 }

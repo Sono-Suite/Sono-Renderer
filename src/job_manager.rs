@@ -672,6 +672,13 @@ impl RenderJobManager {
         Ok(id)
     }
 
+    pub fn has_active_jobs(&self) -> bool {
+        self.shared
+            .state
+            .lock()
+            .is_ok_and(|state| state.jobs.iter().any(|job| job.state.is_active()))
+    }
+
     pub fn jobs(&self) -> Result<Vec<RenderJob>> {
         let mut state = self.lock_state()?;
         refresh_queue_locked_cached(&self.shared.store_path, &mut state, &self.shared.disk_stamp)?;

@@ -29,6 +29,9 @@ pub(crate) struct MvDecoder {
     stdout: Option<ChildStdout>,
     timestamps: Option<mpsc::Receiver<(f64, f64)>>,
     stderr: Option<JoinHandle<String>>,
+    prefetched: Option<mpsc::Receiver<Result<Option<TimedFrame>>>>,
+    recycle_tx: Option<mpsc::SyncSender<Vec<u8>>>,
+    prefetch_thread: Option<JoinHandle<()>>,
     current: Option<TimedFrame>,
     next: Option<TimedFrame>,
     retired: Vec<Arc<MvFrame>>,
@@ -128,6 +131,14 @@ impl MvDecoder {
         let seek = (timeline.output_to_media(0.0) - 1.0 / fps)
             .max(0.0)
             .min(source_end);
+        let needs_scale = (sw - f64::from(width)).abs() > 0.5
+            || (sh - f64::from(height)).abs() > 0.5
+            || (sar - 1.0).abs() > 1e-4;
+        let vf = if needs_scale {
+            format!("scale={width}:{height},setsar=1,format=rgba,showinfo")
+        } else {
+            "setsar=1,format=rgba,showinfo".to_owned()
+        };
         let mut child = crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
             .args([
                 "-nostdin",
@@ -143,9 +154,7 @@ impl MvDecoder {
             ])
             .arg(path)
             .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-vf"])
-            .arg(format!(
-                "scale={width}:{height},setsar=1,format=rgba,showinfo"
-            ))
+            .arg(vf)
             .args([
                 "-fps_mode",
                 "passthrough",
@@ -202,6 +211,9 @@ impl MvDecoder {
             stdout,
             timestamps: Some(receiver),
             stderr: Some(stderr),
+            prefetched: None,
+            recycle_tx: None,
+            prefetch_thread: None,
             current: None,
             next: None,
             retired: Vec::new(),
@@ -216,34 +228,152 @@ impl MvDecoder {
         })
     }
 
-    fn take_rgba_buf(&mut self) -> Vec<u8> {
-        let expected_len = self.width as usize * self.height as usize * 4;
-        if let Some(idx) = self.retired.iter().position(|f| Arc::strong_count(f) == 1) {
-            if let Ok(mut frame) = Arc::try_unwrap(self.retired.swap_remove(idx)) {
-                if frame.assets.rgba.len() == expected_len {
-                    return std::mem::take(&mut frame.assets.rgba);
+    fn retire_frame(&mut self, frame: Arc<MvFrame>) {
+        if let Some(recycle_tx) = &self.recycle_tx {
+            let mut idx = 0;
+            while idx < self.retired.len() {
+                if Arc::strong_count(&self.retired[idx]) == 1 {
+                    let entry = self.retired.swap_remove(idx);
+                    if let Ok(mut owned) = Arc::try_unwrap(entry) {
+                        let buf = std::mem::take(&mut owned.assets.rgba);
+                        if !buf.is_empty() {
+                            let _ = recycle_tx.try_send(buf);
+                        }
+                    }
+                } else {
+                    idx += 1;
                 }
             }
+            match Arc::try_unwrap(frame) {
+                Ok(mut owned) => {
+                    let buf = std::mem::take(&mut owned.assets.rgba);
+                    if !buf.is_empty() {
+                        let _ = recycle_tx.try_send(buf);
+                    }
+                }
+                Err(shared) => {
+                    if self.retired.len() < 8 {
+                        self.retired.push(shared);
+                    }
+                }
+            }
+            return;
         }
-        vec![0; expected_len]
-    }
-
-    fn retire_frame(&mut self, frame: Arc<MvFrame>) {
         if self.retired.len() < 8 {
             self.retired.push(frame);
         }
     }
 
-    fn read_frame(&mut self) -> Result<Option<TimedFrame>> {
-        let mut rgba = self.take_rgba_buf();
-        let stdout = self
+    fn ensure_prefetch_started(&mut self) -> Result<()> {
+        if self.prefetch_thread.is_some() {
+            return Ok(());
+        }
+        let mut stdout = self
             .stdout
-            .as_mut()
+            .take()
             .context("MV decoder output unavailable")?;
-        if stdout.read(&mut rgba[..1])? == 0 {
+        let timestamps = self
+            .timestamps
+            .take()
+            .context("MV timestamps unavailable")?;
+        let (frame_tx, frame_rx) = mpsc::sync_channel::<Result<Option<TimedFrame>>>(4);
+        let (recycle_tx, recycle_rx) = mpsc::sync_channel::<Vec<u8>>(8);
+        let width = self.width;
+        let height = self.height;
+        let expected_len = width as usize * height as usize * 4;
+        let background_percentage = self.background_percentage;
+        let quad = self.quad;
+        let configuration = self.configuration.clone();
+        let nominal_duration = self.nominal_duration;
+        let handle = std::thread::Builder::new()
+            .name("sono-mv-decode".into())
+            .spawn(move || loop {
+                let mut rgba = match recycle_rx.try_recv() {
+                    Ok(buf) if buf.len() == expected_len => buf,
+                    _ => vec![0; expected_len],
+                };
+                match stdout.read(&mut rgba[..1]) {
+                    Ok(0) => {
+                        let _ = frame_tx.send(Ok(None));
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        let _ = frame_tx.send(Err(
+                            anyhow::Error::from(err).context("reading MV frame header")
+                        ));
+                        break;
+                    }
+                }
+                if let Err(err) = stdout.read_exact(&mut rgba[1..]) {
+                    let _ =
+                        frame_tx.send(Err(anyhow::Error::from(err).context("truncated MV frame")));
+                    break;
+                }
+                let (media_pts, duration) = match timestamps.recv() {
+                    Ok(pair) => pair,
+                    Err(_) => {
+                        let _ = frame_tx.send(Err(anyhow::anyhow!("MV frame has no timestamp")));
+                        break;
+                    }
+                };
+                if !media_pts.is_finite() {
+                    let _ = frame_tx.send(Err(anyhow::anyhow!("invalid MV timestamp")));
+                    break;
+                }
+                scale_background(&mut rgba, background_percentage);
+                let identity = crate::gpu_render::next_streaming_atlas_identity();
+                let timed = TimedFrame {
+                    frame: Arc::new(MvFrame {
+                        assets: formats::BackgroundAssets {
+                            width,
+                            height,
+                            rgba,
+                            data: formats::BackgroundData {
+                                aspect_ratio: None,
+                                fit: "contain".into(),
+                                color: "#000".into(),
+                                scale_x: None,
+                                scale_y: None,
+                            },
+                            configuration: configuration.clone(),
+                        },
+                        quad,
+                        identity,
+                        media_pts,
+                    }),
+                    duration: if duration > 0.0 {
+                        duration
+                    } else {
+                        nominal_duration
+                    },
+                };
+                if frame_tx.send(Ok(Some(timed))).is_err() {
+                    break;
+                }
+            })
+            .context("spawning MV prefetch decoder thread")?;
+        self.prefetched = Some(frame_rx);
+        self.recycle_tx = Some(recycle_tx);
+        self.prefetch_thread = Some(handle);
+        Ok(())
+    }
+
+    fn read_frame(&mut self) -> Result<Option<TimedFrame>> {
+        self.ensure_prefetch_started()?;
+        let rx = self
+            .prefetched
+            .as_ref()
+            .context("MV prefetch channel unavailable")?;
+        let item = rx
+            .recv()
+            .context("MV prefetch decoder thread exited unexpectedly")??;
+        if item.is_none() {
             self.eof = true;
+            if let Some(handle) = self.prefetch_thread.take() {
+                let _ = handle.join();
+            }
             let status = self.child.wait()?;
-            self.timestamps.take();
             let errors = self
                 .stderr
                 .take()
@@ -254,45 +384,7 @@ impl MvDecoder {
             }
             return Ok(None);
         }
-        stdout
-            .read_exact(&mut rgba[1..])
-            .context("truncated MV frame")?;
-        let (media_pts, duration) = self
-            .timestamps
-            .as_ref()
-            .context("MV timestamps unavailable")?
-            .recv()
-            .context("MV frame has no timestamp")?;
-        if !media_pts.is_finite() {
-            bail!("invalid MV timestamp");
-        }
-        scale_background(&mut rgba, self.background_percentage);
-        let identity = crate::gpu_render::next_streaming_atlas_identity();
-        Ok(Some(TimedFrame {
-            frame: Arc::new(MvFrame {
-                assets: formats::BackgroundAssets {
-                    width: self.width,
-                    height: self.height,
-                    rgba,
-                    data: formats::BackgroundData {
-                        aspect_ratio: None,
-                        fit: "contain".into(),
-                        color: "#000".into(),
-                        scale_x: None,
-                        scale_y: None,
-                    },
-                    configuration: self.configuration.clone(),
-                },
-                quad: self.quad,
-                identity,
-                media_pts,
-            }),
-            duration: if duration > 0.0 {
-                duration
-            } else {
-                self.nominal_duration
-            },
-        }))
+        Ok(item)
     }
 
     pub fn at_watch_time(&mut self, watch_time: f64) -> Result<Option<Arc<MvFrame>>> {
@@ -335,10 +427,15 @@ impl MvDecoder {
 
 impl Drop for MvDecoder {
     fn drop(&mut self) {
+        self.prefetched.take();
+        self.recycle_tx.take();
         let _ = self.child.kill();
         self.stdout.take();
         self.timestamps.take();
         let _ = self.child.wait();
+        if let Some(thread) = self.prefetch_thread.take() {
+            let _ = thread.join();
+        }
         if let Some(thread) = self.stderr.take() {
             let _ = thread.join();
         }

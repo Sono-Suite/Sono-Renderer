@@ -513,6 +513,45 @@ fn probe_nvenc(
     Ok(available)
 }
 
+struct JoinOnDrop<T> {
+    handle: Option<std::thread::JoinHandle<T>>,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl<T> JoinOnDrop<T> {
+    fn new(handle: Option<std::thread::JoinHandle<T>>) -> Self {
+        Self {
+            handle,
+            cancel: None,
+        }
+    }
+
+    fn with_cancel(
+        handle: Option<std::thread::JoinHandle<T>>,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self {
+            handle,
+            cancel: Some(cancel),
+        }
+    }
+
+    fn take(&mut self) -> Option<std::thread::JoinHandle<T>> {
+        self.handle.take()
+    }
+}
+
+impl<T> Drop for JoinOnDrop<T> {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            if let Some(cancel) = &self.cancel {
+                cancel.store(true, std::sync::atomic::Ordering::Release);
+            }
+            let _ = handle.join();
+        }
+    }
+}
+
 struct ExportChild(std::process::Child);
 impl std::ops::Deref for ExportChild {
     type Target = std::process::Child;
@@ -1041,9 +1080,7 @@ fn export_using_tools_controlled_once(
     let audio_muted = timeline.audio_speed_mode == crate::export_timeline::AudioSpeedMode::Mute;
     let bgm_active = request.bgm_enabled && request.bgm_volume > 0.0 && !audio_muted;
     let sfx_active = request.sfx_enabled && request.sfx_volume > 0.0 && !audio_muted;
-    let mut bgm_prep_handle: Option<
-        std::thread::JoinHandle<Result<Option<tempfile::NamedTempFile>>>,
-    > = if bgm_active {
+    let mut bgm_prep_handle = JoinOnDrop::new(if bgm_active {
         let install = installation.clone();
         let music = request.music.to_path_buf();
         let bgm_timeline = timeline;
@@ -1062,36 +1099,43 @@ fn export_using_tools_controlled_once(
             .ok()
     } else {
         None
-    };
-    let mut sfx_predecode_handle: Option<std::thread::JoinHandle<usize>> = if sfx_active {
-        let mut seen = std::collections::BTreeSet::<[u8; 20]>::new();
-        let mut unique_clips = Vec::new();
-        for name in bindings.values() {
-            if let Some(Some(bytes)) = effect_assets.clips.get(name) {
-                if !bytes.is_empty() {
-                    let digest: [u8; 20] = {
-                        use sha1::Digest;
-                        let mut h = sha1::Sha1::new();
-                        h.update(bytes);
-                        h.finalize().into()
-                    };
-                    if seen.insert(digest) {
-                        unique_clips.push(bytes.clone());
+    });
+    let sfx_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut sfx_predecode_handle = JoinOnDrop::with_cancel(
+        if sfx_active {
+            let mut seen = std::collections::BTreeSet::<[u8; 20]>::new();
+            let mut unique_clips = Vec::new();
+            for name in bindings.values() {
+                if let Some(Some(bytes)) = effect_assets.clips.get(name) {
+                    if !bytes.is_empty() {
+                        let digest: [u8; 20] = {
+                            use sha1::Digest;
+                            let mut h = sha1::Sha1::new();
+                            h.update(bytes);
+                            h.finalize().into()
+                        };
+                        if seen.insert(digest) {
+                            unique_clips.push(bytes.clone());
+                        }
                     }
                 }
             }
-        }
-        if unique_clips.is_empty() {
-            None
+            if unique_clips.is_empty() {
+                None
+            } else {
+                let sfx_cancel_worker = sfx_cancel.clone();
+                std::thread::Builder::new()
+                    .name("sono-sfx-predecode".into())
+                    .spawn(move || {
+                        crate::audio::predecode_clip_payloads(&unique_clips, &sfx_cancel_worker)
+                    })
+                    .ok()
+            }
         } else {
-            std::thread::Builder::new()
-                .name("sono-sfx-predecode".into())
-                .spawn(move || crate::audio::predecode_clip_payloads(&unique_clips))
-                .ok()
-        }
-    } else {
-        None
-    };
+            None
+        },
+        sfx_cancel,
+    );
 
     #[cfg(windows)]
     let use_direct_nvenc = request.backend == crate::render::RenderBackend::Wgpu
@@ -1099,6 +1143,23 @@ fn export_using_tools_controlled_once(
         && !compute_hashes
         && crate::nvenc_d3d12::direct_nvenc_requested()
         && encoder_override != Some("software");
+    #[cfg(windows)]
+    if !use_direct_nvenc && request.backend == crate::render::RenderBackend::Wgpu {
+        let reason = if !request.direct_gpu_encode {
+            "direct_gpu_encode disabled"
+        } else if compute_hashes {
+            "profiling or determinism hash validation enabled"
+        } else if !crate::nvenc_d3d12::direct_nvenc_requested() {
+            "disabled via SONO_EXPERIMENTAL_DIRECT_NVENC"
+        } else if encoder_override == Some("software") {
+            "software encoder explicitly selected"
+        } else {
+            "conditions not met"
+        };
+        let msg = format!("Direct NVENC skipped ({reason}); using FFmpeg pipeline.");
+        control.log(&msg);
+        eprintln!("{msg}");
+    }
     #[cfg(not(windows))]
     let use_direct_nvenc = false;
 
@@ -1167,15 +1228,28 @@ fn export_using_tools_controlled_once(
                 )>(nvenc_queue_depth);
                 let cancelled = std::sync::atomic::AtomicBool::new(false);
                 let progress_ref = &progress;
+                let control_ref = &control;
                 let (producer_res, consumer_res) = std::thread::scope(|scope| {
                     let cancelled_ref = &cancelled;
                     let consumer = scope.spawn(move || -> Result<Vec<FrameDiagnostic>> {
                         let mut actual_frames = Vec::with_capacity(frame_count as usize);
-                        while let Ok((segment_index, global_index, timeline, prepared)) = rx.recv()
-                        {
-                            if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed) {
+                        let mut recv_wait = Duration::ZERO;
+                        let mut encode_wall = Duration::ZERO;
+                        loop {
+                            let recv_start = Instant::now();
+                            let Ok((segment_index, global_index, timeline, prepared)) = rx.recv()
+                            else {
+                                recv_wait += recv_start.elapsed();
+                                break;
+                            };
+                            recv_wait += recv_start.elapsed();
+                            if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed)
+                                || control_ref.is_cancelled()
+                            {
+                                cancelled_ref.store(true, std::sync::atomic::Ordering::Relaxed);
                                 break;
                             }
+                            let enc_start = Instant::now();
                             let (report, ui_state) =
                                 crate::offline::FrameSession::encode_prepared_frame_to_nvenc(
                                     &render_resources,
@@ -1191,6 +1265,7 @@ fn export_using_tools_controlled_once(
                                         "direct NVENC encode failed at frame {global_index}: {e:#}"
                                     ))
                                 })?;
+                            encode_wall += enc_start.elapsed();
                             let rendered = RenderedFrame {
                                 report,
                                 rgb: Vec::new(),
@@ -1209,7 +1284,9 @@ fn export_using_tools_controlled_once(
                             ));
                             progress_ref.frame();
                         }
-                        if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed) {
+                        if cancelled_ref.load(std::sync::atomic::Ordering::Relaxed)
+                            || control_ref.is_cancelled()
+                        {
                             return Ok(actual_frames);
                         }
                         nvenc.finish(&mut writer).map_err(|e| {
@@ -1219,10 +1296,18 @@ fn export_using_tools_controlled_once(
                             .flush()
                             .context("flushing direct NVENC Annex-B output")?;
                         drop(writer);
+                        eprintln!(
+                            "Direct NVENC consumer ({}f): recv_wait {:.1}ms, encode_wall {:.1}ms",
+                            actual_frames.len(),
+                            recv_wait.as_secs_f64() * 1000.0,
+                            encode_wall.as_secs_f64() * 1000.0,
+                        );
                         Ok(actual_frames)
                     });
 
                     let producer = (|| -> Result<()> {
+                        let mut prep_wall = Duration::ZERO;
+                        let mut send_wait = Duration::ZERO;
                         for segment_index in 0..frame_count {
                             if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
                                 break;
@@ -1231,11 +1316,14 @@ fn export_using_tools_controlled_once(
                                 cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                             })?;
                             let global_index = output_range.index(segment_index)?;
+                            let prep_start = Instant::now();
                             let prepared = streaming_session
                                 .prepare_global_frame(global_index)
                                 .inspect_err(|_| {
                                     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                                 })?;
+                            prep_wall += prep_start.elapsed();
+                            let send_start = Instant::now();
                             if tx
                                 .send((
                                     segment_index,
@@ -1245,9 +1333,17 @@ fn export_using_tools_controlled_once(
                                 ))
                                 .is_err()
                             {
+                                send_wait += send_start.elapsed();
                                 break;
                             }
+                            send_wait += send_start.elapsed();
                         }
+                        eprintln!(
+                            "Direct NVENC producer ({}f): prepare_wall {:.1}ms, send_wait {:.1}ms",
+                            frame_count,
+                            prep_wall.as_secs_f64() * 1000.0,
+                            send_wait.as_secs_f64() * 1000.0,
+                        );
                         Ok(())
                     })();
                     drop(tx);
@@ -1259,9 +1355,8 @@ fn export_using_tools_controlled_once(
                 let actual_frames = match (producer_res, consumer_res) {
                     (Err(e), _) => return Err(e),
                     (Ok(()), Err(e)) => {
-                        let msg = format!(
-                            "Warning: direct NVENC failed ({e:#}); falling back to FFmpeg pipeline."
-                        );
+                        control.check()?;
+                        let msg = format!("Direct NVENC failed ({e:#}).");
                         control.log(&msg);
                         eprintln!("{msg}");
                         return Err(e);
@@ -3046,6 +3141,19 @@ mod tests {
         assert_eq!(auto_nvenc_quality(50), Some(51));
         assert!(!probe_nvenc(Path::new("not-used"), 0, 1080, 60, &control).unwrap());
         assert!(!probe_nvenc(Path::new("not-used"), 1921, 1080, 60, &control).unwrap());
+    }
+
+    #[test]
+    fn join_on_drop_reaps_background_worker_on_early_return() {
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = finished.clone();
+        {
+            let _guard = JoinOnDrop::new(Some(std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                flag.store(true, std::sync::atomic::Ordering::Release);
+            })));
+        }
+        assert!(finished.load(std::sync::atomic::Ordering::Acquire));
     }
 
     #[test]

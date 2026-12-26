@@ -89,11 +89,20 @@ fn scale_mv(texel: vec4<f32>, brightness: f32) -> vec4<f32> {
 fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32, brightness: f32) -> vec4<f32> {
   let xlo=i32(atlas.x); let ylo=i32(atlas.y);
   let xhi=xlo+i32(atlas.z)-1; let yhi=ylo+i32(atlas.w)-1;
-  let a=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0,ylo,yhi)),0),brightness);
-  if interp < 0.5 { return a; }
-  let b=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0,ylo,yhi)),0),brightness);
-  let c=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0+1,ylo,yhi)),0),brightness);
-  let d=scale_mv(textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0+1,ylo,yhi)),0),brightness);
+  let t00=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0,ylo,yhi)),0);
+  if interp < 0.5 {
+    return select(scale_mv(t00,brightness), t00, brightness == 1.0);
+  }
+  let t10=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0,ylo,yhi)),0);
+  let t01=textureLoad(tex,vec2<i32>(clamp(x0,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
+  let t11=textureLoad(tex,vec2<i32>(clamp(x0+1,xlo,xhi),clamp(y0+1,ylo,yhi)),0);
+  if brightness == 1.0 {
+    return floor(((t00*(1.0-fx)+t10*fx)*(1.0-fy)+(t01*(1.0-fx)+t11*fx)*fy)*255.0+0.5)/255.0;
+  }
+  let a=scale_mv(t00,brightness);
+  let b=scale_mv(t10,brightness);
+  let c=scale_mv(t01,brightness);
+  let d=scale_mv(t11,brightness);
   return floor(((a*(1.0-fx)+b*fx)*(1.0-fy)+(c*(1.0-fx)+d*fx)*fy)*255.0+0.5)/255.0;
 }
 fn triangle_uv(coord: vec2<f32>, corners: array<vec4<f32>, 4>, ids: vec3<u32>) -> vec2<f32> {

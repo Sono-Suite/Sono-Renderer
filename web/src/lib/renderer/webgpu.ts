@@ -62,7 +62,15 @@ export type PreparedGpuUi = {
 };
 export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; ui?: PreparedGpuUi };
 export type ReadbackTicket = RingTicket;
-export type MvGpuUpload = { canvas: OffscreenCanvas; brightnessPercent: number; changed?: boolean; frameToken?: number };
+export type MvGpuUpload = {
+  source?: VideoFrame | OffscreenCanvas;
+  width: number;
+  height: number;
+  brightnessPercent: number;
+  changed?: boolean;
+  frameToken?: number;
+  fallbackToCanvas?: () => OffscreenCanvas;
+};
 export type { RenderPath, WebGpuStageTimings };
 type TextureInfo = { id: number; width: number; height: number; revision?: number };
 type TextureSource = { texture_info_json(): string; texture_bytes(id: number): Uint8Array };
@@ -111,13 +119,16 @@ export class WebGpuRenderer {
   private textures = new Map<number, CachedTexture>();
   private uiLayers: UiLayerTex[] = [];
   private uiEffectUniforms: GPUBuffer[] = [];
+  private uiEffectBindGroups = new Map<string, GPUBindGroup>();
   private uiEffectUniformScratch = new ArrayBuffer(UI_EFFECT_UNIFORM_BYTES);
   private uiEffectUniformU32 = new Uint32Array(this.uiEffectUniformScratch);
   private uiEffectUniformF32 = new Float32Array(this.uiEffectUniformScratch);
   private uiInstanceBuffer?: GPUBuffer;
   private uiInstanceCapacity = 0;
   private uiInstanceData?: Float32Array<ArrayBuffer>;
+  private mvPatchScratch = new Float32Array(INSTANCE_FLOATS);
   private target?: GPUTexture;
+  private targetView?: GPUTextureView;
   private directCanvas?: OffscreenCanvas;
   private directContext?: GPUCanvasContext;
   private directConfigTracker = new CanvasContextConfigTracker();
@@ -240,6 +251,7 @@ export class WebGpuRenderer {
         { binding: 1, resource: this.uiDummyView }
       ] });
       this.uiLayers.push({ texture, view, bindGroup, width: w, height: h });
+      this.uiEffectBindGroups.clear();
     }
     if (existing) {
       existing.texture.destroy();
@@ -252,6 +264,7 @@ export class WebGpuRenderer {
         { binding: 1, resource: this.uiDummyView }
       ] });
       this.uiLayers[idx] = { texture, view, bindGroup, width: w, height: h };
+      this.uiEffectBindGroups.clear();
     }
     return this.uiLayers[idx];
   }
@@ -301,9 +314,10 @@ export class WebGpuRenderer {
     this.uiLayers = [];
     for (const u of this.uiEffectUniforms) u.destroy();
     this.uiEffectUniforms = [];
+    this.uiEffectBindGroups.clear();
     this.uiInstanceBuffer?.destroy(); this.uiInstanceBuffer = undefined;
     this.uiInstanceCapacity = 0; this.uiInstanceData = undefined;
-    this.target?.destroy(); this.target = undefined;
+    this.target?.destroy(); this.target = undefined; this.targetView = undefined;
     this.directCanvas = undefined; this.directContext = undefined;
     this.directConfigTracker.invalidate();
     this.externalDirectConfigTracker.invalidate();
@@ -387,19 +401,51 @@ export class WebGpuRenderer {
       const revision = info.revision ?? 0;
       const cached = this.textures.get(info.id);
       if (mvGpu && info.id === 1) {
-        const mvWidth = mvGpu.canvas.width, mvHeight = mvGpu.canvas.height;
+        let mvWidth = mvGpu.width, mvHeight = mvGpu.height;
         const reusableMv = Boolean(cached && cached.width === mvWidth && cached.height === mvHeight);
         if (!this.mvUploadTracker.shouldUpload(mvGpu.frameToken, mvGpu.changed, mvWidth, mvHeight, mvGpu.brightnessPercent, reusableMv)) {
           continue;
         }
-        const texture = reusableMv ? cached!.texture : this.device.createTexture({ size: [mvWidth, mvHeight], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-        if (cached && !reusableMv) cached.texture.destroy();
-        const view = reusableMv ? cached!.view : texture.createView();
-        const bindGroup = reusableMv ? cached!.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
-        const uiBindGroup = reusableMv ? cached!.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
-        this.device.queue.copyExternalImageToTexture({ source: mvGpu.canvas }, { texture }, [mvWidth, mvHeight]);
-        this.mvUploadTracker.recordUpload(mvGpu.frameToken, mvWidth, mvHeight, mvGpu.brightnessPercent);
-        this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: mvWidth, height: mvHeight, revision });
+        let uploadSource = mvGpu.source;
+        if (!uploadSource && mvGpu.fallbackToCanvas) {
+          uploadSource = mvGpu.fallbackToCanvas();
+          mvWidth = uploadSource.width;
+          mvHeight = uploadSource.height;
+          mvGpu.width = mvWidth;
+          mvGpu.height = mvHeight;
+        }
+        if (!uploadSource) throw new Error('MV GPU upload source is unavailable.');
+        let uploadWidth = mvWidth, uploadHeight = mvHeight;
+        const ensureMvTexture = (w: number, h: number) => {
+          const canReuse = Boolean(cached && cached.width === w && cached.height === h);
+          const tex = canReuse ? cached!.texture : this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+          if (cached && !canReuse) cached.texture.destroy();
+          const view = canReuse ? cached!.view : tex.createView();
+          const bindGroup = canReuse ? cached!.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
+          const uiBindGroup = canReuse ? cached!.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
+          return { texture: tex, view, bindGroup, uiBindGroup };
+        };
+        let mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+        try {
+          this.device.queue.copyExternalImageToTexture({ source: uploadSource }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+        } catch (uploadError) {
+          if (typeof VideoFrame !== 'undefined' && uploadSource instanceof VideoFrame && mvGpu.fallbackToCanvas) {
+            const fallbackCanvas = mvGpu.fallbackToCanvas();
+            uploadWidth = fallbackCanvas.width;
+            uploadHeight = fallbackCanvas.height;
+            mvGpu.width = uploadWidth;
+            mvGpu.height = uploadHeight;
+            if (uploadWidth !== mvWidth || uploadHeight !== mvHeight) {
+              if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
+              mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+            }
+            this.device.queue.copyExternalImageToTexture({ source: fallbackCanvas }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+          } else {
+            throw uploadError;
+          }
+        }
+        this.mvUploadTracker.recordUpload(mvGpu.frameToken, uploadWidth, uploadHeight, mvGpu.brightnessPercent);
+        this.textures.set(info.id, { ...mvEntry, width: uploadWidth, height: uploadHeight, revision });
         continue;
       }
       if (cached && cached.width === info.width && cached.height === info.height && cached.revision === revision) continue;
@@ -421,273 +467,304 @@ export class WebGpuRenderer {
     const resized = this.size !== `${width}x${height}`;
     if (resized && this.readbackRing.hasBusySlots) throw new Error('Cannot resize WebGPU targets while readback tickets are outstanding.');
     const validateFrame = resized || this.debugValidation;
-    if (validateFrame) this.device.pushErrorScope('validation');
+    let errorScopePushed = false;
+    if (validateFrame) {
+      this.device.pushErrorScope('validation');
+      errorScopePushed = true;
+    }
     let slotIndex = -1;
     let slotGeneration = 0;
-    if (resized) {
-      this.target?.destroy(); this.target = undefined;
-      this.readbackRing.clear();
-      this.size = `${width}x${height}`;
-    }
-    if (presentOnly) {
-      if (!this.externalDirectCanvas || !this.externalDirectContext) throw new Error('No preview OffscreenCanvas is attached.');
-      this.externalDirectConfigTracker.ensureConfigured(this.externalDirectContext, this.externalDirectCanvas, this.device, width, height, 'rgba8unorm', 'opaque', true);
-    } else if (direct) {
-      if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is unavailable.');
-      if (!this.directCanvas || !this.directContext || this.directCanvas.width !== width || this.directCanvas.height !== height) {
-        this.directCanvas = new OffscreenCanvas(width, height);
-        const context = this.directCanvas.getContext('webgpu') as GPUCanvasContext | null;
-        if (!context) throw new Error('OffscreenCanvas WebGPU context is unavailable.');
-        this.directContext = context;
-        this.directConfigTracker.invalidate();
+    let submittedSlot: ReturnType<BoundedReadbackRing<GPUBuffer>['acquire']>['slot'] | undefined;
+    let submittedGeneration = 0;
+    try {
+      if (resized) {
+        this.target?.destroy(); this.target = undefined; this.targetView = undefined;
+        this.readbackRing.clear();
+        this.size = `${width}x${height}`;
       }
-      this.directConfigTracker.ensureConfigured(this.directContext, this.directCanvas, this.device, width, height, 'rgba8unorm', 'opaque', false);
-    } else {
-      if (!this.target) this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-      const acquired = this.readbackRing.acquire(
-        padded * height,
-        deferReadback,
-        (byteLength) => this.device.createBuffer({ size: byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-      );
-      slotIndex = acquired.slotIndex;
-      slotGeneration = acquired.generation;
-    }
-    const drawCount = frame.instance_data ? frame.instance_data.length / INSTANCE_FLOATS : (frame.draws?.length ?? 0);
-    if (!Number.isInteger(drawCount)) throw new Error('Invalid binary GPU draw buffer length.');
-    const byteLength = INSTANCE_STRIDE * drawCount;
-    if (byteLength > this.device.limits.maxBufferSize) throw new Error('Draw parameters exceed GPU buffer limits.');
-    const batches: { texture: number; first: number; count: number }[] = [];
-    if (byteLength > 0) {
-      if (!this.instanceBuffer || this.instanceCapacity < byteLength) {
-        this.instanceBuffer?.destroy();
-        let nextCap = Math.max(this.instanceCapacity || INSTANCE_STRIDE * 64, INSTANCE_STRIDE * 64);
-        while (nextCap < byteLength) nextCap *= 2;
-        nextCap = Math.min(nextCap, this.device.limits.maxBufferSize);
-        this.instanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-        this.instanceCapacity = nextCap;
-        this.instanceData = new Float32Array(new ArrayBuffer(nextCap));
-      }
-      const parameters = this.instanceData!;
-      if (frame.instance_data) {
-        if (!frame.batches) throw new Error('Binary GPU draws are missing their batch table.');
-        for (const [texture, first, count] of frame.batches) batches.push({ texture, first, count });
-      } else {
-        for (let index = 0; index < (frame.draws?.length ?? 0); index++) {
-          const draw = frame.draws![index];
-          if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
-          parameters.set(draw.params, index * INSTANCE_FLOATS);
-          const last = batches[batches.length - 1];
-          if (last && last.texture === draw.texture) last.count++;
-          else batches.push({ texture: draw.texture, first: index, count: 1 });
+      if (presentOnly) {
+        if (!this.externalDirectCanvas || !this.externalDirectContext) throw new Error('No preview OffscreenCanvas is attached.');
+        this.externalDirectConfigTracker.ensureConfigured(this.externalDirectContext, this.externalDirectCanvas, this.device, width, height, 'rgba8unorm', 'opaque', true);
+      } else if (direct) {
+        if (typeof OffscreenCanvas === 'undefined') throw new Error('OffscreenCanvas is unavailable.');
+        if (!this.directCanvas || !this.directContext || this.directCanvas.width !== width || this.directCanvas.height !== height) {
+          this.directCanvas = new OffscreenCanvas(width, height);
+          const context = this.directCanvas.getContext('webgpu') as GPUCanvasContext | null;
+          if (!context) throw new Error('OffscreenCanvas WebGPU context is unavailable.');
+          this.directContext = context;
+          this.directConfigTracker.invalidate();
         }
+        this.directConfigTracker.ensureConfigured(this.directContext, this.directCanvas, this.device, width, height, 'rgba8unorm', 'opaque', false);
+      } else {
+        if (!this.target) {
+          this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+          this.targetView = this.target.createView();
+        }
+        const acquired = this.readbackRing.acquire(
+          padded * height,
+          deferReadback,
+          (byteLength) => this.device.createBuffer({ size: byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+        );
+        slotIndex = acquired.slotIndex;
+        slotGeneration = acquired.generation;
       }
-    }
-
-    // Build Runtime UI instance buffer + pre-pass layer/effect steps.
-    const uiSteps: UiStep[] = [];
-    let uiMainItems: UiDrawItem[] = [];
-    let uiInstanceCount = 0;
-    if (frame.ui && frame.ui.plan.commands.length > 0) {
-      const ui = frame.ui;
-      const cmds = ui.plan.commands;
-      let maxInstances = 0;
-      for (const c of cmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
-      const neededBytes = maxInstances * UI_INSTANCE_STRIDE;
-      if (!this.uiInstanceBuffer || this.uiInstanceCapacity < neededBytes) {
-        this.uiInstanceBuffer?.destroy();
-        let nextCap = Math.max(this.uiInstanceCapacity || UI_INSTANCE_STRIDE * 64, UI_INSTANCE_STRIDE * 64);
-        while (nextCap < neededBytes) nextCap *= 2;
-        this.uiInstanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-        this.uiInstanceCapacity = nextCap;
-        this.uiInstanceData = new Float32Array(new ArrayBuffer(nextCap));
-      }
-      const data = this.uiInstanceData!;
-      const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
-        const idx = uiInstanceCount++;
-        const o = idx * UI_INSTANCE_FLOATS;
-        data[o] = bounds[0]; data[o + 1] = bounds[1]; data[o + 2] = bounds[2]; data[o + 3] = bounds[3];
-        data[o + 4] = m[0]; data[o + 5] = m[1]; data[o + 6] = m[2]; data[o + 7] = m[3];
-        data[o + 8] = m[4]; data[o + 9] = m[5]; data[o + 10] = tw; data[o + 11] = th;
-        data[o + 12] = rect[0]; data[o + 13] = rect[1]; data[o + 14] = rect[2]; data[o + 15] = rect[3];
-        data[o + 16] = src[0]; data[o + 17] = src[1]; data[o + 18] = src[2]; data[o + 19] = src[3];
-        data[o + 20] = color[0]; data[o + 21] = color[1]; data[o + 22] = color[2]; data[o + 23] = color[3];
-        data[o + 24] = flags[0]; data[o + 25] = flags[1]; data[o + 26] = flags[2]; data[o + 27] = flags[3];
-        return idx;
-      };
-      let cursor = 0;
-      let nextLayer = 2; // 0 = blur_h, 1 = temp
-      let nextUniform = 0;
-      const walk = (targetLayerIdx: number | undefined, tw: number, th: number): UiDrawItem[] => {
-        let items: UiDrawItem[] = [];
-        let firstPass = true;
-        while (cursor < cmds.length) {
-          const cmd = cmds[cursor++];
-          if (cmd.kind === 'quad') {
-            const mode = cmd.texture_index === U32_MAX ? 0 : cmd.mask_index !== U32_MAX ? 2 : 1;
-            const instIdx = pushInst(cmd.bounds, cmd.matrix, tw, th, cmd.rect, cmd.source, cmd.color, [cmd.opacity, cmd.radius, cmd.border, mode]);
-            let bindGroup = this.uiDummyBindGroup;
-            let bindKey = 'd';
-            if (cmd.texture_index !== U32_MAX) {
-              const tEntry = this.textures.get(ui.texture_ids[cmd.texture_index]);
-              if (!tEntry) throw new Error('UI GPU quad references a missing texture.');
-              if (cmd.mask_index !== U32_MAX) {
-                const mEntry = this.textures.get(ui.texture_ids[cmd.mask_index]);
-                if (!mEntry) throw new Error('UI GPU quad references a missing mask texture.');
-                bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: tEntry.view }, { binding: 1, resource: mEntry.view }] });
-                bindKey = '';
-              } else {
-                bindGroup = tEntry.uiBindGroup;
-                bindKey = `t${ui.texture_ids[cmd.texture_index]}`;
-              }
-            }
-            items.push({ instanceIndex: instIdx, blendIdx: uiBlendIndex(cmd.blend), bindGroup, bindKey });
-          } else if (cmd.kind === 'begin-layer') {
-            const childIdx = nextLayer++;
-            this.ensureUiLayer(childIdx, cmd.width, cmd.height);
-            if (targetLayerIdx !== undefined && (items.length > 0 || firstPass)) {
-              uiSteps.push({ kind: 'layer', targetIdx: targetLayerIdx, width: tw, height: th, clear: firstPass, items });
-              items = [];
-              firstPass = false;
-            }
-            const returned = walk(childIdx, cmd.width, cmd.height);
-            for (const r of returned) {
-              const o = r.instanceIndex * UI_INSTANCE_FLOATS;
-              data[o + 10] = tw;
-              data[o + 11] = th;
-            }
-            items.push(...returned);
-          } else {
-            const myIdx = targetLayerIdx!;
-            uiSteps.push({ kind: 'layer', targetIdx: myIdx, width: cmd.width, height: cmd.height, clear: firstPass, items });
-            let curTexIdx = myIdx;
-            for (const eff of cmd.effects) {
-              if (eff.kind === 'glow' || eff.kind === 'backlight') {
-                const halfRes = this.experimentalHalfResolutionBlur && (eff.radius | 0) >= 32 && cmd.width >= 2 && cmd.height >= 2 && cmd.width % 2 === 0 && cmd.height % 2 === 0;
-                const stageWidth = halfRes ? cmd.width / 2 : cmd.width;
-                const stageHeight = halfRes ? cmd.height / 2 : cmd.height;
-                const r = Math.min(256, Math.max(1, halfRes ? Math.ceil((eff.radius | 0) / 2) : (eff.radius | 0)));
-                const sigma = halfRes ? eff.sigma / 2 : eff.sigma;
-                this.ensureUiLayer(0, stageWidth, stageHeight);
-                this.ensureUiLayer(1, stageWidth, stageHeight);
-                const dstIdx = curTexIdx === 1 ? myIdx : 1;
-                const uH = nextUniform++;
-                this.writeEffectUniform(uH, [stageWidth, stageHeight, r, 0], 0, sigma, r, halfRes ? 2 : 1);
-                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx: 0, width: stageWidth, height: stageHeight, uniformIdx: uH });
-                const uV = nextUniform++;
-                this.writeEffectUniform(uV, [cmd.width, cmd.height, r, eff.kind === 'glow' ? 1 : 2], eff.amount, sigma, r, halfRes ? 2 : 1);
-                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: 0, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: uV });
-                curTexIdx = dstIdx;
-              } else {
-                this.ensureUiLayer(1, cmd.width, cmd.height);
-                const dstIdx = curTexIdx === 1 ? myIdx : 1;
-                const u = nextUniform++;
-                this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], eff.factor);
-                uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: u });
-                curTexIdx = dstIdx;
-              }
-            }
-            let resultIdx = curTexIdx;
-            if (resultIdx === 1) {
-              const finalSlot = nextLayer++;
-              this.ensureUiLayer(finalSlot, cmd.width, cmd.height);
-              const u = nextUniform++;
-              this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], 1.0);
-              uiSteps.push({ kind: 'effect', srcIdx: 1, auxIdx: 1, dstIdx: finalSlot, width: cmd.width, height: cmd.height, uniformIdx: u });
-              resultIdx = finalSlot;
-            }
-            const instIdx = pushInst(cmd.bounds, [1, 0, 0, 1, 0, 0], 1, 1, [0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 1], [cmd.opacity, 0, 0, 3]);
-            const blendIdx = cmd.blend === 'add' ? 3 : 2;
-            return [{ instanceIndex: instIdx, blendIdx, bindGroup: this.uiLayers[resultIdx].bindGroup, bindKey: `l${resultIdx}` }];
+      const drawCount = frame.instance_data ? frame.instance_data.length / INSTANCE_FLOATS : (frame.draws?.length ?? 0);
+      if (!Number.isInteger(drawCount)) throw new Error('Invalid binary GPU draw buffer length.');
+      const byteLength = INSTANCE_STRIDE * drawCount;
+      if (byteLength > this.device.limits.maxBufferSize) throw new Error('Draw parameters exceed GPU buffer limits.');
+      const batches: { texture: number; first: number; count: number }[] = [];
+      if (byteLength > 0) {
+        if (!this.instanceBuffer || this.instanceCapacity < byteLength) {
+          this.instanceBuffer?.destroy();
+          let nextCap = Math.max(this.instanceCapacity || INSTANCE_STRIDE * 64, INSTANCE_STRIDE * 64);
+          while (nextCap < byteLength) nextCap *= 2;
+          nextCap = Math.min(nextCap, this.device.limits.maxBufferSize);
+          this.instanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+          this.instanceCapacity = nextCap;
+          this.instanceData = new Float32Array(new ArrayBuffer(nextCap));
+        }
+        const parameters = this.instanceData!;
+        if (frame.instance_data) {
+          if (!frame.batches) throw new Error('Binary GPU draws are missing their batch table.');
+          for (const [texture, first, count] of frame.batches) batches.push({ texture, first, count });
+        } else {
+          for (let index = 0; index < (frame.draws?.length ?? 0); index++) {
+            const draw = frame.draws![index];
+            if (draw.params.length !== INSTANCE_FLOATS) throw new Error('Invalid prepared GPU draw.');
+            parameters.set(draw.params, index * INSTANCE_FLOATS);
+            const last = batches[batches.length - 1];
+            if (last && last.texture === draw.texture) last.count++;
+            else batches.push({ texture: draw.texture, first: index, count: 1 });
           }
         }
-        return items;
-      };
-      uiMainItems = walk(undefined, width, height);
-    }
+      }
 
-    if (byteLength > 0) {
-      if (frame.instance_data && mvGpu) {
-        this.instanceData!.set(frame.instance_data);
-        const brightness = mvGpu.brightnessPercent / 100;
-        for (const batch of batches) if (batch.texture === 1) for (let index = batch.first; index < batch.first + batch.count; index++) {
-          const base = index * INSTANCE_FLOATS + 24;
-          this.instanceData![base - 8] = 0; this.instanceData![base - 7] = 0;
-          this.instanceData![base - 6] = mvGpu.canvas.width; this.instanceData![base - 5] = mvGpu.canvas.height;
-          this.instanceData![base + 3] = brightness;
+      // Build Runtime UI instance buffer + pre-pass layer/effect steps.
+      const uiSteps: UiStep[] = [];
+      let uiMainItems: UiDrawItem[] = [];
+      let uiInstanceCount = 0;
+      if (frame.ui && frame.ui.plan.commands.length > 0) {
+        const ui = frame.ui;
+        const cmds = ui.plan.commands;
+        let maxInstances = 0;
+        for (const c of cmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+        const neededBytes = maxInstances * UI_INSTANCE_STRIDE;
+        if (!this.uiInstanceBuffer || this.uiInstanceCapacity < neededBytes) {
+          this.uiInstanceBuffer?.destroy();
+          let nextCap = Math.max(this.uiInstanceCapacity || UI_INSTANCE_STRIDE * 64, UI_INSTANCE_STRIDE * 64);
+          while (nextCap < neededBytes) nextCap *= 2;
+          this.uiInstanceBuffer = this.device.createBuffer({ size: nextCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+          this.uiInstanceCapacity = nextCap;
+          this.uiInstanceData = new Float32Array(new ArrayBuffer(nextCap));
         }
-        this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, drawCount * INSTANCE_FLOATS);
+        const data = this.uiInstanceData!;
+        const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
+          const idx = uiInstanceCount++;
+          const o = idx * UI_INSTANCE_FLOATS;
+          data[o] = bounds[0]; data[o + 1] = bounds[1]; data[o + 2] = bounds[2]; data[o + 3] = bounds[3];
+          data[o + 4] = m[0]; data[o + 5] = m[1]; data[o + 6] = m[2]; data[o + 7] = m[3];
+          data[o + 8] = m[4]; data[o + 9] = m[5]; data[o + 10] = tw; data[o + 11] = th;
+          data[o + 12] = rect[0]; data[o + 13] = rect[1]; data[o + 14] = rect[2]; data[o + 15] = rect[3];
+          data[o + 16] = src[0]; data[o + 17] = src[1]; data[o + 18] = src[2]; data[o + 19] = src[3];
+          data[o + 20] = color[0]; data[o + 21] = color[1]; data[o + 22] = color[2]; data[o + 23] = color[3];
+          data[o + 24] = flags[0]; data[o + 25] = flags[1]; data[o + 26] = flags[2]; data[o + 27] = flags[3];
+          return idx;
+        };
+        let cursor = 0;
+        let nextLayer = 2; // 0 = blur_h, 1 = temp
+        let nextUniform = 0;
+        const walk = (targetLayerIdx: number | undefined, tw: number, th: number): UiDrawItem[] => {
+          let items: UiDrawItem[] = [];
+          let firstPass = true;
+          while (cursor < cmds.length) {
+            const cmd = cmds[cursor++];
+            if (cmd.kind === 'quad') {
+              const mode = cmd.texture_index === U32_MAX ? 0 : cmd.mask_index !== U32_MAX ? 2 : 1;
+              const instIdx = pushInst(cmd.bounds, cmd.matrix, tw, th, cmd.rect, cmd.source, cmd.color, [cmd.opacity, cmd.radius, cmd.border, mode]);
+              let bindGroup = this.uiDummyBindGroup;
+              let bindKey = 'd';
+              if (cmd.texture_index !== U32_MAX) {
+                const tEntry = this.textures.get(ui.texture_ids[cmd.texture_index]);
+                if (!tEntry) throw new Error('UI GPU quad references a missing texture.');
+                if (cmd.mask_index !== U32_MAX) {
+                  const mEntry = this.textures.get(ui.texture_ids[cmd.mask_index]);
+                  if (!mEntry) throw new Error('UI GPU quad references a missing mask texture.');
+                  bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: tEntry.view }, { binding: 1, resource: mEntry.view }] });
+                  bindKey = '';
+                } else {
+                  bindGroup = tEntry.uiBindGroup;
+                  bindKey = `t${ui.texture_ids[cmd.texture_index]}`;
+                }
+              }
+              items.push({ instanceIndex: instIdx, blendIdx: uiBlendIndex(cmd.blend), bindGroup, bindKey });
+            } else if (cmd.kind === 'begin-layer') {
+              const childIdx = nextLayer++;
+              this.ensureUiLayer(childIdx, cmd.width, cmd.height);
+              if (targetLayerIdx !== undefined && (items.length > 0 || firstPass)) {
+                uiSteps.push({ kind: 'layer', targetIdx: targetLayerIdx, width: tw, height: th, clear: firstPass, items });
+                items = [];
+                firstPass = false;
+              }
+              const returned = walk(childIdx, cmd.width, cmd.height);
+              for (const r of returned) {
+                const o = r.instanceIndex * UI_INSTANCE_FLOATS;
+                data[o + 10] = tw;
+                data[o + 11] = th;
+              }
+              items.push(...returned);
+            } else {
+              const myIdx = targetLayerIdx!;
+              uiSteps.push({ kind: 'layer', targetIdx: myIdx, width: cmd.width, height: cmd.height, clear: firstPass, items });
+              let curTexIdx = myIdx;
+              for (const eff of cmd.effects) {
+                if (eff.kind === 'glow' || eff.kind === 'backlight') {
+                  const halfRes = this.experimentalHalfResolutionBlur && (eff.radius | 0) >= 32 && cmd.width >= 2 && cmd.height >= 2 && cmd.width % 2 === 0 && cmd.height % 2 === 0;
+                  const stageWidth = halfRes ? cmd.width / 2 : cmd.width;
+                  const stageHeight = halfRes ? cmd.height / 2 : cmd.height;
+                  const r = Math.min(256, Math.max(1, halfRes ? Math.ceil((eff.radius | 0) / 2) : (eff.radius | 0)));
+                  const sigma = halfRes ? eff.sigma / 2 : eff.sigma;
+                  this.ensureUiLayer(0, stageWidth, stageHeight);
+                  this.ensureUiLayer(1, stageWidth, stageHeight);
+                  const dstIdx = curTexIdx === 1 ? myIdx : 1;
+                  const uH = nextUniform++;
+                  this.writeEffectUniform(uH, [stageWidth, stageHeight, r, 0], 0, sigma, r, halfRes ? 2 : 1);
+                  uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx: 0, width: stageWidth, height: stageHeight, uniformIdx: uH });
+                  const uV = nextUniform++;
+                  this.writeEffectUniform(uV, [cmd.width, cmd.height, r, eff.kind === 'glow' ? 1 : 2], eff.amount, sigma, r, halfRes ? 2 : 1);
+                  uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: 0, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: uV });
+                  curTexIdx = dstIdx;
+                } else {
+                  this.ensureUiLayer(1, cmd.width, cmd.height);
+                  const dstIdx = curTexIdx === 1 ? myIdx : 1;
+                  const u = nextUniform++;
+                  this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], eff.factor);
+                  uiSteps.push({ kind: 'effect', srcIdx: curTexIdx, auxIdx: curTexIdx, dstIdx, width: cmd.width, height: cmd.height, uniformIdx: u });
+                  curTexIdx = dstIdx;
+                }
+              }
+              let resultIdx = curTexIdx;
+              if (resultIdx === 1) {
+                const finalSlot = nextLayer++;
+                this.ensureUiLayer(finalSlot, cmd.width, cmd.height);
+                const u = nextUniform++;
+                this.writeEffectUniform(u, [cmd.width, cmd.height, 0, 3], 1.0);
+                uiSteps.push({ kind: 'effect', srcIdx: 1, auxIdx: 1, dstIdx: finalSlot, width: cmd.width, height: cmd.height, uniformIdx: u });
+                resultIdx = finalSlot;
+              }
+              const instIdx = pushInst(cmd.bounds, [1, 0, 0, 1, 0, 0], 1, 1, [0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 1], [cmd.opacity, 0, 0, 3]);
+              const blendIdx = cmd.blend === 'add' ? 3 : 2;
+              return [{ instanceIndex: instIdx, blendIdx, bindGroup: this.uiLayers[resultIdx].bindGroup, bindKey: `l${resultIdx}` }];
+            }
+          }
+          return items;
+        };
+        uiMainItems = walk(undefined, width, height);
       }
-      else if (frame.instance_data) this.device.queue.writeBuffer(this.instanceBuffer!, 0, frame.instance_data);
-      else this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, drawCount * INSTANCE_FLOATS);
-    }
-    if (uiInstanceCount > 0) {
-      this.device.queue.writeBuffer(this.uiInstanceBuffer!, 0, this.uiInstanceData!, 0, uiInstanceCount * UI_INSTANCE_FLOATS);
-    }
-    const encodeStarted = performance.now();
-    const encoder = this.device.createCommandEncoder();
-    for (const step of uiSteps) {
-      if (step.kind === 'layer') {
-        const target = this.uiLayers[step.targetIdx];
-        const lpass = encoder.beginRenderPass({ colorAttachments: [{ view: target.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }] });
-        if (step.items.length > 0) {
-          lpass.setViewport(0, 0, step.width, step.height, 0, 1);
-          lpass.setScissorRect(0, 0, step.width, step.height);
-          lpass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
-          this.drawUiItems(lpass, this.uiQuadF16, step.items);
+
+      if (byteLength > 0) {
+        if (frame.instance_data && mvGpu) {
+          this.device.queue.writeBuffer(this.instanceBuffer!, 0, frame.instance_data);
+          const brightness = mvGpu.brightnessPercent / 100;
+          for (const batch of batches) {
+            if (batch.texture !== 1) continue;
+            for (let index = batch.first; index < batch.first + batch.count; index++) {
+              const srcOffset = index * INSTANCE_FLOATS;
+              this.mvPatchScratch.set(frame.instance_data.subarray(srcOffset, srcOffset + INSTANCE_FLOATS));
+              this.mvPatchScratch[16] = 0;
+              this.mvPatchScratch[17] = 0;
+              this.mvPatchScratch[18] = mvGpu.width;
+              this.mvPatchScratch[19] = mvGpu.height;
+              this.mvPatchScratch[27] = brightness;
+              this.device.queue.writeBuffer(this.instanceBuffer!, srcOffset * 4, this.mvPatchScratch, 0, INSTANCE_FLOATS);
+            }
+          }
         }
-        lpass.end();
-      } else {
-        const src = this.uiLayers[step.srcIdx];
-        const aux = this.uiLayers[step.auxIdx];
-        const dst = this.uiLayers[step.dstIdx];
-        const ebg = this.device.createBindGroup({ layout: this.uiEffectLayout, entries: [
-          { binding: 0, resource: src.view },
-          { binding: 1, resource: aux.view },
-          { binding: 2, resource: { buffer: this.uiEffectUniforms[step.uniformIdx] } },
-          { binding: 3, resource: this.uiEffectSampler! }
-        ] });
-        const epass = encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
-        epass.setViewport(0, 0, step.width, step.height, 0, 1);
-        epass.setScissorRect(0, 0, step.width, step.height);
-        epass.setPipeline(this.uiEffectPipeline);
-        epass.setBindGroup(0, ebg);
-        epass.draw(3);
-        epass.end();
+        else if (frame.instance_data) this.device.queue.writeBuffer(this.instanceBuffer!, 0, frame.instance_data);
+        else this.device.queue.writeBuffer(this.instanceBuffer!, 0, this.instanceData!, 0, drawCount * INSTANCE_FLOATS);
       }
-    }
-    const targetContext = presentOnly ? this.externalDirectContext! : this.directContext!;
-    const targetCanvas = presentOnly ? this.externalDirectCanvas! : this.directCanvas!;
-    const targetTracker = presentOnly ? this.externalDirectConfigTracker : this.directConfigTracker;
-    const outputView = useDirect
-      ? targetTracker.acquireCurrentTexture(targetContext, targetCanvas, this.device, width, height, 'rgba8unorm', 'opaque', presentOnly).texture.createView()
-      : this.target!.createView();
-    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
-    if (batches.length > 0) {
-      pass.setPipeline(this.pipeline);
-      pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
-      let boundTexture: number | undefined;
-      for (const batch of batches) {
-        if (boundTexture !== batch.texture) {
-          const entry = this.textures.get(batch.texture);
-          if (!entry) throw new Error('GPU draw references a missing texture.');
-          pass.setBindGroup(0, entry.bindGroup);
-          boundTexture = batch.texture;
+      if (uiInstanceCount > 0) {
+        this.device.queue.writeBuffer(this.uiInstanceBuffer!, 0, this.uiInstanceData!, 0, uiInstanceCount * UI_INSTANCE_FLOATS);
+      }
+      const encodeStarted = performance.now();
+      const encoder = this.device.createCommandEncoder();
+      for (const step of uiSteps) {
+        if (step.kind === 'layer') {
+          const target = this.uiLayers[step.targetIdx];
+          const lpass = encoder.beginRenderPass({ colorAttachments: [{ view: target.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: step.clear ? 'clear' : 'load', storeOp: 'store' }] });
+          if (step.items.length > 0) {
+            lpass.setViewport(0, 0, step.width, step.height, 0, 1);
+            lpass.setScissorRect(0, 0, step.width, step.height);
+            lpass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+            this.drawUiItems(lpass, this.uiQuadF16, step.items);
+          }
+          lpass.end();
+        } else {
+          const src = this.uiLayers[step.srcIdx];
+          const aux = this.uiLayers[step.auxIdx];
+          const dst = this.uiLayers[step.dstIdx];
+          const ebgKey = `${step.srcIdx}:${step.auxIdx}:${step.uniformIdx}`;
+          let ebg = this.uiEffectBindGroups.get(ebgKey);
+          if (!ebg) {
+            ebg = this.device.createBindGroup({ layout: this.uiEffectLayout, entries: [
+              { binding: 0, resource: src.view },
+              { binding: 1, resource: aux.view },
+              { binding: 2, resource: { buffer: this.uiEffectUniforms[step.uniformIdx] } },
+              { binding: 3, resource: this.uiEffectSampler! }
+            ] });
+            this.uiEffectBindGroups.set(ebgKey, ebg);
+          }
+          const epass = encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' }] });
+          epass.setViewport(0, 0, step.width, step.height, 0, 1);
+          epass.setScissorRect(0, 0, step.width, step.height);
+          epass.setPipeline(this.uiEffectPipeline);
+          epass.setBindGroup(0, ebg);
+          epass.draw(3);
+          epass.end();
         }
-        pass.draw(6, batch.count, 0, batch.first);
+      }
+      const targetContext = presentOnly ? this.externalDirectContext! : this.directContext!;
+      const targetCanvas = presentOnly ? this.externalDirectCanvas! : this.directCanvas!;
+      const targetTracker = presentOnly ? this.externalDirectConfigTracker : this.directConfigTracker;
+      const outputView = useDirect
+        ? targetTracker.acquireCurrentTexture(targetContext, targetCanvas, this.device, width, height, 'rgba8unorm', 'opaque', presentOnly).texture.createView()
+        : this.targetView!;
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+      if (batches.length > 0) {
+        pass.setPipeline(this.pipeline);
+        pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+        let boundTexture: number | undefined;
+        for (const batch of batches) {
+          if (boundTexture !== batch.texture) {
+            const entry = this.textures.get(batch.texture);
+            if (!entry) throw new Error('GPU draw references a missing texture.');
+            pass.setBindGroup(0, entry.bindGroup);
+            boundTexture = batch.texture;
+          }
+          pass.draw(6, batch.count, 0, batch.first);
+        }
+      }
+      if (uiMainItems.length > 0) {
+        pass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+        this.drawUiItems(pass, this.uiQuadRgba8, uiMainItems);
+      }
+      pass.end();
+      if (!useDirect) encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readbackRing.slots[slotIndex].buffer, bytesPerRow: padded }, [width, height]);
+      this.device.queue.submit([encoder.finish()]);
+      this.lastStageTimings.encodeSubmitMs = performance.now() - encodeStarted;
+      submittedSlot = useDirect ? undefined : this.readbackRing.slots[slotIndex];
+      submittedGeneration = useDirect ? 0 : slotGeneration;
+      if (submittedSlot) {
+        submittedSlot.mapped = submittedSlot.buffer.mapAsync(GPUMapMode.READ);
+        void submittedSlot.mapped.catch(() => undefined);
+      }
+    } finally {
+      if (errorScopePushed && !submittedSlot) {
+        errorScopePushed = false;
+        void this.device.popErrorScope().catch(() => undefined);
       }
     }
-    if (uiMainItems.length > 0) {
-      pass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
-      this.drawUiItems(pass, this.uiQuadRgba8, uiMainItems);
-    }
-    pass.end();
-    if (!useDirect) encoder.copyTextureToBuffer({ texture: this.target! }, { buffer: this.readbackRing.slots[slotIndex].buffer, bytesPerRow: padded }, [width, height]);
-    this.device.queue.submit([encoder.finish()]);
-    this.lastStageTimings.encodeSubmitMs = performance.now() - encodeStarted;
-    const submittedSlot = useDirect ? undefined : this.readbackRing.slots[slotIndex];
-    const submittedGeneration = useDirect ? 0 : slotGeneration;
-    if (submittedSlot) submittedSlot.mapped = submittedSlot.buffer.mapAsync(GPUMapMode.READ);
-    if (validateFrame) {
+    if (errorScopePushed) {
+      errorScopePushed = false;
       const validation = await this.device.popErrorScope();
       if (validation) {
         if (submittedSlot && submittedSlot.generation === submittedGeneration) {

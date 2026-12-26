@@ -26,7 +26,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 // ---------------------------------------------------------------------------
 // NVENC 12.1 constants & GUIDs (verified from nvEncodeAPI-12.1.h)
@@ -524,6 +524,9 @@ unsafe impl Send for NvencD3d12Encoder {}
 impl Drop for NvencD3d12Encoder {
     fn drop(&mut self) {
         if !self.encoder.is_null() {
+            // Wait for any in-flight GPU copy and NVENC encode work before
+            // unmapping/unregistering resources or destroying the encoder.
+            self.wait_idle();
             for slot in self.slots.drain(..) {
                 unsafe {
                     if !slot.mapped_input.is_null() {
@@ -920,7 +923,8 @@ impl NvencD3d12Encoder {
         unsafe {
             // Fast bounded spin to avoid kernel transition latency when NVENC is nearly done.
             for _ in 0..64 {
-                if self.encode_fence.GetCompletedValue() >= target {
+                let completed = self.encode_fence.GetCompletedValue();
+                if completed >= target || completed == u64::MAX {
                     return;
                 }
                 std::hint::spin_loop();
@@ -934,10 +938,53 @@ impl NvencD3d12Encoder {
                     )
                     .is_ok()
             {
-                let _ = WaitForSingleObject(self.encode_event, INFINITE) == WAIT_OBJECT_0;
+                let mut waited_ms = 0u32;
+                while waited_ms < 5_000 {
+                    let wait = WaitForSingleObject(self.encode_event, 250);
+                    let completed = self.encode_fence.GetCompletedValue();
+                    if completed >= target || completed == u64::MAX {
+                        return;
+                    }
+                    if wait == WAIT_OBJECT_0 {
+                        // Stale signal from a prior timed-out wait; keep waiting until fence advances.
+                        continue;
+                    }
+                    waited_ms = waited_ms.saturating_add(250);
+                }
                 return;
             }
-            while self.encode_fence.GetCompletedValue() < target {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while std::time::Instant::now() < deadline {
+                let completed = self.encode_fence.GetCompletedValue();
+                if completed >= target || completed == u64::MAX {
+                    return;
+                }
+                std::hint::spin_loop();
+            }
+        }
+    }
+
+    /// Waits for all submitted GPU copies and NVENC encodes to retire (with a
+    /// bounded timeout and DX12 device-removal guard) so teardown during
+    /// cancellation or error recovery cannot destroy in-flight resources.
+    pub fn wait_idle(&self) {
+        let max_encode = self
+            .slots
+            .iter()
+            .map(|slot| slot.last_encode_fence)
+            .max()
+            .unwrap_or(0);
+        if max_encode > 0 {
+            self.wait_encode_fence(max_encode);
+        }
+        let copy_target = self.fence_value;
+        if copy_target > 0 {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                let completed = unsafe { self.copy_fence.GetCompletedValue() };
+                if completed >= copy_target || completed == u64::MAX {
+                    break;
+                }
                 std::hint::spin_loop();
             }
         }
@@ -1159,6 +1206,9 @@ impl NvencD3d12Encoder {
         self.timings.frames += 1;
         if st == NV_ENC_ERR_NEED_MORE_INPUT {
             return Ok(drained);
+        }
+        if st != NV_ENC_SUCCESS {
+            self.slots[slot_idx].last_encode_fence = slot_prev_fence;
         }
         self.check("nvEncEncodePicture", st)?;
 

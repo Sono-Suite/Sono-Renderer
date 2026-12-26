@@ -2502,7 +2502,7 @@ fn submit_frame_inner_ext<'a>(
         }
     }
     let readback_setup_start = collect_profile.then(std::time::Instant::now);
-    if preview_dst.is_none() {
+    if preview_dst.is_none() && direct_nvenc.is_none() {
         if use_packed_readback {
             let reuse_compute = current_slot.packed_compute.as_ref().is_some_and(|p| {
                 p.width == width && p.height == height && p.rgb_bytes == rgb_bytes
@@ -2876,6 +2876,9 @@ fn submit_frame_inner_ext<'a>(
             out_writer,
         )?;
         let _ = bytes;
+        if scratch.idle_slots.len() < MAX_IDLE_GPU_SLOTS {
+            scratch.idle_slots.push(current_slot);
+        }
         if let Some(start) = encode_start {
             frame_profile.encode_submit = start.elapsed();
             frame_profile.readback_bytes = 0;
@@ -2903,10 +2906,8 @@ fn submit_frame_inner_ext<'a>(
             },
         );
         gpu.queue.submit(Some(encoder.finish()));
-        if let Ok(mut scratch) = renderer.scratch.lock() {
-            if scratch.idle_slots.len() < MAX_IDLE_GPU_SLOTS {
-                scratch.idle_slots.push(current_slot);
-            }
+        if scratch.idle_slots.len() < MAX_IDLE_GPU_SLOTS {
+            scratch.idle_slots.push(current_slot);
         }
         if let Some(start) = encode_start {
             frame_profile.encode_submit = start.elapsed();

@@ -78,6 +78,12 @@ impl RendererSession {
             .map_err(js_error)
     }
 
+    pub fn set_mv_frame_metadata(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
+        self.renderer
+            .set_mv_frame_metadata(width, height)
+            .map_err(js_error)
+    }
+
     pub fn clear_mv_frame(&mut self) {
         self.renderer.clear_mv_frame();
     }

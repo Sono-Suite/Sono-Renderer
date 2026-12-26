@@ -4,6 +4,7 @@ export type MvSource = File | string;
 
 export type MvFrameRenderer = {
   set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightnessPercent: number): void;
+  set_mv_frame_metadata(width: number, height: number): void;
   clear_mv_frame(): void;
 };
 
@@ -13,9 +14,34 @@ export type MvFrameResult = {
   compositeMs: number;
   frameBytes: number;
   gpuCanvas?: OffscreenCanvas;
+  gpuSource?: VideoFrame | OffscreenCanvas;
+  gpuVideoFrame?: VideoFrame;
+  gpuWidth?: number;
+  gpuHeight?: number;
+  fallbackToCanvas?: () => OffscreenCanvas;
   changed: boolean;
   frameToken: number;
 };
+
+export function canUseDirectVideoFrame(sample: {
+  toVideoFrame?: () => VideoFrame;
+  rotation?: number;
+  flip?: boolean;
+  hasAlpha?: boolean | null;
+  codedWidth: number;
+  codedHeight: number;
+  displayWidth: number;
+  displayHeight: number;
+}): boolean {
+  if (typeof VideoFrame === 'undefined' || typeof sample.toVideoFrame !== 'function') return false;
+  if ((sample.rotation ?? 0) !== 0 || sample.flip || sample.hasAlpha === true) return false;
+  const { codedWidth: cw, codedHeight: ch, displayWidth: dw, displayHeight: dh } = sample;
+  if (!Number.isFinite(cw) || !Number.isFinite(ch) || !Number.isFinite(dw) || !Number.isFinite(dh)) return false;
+  if (cw <= 0 || ch <= 0 || dw <= 0 || dh <= 0) return false;
+  if (dw !== cw || dh !== ch) return false;
+  if (dw > 4096 || dh > 4096 || dw * dh > 16_777_216) return false;
+  return true;
+}
 
 export function mvSampleCacheKey(timestamp: number, width: number, height: number, brightnessPercent: number): string {
   return `${timestamp}:${width}x${height}:${brightnessPercent}`;
@@ -48,6 +74,9 @@ export class MvFrameSource {
   private lastMvKey = '';
   private mvFrameToken = 0;
   private currentFrameBytes = 0;
+  private lastVideoFrameDirect = false;
+  private lastGpuWidth = 0;
+  private lastGpuHeight = 0;
   private canvas?: OffscreenCanvas;
   private context?: OffscreenCanvasRenderingContext2D | null;
   private disposed = false;
@@ -167,7 +196,13 @@ export class MvFrameSource {
         decodeMs,
         compositeMs: 0,
         frameBytes: this.currentFrameBytes,
-        gpuCanvas: gpuUpload ? this.canvas : undefined,
+        gpuCanvas: gpuUpload && !this.lastVideoFrameDirect ? this.canvas : undefined,
+        gpuSource: gpuUpload && !this.lastVideoFrameDirect ? this.canvas : undefined,
+        gpuWidth: gpuUpload ? this.lastGpuWidth : undefined,
+        gpuHeight: gpuUpload ? this.lastGpuHeight : undefined,
+        fallbackToCanvas: gpuUpload
+          ? () => this.renderSampleToCanvas(sample, fitMvFrameSize(sample.displayWidth, sample.displayHeight, targetWidth, targetHeight))
+          : undefined,
         changed: false,
         frameToken: this.mvFrameToken
       };
@@ -182,43 +217,87 @@ export class MvFrameSource {
     if (size.width > 4096 || size.height > 4096 || size.width * size.height > 16_777_216) {
       throw new Error('The decoded MV frame exceeds the browser texture limit. Lower the output resolution or choose a smaller MV source.');
     }
+
+    if (gpuUpload && !retainCpuReference && canUseDirectVideoFrame(sample)) {
+      const compositeStarted = performance.now();
+      let videoFrame: VideoFrame | undefined;
+      try {
+        videoFrame = sample.toVideoFrame();
+        const width = sample.displayWidth;
+        const height = sample.displayHeight;
+        const mvKey = mvSampleCacheKey(sample.timestamp, width, height, brightnessPercent);
+        const frameContentChanged = mvKey !== this.lastMvKey;
+        if (frameContentChanged) {
+          this.mvFrameToken++;
+          this.lastMvKey = mvKey;
+        }
+        renderer.set_mv_frame_metadata(width, height);
+        const byteLength = width * height * 4;
+        this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`;
+        this.currentFrameBytes = byteLength;
+        this.lastVideoFrameDirect = true;
+        this.lastGpuWidth = width;
+        this.lastGpuHeight = height;
+        return {
+          present: true,
+          decodeMs,
+          compositeMs: performance.now() - compositeStarted,
+          frameBytes: byteLength,
+          gpuSource: videoFrame,
+          gpuVideoFrame: videoFrame,
+          gpuWidth: width,
+          gpuHeight: height,
+          fallbackToCanvas: () => this.renderSampleToCanvas(sample, size),
+          changed: frameContentChanged,
+          frameToken: this.mvFrameToken
+        };
+      } catch {
+        videoFrame?.close();
+        // Fall through to OffscreenCanvas conversion if direct VideoFrame creation fails.
+      }
+    }
+
     const mvKey = mvSampleCacheKey(sample.timestamp, size.width, size.height, brightnessPercent);
     const frameContentChanged = mvKey !== this.lastMvKey;
     if (frameContentChanged) {
       this.mvFrameToken++;
       this.lastMvKey = mvKey;
     }
-    if (!this.canvas || this.canvas.width !== size.width || this.canvas.height !== size.height) {
-      this.canvas = new OffscreenCanvas(size.width, size.height);
-      this.context = this.canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' });
-    }
-    if (!this.context) throw new Error('This browser could not create an MV frame conversion canvas.');
     const compositeStarted = performance.now();
-    this.context.fillStyle = '#000';
-    this.context.fillRect(0, 0, size.width, size.height);
-    sample.draw(this.context, 0, 0, size.width, size.height);
+    const canvas = this.renderSampleToCanvas(sample, size);
     if (gpuUpload) {
       const byteLength = size.width * size.height * 4;
       if (retainCpuReference) {
-        const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
+        const pixels = this.context!.getImageData(0, 0, size.width, size.height).data;
         renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
+      } else {
+        renderer.set_mv_frame_metadata(size.width, size.height);
       }
       this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:${outputMode}`;
       this.currentFrameBytes = byteLength;
+      this.lastVideoFrameDirect = false;
+      this.lastGpuWidth = size.width;
+      this.lastGpuHeight = size.height;
       return {
         present: true,
         decodeMs,
         compositeMs: performance.now() - compositeStarted,
         frameBytes: byteLength,
-        gpuCanvas: this.canvas,
+        gpuCanvas: canvas,
+        gpuSource: canvas,
+        gpuWidth: size.width,
+        gpuHeight: size.height,
         changed: frameContentChanged,
         frameToken: this.mvFrameToken
       };
     }
-    const pixels = this.context.getImageData(0, 0, size.width, size.height).data;
+    const pixels = this.context!.getImageData(0, 0, size.width, size.height).data;
     renderer.set_mv_frame_rgba(size.width, size.height, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), brightnessPercent);
     this.lastOutput = `${targetWidth}x${targetHeight}:${brightnessPercent}:cpu`;
     this.currentFrameBytes = pixels.byteLength;
+    this.lastVideoFrameDirect = false;
+    this.lastGpuWidth = 0;
+    this.lastGpuHeight = 0;
     return {
       present: true,
       decodeMs,
@@ -248,6 +327,21 @@ export class MvFrameSource {
     this.lastOutput = '';
     this.lastMvKey = '';
     this.currentFrameBytes = 0;
+    this.lastVideoFrameDirect = false;
+    this.lastGpuWidth = 0;
+    this.lastGpuHeight = 0;
+  }
+
+  private renderSampleToCanvas(sample: VideoSample, size: { width: number; height: number }): OffscreenCanvas {
+    if (!this.canvas || this.canvas.width !== size.width || this.canvas.height !== size.height) {
+      this.canvas = new OffscreenCanvas(size.width, size.height);
+      this.context = this.canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' });
+    }
+    if (!this.context) throw new Error('This browser could not create an MV frame conversion canvas.');
+    this.context.fillStyle = '#000';
+    this.context.fillRect(0, 0, size.width, size.height);
+    sample.draw(this.context, 0, 0, size.width, size.height);
+    return this.canvas;
   }
 
   private startSequentialSamples(startTimestamp: number) {
