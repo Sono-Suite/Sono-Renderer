@@ -833,6 +833,120 @@ pub fn graph_uses_implemented_experimental<'a>(
     op_names.into_iter().any(is_implemented_experimental)
 }
 
+fn require_exact_arity(name: &str, args: &[f64], expected: usize) -> Result<()> {
+    if args.len() != expected {
+        bail!(
+            "experimental instruction `{name}` requires exactly {expected} argument(s), got {}",
+            args.len()
+        );
+    }
+    Ok(())
+}
+
+/// Evaluates a Priority A extended scalar math or Bézier easing instruction.
+///
+/// Returns:
+/// - `Some(Ok(value))` when `name` is a supported scalar/Bézier op and arity matches.
+/// - `Some(Err(err))` when `name` matches a scalar/Bézier op but arity or input is invalid.
+/// - `None` when `name` is not handled by this scalar dispatcher.
+pub fn eval_experimental_scalar_op(name: &str, args: &[f64]) -> Option<Result<f64>> {
+    let result = match name {
+        "Fma" => require_exact_arity(name, args, 3).map(|()| fma(args[0], args[1], args[2])),
+        "Hypot" => require_exact_arity(name, args, 2).map(|()| hypot(args[0], args[1])),
+        "CopySign" => require_exact_arity(name, args, 2).map(|()| copysign(args[0], args[1])),
+        "NextAfter" => require_exact_arity(name, args, 2).map(|()| next_after(args[0], args[1])),
+        "IsNaN" => {
+            require_exact_arity(name, args, 1).map(|()| if is_nan(args[0]) { 1.0 } else { 0.0 })
+        }
+        "IsFinite" => {
+            require_exact_arity(name, args, 1).map(|()| if is_finite(args[0]) { 1.0 } else { 0.0 })
+        }
+        "IsInfinite" => {
+            require_exact_arity(name, args, 1)
+                .map(|()| if is_infinite(args[0]) { 1.0 } else { 0.0 })
+        }
+        "SignBit" => {
+            require_exact_arity(name, args, 1).map(|()| if sign_bit(args[0]) { 1.0 } else { 0.0 })
+        }
+        "Expm1" => require_exact_arity(name, args, 1).map(|()| expm1(args[0])),
+        "Log1p" => require_exact_arity(name, args, 1).map(|()| log1p(args[0])),
+        "Log2" => require_exact_arity(name, args, 1).map(|()| log2(args[0])),
+        "Cbrt" => require_exact_arity(name, args, 1).map(|()| cbrt(args[0])),
+        "RoundEven" => require_exact_arity(name, args, 1).map(|()| round_even(args[0])),
+        "Saturate" => require_exact_arity(name, args, 1).map(|()| saturate(args[0])),
+        "Smoothstep" => {
+            require_exact_arity(name, args, 3).map(|()| smoothstep(args[0], args[1], args[2]))
+        }
+        "Smootherstep" => {
+            require_exact_arity(name, args, 3).map(|()| smootherstep(args[0], args[1], args[2]))
+        }
+        "Asinh" => require_exact_arity(name, args, 1).map(|()| asinh(args[0])),
+        "Acosh" => require_exact_arity(name, args, 1).map(|()| acosh(args[0])),
+        "Atanh" => require_exact_arity(name, args, 1).map(|()| atanh(args[0])),
+        "Factorial" => require_exact_arity(name, args, 1).map(|()| {
+            let x = args[0];
+            if x.is_nan() || x.is_sign_negative() {
+                f64::NAN
+            } else if x.is_infinite() {
+                f64::INFINITY
+            } else {
+                factorial(x as i64)
+            }
+        }),
+        "Binomial" => require_exact_arity(name, args, 2).map(|()| {
+            let (n, k) = (args[0], args[1]);
+            if !n.is_finite() || !k.is_finite() {
+                f64::NAN
+            } else {
+                binomial(n as i64, k as i64)
+            }
+        }),
+        "Gcd" => {
+            require_exact_arity(name, args, 2).map(|()| gcd(args[0] as i64, args[1] as i64) as f64)
+        }
+        "Lcm" => {
+            require_exact_arity(name, args, 2).map(|()| lcm(args[0] as i64, args[1] as i64) as f64)
+        }
+        "DegreesToRadians" => {
+            require_exact_arity(name, args, 1).map(|()| degrees_to_radians(args[0]))
+        }
+        "RadiansToDegrees" => {
+            require_exact_arity(name, args, 1).map(|()| radians_to_degrees(args[0]))
+        }
+        "WrapAngle" => require_exact_arity(name, args, 1).map(|()| wrap_angle(args[0])),
+        "AngleDifference" => {
+            require_exact_arity(name, args, 2).map(|()| angle_difference(args[0], args[1]))
+        }
+        "AngleLerp" => {
+            require_exact_arity(name, args, 3).map(|()| angle_lerp(args[0], args[1], args[2]))
+        }
+        "MoveTowards" => {
+            require_exact_arity(name, args, 3).map(|()| move_towards(args[0], args[1], args[2]))
+        }
+        "BezierLinear" => {
+            require_exact_arity(name, args, 3).map(|()| bezier_linear(args[0], args[1], args[2]))
+        }
+        "BezierQuadratic" => require_exact_arity(name, args, 4)
+            .map(|()| bezier_quadratic(args[0], args[1], args[2], args[3])),
+        "BezierCubic" => require_exact_arity(name, args, 5)
+            .map(|()| bezier_cubic(args[0], args[1], args[2], args[3], args[4])),
+        "BezierEvaluate" => {
+            if args.len() < 2 {
+                Err(anyhow::anyhow!(
+                    "experimental instruction `BezierEvaluate` requires at least 2 argument(s), got {}",
+                    args.len()
+                ))
+            } else {
+                bezier_evaluate(&args[..args.len() - 1], args[args.len() - 1])
+            }
+        }
+        "BezierEase" => require_exact_arity(name, args, 5)
+            .map(|()| bezier_ease(args[0], args[1], args[2], args[3], args[4])),
+        _ => return None,
+    };
+    Some(result)
+}
+
 /// Validates whether instruction `name` is permitted in `mode`.
 ///
 /// Precedence rules:
@@ -2609,5 +2723,160 @@ mod tests {
         // Fuel exceeded (used 12, remaining 8).
         assert!(mem.read_i64_slice(1, 0, 9).is_err());
         assert!(mem.read_u64_slice(2, 0, 9).is_err());
+    }
+
+    fn val_node(value: f64) -> crate::watch::EngineNode {
+        crate::watch::EngineNode {
+            value: Some(serde_json::json!(value)),
+            func: None,
+            args: Vec::new(),
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn func_node(name: &str, args: Vec<usize>) -> crate::watch::EngineNode {
+        crate::watch::EngineNode {
+            value: None,
+            func: Some(name.to_owned()),
+            args: args.into_iter().map(|i| serde_json::json!(i)).collect(),
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn run_watch_vm(nodes: &[crate::watch::EngineNode], mode: RuntimeMode) -> Result<f64> {
+        let mut vm = crate::runtime::WatchVm::new(nodes);
+        assert_eq!(vm.experimental_mode(), RuntimeMode::Strict);
+        vm.set_experimental_mode(mode);
+        assert_eq!(vm.experimental_mode(), mode);
+        vm.execute(nodes.len() - 1)
+    }
+
+    #[test]
+    fn watch_vm_strict_rejects_experimental_scalar_ops() {
+        let fma_nodes = vec![
+            val_node(2.0),
+            val_node(3.0),
+            val_node(4.0),
+            func_node("Fma", vec![0, 1, 2]),
+        ];
+        assert!(run_watch_vm(&fma_nodes, RuntimeMode::Strict).is_err());
+
+        let bezier_nodes = vec![
+            val_node(0.34),
+            val_node(1.56),
+            val_node(0.64),
+            val_node(1.0),
+            val_node(0.7),
+            func_node("BezierEase", vec![0, 1, 2, 3, 4]),
+        ];
+        assert!(run_watch_vm(&bezier_nodes, RuntimeMode::Strict).is_err());
+
+        let log2_nodes = vec![val_node(8.0), func_node("Log2", vec![0])];
+        assert!(run_watch_vm(&log2_nodes, RuntimeMode::Strict).is_err());
+    }
+
+    #[test]
+    fn watch_vm_additive_executes_priority_a_scalar_and_bezier_ops() {
+        let fma_nodes = vec![
+            val_node(2.0),
+            val_node(3.0),
+            val_node(4.0),
+            func_node("Fma", vec![0, 1, 2]),
+        ];
+        assert_eq!(
+            run_watch_vm(&fma_nodes, RuntimeMode::Additive).unwrap(),
+            10.0
+        );
+
+        let hypot_nodes = vec![val_node(3.0), val_node(4.0), func_node("Hypot", vec![0, 1])];
+        assert!((run_watch_vm(&hypot_nodes, RuntimeMode::Additive).unwrap() - 5.0).abs() < 1e-12);
+
+        let log2_nodes = vec![val_node(8.0), func_node("Log2", vec![0])];
+        assert_eq!(
+            run_watch_vm(&log2_nodes, RuntimeMode::Additive).unwrap(),
+            3.0
+        );
+
+        let smooth_nodes = vec![
+            val_node(0.0),
+            val_node(1.0),
+            val_node(0.5),
+            func_node("Smoothstep", vec![0, 1, 2]),
+        ];
+        assert_eq!(
+            run_watch_vm(&smooth_nodes, RuntimeMode::Additive).unwrap(),
+            0.5
+        );
+
+        let bezier_nodes = vec![
+            val_node(0.34),
+            val_node(1.56),
+            val_node(0.64),
+            val_node(1.0),
+            val_node(0.7),
+            func_node("BezierEase", vec![0, 1, 2, 3, 4]),
+        ];
+        let expected_ease = bezier_ease(
+            f64::from(0.34_f32),
+            f64::from(1.56_f32),
+            f64::from(0.64_f32),
+            1.0,
+            f64::from(0.7_f32),
+        );
+        let got_ease = run_watch_vm(&bezier_nodes, RuntimeMode::Additive).unwrap();
+        assert_eq!(
+            got_ease, expected_ease,
+            "BezierEase must keep full FP64 result"
+        );
+
+        let next_after_nodes = vec![
+            val_node(1.0),
+            val_node(2.0),
+            func_node("NextAfter", vec![0, 1]),
+        ];
+        let got_next = run_watch_vm(&next_after_nodes, RuntimeMode::Additive).unwrap();
+        assert!(got_next > 1.0, "NextAfter must preserve FP64 precision");
+        assert_eq!(got_next, next_after(1.0, 2.0));
+
+        let gcd_nodes = vec![val_node(48.0), val_node(18.0), func_node("Gcd", vec![0, 1])];
+        assert_eq!(
+            run_watch_vm(&gcd_nodes, RuntimeMode::Additive).unwrap(),
+            6.0
+        );
+
+        let lcm_nodes = vec![val_node(12.0), val_node(18.0), func_node("Lcm", vec![0, 1])];
+        assert_eq!(
+            run_watch_vm(&lcm_nodes, RuntimeMode::Additive).unwrap(),
+            36.0
+        );
+
+        let eval_nodes = vec![
+            val_node(1.0),
+            val_node(3.0),
+            val_node(-2.0),
+            val_node(5.0),
+            val_node(0.5),
+            func_node("BezierEvaluate", vec![0, 1, 2, 3, 4]),
+        ];
+        let got_eval = run_watch_vm(&eval_nodes, RuntimeMode::Additive).unwrap();
+        assert!((got_eval - bezier_cubic(1.0, 3.0, -2.0, 5.0, 0.5)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn watch_vm_official_precedence_and_experimental_arity_errors() {
+        let log_nodes = vec![val_node(std::f64::consts::E), func_node("Log", vec![0])];
+        let strict_log = run_watch_vm(&log_nodes, RuntimeMode::Strict).unwrap();
+        let additive_log = run_watch_vm(&log_nodes, RuntimeMode::Additive).unwrap();
+        assert_eq!(strict_log, additive_log);
+        assert!((additive_log - 1.0).abs() < 1e-6);
+
+        let bad_fma = vec![val_node(2.0), val_node(3.0), func_node("Fma", vec![0, 1])];
+        assert!(run_watch_vm(&bad_fma, RuntimeMode::Additive).is_err());
+
+        let bad_bezier_eval = vec![val_node(0.5), func_node("BezierEvaluate", vec![0])];
+        assert!(run_watch_vm(&bad_bezier_eval, RuntimeMode::Additive).is_err());
+
+        assert!(eval_experimental_scalar_op("NoSuchOp", &[1.0]).is_none());
+        assert!(eval_experimental_scalar_op("BulkAdd", &[]).is_none());
     }
 }
