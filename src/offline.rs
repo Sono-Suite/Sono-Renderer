@@ -1358,13 +1358,14 @@ impl<'a> FrameSession<'a> {
                 blur: 0.0,
                 mask: "#0000".into(),
             });
-        let decoder = crate::export_mv::MvDecoder::new(
+        let decoder = crate::export_mv::MvDecoder::new_with_format(
             installation,
             path,
             timeline,
             self.render.width,
             self.render.height,
             configuration,
+            self.render.gpu.is_some(),
         )?;
         self.mv = Some(decoder);
         Ok(())
@@ -1605,11 +1606,23 @@ impl<'a> FrameSession<'a> {
                 ui_state.time,
             )?;
         }
-        crate::gpu_render::encode_display_list_to_nvenc(
-            resources
-                .gpu
+        let gpu = resources
+            .gpu
+            .as_ref()
+            .context("wgpu backend was not initialized")?;
+        if let (Some(frame), Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+            mv_frame.as_ref(),
+            mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
+            mv_frame
                 .as_ref()
-                .context("wgpu backend was not initialized")?,
+                .map(|frame| frame.identity)
+                .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
+        ) {
+            let _ = frame;
+            gpu.upload_streaming_mv_nv12(nv12, generation)?;
+        }
+        crate::gpu_render::encode_display_list_to_nvenc(
+            gpu,
             &report.display_list,
             resources.width,
             resources.height,
@@ -2046,11 +2059,21 @@ pub(crate) fn submit_prepared_gpu_frame(
         )?;
     }
     let ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
-    let pending_gpu = crate::gpu_render::submit_display_list_with_ui(
-        resources
-            .gpu
+    let gpu = resources
+        .gpu
+        .as_ref()
+        .context("wgpu backend was not initialized")?;
+    if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+        mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
+        mv_frame
             .as_ref()
-            .context("wgpu backend was not initialized")?,
+            .map(|frame| frame.identity)
+            .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
+    ) {
+        gpu.upload_streaming_mv_nv12(nv12, generation)?;
+    }
+    let pending_gpu = crate::gpu_render::submit_display_list_with_ui(
+        gpu,
         &report.display_list,
         resources.width,
         resources.height,
@@ -2194,11 +2217,21 @@ pub(crate) fn render_prepared_frame_into(
                 )?;
             }
             ui_plan_build = ui_plan_start.map(|t| t.elapsed()).unwrap_or_default();
-            crate::gpu_render::render_display_list_with_ui_into(
-                resources
-                    .gpu
+            let gpu = resources
+                .gpu
+                .as_ref()
+                .context("wgpu backend was not initialized")?;
+            if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+                mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
+                mv_frame
                     .as_ref()
-                    .context("wgpu backend was not initialized")?,
+                    .map(|frame| frame.identity)
+                    .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
+            ) {
+                gpu.upload_streaming_mv_nv12(nv12, generation)?;
+            }
+            crate::gpu_render::render_display_list_with_ui_into(
+                gpu,
                 &report.display_list,
                 resources.width,
                 resources.height,

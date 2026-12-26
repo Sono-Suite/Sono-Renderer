@@ -2316,6 +2316,7 @@ struct Desktop {
     profile_name_input: String,
     confirm_profile_delete: bool,
     confirm_profile_reset: bool,
+    confirm_output_overwrite: Option<PathBuf>,
     gameplay_ui_asset_pack: Option<crate::presentation_assets::PresentationAssetPack>,
     gameplay_ui_import_report: Option<crate::render_ui::AssetPackImportReport>,
     gameplay_ui_selected_element: Option<String>,
@@ -2656,6 +2657,7 @@ impl Default for Desktop {
             profile_name_input,
             confirm_profile_delete: false,
             confirm_profile_reset: false,
+            confirm_output_overwrite: None,
             gameplay_ui_asset_pack: None,
             gameplay_ui_import_report: None,
             gameplay_ui_selected_element: None,
@@ -2937,6 +2939,18 @@ impl Desktop {
             self.live.lock().unwrap().log(format!("{error:#}"));
             return;
         }
+        if let Some(output) = config.output.as_ref().filter(|path| path.exists()) {
+            if self.confirm_output_overwrite.as_deref() != Some(output.as_path()) {
+                self.confirm_output_overwrite = Some(output.clone());
+                self.summary = format!(
+                    "Output file already exists: {}. Confirm overwrite or choose a new filename.",
+                    output.display()
+                );
+                self.error = false;
+                return;
+            }
+        }
+        self.confirm_output_overwrite = None;
         *self.live.lock().unwrap() = LiveState::default();
         let log = self.live.clone();
         let wake = ctx.clone();
@@ -16569,6 +16583,36 @@ impl eframe::App for Desktop {
         if self.admin_server.is_some() {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
+        if let Some(existing_path) = self.confirm_output_overwrite.clone() {
+            let mut overwrite_confirmed = false;
+            let mut cancelled = false;
+            egui::Window::new("Overwrite existing video?")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label("The selected output file already exists:");
+                    ui.monospace(existing_path.display().to_string());
+                    ui.add_space(6.0);
+                    ui.label("Do you want to overwrite this file and start rendering?");
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Overwrite and render").clicked() {
+                            overwrite_confirmed = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancelled = true;
+                        }
+                    });
+                });
+            if overwrite_confirmed {
+                self.start(ctx);
+            } else if cancelled {
+                self.confirm_output_overwrite = None;
+                self.summary = "Render cancelled; existing output file was kept.".into();
+                self.error = false;
+            }
+        }
     }
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         use crate::workspace::WorkflowId as Workflow;
@@ -16851,9 +16895,12 @@ impl Desktop {
                         .output
                         .as_deref()
                         .context("Choose an output video path")?;
-                    if output.exists() {
-                        bail!("The output file already exists: {}", output.display());
-                    }
+                    let output_warning = output.exists().then(|| {
+                        format!(
+                            "Warning: Output file already exists and will require overwrite confirmation before rendering: {}",
+                            output.display()
+                        )
+                    });
                     let parent = output
                         .parent()
                         .filter(|parent| !parent.as_os_str().is_empty())
@@ -16887,9 +16934,20 @@ impl Desktop {
                         &worker_config.level,
                     )
                     .context("Reading the engine, level, and resource package")?;
+                    let summary = if let Some(warning) = &output_warning {
+                        format!(
+                            "{warning} Required files are readable and compatibility analysis is complete."
+                        )
+                    } else {
+                        "Required files are readable. Compatibility analysis is complete; review any findings below before rendering.".into()
+                    };
+                    let mut details = crate::compatibility::render_human_readable(&report);
+                    if let Some(warning) = output_warning {
+                        details = format!("{warning}\n\n{details}");
+                    }
                     Ok(QuickValidationReport {
-                        summary: "Required files are readable. Compatibility analysis is complete; review any findings below before rendering.".into(),
-                        details: crate::compatibility::render_human_readable(&report),
+                        summary,
+                        details,
                         ffmpeg_status,
                         resolved_config: worker_config,
                     })

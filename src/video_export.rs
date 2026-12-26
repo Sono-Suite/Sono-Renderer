@@ -3144,6 +3144,34 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_overwrite_preserves_original_output_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("existing.mp4");
+        let original_bytes = b"original-video-content-must-survive";
+        std::fs::write(&output, original_bytes).unwrap();
+        let mut staged = tempfile::Builder::new()
+            .prefix("sono-final-")
+            .suffix(".mp4")
+            .tempfile_in(dir.path())
+            .unwrap();
+        std::io::Write::write_all(&mut staged, b"partial-new-render").unwrap();
+        let control = crate::export_control::ExportControl::default();
+        control.cancel();
+        let publish: Result<()> = (|| {
+            control.check()?;
+            staged
+                .persist(&output)
+                .map_err(|e| e.error)
+                .context("publishing validated export")?;
+            Ok(())
+        })();
+        assert!(publish
+            .unwrap_err()
+            .is::<crate::export_control::Cancelled>());
+        assert_eq!(std::fs::read(&output).unwrap(), original_bytes);
+    }
+
+    #[test]
     fn join_on_drop_reaps_background_worker_on_early_return() {
         let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = finished.clone();
