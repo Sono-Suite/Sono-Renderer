@@ -25,7 +25,9 @@ mod tests {
     #[test]
     fn about_text_names_the_project_license_and_existing_notice_file() {
         let text = about_text();
-        assert!(text.contains("License: AGPL-3.0-or-later; see LICENSE, LICENSE-EXCEPTIONS.md, and ASSET_LICENSES.md"));
+        assert!(text.contains(
+            "License: AGPL-3.0-or-later; see LICENSE, LICENSE-EXCEPTIONS.md, and ASSET_LICENSES.md"
+        ));
         assert!(!text.contains("License: MIT"));
     }
 }

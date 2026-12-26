@@ -41,7 +41,7 @@ For local development, see [building](docs/DEVELOPMENT.md). For importing charts
 - [Maintenance backlog and test harness plan](docs/MAINTENANCE.md)
 - [Historical documentation index](docs/archive/README.md)
 
-The root [LICENSE](LICENSE) and [third-party notices](ASSET_LICENSES.md) remain authoritative for legal terms and attribution. Separately licensed bundled resources retain their embedded terms.
+The root [LICENSE](LICENSE), [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md), and [third-party notices](ASSET_LICENSES.md) remain authoritative for legal terms and attribution. Separately licensed bundled resources retain their embedded terms.
 
 ## Project disclosure and acknowledgements
 
@@ -50,10 +50,6 @@ I do not claim to have written any of the code in this project, as I do not pers
 
 
 Note 2: Project-owned Sono-Renderer source code and documentation are licensed under **`AGPL-3.0-or-later`** in [LICENSE](LICENSE), which includes its warranty and liability terms. A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
-
-
-
-Please do not ask me what you are allowed to do with this license :P
 
 
 
