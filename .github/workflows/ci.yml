@@ -329,6 +329,26 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  macos-build:
+    needs: [classify-change, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.native == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check native macOS build
+        run: cargo check --locked
+      - name: Check native macOS build with svelte-ui feature
+        run: cargo check --locked --features svelte-ui
+      - name: Run chart presentation smoke test on Apple Silicon
+        run: cargo test --locked --lib chart_presentation::
+
   browser-renderer-wasm:
     needs: [classify-change, nse-engine-bundle]
     if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.browser == 'true'

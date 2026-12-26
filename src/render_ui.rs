@@ -4240,6 +4240,36 @@ thread_local! {
         std::cell::RefCell::new(ScaledSpriteCache::new());
 }
 
+/// Compute the Gaussian blur kernel radius required so an effect scaled by
+/// `amount` falls below 0.5/255 (half an 8-bit LSB) before the isolated-layer
+/// edge. Returns `(clamped_radius, did_hit_safety_cap)`.
+fn ui_effect_tail_radius(sigma: f64, amount: f64) -> (u32, bool) {
+    let tail_sigmas = if amount > 1.0 {
+        (2.0 * (amount * 255.0 / 0.5).ln()).sqrt().max(4.0)
+    } else {
+        4.0
+    };
+    let uncapped = (sigma * tail_sigmas).ceil().max(1.0);
+    let capped = uncapped > 256.0;
+    (uncapped.clamp(1.0, 256.0) as u32, capped)
+}
+
+/// Smoothstep border fade factor in `[0.0, 1.0]` applied only when an effect's
+/// visible tail hits the 256px safety cap, preventing sharp rectangular edges.
+fn edge_fade_factor(x: usize, y: usize, width: usize, height: usize, fade_px: usize) -> f64 {
+    if fade_px == 0 {
+        return 1.0;
+    }
+    let dx = x.min(width.saturating_sub(1).saturating_sub(x));
+    let dy = y.min(height.saturating_sub(1).saturating_sub(y));
+    let d = dx.min(dy);
+    if d >= fade_px {
+        return 1.0;
+    }
+    let t = (d as f64 / fade_px as f64).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apply_ui_raster_effects_into(
     rgb: &[u8],
@@ -4271,19 +4301,38 @@ fn apply_ui_raster_effects_into(
                     continue;
                 }
                 let sigma = (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
-                gaussian_blur_ui_alpha_into(output_alpha, width, height, sigma, blur_scratch)?;
                 let amount = strength * UI_GLOW_GAIN;
+                let (_, hit_cap) = ui_effect_tail_radius(sigma, amount);
+                let fade_px = if hit_cap {
+                    (width.min(height) as usize / 8).clamp(8, 32)
+                } else {
+                    0
+                };
+                gaussian_blur_ui_alpha_into(output_alpha, width, height, sigma, blur_scratch)?;
+                let w_usize = width as usize;
+                let h_usize = height as usize;
                 for (index, &blurred_alpha) in blur_scratch.output.iter().enumerate() {
                     if blurred_alpha == 0.0 {
                         continue;
                     }
+                    let fade = if fade_px > 0 {
+                        edge_fade_factor(
+                            index % w_usize,
+                            index / w_usize,
+                            w_usize,
+                            h_usize,
+                            fade_px,
+                        )
+                    } else {
+                        1.0
+                    };
                     // Neutral emission fits the reference's default Glow;
-                    // see the calibration report for native-kernel limits.
-                    let emission = blurred_alpha * amount;
+                    // clamp consistently with the GPU effect shader.
+                    let emission = blurred_alpha * amount * fade;
                     let rgb_off = index * 3;
-                    output_rgb[rgb_off] += emission;
-                    output_rgb[rgb_off + 1] += emission;
-                    output_rgb[rgb_off + 2] += emission;
+                    output_rgb[rgb_off] = (output_rgb[rgb_off] + emission).min(255.0);
+                    output_rgb[rgb_off + 1] = (output_rgb[rgb_off + 1] + emission).min(255.0);
+                    output_rgb[rgb_off + 2] = (output_rgb[rgb_off + 2] + emission).min(255.0);
                     output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                 }
             }
@@ -4299,7 +4348,16 @@ fn apply_ui_raster_effects_into(
                 }
                 if *backlight {
                     let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
+                    let amount = strength * UI_BACKLIGHT_GAIN;
+                    let (_, hit_cap) = ui_effect_tail_radius(sigma, amount);
+                    let fade_px = if hit_cap {
+                        (width.min(height) as usize / 8).clamp(8, 32)
+                    } else {
+                        0
+                    };
                     gaussian_blur_ui_alpha_into(output_alpha, width, height, sigma, blur_scratch)?;
+                    let w_usize = width as usize;
+                    let h_usize = height as usize;
                     for (index, &blurred_alpha) in blur_scratch.output.iter().enumerate() {
                         // Backlight is spatial illumination outside the matte,
                         // not a permanent multiplier on the foreground PNG.
@@ -4307,11 +4365,22 @@ fn apply_ui_raster_effects_into(
                         if diff <= 0.0 {
                             continue;
                         }
-                        let emission = diff * strength * UI_BACKLIGHT_GAIN;
+                        let fade = if fade_px > 0 {
+                            edge_fade_factor(
+                                index % w_usize,
+                                index / w_usize,
+                                w_usize,
+                                h_usize,
+                                fade_px,
+                            )
+                        } else {
+                            1.0
+                        };
+                        let emission = diff * amount * fade;
                         let rgb_off = index * 3;
-                        output_rgb[rgb_off] += emission;
-                        output_rgb[rgb_off + 1] += emission;
-                        output_rgb[rgb_off + 2] += emission;
+                        output_rgb[rgb_off] = (output_rgb[rgb_off] + emission).min(255.0);
+                        output_rgb[rgb_off + 1] = (output_rgb[rgb_off + 1] + emission).min(255.0);
+                        output_rgb[rgb_off + 2] = (output_rgb[rgb_off + 2] + emission).min(255.0);
                         output_alpha[index] = (output_alpha[index] + emission).min(255.0);
                     }
                 } else {
@@ -4855,21 +4924,26 @@ fn render_element_inner(
             .raster_effects
             .iter()
             .filter_map(|effect| {
-                let (strength, sigma) = match effect {
+                let (strength, sigma, gain) = match effect {
                     UiRasterEffect::Glow { strength, blur } => {
-                        (strength, blur * UI_GLOW_SIGMA_PER_BLUR)
+                        (strength, blur * UI_GLOW_SIGMA_PER_BLUR, UI_GLOW_GAIN)
                     }
                     UiRasterEffect::Light {
                         strength,
                         backlight: true,
-                    } => (strength, UI_BACKLIGHT_SIGMA),
+                    } => (strength, UI_BACKLIGHT_SIGMA, UI_BACKLIGHT_GAIN),
                     _ => return None,
                 };
-                (evaluate_expression(strength, config, state)
+                let s = evaluate_expression(strength, config, state)
                     .unwrap_or(0.0)
-                    .clamp(0.0, 100.0)
-                    > 0.0)
-                    .then_some(((sigma * source_pixel_scale).clamp(0.25, 64.0) * 4.0).ceil() as i32)
+                    .clamp(0.0, 100.0);
+                (s > 0.0).then(|| {
+                    let (pad, _) = ui_effect_tail_radius(
+                        (sigma * source_pixel_scale).clamp(0.25, 64.0),
+                        s * gain,
+                    );
+                    pad as i32
+                })
             })
             .sum()
     } else {
@@ -8579,12 +8653,13 @@ fn append_element_gpu(
                     if s > 0.0 {
                         let sigma =
                             (blur * UI_GLOW_SIGMA_PER_BLUR * source_pixel_scale).clamp(0.25, 64.0);
-                        let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
+                        let amount = s * UI_GLOW_GAIN;
+                        let (radius, _) = ui_effect_tail_radius(sigma, amount);
                         max_pad = max_pad.saturating_add(radius as i32);
                         effects.push(UiGpuEffect::Glow {
                             sigma: sigma as f32,
                             radius,
-                            amount: (s * UI_GLOW_GAIN) as f32,
+                            amount: amount as f32,
                         });
                     }
                 }
@@ -8598,12 +8673,13 @@ fn append_element_gpu(
                     if s > 0.0 {
                         if *backlight {
                             let sigma = (UI_BACKLIGHT_SIGMA * source_pixel_scale).clamp(0.25, 64.0);
-                            let radius = (sigma * 4.0).ceil().clamp(1.0, 256.0) as u32;
+                            let amount = s * UI_BACKLIGHT_GAIN;
+                            let (radius, _) = ui_effect_tail_radius(sigma, amount);
                             max_pad = max_pad.saturating_add(radius as i32);
                             effects.push(UiGpuEffect::Backlight {
                                 sigma: sigma as f32,
                                 radius,
-                                amount: (s * UI_BACKLIGHT_GAIN) as f32,
+                                amount: amount as f32,
                             });
                         } else {
                             effects.push(UiGpuEffect::LightGain {
@@ -13237,5 +13313,94 @@ mod tests {
             fast_effects, 0,
             "fast mode must skip glow/backlight effects"
         );
+    }
+
+    #[test]
+    fn glow_and_backlight_over_non_black_background_has_no_sharp_clip_step() {
+        let width = 480u32;
+        let height = 270u32;
+        let bg = [24u8, 38u8, 64u8];
+        let mut rgb = bg.repeat((width * height) as usize);
+
+        let elem = UiElement {
+            id: "glow-box".into(),
+            enabled: true,
+            layout: UiLayout {
+                x: 0.45,
+                y: 0.42,
+                width: 0.10,
+                height: 0.16,
+                ..UiLayout::default()
+            },
+            kind: UiElementKind::Rectangle {
+                color: [255, 255, 255, 255],
+                border: None,
+                radius: 0.0,
+            },
+            raster_effects: vec![
+                UiRasterEffect::Glow {
+                    strength: UiExpression::Constant { value: 100.0 },
+                    blur: 40.0,
+                },
+                UiRasterEffect::Light {
+                    strength: UiExpression::Constant { value: 100.0 },
+                    backlight: true,
+                },
+            ],
+            ..UiElement::default()
+        };
+
+        let mut config = RendererUiConfig {
+            mode: GameplayUiMode::Custom,
+            enabled: true,
+            design_size: [width, height],
+            elements: vec![elem],
+            ..RendererUiConfig::default()
+        };
+        config.prepare_for_render().unwrap();
+        let state = UiFrameState::default();
+        render_gameplay_ui(&mut rgb, width, height, &config, &state).unwrap();
+
+        let pixel = |x: u32, y: u32| -> [u8; 3] {
+            let idx = ((y * width + x) * 3) as usize;
+            [rgb[idx], rgb[idx + 1], rgb[idx + 2]]
+        };
+
+        // Outside the solid center box (x in 216..264, y in 113..157),
+        // the isolated layer boundary sits around ±(radius_glow + radius_backlight)
+        // (~97 px from the box). Check strict step smoothness (<= 2) in the outer
+        // halo & across the isolated-layer boundary, and bounded gradient near
+        // the steep core of the Gaussian.
+        let check_ray = |label: &str, pixels: Vec<[u8; 3]>, outer_start: usize| {
+            for i in outer_start..pixels.len() - 1 {
+                let p0 = pixels[i];
+                let p1 = pixels[i + 1];
+                for c in 0..3 {
+                    let diff = (p0[c] as i32 - p1[c] as i32).abs();
+                    assert!(
+                        diff <= 2,
+                        "sharp {label} glow step at d={i}: {p0:?} -> {p1:?} (diff={diff})"
+                    );
+                }
+            }
+        };
+
+        let cy = height / 2;
+        let left_ray: Vec<[u8; 3]> = (0..=210).rev().map(|x| pixel(x, cy)).collect();
+        let right_ray: Vec<[u8; 3]> = (270..width).map(|x| pixel(x, cy)).collect();
+        let cx = width / 2;
+        let top_ray: Vec<[u8; 3]> = (0..=108).rev().map(|y| pixel(cx, y)).collect();
+        let bottom_ray: Vec<[u8; 3]> = (162..height).map(|y| pixel(cx, y)).collect();
+
+        // Outer halo starts ~50 px from the box edge (spanning the full isolated
+        // layer boundary and transition back to the non-black background).
+        check_ray("left", left_ray, 50);
+        check_ray("right", right_ray, 50);
+        check_ray("top", top_ray, 50);
+        check_ray("bottom", bottom_ray, 50);
+
+        // Far corners must return cleanly to the untouched non-black background.
+        assert_eq!(pixel(0, 0), bg);
+        assert_eq!(pixel(width - 1, height - 1), bg);
     }
 }

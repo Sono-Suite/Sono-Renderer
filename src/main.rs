@@ -1671,11 +1671,17 @@ fn launch_preferred_ui() -> Result<()> {
         if renderer::workspace::WorkspacePreferences::load(&path)
             .is_ok_and(|p| p.experimental_svelte_ui)
         {
-            // When the optional `svelte-ui` desktop shell is integrated, launch
-            // it here and fall back cleanly to `renderer::gui::launch()` on any
-            // initialization error.
+            #[cfg(feature = "svelte-ui")]
+            if let Err(err) = renderer::svelte_ui::launch() {
+                eprintln!(
+                    "Warning: experimental Svelte UI failed to initialize ({err:#}); falling back to native egui UI."
+                );
+            } else {
+                return Ok(());
+            }
+            #[cfg(not(feature = "svelte-ui"))]
             eprintln!(
-                "Warning: experimental Svelte UI is enabled in workspace preferences, but this build does not include the experimental Svelte desktop shell yet; falling back to native egui UI."
+                "Warning: experimental Svelte UI is enabled in workspace preferences, but this build was compiled without `--features svelte-ui`; falling back to native egui UI."
             );
         }
     }
@@ -3360,6 +3366,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 ffmpeg_filter_threads: true,
                 ui,
                 watermark,
+                replay_touch: renderer::replay_touch::ReplayTouchOverlayConfig::default(),
                 notifications,
                 job_manager: renderer::job_manager::JobManagerConfig::default(),
                 trace_entity_id: trace_entity,
