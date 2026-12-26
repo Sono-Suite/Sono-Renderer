@@ -117,8 +117,8 @@ Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
 | Phase | Scope | Status | Evidence / Checkpoint |
 | --- | --- | --- | --- |
 | **Phase 1** | Expand `RefVm` & differential tests, record strict-mode baseline | **Complete** | Commits `364b168` + Phase 1 completion (`24/24` `RefVm`, `3/3` `legacy_memory_oracle`, `eval_compiled` 5×50 fuzz + reusability, `312/312` headless `renderer-core` in `12.57s`, `NATIVE_FUNCTION_COUNT = 80`) |
-| **Phase 2** | Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change) | **In progress** | Phase 1 complete; starting non-VM display-list extraction |
-| **Phase 3** | Split `src/runtime.rs` into focused submodules under `src/runtime/` | **Not started** | Waiting on Phase 2 |
+| **Phase 2** | Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change) | **Complete** | Moved `2,217` lines into `src/runtime/display_list.rs` (`#[path = "runtime/display_list.rs"]`, `src/runtime.rs` `14,899 → 12,684` lines, zero rendering imports in `runtime.rs`); `315/315` `renderer-core` tests, `cargo check --lib` 0 errors, `cargo fmt` clean |
+| **Phase 3** | Split `src/runtime.rs` into focused submodules under `src/runtime/` | **In progress** | Phase 2 complete; extracting pure leaf submodules (`op_policy`, `events`, `memory`, `easing`, `timing`, `helpers`) |
 | **Phase 4** | Decouple `watch_runtime.rs` via minimal host traits; evaluate `crates/sono-vm` | **Not started** | Waiting on Phase 3 |
 | **Phase 5** | Experimental VM mode selection, registry, FP64/Int64 storage, core families | **Not started** | Premature WIP checkpointed on isolated branch `exp/vm-foundation-checkpoint` (`01755a0`); do not integrate until Phases 1–4 complete |
 
