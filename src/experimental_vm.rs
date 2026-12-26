@@ -388,57 +388,57 @@ static INSTRUCTION_REGISTRY: &[ExperimentalInstructionMeta] = &[
     meta(
         "BulkAdd",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise addition across memory slices",
     ),
     meta(
         "BulkSubtract",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise subtraction across memory slices",
     ),
     meta(
         "BulkMultiply",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise multiplication across memory slices",
     ),
     meta(
         "BulkDivide",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise division across memory slices",
     ),
     meta(
         "BulkMin",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise minimum across memory slices",
     ),
     meta(
         "BulkMax",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise maximum across memory slices",
     ),
     meta(
         "BulkClamp",
         InstructionCategory::Additive,
-        8,
-        Some(8),
+        7,
+        Some(7),
         "Element-wise clamp across a memory slice",
     ),
     meta(
         "BulkLerp",
         InstructionCategory::Additive,
-        9,
-        Some(9),
+        8,
+        Some(8),
         "Element-wise linear interpolation across memory slices",
     ),
     meta(
@@ -719,9 +719,9 @@ static INSTRUCTION_REGISTRY: &[ExperimentalInstructionMeta] = &[
     meta(
         "Vec3Cross",
         InstructionCategory::Additive,
-        6,
-        Some(6),
-        "3D vector cross product",
+        8,
+        Some(8),
+        "3D vector cross product written to (dst_block, dst_start)",
     ),
     meta(
         "Vec3LenSq",
@@ -740,9 +740,9 @@ static INSTRUCTION_REGISTRY: &[ExperimentalInstructionMeta] = &[
     meta(
         "Vec3Normalize",
         InstructionCategory::Additive,
-        3,
-        Some(3),
-        "3D vector normalization",
+        5,
+        Some(5),
+        "3D vector normalization written to (dst_block, dst_start)",
     ),
     meta(
         "Vec3Distance",
@@ -754,37 +754,37 @@ static INSTRUCTION_REGISTRY: &[ExperimentalInstructionMeta] = &[
     meta(
         "Mat4Mul",
         InstructionCategory::Additive,
-        32,
-        Some(32),
-        "Row-major 4x4 matrix multiplication",
+        34,
+        Some(34),
+        "Row-major 4x4 matrix multiplication written to (dst_block, dst_start)",
     ),
     meta(
         "Mat4Transpose",
         InstructionCategory::Additive,
-        16,
-        Some(16),
-        "4x4 matrix transpose",
+        18,
+        Some(18),
+        "4x4 matrix transpose written to (dst_block, dst_start)",
     ),
     meta(
         "QuatMul",
         InstructionCategory::Additive,
-        8,
-        Some(8),
-        "Quaternion multiplication ([x, y, z, w])",
+        10,
+        Some(10),
+        "Quaternion multiplication ([x, y, z, w]) written to (dst_block, dst_start)",
     ),
     meta(
         "QuatNormalize",
         InstructionCategory::Additive,
-        4,
-        Some(4),
-        "Quaternion normalization ([x, y, z, w])",
+        6,
+        Some(6),
+        "Quaternion normalization ([x, y, z, w]) written to (dst_block, dst_start)",
     ),
     meta(
         "QuatSlerp",
         InstructionCategory::Additive,
-        9,
-        Some(9),
-        "Shortest-path spherical linear interpolation of quaternions",
+        11,
+        Some(11),
+        "Shortest-path spherical linear interpolation of quaternions written to (dst_block, dst_start)",
     ),
 ];
 
@@ -942,6 +942,383 @@ pub fn eval_experimental_scalar_op(name: &str, args: &[f64]) -> Option<Result<f6
         }
         "BezierEase" => require_exact_arity(name, args, 5)
             .map(|()| bezier_ease(args[0], args[1], args[2], args[3], args[4])),
+        // Typed Int64 / UInt64 & bitwise (stateless)
+        "IntAddWrapping" => require_exact_arity(name, args, 2)
+            .map(|()| int_add_wrapping(args[0] as i64, args[1] as i64) as f64),
+        "IntAddChecked" => require_exact_arity(name, args, 2)
+            .and_then(|()| int_add_checked(args[0] as i64, args[1] as i64).map(|v| v as f64)),
+        "IntAddSaturating" => require_exact_arity(name, args, 2)
+            .map(|()| int_add_saturating(args[0] as i64, args[1] as i64) as f64),
+        "IntSubWrapping" => require_exact_arity(name, args, 2)
+            .map(|()| int_sub_wrapping(args[0] as i64, args[1] as i64) as f64),
+        "IntMulWrapping" => require_exact_arity(name, args, 2)
+            .map(|()| int_mul_wrapping(args[0] as i64, args[1] as i64) as f64),
+        "IntDivChecked" => require_exact_arity(name, args, 2)
+            .and_then(|()| int_div_checked(args[0] as i64, args[1] as i64).map(|v| v as f64)),
+        "IntRemChecked" => require_exact_arity(name, args, 2)
+            .and_then(|()| int_rem_checked(args[0] as i64, args[1] as i64).map(|v| v as f64)),
+        "IntNegateWrapping" => {
+            require_exact_arity(name, args, 1).map(|()| int_negate_wrapping(args[0] as i64) as f64)
+        }
+        "IntAbsWrapping" => {
+            require_exact_arity(name, args, 1).map(|()| int_abs_wrapping(args[0] as i64) as f64)
+        }
+        "IntMin" => require_exact_arity(name, args, 2)
+            .map(|()| int_min(args[0] as i64, args[1] as i64) as f64),
+        "IntMax" => require_exact_arity(name, args, 2)
+            .map(|()| int_max(args[0] as i64, args[1] as i64) as f64),
+        "IntClamp" => require_exact_arity(name, args, 3)
+            .map(|()| int_clamp(args[0] as i64, args[1] as i64, args[2] as i64) as f64),
+        "BitAnd" => require_exact_arity(name, args, 2)
+            .map(|()| bit_and(args[0] as u64, args[1] as u64) as f64),
+        "BitOr" => require_exact_arity(name, args, 2)
+            .map(|()| bit_or(args[0] as u64, args[1] as u64) as f64),
+        "BitXor" => require_exact_arity(name, args, 2)
+            .map(|()| bit_xor(args[0] as u64, args[1] as u64) as f64),
+        "BitNot" => require_exact_arity(name, args, 1).map(|()| bit_not(args[0] as u64) as f64),
+        "ShiftLeft" => require_exact_arity(name, args, 2)
+            .map(|()| shift_left(args[0] as u64, parse_shift_arg(args[1])) as f64),
+        "ShiftRightArith" => require_exact_arity(name, args, 2)
+            .map(|()| shift_right_arith(args[0] as i64, parse_shift_arg(args[1])) as f64),
+        "ShiftRightUnsigned" => require_exact_arity(name, args, 2)
+            .map(|()| shift_right_unsigned(args[0] as u64, parse_shift_arg(args[1])) as f64),
+        "RotateLeft" => require_exact_arity(name, args, 2)
+            .map(|()| rotate_left(args[0] as u64, parse_shift_arg(args[1])) as f64),
+        "RotateRight" => require_exact_arity(name, args, 2)
+            .map(|()| rotate_right(args[0] as u64, parse_shift_arg(args[1])) as f64),
+        "PopCount" => require_exact_arity(name, args, 1).map(|()| pop_count(args[0] as u64) as f64),
+        "CountLeadingZeros" => {
+            require_exact_arity(name, args, 1).map(|()| count_leading_zeros(args[0] as u64) as f64)
+        }
+        "CountTrailingZeros" => {
+            require_exact_arity(name, args, 1).map(|()| count_trailing_zeros(args[0] as u64) as f64)
+        }
+        // Scalar-returning vector operations (FP64)
+        "Vec3Dot" => require_exact_arity(name, args, 6)
+            .map(|()| vec3_dot([args[0], args[1], args[2]], [args[3], args[4], args[5]])),
+        "Vec3LenSq" => {
+            require_exact_arity(name, args, 3).map(|()| vec3_len_sq([args[0], args[1], args[2]]))
+        }
+        "Vec3Len" => {
+            require_exact_arity(name, args, 3).map(|()| vec3_len([args[0], args[1], args[2]]))
+        }
+        "Vec3Distance" => require_exact_arity(name, args, 6)
+            .map(|()| vec3_distance([args[0], args[1], args[2]], [args[3], args[4], args[5]])),
+        _ => return None,
+    };
+    Some(result)
+}
+
+fn parse_shift_arg(arg: f64) -> u32 {
+    if !arg.is_finite() || arg < 0.0 {
+        0
+    } else if arg >= u32::MAX as f64 {
+        u32::MAX
+    } else {
+        arg as u32
+    }
+}
+
+fn parse_block_arg(name: &str, arg: f64) -> Result<i64> {
+    if !arg.is_finite() {
+        bail!("experimental instruction `{name}` requires a finite block id, got {arg}");
+    }
+    Ok(arg as i64)
+}
+
+fn parse_usize_arg(name: &str, arg: f64) -> Result<usize> {
+    if !arg.is_finite() || arg < 0.0 {
+        bail!("experimental instruction `{name}` requires a non-negative finite index/length, got {arg}");
+    }
+    Ok(arg as usize)
+}
+
+fn copy_mat4_arg(args: &[f64]) -> [f64; 16] {
+    let mut out = [0.0_f64; 16];
+    out.copy_from_slice(&args[..16]);
+    out
+}
+
+/// Evaluates a Priority A stateful / memory-backed experimental instruction
+/// against [`ExperimentalMemory`].
+///
+/// Covers:
+/// - Bulk arithmetic, reductions, prefix sum, reverse, sort, binary search.
+/// - Multi-component FP64 vector, matrix, and quaternion operations whose
+///   first two arguments are `(dst_block, dst_start)` and which write the full
+///   result slice into `mem` (returning component `0`).
+///
+/// Returns:
+/// - `Some(Ok(value))` when `name` is supported and executes successfully.
+/// - `Some(Err(err))` when `name` matches a memory op but arity, arguments,
+///   budget, or fuel checks fail.
+/// - `None` when `name` is not handled by this memory dispatcher.
+pub fn eval_experimental_memory_op(
+    name: &str,
+    args: &[f64],
+    mem: &mut ExperimentalMemory,
+) -> Option<Result<f64>> {
+    let result = match name {
+        // Bulk arithmetic (7 args: dst_block, dst_start, a_block, a_start, b_block, b_start, len)
+        "BulkAdd" | "BulkSubtract" | "BulkMultiply" | "BulkDivide" | "BulkMin" | "BulkMax" => {
+            (|| {
+                require_exact_arity(name, args, 7)?;
+                let dst_block = parse_block_arg(name, args[0])?;
+                let dst_start = parse_usize_arg(name, args[1])?;
+                let a_block = parse_block_arg(name, args[2])?;
+                let a_start = parse_usize_arg(name, args[3])?;
+                let b_block = parse_block_arg(name, args[4])?;
+                let b_start = parse_usize_arg(name, args[5])?;
+                let len = parse_usize_arg(name, args[6])?;
+                match name {
+                    "BulkAdd" => bulk_add(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    "BulkSubtract" => bulk_subtract(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    "BulkMultiply" => bulk_multiply(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    "BulkDivide" => bulk_divide(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    "BulkMin" => bulk_min(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    "BulkMax" => bulk_max(
+                        mem, dst_block, dst_start, a_block, a_start, b_block, b_start, len,
+                    )?,
+                    _ => unreachable!(),
+                }
+                Ok(len as f64)
+            })()
+        }
+        // (dst_block, dst_start, src_block, src_start, lo, hi, len)
+        "BulkClamp" => (|| {
+            require_exact_arity(name, args, 7)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let src_block = parse_block_arg(name, args[2])?;
+            let src_start = parse_usize_arg(name, args[3])?;
+            let len = parse_usize_arg(name, args[6])?;
+            bulk_clamp(
+                mem, dst_block, dst_start, src_block, src_start, args[4], args[5], len,
+            )?;
+            Ok(len as f64)
+        })(),
+        // (dst_block, dst_start, a_block, a_start, b_block, b_start, t, len)
+        "BulkLerp" => (|| {
+            require_exact_arity(name, args, 8)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let a_block = parse_block_arg(name, args[2])?;
+            let a_start = parse_usize_arg(name, args[3])?;
+            let b_block = parse_block_arg(name, args[4])?;
+            let b_start = parse_usize_arg(name, args[5])?;
+            let len = parse_usize_arg(name, args[7])?;
+            bulk_lerp(
+                mem, dst_block, dst_start, a_block, a_start, b_block, b_start, args[6], len,
+            )?;
+            Ok(len as f64)
+        })(),
+        // (dst_block, dst_start, value, len)
+        "BulkFill" => (|| {
+            require_exact_arity(name, args, 4)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let len = parse_usize_arg(name, args[3])?;
+            bulk_fill(mem, dst_block, dst_start, args[2], len)?;
+            Ok(len as f64)
+        })(),
+        // Reductions (3 args: block, start, len)
+        "ReduceSum" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_sum(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceProduct" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_product(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceMin" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_min(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceMax" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_max(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceMean" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_mean(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceVariance" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_variance(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceStddev" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_stddev(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+        })(),
+        "ReduceArgmin" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_argmin(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+            .map(|idx| idx as f64)
+        })(),
+        "ReduceArgmax" => (|| {
+            require_exact_arity(name, args, 3)?;
+            reduce_argmax(
+                mem,
+                parse_block_arg(name, args[0])?,
+                parse_usize_arg(name, args[1])?,
+                parse_usize_arg(name, args[2])?,
+            )
+            .map(|idx| idx as f64)
+        })(),
+        // (dst_block, dst_start, src_block, src_start, len)
+        "PrefixSum" => (|| {
+            require_exact_arity(name, args, 5)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let src_block = parse_block_arg(name, args[2])?;
+            let src_start = parse_usize_arg(name, args[3])?;
+            let len = parse_usize_arg(name, args[4])?;
+            prefix_sum(mem, dst_block, dst_start, src_block, src_start, len)?;
+            Ok(len as f64)
+        })(),
+        "ArrayReverse" => (|| {
+            require_exact_arity(name, args, 3)?;
+            let block = parse_block_arg(name, args[0])?;
+            let start = parse_usize_arg(name, args[1])?;
+            let len = parse_usize_arg(name, args[2])?;
+            array_reverse(mem, block, start, len)?;
+            Ok(len as f64)
+        })(),
+        "ArraySort" => (|| {
+            require_exact_arity(name, args, 3)?;
+            let block = parse_block_arg(name, args[0])?;
+            let start = parse_usize_arg(name, args[1])?;
+            let len = parse_usize_arg(name, args[2])?;
+            array_sort(mem, block, start, len)?;
+            Ok(len as f64)
+        })(),
+        "ArrayBinarySearch" => (|| {
+            require_exact_arity(name, args, 4)?;
+            let block = parse_block_arg(name, args[0])?;
+            let start = parse_usize_arg(name, args[1])?;
+            let len = parse_usize_arg(name, args[2])?;
+            match array_binary_search(mem, block, start, len, args[3])? {
+                Some(idx) => Ok(idx as f64),
+                None => Ok(-1.0),
+            }
+        })(),
+        // Multi-component Vector / Matrix / Quaternion (leading dst_block, dst_start)
+        "Vec3Cross" => (|| {
+            require_exact_arity(name, args, 8)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let out = vec3_cross([args[2], args[3], args[4]], [args[5], args[6], args[7]]);
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "Vec3Normalize" => (|| {
+            require_exact_arity(name, args, 5)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let out = vec3_normalize([args[2], args[3], args[4]]);
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "Mat4Mul" => (|| {
+            require_exact_arity(name, args, 34)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let a = copy_mat4_arg(&args[2..18]);
+            let b = copy_mat4_arg(&args[18..34]);
+            let out = mat4_mul(a, b);
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "Mat4Transpose" => (|| {
+            require_exact_arity(name, args, 18)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let m = copy_mat4_arg(&args[2..18]);
+            let out = mat4_transpose(m);
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "QuatMul" => (|| {
+            require_exact_arity(name, args, 10)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let out = quat_mul(
+                [args[2], args[3], args[4], args[5]],
+                [args[6], args[7], args[8], args[9]],
+            );
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "QuatNormalize" => (|| {
+            require_exact_arity(name, args, 6)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let out = quat_normalize([args[2], args[3], args[4], args[5]]);
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
+        "QuatSlerp" => (|| {
+            require_exact_arity(name, args, 11)?;
+            let dst_block = parse_block_arg(name, args[0])?;
+            let dst_start = parse_usize_arg(name, args[1])?;
+            let out = quat_slerp(
+                [args[2], args[3], args[4], args[5]],
+                [args[6], args[7], args[8], args[9]],
+                args[10],
+            );
+            mem.write_f64_slice(dst_block, dst_start, &out)?;
+            Ok(out[0])
+        })(),
         _ => return None,
     };
     Some(result)
@@ -2878,5 +3255,317 @@ mod tests {
 
         assert!(eval_experimental_scalar_op("NoSuchOp", &[1.0]).is_none());
         assert!(eval_experimental_scalar_op("BulkAdd", &[]).is_none());
+    }
+
+    fn run_watch_vm_with_mem(
+        nodes: &[crate::watch::EngineNode],
+        mode: RuntimeMode,
+        mem: ExperimentalMemory,
+    ) -> (Result<f64>, ExperimentalMemory) {
+        let mut vm = crate::runtime::WatchVm::new(nodes);
+        vm.set_experimental_mode(mode);
+        vm.set_experimental_memory(Some(Box::new(mem)));
+        let res = vm.execute(nodes.len() - 1);
+        let mem_out = *vm
+            .take_experimental_memory()
+            .expect("experimental memory returned");
+        (res, mem_out)
+    }
+
+    #[test]
+    fn all_implemented_registry_ops_are_dispatched_disjointly() {
+        let mut mem = ExperimentalMemory::new();
+        let mut scalar_count = 0usize;
+        let mut memory_count = 0usize;
+        for entry in registry() {
+            if !entry.implemented {
+                continue;
+            }
+            let scalar = eval_experimental_scalar_op(entry.name, &[]).is_some();
+            let memory = eval_experimental_memory_op(entry.name, &[], &mut mem).is_some();
+            assert!(
+                scalar ^ memory,
+                "registry op `{}` must be handled by exactly one dispatcher (scalar={scalar}, memory={memory})",
+                entry.name
+            );
+            if scalar {
+                scalar_count += 1;
+            } else {
+                memory_count += 1;
+            }
+        }
+        assert_eq!(scalar_count, 62);
+        assert_eq!(memory_count, 29);
+        assert_eq!(scalar_count + memory_count, registry().len());
+    }
+
+    #[test]
+    fn watch_vm_strict_rejects_int_bulk_and_vec_mat_quat_ops() {
+        let bit_nodes = vec![
+            val_node(0b1100 as f64),
+            val_node(0b1010 as f64),
+            func_node("BitAnd", vec![0, 1]),
+        ];
+        assert!(run_watch_vm(&bit_nodes, RuntimeMode::Strict).is_err());
+
+        let bulk_nodes = vec![
+            val_node(0.0),
+            val_node(0.0),
+            val_node(3.0),
+            val_node(4.0),
+            func_node("BulkFill", vec![0, 1, 2, 3]),
+        ];
+        assert!(run_watch_vm(&bulk_nodes, RuntimeMode::Strict).is_err());
+
+        let dot_nodes = vec![
+            val_node(1.0),
+            val_node(2.0),
+            val_node(3.0),
+            val_node(4.0),
+            val_node(5.0),
+            val_node(6.0),
+            func_node("Vec3Dot", vec![0, 1, 2, 3, 4, 5]),
+        ];
+        assert!(run_watch_vm(&dot_nodes, RuntimeMode::Strict).is_err());
+    }
+
+    #[test]
+    fn watch_vm_additive_executes_int64_and_bitwise_ops() {
+        let cases: &[(&str, Vec<f64>, f64)] = &[
+            ("IntAddWrapping", vec![10.0, 25.0], 35.0),
+            ("IntAddChecked", vec![10.0, 25.0], 35.0),
+            ("IntAddSaturating", vec![10.0, -4.0], 6.0),
+            ("IntSubWrapping", vec![10.0, 14.0], -4.0),
+            ("IntMulWrapping", vec![6.0, 7.0], 42.0),
+            ("IntDivChecked", vec![10.0, 3.0], 3.0),
+            ("IntRemChecked", vec![10.0, 3.0], 1.0),
+            ("IntNegateWrapping", vec![5.0], -5.0),
+            ("IntAbsWrapping", vec![-9.0], 9.0),
+            ("IntMin", vec![-5.0, 3.0], -5.0),
+            ("IntMax", vec![-5.0, 3.0], 3.0),
+            ("IntClamp", vec![20.0, 0.0, 10.0], 10.0),
+            ("BitAnd", vec![0b1100 as f64, 0b1010 as f64], 0b1000 as f64),
+            ("BitOr", vec![0b1100 as f64, 0b1010 as f64], 0b1110 as f64),
+            ("BitXor", vec![0b1100 as f64, 0b1010 as f64], 0b0110 as f64),
+            ("ShiftLeft", vec![1.0, 5.0], 32.0),
+            ("ShiftRightArith", vec![-8.0, 2.0], -2.0),
+            ("ShiftRightUnsigned", vec![32.0, 3.0], 4.0),
+            ("PopCount", vec![0b101101 as f64], 4.0),
+            ("CountLeadingZeros", vec![1.0], 63.0),
+            ("CountTrailingZeros", vec![8.0], 3.0),
+        ];
+        for (op, args, expected) in cases {
+            let mut nodes: Vec<_> = args.iter().map(|&v| val_node(v)).collect();
+            let arg_indices: Vec<_> = (0..args.len()).collect();
+            nodes.push(func_node(op, arg_indices));
+            let got = run_watch_vm(&nodes, RuntimeMode::Additive)
+                .unwrap_or_else(|e| panic!("{op} failed: {e}"));
+            assert_eq!(got, *expected, "unexpected result for {op}");
+        }
+
+        // Checked division by zero must error.
+        let div_zero = vec![
+            val_node(10.0),
+            val_node(0.0),
+            func_node("IntDivChecked", vec![0, 1]),
+        ];
+        assert!(run_watch_vm(&div_zero, RuntimeMode::Additive).is_err());
+
+        // Rotate / BitNot sanity via direct scalar dispatch (preserves full u64 precision).
+        assert_eq!(
+            eval_experimental_scalar_op("BitNot", &[0.0])
+                .unwrap()
+                .unwrap(),
+            u64::MAX as f64
+        );
+        assert_eq!(
+            eval_experimental_scalar_op("RotateLeft", &[(1_u64 << 63) as f64, 1.0])
+                .unwrap()
+                .unwrap(),
+            1.0
+        );
+        assert_eq!(
+            eval_experimental_scalar_op("RotateRight", &[1.0, 1.0])
+                .unwrap()
+                .unwrap(),
+            (1_u64 << 63) as f64
+        );
+    }
+
+    #[test]
+    fn watch_vm_additive_executes_bulk_reductions_and_array_ops() {
+        let mut mem = ExperimentalMemory::new();
+        for (i, v) in [4.0, 1.0, 3.0, 2.0].into_iter().enumerate() {
+            mem.set_f64(0, i, v).unwrap();
+        }
+
+        // Missing ExperimentalMemory must fail cleanly.
+        let fill_nodes = vec![
+            val_node(1.0),
+            val_node(0.0),
+            val_node(2.0),
+            val_node(4.0),
+            func_node("BulkFill", vec![0, 1, 2, 3]),
+        ];
+        assert!(run_watch_vm(&fill_nodes, RuntimeMode::Additive).is_err());
+
+        // BulkFill block 1 [0..4] with 2.0.
+        let (res, mem) = run_watch_vm_with_mem(&fill_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 4.0);
+
+        // BulkAdd block 2 [0..4] = block 0 [0..4] + block 1 [0..4].
+        let add_nodes = vec![
+            val_node(2.0),
+            val_node(0.0),
+            val_node(0.0),
+            val_node(0.0),
+            val_node(1.0),
+            val_node(0.0),
+            val_node(4.0),
+            func_node("BulkAdd", vec![0, 1, 2, 3, 4, 5, 6]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&add_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 4.0);
+
+        // ReduceSum on block 2 [0..4] -> (6 + 3 + 5 + 4) = 18.0.
+        let sum_nodes = vec![
+            val_node(2.0),
+            val_node(0.0),
+            val_node(4.0),
+            func_node("ReduceSum", vec![0, 1, 2]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&sum_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 18.0);
+
+        // ArraySort on block 2 [0..4] -> [3, 4, 5, 6].
+        let sort_nodes = vec![
+            val_node(2.0),
+            val_node(0.0),
+            val_node(4.0),
+            func_node("ArraySort", vec![0, 1, 2]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&sort_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 4.0);
+        assert_eq!(
+            (0..4).map(|i| mem.get_f64(2, i)).collect::<Vec<_>>(),
+            vec![3.0, 4.0, 5.0, 6.0]
+        );
+
+        // ArrayBinarySearch for 5.0 -> index 2; for 9.0 -> -1.0.
+        let search_hit = vec![
+            val_node(2.0),
+            val_node(0.0),
+            val_node(4.0),
+            val_node(5.0),
+            func_node("ArrayBinarySearch", vec![0, 1, 2, 3]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&search_hit, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 2.0);
+
+        let search_miss = vec![
+            val_node(2.0),
+            val_node(0.0),
+            val_node(4.0),
+            val_node(9.0),
+            func_node("ArrayBinarySearch", vec![0, 1, 2, 3]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&search_miss, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), -1.0);
+        assert!(mem.fuel_used > 0);
+    }
+
+    #[test]
+    fn watch_vm_additive_executes_vec_mat_and_quat_ops() {
+        // Stateless scalar vector ops.
+        let dot_nodes = vec![
+            val_node(1.0),
+            val_node(2.0),
+            val_node(3.0),
+            val_node(4.0),
+            val_node(5.0),
+            val_node(6.0),
+            func_node("Vec3Dot", vec![0, 1, 2, 3, 4, 5]),
+        ];
+        assert_eq!(
+            run_watch_vm(&dot_nodes, RuntimeMode::Additive).unwrap(),
+            32.0
+        );
+
+        let len_nodes = vec![
+            val_node(3.0),
+            val_node(4.0),
+            val_node(0.0),
+            func_node("Vec3Len", vec![0, 1, 2]),
+        ];
+        assert_eq!(
+            run_watch_vm(&len_nodes, RuntimeMode::Additive).unwrap(),
+            5.0
+        );
+
+        // Multi-component memory-backed ops.
+        let mem = ExperimentalMemory::new();
+        let cross_nodes = vec![
+            val_node(5.0),
+            val_node(0.0),
+            val_node(1.0),
+            val_node(0.0),
+            val_node(0.0),
+            val_node(0.0),
+            val_node(1.0),
+            val_node(0.0),
+            func_node("Vec3Cross", vec![0, 1, 2, 3, 4, 5, 6, 7]),
+        ];
+        let (res, mem) = run_watch_vm_with_mem(&cross_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 0.0);
+        assert_eq!(
+            (0..3).map(|i| mem.get_f64(5, i)).collect::<Vec<_>>(),
+            vec![0.0, 0.0, 1.0]
+        );
+
+        let mut slerp_args = vec![
+            6.0,
+            0.0, // dst_block, dst_start
+            0.0,
+            0.0,
+            0.0,
+            1.0, // q_id
+            0.0,
+            0.0,
+            (PI / 4.0).sin(),
+            (PI / 4.0).cos(), // q_z90
+            0.5,              // t
+        ];
+        let mut slerp_nodes: Vec<_> = slerp_args.drain(..).map(val_node).collect();
+        slerp_nodes.push(func_node("QuatSlerp", (0..11).collect()));
+        let (res, mem) = run_watch_vm_with_mem(&slerp_nodes, RuntimeMode::Additive, mem);
+        assert_eq!(res.unwrap(), 0.0);
+        let expected_q = quat_slerp(
+            [0.0, 0.0, 0.0, 1.0],
+            [
+                0.0,
+                0.0,
+                f64::from(((PI / 4.0).sin()) as f32),
+                f64::from(((PI / 4.0).cos()) as f32),
+            ],
+            0.5,
+        );
+        for (i, exp) in expected_q.into_iter().enumerate() {
+            assert!((mem.get_f64(6, i) - exp).abs() < 1e-12);
+        }
+
+        // Mat4Transpose identity/row->col check via eval_experimental_memory_op.
+        let mut mem2 = ExperimentalMemory::new();
+        let mut m_args = vec![0.0, 0.0];
+        for i in 1..=16 {
+            m_args.push(i as f64);
+        }
+        assert_eq!(
+            eval_experimental_memory_op("Mat4Transpose", &m_args, &mut mem2)
+                .unwrap()
+                .unwrap(),
+            1.0
+        );
+        assert_eq!(mem2.get_f64(0, 1), 5.0);
+        assert_eq!(mem2.get_f64(0, 4), 2.0);
     }
 }

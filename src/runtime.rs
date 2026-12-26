@@ -165,6 +165,7 @@ pub struct WatchVm<'a> {
     last_memory_writes: BTreeMap<(i64, usize), (usize, f64)>,
     compiled_graph: Option<&'a CompiledWatchGraph>,
     experimental_mode: crate::experimental_vm::RuntimeMode,
+    experimental_memory: Option<Box<crate::experimental_vm::ExperimentalMemory>>,
     temp_fast_enabled: bool,
     temp_fast: Vec<f64>,
     temp_high_water: usize,
@@ -363,6 +364,7 @@ impl<'a> WatchVm<'a> {
             last_memory_writes: BTreeMap::new(),
             compiled_graph: None,
             experimental_mode: crate::experimental_vm::RuntimeMode::Strict,
+            experimental_memory: None,
             temp_fast_enabled: false,
             temp_fast: Vec::new(),
             temp_high_water: 0,
@@ -379,6 +381,19 @@ impl<'a> WatchVm<'a> {
 
     pub fn experimental_mode(&self) -> crate::experimental_vm::RuntimeMode {
         self.experimental_mode
+    }
+
+    pub fn set_experimental_memory(
+        &mut self,
+        memory: Option<Box<crate::experimental_vm::ExperimentalMemory>>,
+    ) {
+        self.experimental_memory = memory;
+    }
+
+    pub fn take_experimental_memory(
+        &mut self,
+    ) -> Option<Box<crate::experimental_vm::ExperimentalMemory>> {
+        self.experimental_memory.take()
     }
 
     pub(crate) fn set_fast_temp_memory(&mut self, enabled: bool) {
@@ -3064,6 +3079,17 @@ impl<'a> WatchVm<'a> {
                         crate::experimental_vm::eval_experimental_scalar_op(name, &args)
                     {
                         return result;
+                    }
+                    if let Some(mem) = self.experimental_memory.as_deref_mut() {
+                        if let Some(result) =
+                            crate::experimental_vm::eval_experimental_memory_op(name, &args, mem)
+                        {
+                            return result;
+                        }
+                    } else if crate::experimental_vm::is_implemented_experimental(name) {
+                        bail!(
+                            "experimental instruction `{name}` requires ExperimentalMemory at node {index}"
+                        );
                     }
                 }
                 bail!("unsupported Watch function {name} at node {index}");

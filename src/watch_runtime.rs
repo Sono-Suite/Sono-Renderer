@@ -2698,6 +2698,8 @@ impl<'a> WatchRuntime<'a> {
         vm.set_experimental_mode(self.runtime_mode);
         if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
             vm.set_compiled_graph(Some(&self.compiled_graph));
+        } else {
+            vm.set_experimental_memory(self.experimental_memory.take());
         }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
@@ -2756,6 +2758,9 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            self.experimental_memory = vm.take_experimental_memory();
+        }
         std::mem::swap(&mut vm.context, &mut self.context);
         self.context.entity_data_array_writable = false;
         self.context.lifecycle_stage = None;
@@ -2879,6 +2884,8 @@ impl<'a> WatchRuntime<'a> {
         vm.set_experimental_mode(self.runtime_mode);
         if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
             vm.set_compiled_graph(Some(&self.compiled_graph));
+        } else {
+            vm.set_experimental_memory(self.experimental_memory.take());
         }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
@@ -2913,6 +2920,9 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            self.experimental_memory = vm.take_experimental_memory();
+        }
         std::mem::swap(&mut vm.context, &mut self.context);
         self.context.callback_node = None;
         self.temp_scratch = vm.take_temp_scratch();
