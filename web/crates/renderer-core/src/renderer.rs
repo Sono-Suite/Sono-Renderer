@@ -84,7 +84,7 @@ pub struct BrowserRenderer {
     level: Option<LevelData>,
     assets: Option<BrowserAssets>,
     bundled_nse_skin: Option<std::sync::Arc<SkinAssets>>,
-    runtime: Option<WatchRuntime>,
+    runtime: Option<WatchRuntime<'static>>,
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
     runtime_last_frame: Option<u32>,
@@ -1136,8 +1136,8 @@ fn create_runtime(
     aspect_ratio: f64,
     option_overrides: &[(usize, f64)],
     diagnostics_enabled: bool,
-) -> Result<WatchRuntime> {
-    let mut runtime = WatchRuntime::new(&engine.watch, level)?;
+) -> Result<WatchRuntime<'static>> {
+    let mut runtime = WatchRuntime::new_owned(engine.watch.clone(), level)?;
     runtime.set_parallel_updates(false, None)?;
     runtime.set_vm_accounting(diagnostics_enabled);
     runtime.set_screen_aspect_ratio(aspect_ratio)?;

@@ -179,3 +179,37 @@ pub(crate) fn hide_child_window(command: &mut Command) -> &mut Command {
     }
     command
 }
+
+impl crate::watch_runtime::WatchHostControl for ExportControl {
+    fn check_cancelled(&self) -> anyhow::Result<()> {
+        self.check()
+    }
+
+    fn is_cancelled(&self) -> bool {
+        ExportControl::is_cancelled(self)
+    }
+
+    fn report_phase(&self, phase: crate::watch_runtime::WatchHostPhase) {
+        let export_phase = match phase {
+            crate::watch_runtime::WatchHostPhase::Preparing => {
+                crate::export_progress::ExportPhase::Preparing
+            }
+            crate::watch_runtime::WatchHostPhase::Compiling => {
+                crate::export_progress::ExportPhase::Compiling
+            }
+        };
+        ExportControl::report_phase(self, export_phase);
+    }
+
+    fn log(&self, message: String) {
+        ExportControl::log(self, message);
+    }
+
+    fn log_once(&self, key: String, message: String) -> bool {
+        ExportControl::log_once(self, key, message)
+    }
+
+    fn logged_once_messages(&self) -> Vec<String> {
+        ExportControl::logged_once_messages(self)
+    }
+}
