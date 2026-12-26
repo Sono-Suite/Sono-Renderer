@@ -515,3 +515,77 @@ fn differential_memory_deterministic_randomized_sequences() {
         }
     }
 }
+
+#[test]
+fn differential_high_slot_sparse_and_overlay_parity() {
+    const HIGH_SLOTS: &[usize] = &[4096, 65536, 100_000];
+    let assert_all_slots = |leg: &LegacyMemory, opt: &Memory, context: &str| {
+        assert_equivalent_values(leg, opt, context);
+        for &block in TEST_BLOCKS {
+            for &slot in HIGH_SLOTS {
+                let lv = leg.get(block, slot);
+                let ov = opt.get(block, slot);
+                let match_bits = lv.to_bits() == ov.to_bits() || (lv.is_nan() && ov.is_nan());
+                assert!(
+                    match_bits,
+                    "ORACLE DIVERGENCE ({context}): block={block} slot={slot} legacy={lv:?} optimized={ov:?}"
+                );
+            }
+        }
+    };
+
+    let mut leg_base = LegacyMemory::new();
+    let mut opt_base = Memory::new();
+    for &(b, s, v) in &[
+        (4000, 0, 1.0),
+        (4000, 4096, 12.5),
+        (4000, 65536, -33.25),
+        (4000, 100_000, f64::INFINITY),
+        (20, 4096, 4.0),
+        (20, 65536, -0.0),
+        (10000, 100_000, 7.75),
+    ] {
+        leg_base.set(b, s, v);
+        opt_base.set(b, s, v);
+    }
+    assert_all_slots(&leg_base, &opt_base, "high_slots initial base");
+
+    // Overlay layer overriding a subset of dense and high sparse slots.
+    let mut leg_source = LegacyMemory::new();
+    let mut opt_source = Memory::new();
+    for &(b, s, v) in &[
+        (4000, 0, 99.0),
+        (4000, 65536, 42.0),
+        (4000, 100_000, f64::NAN),
+        (5000, 4096, 5.5),
+        (10000, 100_000, -1.25),
+    ] {
+        leg_source.set(b, s, v);
+        opt_source.set(b, s, v);
+    }
+
+    let mut leg_overlaid = leg_base.clone();
+    let mut opt_overlaid = opt_base.clone();
+    leg_overlaid.overlay(&leg_source);
+    opt_overlaid.overlay(&opt_source);
+    assert_all_slots(&leg_overlaid, &opt_overlaid, "after direct overlay");
+    assert_all_slots(&leg_base, &opt_base, "base untouched after overlay");
+
+    // Overlay with a source that itself has a base layer and hidden block.
+    let mut leg_nested = LegacyMemory::fork(&leg_source);
+    let mut opt_nested = Memory::fork(&opt_source);
+    leg_nested.retain_other_than(5000);
+    opt_nested.retain_other_than(5000);
+    leg_nested.set(4000, 4096, -8.5);
+    opt_nested.set(4000, 4096, -8.5);
+
+    let mut leg_overlaid_nested = leg_base.clone();
+    let mut opt_overlaid_nested = opt_base.clone();
+    leg_overlaid_nested.overlay(&leg_nested);
+    opt_overlaid_nested.overlay(&opt_nested);
+    assert_all_slots(
+        &leg_overlaid_nested,
+        &opt_overlaid_nested,
+        "after nested overlay with hidden block",
+    );
+}

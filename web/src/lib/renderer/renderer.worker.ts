@@ -22,6 +22,7 @@ type RendererWorkerRequest = {
   experimentalBlurMode?: 'baseline' | 'paired' | 'half-resolution';
   enabled?: boolean;
   animate?: boolean;
+  fastHud?: boolean;
   duration?: number;
   source?: File | string;
   canvas?: OffscreenCanvas;
@@ -94,6 +95,7 @@ let previewCanvas: OffscreenCanvas | undefined;
 let gpuFailure: string | undefined;
 const gpuRecoverableErrors = new RecoverableGpuErrorBudget(3);
 let presentationEnabled = false;
+let fastHud = false;
 let displayCanvas: OffscreenCanvas | undefined;
 let displayContext: OffscreenCanvasRenderingContext2D | null | undefined;
 let displayImage: ImageData | undefined;
@@ -191,6 +193,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       case 'set_presentation_options':
         requireSession().set_presentation_options(request.enabled ?? false, request.animate ?? false, request.duration ?? 180);
         presentationEnabled = request.enabled ?? false;
+        fastHud = request.fastHud === true;
         result = true;
         break;
       case 'set_watermark_enabled':
@@ -259,6 +262,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
             gpu.setDirectCanvas(previewCanvas);
             gpu.setDebugValidation(false);
             gpu.setExperimentalBlurMode('baseline');
+            gpu.setFastHud(fastHud);
             const prepared = prepareBinaryGpuFrame(renderer, false, Boolean(mvGpu));
             const gpuFrame = prepared.frame;
             if (presentationEnabled && !gpuFrame.ui) {
@@ -409,6 +413,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
               gpu ??= await WebGpuRenderer.create();
               gpu.setDebugValidation(request.debugValidation === true);
               gpu.setExperimentalBlurMode(request.debugValidation ? (request.experimentalBlurMode ?? 'baseline') : 'baseline');
+              gpu.setFastHud(fastHud);
               const prepared = prepareBinaryGpuFrame(renderer, request.debugValidation === true && request.experimentalBlurMode === undefined, Boolean(mvGpu) && !request.debugValidation);
               const gpuFrame = prepared.frame;
               const cpuReference = request.debugValidation ? renderer.rasterize_last_frame().slice() : undefined;

@@ -15,6 +15,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     io::Read,
     sync::{
@@ -25,6 +26,50 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchHostPhase {
+    Preparing,
+    Compiling,
+}
+
+pub trait WatchHostControl: Send + Sync {
+    fn check_cancelled(&self) -> anyhow::Result<()>;
+    fn is_cancelled(&self) -> bool;
+    fn report_phase(&self, _phase: WatchHostPhase) {}
+    fn log(&self, _message: String) {}
+    fn log_once(&self, _key: String, _message: String) -> bool {
+        false
+    }
+    fn logged_once_messages(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[derive(Default)]
+pub struct NoopWatchHostControl;
+
+impl WatchHostControl for NoopWatchHostControl {
+    fn check_cancelled(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WatchCompileMetrics {
+    pub cache_state: String,
+    pub cache_lookup_ms: f64,
+    pub compilation_ms: f64,
+    pub native_load_ms: f64,
+    pub graph_identity_ms: f64,
+    pub disk_validation_ms: f64,
+    pub metadata_reconstruction_ms: f64,
+    pub cache_write_ms: f64,
+}
 
 const ENTITY_MEMORY: i64 = 4000;
 const ENTITY_DATA: i64 = 4001;
@@ -101,6 +146,12 @@ fn zeroed_watch_values(length: usize, label: &str) -> Result<Vec<f64>> {
         .with_context(|| format!("allocating {length} values for {label}"))?;
     values.resize(length, 0.0);
     Ok(values)
+}
+
+fn watch_graph_uses_extended(nodes: &[crate::watch::EngineNode]) -> bool {
+    crate::experimental_vm::graph_uses_implemented_experimental(
+        nodes.iter().filter_map(|node| node.func.as_deref()),
+    )
 }
 
 fn checked_replay_entry_total(total: usize, additional: usize) -> Result<usize> {
@@ -395,6 +446,7 @@ impl SonoGccCallbackMetrics {
 }
 
 impl FrameRuntimeProfile {
+    #[allow(dead_code)]
     pub(crate) fn accumulate(&mut self, other: &Self) {
         self.frame_count += other.frame_count;
         self.frame += other.frame;
@@ -462,7 +514,6 @@ pub struct WatchDiagnosticTarget {
     pub event_capacity: usize,
 }
 
-#[derive(Clone)]
 struct ParallelCallbackTask {
     active_index: usize,
     entity_id: usize,
@@ -486,14 +537,14 @@ struct ParallelCallbackBatch {
     collect_vm_accounting: bool,
     level_entity_count: usize,
     sono_gcc_program: Option<Arc<SonoGccProgram>>,
-    export_control: crate::export_control::ExportControl,
+    runtime_mode: crate::experimental_vm::RuntimeMode,
+    host_control: Arc<dyn WatchHostControl>,
     next_task: AtomicUsize,
     stop_after: AtomicUsize,
 }
 
 struct ParallelCallbackResult {
     task_index: usize,
-    task: ParallelCallbackTask,
     output: crate::runtime::WatchVmCallbackOutput,
     vm_construction: Duration,
     context_setup: Duration,
@@ -623,8 +674,9 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
         };
         let busy_start = std::time::Instant::now();
         let mut callbacks = Vec::new();
+        let mut worker_context: Option<VmContext> = None;
         loop {
-            if batch.export_control.is_cancelled() {
+            if batch.host_control.is_cancelled() {
                 break;
             }
             let task_index = batch.next_task.fetch_add(1, Ordering::Relaxed);
@@ -633,11 +685,18 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
             {
                 break;
             }
-            let task = batch.tasks[task_index].clone();
-            let result = execute_parallel_callback(&batch, task_index, task);
+            let task = &batch.tasks[task_index];
+            let context = worker_context.get_or_insert_with(|| {
+                let mut context = batch.context.clone();
+                context.entity_data_array_writable = false;
+                context.lifecycle_stage = Some(batch.stage as u8);
+                context.callback_name = Some(format!("{:?}", batch.stage));
+                context
+            });
+            let result = execute_parallel_callback(&batch, task_index, task, context);
             let unexpected_shared_write = result.output.result.is_ok()
                 && result.output.memory.differs_outside_overlay(
-                    &result.task.entity_memory,
+                    &task.entity_memory,
                     &[ENTITY_MEMORY, TEMPORARY_MEMORY],
                 );
             if result.output.result.is_err() || unexpected_shared_write {
@@ -662,12 +721,16 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
 fn execute_parallel_callback(
     batch: &ParallelCallbackBatch,
     task_index: usize,
-    task: ParallelCallbackTask,
+    task: &ParallelCallbackTask,
+    worker_context: &mut VmContext,
 ) -> ParallelCallbackResult {
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
         WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
-    vm.set_compiled_graph(Some(&batch.compiled_graph));
+    vm.set_experimental_mode(batch.runtime_mode);
+    if batch.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+        vm.set_compiled_graph(Some(&batch.compiled_graph));
+    }
     vm.set_fast_temp_memory(true);
     vm.set_profiling(batch.profiling);
     vm.set_accounting(batch.collect_vm_accounting);
@@ -676,12 +739,14 @@ fn execute_parallel_callback(
         let vm_construction = start.elapsed();
         let context_start = batch.profiling.then(std::time::Instant::now);
         vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
-        vm.context = batch.context.clone();
-        vm.context.entity_data_array_writable = false;
-        vm.context.lifecycle_stage = Some(batch.stage as u8);
+        std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
-        vm.context.entity_archetype = Some(task.archetype_name.clone());
-        vm.context.callback_name = Some(format!("{:?}", batch.stage));
+        if let Some(archetype) = vm.context.entity_archetype.as_mut() {
+            archetype.clear();
+            archetype.push_str(&task.archetype_name);
+        } else {
+            vm.context.entity_archetype = Some(task.archetype_name.clone());
+        }
         vm.context.callback_node = Some(task.node);
         vm.context.has_entity_data = task.has_entity_data;
         vm.context.has_entity_shared_memory = task.has_shared_memory;
@@ -694,10 +759,10 @@ fn execute_parallel_callback(
         let execute_start = batch.profiling.then(std::time::Instant::now);
         let execution = vm.execute(task.node);
         let execution_time = execute_start.map_or(Duration::ZERO, |start| start.elapsed());
+        std::mem::swap(&mut vm.context, worker_context);
         let output = vm.into_callback_output(execution);
         ParallelCallbackResult {
             task_index,
-            task,
             output,
             vm_construction,
             context_setup,
@@ -706,12 +771,14 @@ fn execute_parallel_callback(
         }
     } else {
         vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
-        vm.context = batch.context.clone();
-        vm.context.entity_data_array_writable = false;
-        vm.context.lifecycle_stage = Some(batch.stage as u8);
+        std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
-        vm.context.entity_archetype = Some(task.archetype_name.clone());
-        vm.context.callback_name = Some(format!("{:?}", batch.stage));
+        if let Some(archetype) = vm.context.entity_archetype.as_mut() {
+            archetype.clear();
+            archetype.push_str(&task.archetype_name);
+        } else {
+            vm.context.entity_archetype = Some(task.archetype_name.clone());
+        }
         vm.context.callback_node = Some(task.node);
         vm.context.has_entity_data = task.has_entity_data;
         vm.context.has_entity_shared_memory = task.has_shared_memory;
@@ -719,9 +786,9 @@ fn execute_parallel_callback(
         vm.memory = Memory::callback_view(&batch.global_memory, &task.entity_memory);
         vm.memory.retain_other_than(TEMPORARY_MEMORY);
         let execution = vm.execute(task.node);
+        std::mem::swap(&mut vm.context, worker_context);
         ParallelCallbackResult {
             task_index,
-            task,
             output: vm.into_callback_output(execution),
             vm_construction: Duration::ZERO,
             context_setup: Duration::ZERO,
@@ -734,8 +801,8 @@ fn execute_parallel_callback(
 /// Watch host. Level entities are kept in source order; callback `order` only
 /// changes the order within a lifecycle system and ties preserve source order.
 pub struct WatchRuntime<'a> {
-    export_control: crate::export_control::ExportControl,
-    watch: &'a WatchData,
+    host_control: Arc<dyn WatchHostControl>,
+    watch: Cow<'a, WatchData>,
     level_entity_count: usize,
     temporary_memory_floor: usize,
     compiled_graph: Arc<crate::runtime::CompiledWatchGraph>,
@@ -747,6 +814,7 @@ pub struct WatchRuntime<'a> {
     pub entities: Vec<WatchEntity>,
     pub global_memory: Memory,
     pending: Vec<usize>,
+    schedules_dirty: bool,
     active_entity_ids: BTreeSet<usize>,
     active_update_sequential: Vec<usize>,
     active_update_parallel: Vec<usize>,
@@ -772,6 +840,9 @@ pub struct WatchRuntime<'a> {
     profiling: bool,
     collect_vm_accounting: bool,
     execution_mode: WatchExecutionMode,
+    runtime_mode: crate::experimental_vm::RuntimeMode,
+    experimental_gui_enabled: bool,
+    experimental_memory: Option<Box<crate::experimental_vm::ExperimentalMemory>>,
     parallel_updates_enabled: bool,
     parallel_worker_count: Option<usize>,
     parallel_workers: Option<ParallelWorkerPool>,
@@ -800,10 +871,12 @@ pub struct WatchRuntime<'a> {
 /// Enables exact backward/forward seeking from a cached checkpoint without
 /// re-simulating from frame 0.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub(crate) struct WatchRuntimeCheckpoint {
     entities: Vec<WatchEntity>,
     global_memory: Memory,
     pending: Vec<usize>,
+    schedules_dirty: bool,
     active_entity_ids: BTreeSet<usize>,
     active_update_sequential: Vec<usize>,
     active_update_parallel: Vec<usize>,
@@ -822,9 +895,18 @@ pub(crate) struct WatchRuntimeCheckpoint {
     streams: BTreeMap<(i64, i64), Vec<(f64, f64)>>,
     stream_entry_count: usize,
     random_state: u64,
+    experimental_memory: Option<crate::experimental_vm::ExperimentalSnapshot>,
+}
+
+impl WatchRuntime<'static> {
+    #[allow(dead_code)]
+    pub fn new_owned(watch: WatchData, level: &LevelData) -> Result<Self> {
+        Self::new_with_watch(Cow::Owned(watch), level)
+    }
 }
 
 impl<'a> WatchRuntime<'a> {
+    #[allow(dead_code)]
     pub(crate) fn capture_checkpoint(&self) -> Result<WatchRuntimeCheckpoint> {
         let runtime_background = *self
             .context
@@ -847,6 +929,7 @@ impl<'a> WatchRuntime<'a> {
             entities: self.entities.clone(),
             global_memory: self.global_memory.clone(),
             pending: self.pending.clone(),
+            schedules_dirty: self.schedules_dirty,
             active_entity_ids: self.active_entity_ids.clone(),
             active_update_sequential: self.active_update_sequential.clone(),
             active_update_parallel: self.active_update_parallel.clone(),
@@ -874,13 +957,19 @@ impl<'a> WatchRuntime<'a> {
                 .context
                 .random_state
                 .load(std::sync::atomic::Ordering::SeqCst),
+            experimental_memory: self
+                .experimental_memory
+                .as_deref()
+                .map(|mem| mem.checkpoint()),
         })
     }
 
+    #[allow(dead_code)]
     pub(crate) fn restore_checkpoint(&mut self, cp: &WatchRuntimeCheckpoint) -> Result<()> {
         self.entities = cp.entities.clone();
         self.global_memory = cp.global_memory.clone();
         self.pending = cp.pending.clone();
+        self.schedules_dirty = cp.schedules_dirty;
         self.active_entity_ids = cp.active_entity_ids.clone();
         self.active_update_sequential = cp.active_update_sequential.clone();
         self.active_update_parallel = cp.active_update_parallel.clone();
@@ -920,6 +1009,17 @@ impl<'a> WatchRuntime<'a> {
         self.context
             .random_state
             .store(cp.random_state, std::sync::atomic::Ordering::SeqCst);
+        match &cp.experimental_memory {
+            Some(snapshot) => {
+                let mem = self.experimental_memory.get_or_insert_with(|| {
+                    Box::new(crate::experimental_vm::ExperimentalMemory::default())
+                });
+                mem.restore(snapshot.clone());
+            }
+            None => {
+                self.experimental_memory = None;
+            }
+        }
         Ok(())
     }
 
@@ -967,6 +1067,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Apply extra work/entity caps for the opt-in compatibility probe. Normal
     /// rendering keeps its existing limits and behavior.
+    #[allow(dead_code)]
     pub(crate) fn set_compatibility_safety_limits(
         &mut self,
         callback_evaluation_cap: usize,
@@ -983,26 +1084,85 @@ impl<'a> WatchRuntime<'a> {
         )
     }
 
-    pub(crate) fn set_export_control(&mut self, control: crate::export_control::ExportControl) {
-        self.export_control = control;
+    #[allow(dead_code)]
+    pub fn set_host_control(&mut self, control: Arc<dyn WatchHostControl>) {
+        self.host_control = control;
         if self.execution_mode == WatchExecutionMode::SonoGcc {
-            self.export_control.log(self.execution_mode_status());
+            self.host_control.log(self.execution_mode_status());
         }
     }
 
     fn report_compatibility_warnings(&self, warnings: BTreeMap<String, String>) {
         for (family, warning) in warnings {
-            self.export_control
+            self.host_control
                 .log_once(format!("watch-compatibility-{family}"), warning);
         }
     }
 
     pub fn compatibility_warnings(&self) -> Vec<String> {
-        self.export_control.logged_once_messages()
+        self.host_control.logged_once_messages()
     }
 
     pub fn set_execution_mode(&mut self, mode: WatchExecutionMode) {
         self.set_execution_mode_with_compile_policy(mode, true);
+    }
+
+    pub fn runtime_mode(&self) -> crate::experimental_vm::RuntimeMode {
+        self.runtime_mode
+    }
+
+    pub fn experimental_memory(&self) -> Option<&crate::experimental_vm::ExperimentalMemory> {
+        self.experimental_memory.as_deref()
+    }
+
+    pub fn experimental_memory_mut(
+        &mut self,
+    ) -> Option<&mut crate::experimental_vm::ExperimentalMemory> {
+        self.experimental_memory.as_deref_mut()
+    }
+
+    /// Enables or disables experimental VM mode (GUI toggle). When disabled,
+    /// the runtime always stays in [`crate::experimental_vm::RuntimeMode::Strict`].
+    pub fn set_experimental_mode_enabled(&mut self, gui_enabled: bool) {
+        self.set_experimental_mode_enabled_with_env(
+            gui_enabled,
+            crate::experimental_vm::env_overrides_enabled(),
+        );
+    }
+
+    pub(crate) fn set_experimental_mode_enabled_with_env(
+        &mut self,
+        gui_enabled: bool,
+        env_overrides_enabled: bool,
+    ) {
+        self.experimental_gui_enabled = gui_enabled;
+        let graph_uses_extended = if gui_enabled && !env_overrides_enabled {
+            watch_graph_uses_extended(&self.watch.nodes)
+        } else {
+            false
+        };
+        self.runtime_mode = crate::experimental_vm::resolve_runtime_mode(
+            gui_enabled,
+            env_overrides_enabled,
+            graph_uses_extended,
+        );
+        let fp64 = self.runtime_mode.uses_fp64_memory();
+        self.global_memory.set_fp64_mode(fp64);
+        for entity in &mut self.entities {
+            entity.memory.set_fp64_mode(fp64);
+        }
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            if self.experimental_memory.is_none() {
+                self.experimental_memory = Some(Box::new(
+                    crate::experimental_vm::ExperimentalMemory::default(),
+                ));
+            }
+            if self.execution_mode != WatchExecutionMode::Interpreter {
+                self.set_execution_mode_with_compile_policy(WatchExecutionMode::Interpreter, false);
+            }
+        } else {
+            self.experimental_memory = None;
+        }
     }
 
     /// Configure UpdateParallel execution. `worker_count = None` uses the
@@ -1041,6 +1201,11 @@ impl<'a> WatchRuntime<'a> {
         mode: WatchExecutionMode,
         compile_on_demand: bool,
     ) {
+        let mode = if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            WatchExecutionMode::Interpreter
+        } else {
+            mode
+        };
         if self.execution_mode == mode
             && (mode == WatchExecutionMode::Interpreter
                 || self.sono_gcc_program.is_some()
@@ -1073,12 +1238,10 @@ impl<'a> WatchRuntime<'a> {
                 );
             } else {
                 let result = if compile_on_demand {
-                    let control = self.export_control.clone();
+                    let control = self.host_control.clone();
                     SonoGccProgram::compile_cached_detailed_with_progress(
                         &self.watch.nodes,
-                        move || {
-                            control.report_phase(crate::export_progress::ExportPhase::Compiling)
-                        },
+                        move || control.report_phase(WatchHostPhase::Compiling),
                     )
                 } else {
                     let cached = SonoGccProgram::compile_if_process_cached(&self.watch.nodes);
@@ -1089,8 +1252,7 @@ impl<'a> WatchRuntime<'a> {
                         })
                     })
                 };
-                self.export_control
-                    .report_phase(crate::export_progress::ExportPhase::Preparing);
+                self.host_control.report_phase(WatchHostPhase::Preparing);
                 match result {
                     Ok(result) => {
                         self.sono_gcc_compile_time = result.timings.compilation;
@@ -1112,7 +1274,7 @@ impl<'a> WatchRuntime<'a> {
                     Err(error) => self.sono_gcc_compile_error = Some(format!("{error:#}")),
                 }
             }
-            self.export_control.log(self.execution_mode_status());
+            self.host_control.log(self.execution_mode_status());
         }
     }
 
@@ -1152,11 +1314,10 @@ impl<'a> WatchRuntime<'a> {
         }
     }
 
-    pub(crate) fn performance_compile_metrics(
-        &self,
-    ) -> Option<crate::performance::SonoGccCompilationMetrics> {
+    #[allow(dead_code)]
+    pub(crate) fn performance_compile_metrics(&self) -> Option<WatchCompileMetrics> {
         (self.execution_mode == WatchExecutionMode::SonoGcc && self.sono_gcc_program.is_some())
-            .then(|| crate::performance::SonoGccCompilationMetrics {
+            .then(|| WatchCompileMetrics {
                 cache_state: match self.sono_gcc_cache_hit {
                     crate::sono_gcc::CacheHit::None => "miss_compiled",
                     crate::sono_gcc::CacheHit::Process => "process_hit",
@@ -1175,7 +1336,13 @@ impl<'a> WatchRuntime<'a> {
                 cache_write_ms: self.sono_gcc_cache_write_time.as_secs_f64() * 1000.0,
             })
     }
+
+    #[allow(dead_code)]
     pub fn new(watch: &'a WatchData, level: &LevelData) -> Result<Self> {
+        Self::new_with_watch(Cow::Borrowed(watch), level)
+    }
+
+    fn new_with_watch(watch: Cow<'a, WatchData>, level: &LevelData) -> Result<Self> {
         let mut archetype_defs = watch.archetypes.clone();
         let mut archetypes = BTreeMap::new();
         for (index, archetype) in archetype_defs.iter().enumerate() {
@@ -1224,15 +1391,25 @@ impl<'a> WatchRuntime<'a> {
             entity_shared_memory_length,
             entity_data_slots,
             entity_shared_memory_slots,
-        ) = checked_watch_memory_lengths(watch, level_entity_count)?;
+        ) = checked_watch_memory_lengths(&watch, level_entity_count)?;
         // The Watch graph is immutable for this runtime. Stack reservation is
         // a graph-wide analysis, so cache it once instead of repeating an
         // O(node-count) scan for every lifecycle callback VM.
         let temporary_memory_floor = crate::runtime::temporary_memory_floor(&watch.nodes);
         let compiled_graph = Arc::new(crate::runtime::CompiledWatchGraph::compile(&watch.nodes));
         let names = collect_entity_names(&level.entities)?;
+        let experimental_gui_enabled = false;
+        let runtime_mode = if experimental_gui_enabled {
+            crate::experimental_vm::resolve_runtime_mode(
+                true,
+                crate::experimental_vm::env_overrides_enabled(),
+                watch_graph_uses_extended(&watch.nodes),
+            )
+        } else {
+            crate::experimental_vm::RuntimeMode::Strict
+        };
         let mut runtime = Self {
-            export_control: Default::default(),
+            host_control: Arc::new(NoopWatchHostControl),
             watch,
             level_entity_count,
             temporary_memory_floor,
@@ -1245,6 +1422,7 @@ impl<'a> WatchRuntime<'a> {
             entities: Vec::with_capacity(level.entities.len()),
             global_memory: Memory::new(),
             pending: Vec::with_capacity(level.entities.len()),
+            schedules_dirty: true,
             active_entity_ids: BTreeSet::new(),
             active_update_sequential: Vec::with_capacity(level.entities.len()),
             active_update_parallel: Vec::with_capacity(level.entities.len()),
@@ -1277,6 +1455,9 @@ impl<'a> WatchRuntime<'a> {
             profiling: false,
             collect_vm_accounting: true,
             execution_mode: WatchExecutionMode::Interpreter,
+            runtime_mode,
+            experimental_gui_enabled,
+            experimental_memory: None,
             parallel_updates_enabled: true,
             parallel_worker_count: None,
             parallel_workers: None,
@@ -1697,7 +1878,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Advance one deterministic Watch frame at a caller-supplied time.
     pub fn frame(&mut self, time: f64) -> Result<FrameReport> {
-        self.export_control.check()?;
+        self.host_control.check_cancelled()?;
         if !time.is_finite() {
             bail!("Watch frame time must be finite");
         }
@@ -1761,12 +1942,15 @@ impl<'a> WatchRuntime<'a> {
                 leaving.push(id);
             }
         }
-        for id in leaving {
-            self.invoke_entity(id, LifecycleStage::Terminate)?;
-            self.set_entity_active(id, false);
-            self.set_entity_info_active(id, false);
-            self.entities[id].initialized = false;
-            self.pending.push(id);
+        for id in &leaving {
+            self.invoke_entity(*id, LifecycleStage::Terminate)?;
+            self.set_entity_active_flag(*id, false);
+            self.set_entity_info_active(*id, false);
+            self.entities[*id].initialized = false;
+            self.pending.push(*id);
+        }
+        if !leaving.is_empty() {
+            self.remove_from_active_caches(&leaving);
         }
 
         let mut entering = Vec::new();
@@ -1865,7 +2049,7 @@ impl<'a> WatchRuntime<'a> {
             report.runtime_profile.frame_count = 1;
         }
         if self.execution_mode == WatchExecutionMode::SonoGcc && !self.sono_gcc_execution_reported {
-            self.export_control.log(format!(
+            self.host_control.log(format!(
                 "Sono-GCC first-frame execution: {} compiled scalar regions ran; all other paths stayed on Sono VM",
                 report.runtime_profile.sono_gcc_regions_executed
             ));
@@ -1875,12 +2059,19 @@ impl<'a> WatchRuntime<'a> {
     }
 
     fn compute_schedules(&mut self) -> Result<()> {
+        if !self.schedules_dirty {
+            return Ok(());
+        }
         let unscheduled: Vec<usize> = self
             .pending
             .iter()
             .copied()
             .filter(|&id| self.entities[id].schedule.is_none())
             .collect();
+        if unscheduled.is_empty() {
+            self.schedules_dirty = false;
+            return Ok(());
+        }
         let mut spawn_order = unscheduled.clone();
         spawn_order.sort_by_key(|&id| {
             callback_order(
@@ -1921,6 +2112,7 @@ impl<'a> WatchRuntime<'a> {
             }
             self.entities[id].schedule = Some((start, end));
         }
+        self.schedules_dirty = false;
         Ok(())
     }
 
@@ -1955,12 +2147,34 @@ impl<'a> WatchRuntime<'a> {
         result
     }
 
-    fn set_entity_active(&mut self, id: usize, active: bool) {
+    fn set_entity_active_flag(&mut self, id: usize, active: bool) {
         self.entities[id].active = active;
         if active {
             self.active_entity_ids.insert(id);
         } else {
             self.active_entity_ids.remove(&id);
+        }
+    }
+
+    fn remove_from_active_caches(&mut self, ids: &[usize]) {
+        if ids.len() == 1 {
+            let removed = ids[0];
+            self.active_update_sequential
+                .retain(|&active_id| active_id != removed);
+            self.active_update_parallel
+                .retain(|&active_id| active_id != removed);
+            return;
+        }
+        let removed: BTreeSet<usize> = ids.iter().copied().collect();
+        self.active_update_sequential
+            .retain(|active_id| !removed.contains(active_id));
+        self.active_update_parallel
+            .retain(|active_id| !removed.contains(active_id));
+    }
+
+    fn set_entity_active(&mut self, id: usize, active: bool) {
+        self.set_entity_active_flag(id, active);
+        if !active {
             self.active_update_sequential
                 .retain(|&active_id| active_id != id);
             self.active_update_parallel
@@ -1977,6 +2191,8 @@ impl<'a> WatchRuntime<'a> {
         if active_ids.is_empty() {
             return;
         }
+        let entities = &self.entities;
+        let archetypes = &self.archetype_defs;
         for (stage, ordered) in [
             (
                 LifecycleStage::UpdateSequential,
@@ -1987,19 +2203,7 @@ impl<'a> WatchRuntime<'a> {
                 &mut self.active_update_parallel,
             ),
         ] {
-            let mut activated = active_ids.clone();
-            activated.sort_by_key(|&id| {
-                (
-                    callback_order(callback_ref(
-                        &self.archetype_defs[self.entities[id].archetype_index],
-                        stage,
-                    )),
-                    id,
-                )
-            });
-            ordered.extend(activated);
-            let entities = &self.entities;
-            let archetypes = &self.archetype_defs;
+            ordered.extend_from_slice(&active_ids);
             ordered.sort_by_key(|&id| {
                 (
                     callback_order(callback_ref(
@@ -2203,7 +2407,7 @@ impl<'a> WatchRuntime<'a> {
         }
         let mut position = 0;
         while position < active.len() {
-            let mut tasks = Vec::new();
+            let mut pending = Vec::new();
             while position < active.len() {
                 let id = active[position];
                 let Some(node) = self.entity_callback_node(id, stage)? else {
@@ -2214,7 +2418,7 @@ impl<'a> WatchRuntime<'a> {
                     break;
                 };
                 if self.callback_requires_ordered_parallel_execution(node, stage) {
-                    if tasks.is_empty() {
+                    if pending.is_empty() {
                         if self.profiling {
                             self.frame_profile.parallel_ordered_callbacks += 1;
                         }
@@ -2223,44 +2427,30 @@ impl<'a> WatchRuntime<'a> {
                     }
                     break;
                 }
-                let entity = &self.entities[id];
-                tasks.push(ParallelCallbackTask {
-                    active_index: position,
-                    entity_id: id,
-                    archetype_name: entity.archetype.clone(),
-                    node,
-                    has_entity_data: entity.has_entity_data,
-                    has_shared_memory: entity.has_shared_memory,
-                    entity_memory: entity.memory.clone(),
-                    entity_info: (!entity.spawned).then_some([
-                        id as f64,
-                        entity.archetype_index as f64,
-                        if entity.active { 1.0 } else { 0.0 },
-                    ]),
-                });
+                pending.push((position, id, node));
                 position += 1;
             }
 
-            if tasks.is_empty() {
+            if pending.is_empty() {
                 continue;
             }
-            if tasks.len() == 1 {
+            if pending.len() == 1 {
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks += 1;
                 }
-                self.invoke_entity(tasks[0].entity_id, stage)?;
+                self.invoke_entity(pending[0].1, stage)?;
                 continue;
             }
-            if tasks.len() < MIN_PARALLEL_BATCH_CALLBACKS {
+            if pending.len() < MIN_PARALLEL_BATCH_CALLBACKS {
                 if self.profiling {
-                    self.frame_profile.parallel_ordered_callbacks += tasks.len() as u64;
+                    self.frame_profile.parallel_ordered_callbacks += pending.len() as u64;
                 }
-                for task in tasks {
-                    self.invoke_entity(task.entity_id, stage)?;
+                for (_, entity_id, _) in pending {
+                    self.invoke_entity(entity_id, stage)?;
                 }
                 continue;
             }
-            if self.execute_parallel_callback_batch(tasks, active, stage)? {
+            if self.execute_parallel_callback_batch(pending, active, stage)? {
                 return Ok(());
             }
         }
@@ -2272,12 +2462,12 @@ impl<'a> WatchRuntime<'a> {
     /// the remainder of the stage to use the ordered compatibility executor.
     fn execute_parallel_callback_batch(
         &mut self,
-        tasks: Vec<ParallelCallbackTask>,
+        pending: Vec<(usize, usize, usize)>,
         active: &[usize],
         stage: LifecycleStage,
     ) -> Result<bool> {
         let requested_workers = self.parallel_worker_limit();
-        let target_workers = tasks.len().min(requested_workers);
+        let target_workers = pending.len().min(requested_workers);
         if self
             .parallel_workers
             .as_ref()
@@ -2289,20 +2479,39 @@ impl<'a> WatchRuntime<'a> {
                     .context("starting persistent Watch worker pool")?,
             );
         }
-        let active_workers = tasks.len().min(
+        let active_workers = pending.len().min(
             self.parallel_workers
                 .as_ref()
                 .map(ParallelWorkerPool::worker_count)
                 .unwrap_or(0),
         );
         if active_workers <= 1 {
-            for task in tasks {
+            for (_, entity_id, _) in pending {
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks += 1;
                 }
-                self.invoke_entity(task.entity_id, stage)?;
+                self.invoke_entity(entity_id, stage)?;
             }
             return Ok(false);
+        }
+
+        let mut tasks = Vec::with_capacity(pending.len());
+        for (active_index, entity_id, node) in pending {
+            let entity = &self.entities[entity_id];
+            tasks.push(ParallelCallbackTask {
+                active_index,
+                entity_id,
+                archetype_name: entity.archetype.clone(),
+                node,
+                has_entity_data: entity.has_entity_data,
+                has_shared_memory: entity.has_shared_memory,
+                entity_memory: entity.memory.clone(),
+                entity_info: (!entity.spawned).then_some([
+                    entity_id as f64,
+                    entity.archetype_index as f64,
+                    if entity.active { 1.0 } else { 0.0 },
+                ]),
+            });
         }
 
         let batch = Arc::new(ParallelCallbackBatch {
@@ -2317,7 +2526,8 @@ impl<'a> WatchRuntime<'a> {
             collect_vm_accounting: self.collect_vm_accounting,
             level_entity_count: self.level_entity_count,
             sono_gcc_program: self.sono_gcc_program.clone(),
-            export_control: self.export_control.clone(),
+            runtime_mode: self.runtime_mode,
+            host_control: self.host_control.clone(),
             next_task: AtomicUsize::new(0),
             stop_after: AtomicUsize::new(usize::MAX),
         });
@@ -2335,36 +2545,36 @@ impl<'a> WatchRuntime<'a> {
             self.frame_profile.parallel_batch_time += batch_wall;
             self.frame_profile.parallel_scheduler_wait += scheduler_wait;
         }
-        self.export_control.check()?;
+        self.host_control.check_cancelled()?;
 
         for result in results.drain(..) {
-            let task_index = result.task_index;
-            let task = &batch.tasks[task_index];
+            let task = &batch.tasks[result.task_index];
             let unexpected_global_write = result.output.result.is_ok()
                 && result.output.memory.differs_outside_overlay(
                     &task.entity_memory,
                     &[ENTITY_MEMORY, TEMPORARY_MEMORY],
                 );
             if unexpected_global_write {
-                self.accumulate_parallel_callback_profile(&result, true, stage);
-                let active_index = result.task.active_index;
+                self.accumulate_parallel_callback_profile(task, &result, true, stage);
+                let active_index = task.active_index;
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks +=
                         (active.len() - active_index) as u64;
                 }
-                self.invoke_entity(result.task.entity_id, stage)?;
+                self.invoke_entity(task.entity_id, stage)?;
                 for &id in &active[active_index + 1..] {
                     self.invoke_entity(id, stage)?;
                 }
                 return Ok(true);
             }
-            self.commit_parallel_callback(result, stage)?;
+            self.commit_parallel_callback(task, result, stage)?;
         }
         Ok(false)
     }
 
     fn accumulate_parallel_callback_profile(
         &mut self,
+        task: &ParallelCallbackTask,
         callback: &ParallelCallbackResult,
         speculative: bool,
         stage: LifecycleStage,
@@ -2382,7 +2592,7 @@ impl<'a> WatchRuntime<'a> {
             self.profiling,
             &mut self.frame_profile,
             stage,
-            &callback.task.archetype_name,
+            &task.archetype_name,
             SonoGccCallbackMetrics::from_output(output),
         );
         if self.profiling {
@@ -2403,11 +2613,11 @@ impl<'a> WatchRuntime<'a> {
 
     fn commit_parallel_callback(
         &mut self,
+        task: &ParallelCallbackTask,
         callback: ParallelCallbackResult,
         stage: LifecycleStage,
     ) -> Result<f64> {
-        self.accumulate_parallel_callback_profile(&callback, false, stage);
-        let task = callback.task;
+        self.accumulate_parallel_callback_profile(task, &callback, false, stage);
         let mut output = callback.output;
         self.report_compatibility_warnings(std::mem::take(&mut output.compatibility_warnings));
         let result = match output.result {
@@ -2441,7 +2651,7 @@ impl<'a> WatchRuntime<'a> {
         self.entities[task.entity_id].memory = entity_memory;
         self.callback_log.push(CallbackRecord {
             entity_id: Some(task.entity_id),
-            archetype: task.archetype_name,
+            archetype: task.archetype_name.clone(),
             stage,
             node: task.node,
         });
@@ -2478,34 +2688,40 @@ impl<'a> WatchRuntime<'a> {
     }
 
     fn invoke_entity(&mut self, id: usize, stage: LifecycleStage) -> Result<f64> {
-        self.export_control.check()?;
+        self.host_control.check_cancelled()?;
         let archetype_index = self
             .entities
             .get(id)
             .context("entity id out of range")?
             .archetype_index;
         let archetype = &self.archetype_defs[archetype_index];
-        let archetype_name = archetype.name.clone();
-        let Some(value) = callback_ref(archetype, stage).cloned() else {
+        let Some(value) = callback_ref(archetype, stage) else {
             if stage == LifecycleStage::Initialize {
                 self.entities[id].initialized = true;
             }
             return Ok(0.0);
         };
-        let node = callback_index(&value)
-            .with_context(|| format!("invalid {stage:?} callback for {archetype_name}"))?;
-        let record = CallbackRecord {
+        let node = callback_index(value)
+            .with_context(|| format!("invalid {stage:?} callback for {}", archetype.name))?;
+        let track_callback = self.collect_vm_accounting || self.profiling;
+        let record = track_callback.then(|| CallbackRecord {
             entity_id: Some(id),
-            archetype: archetype_name.clone(),
+            archetype: archetype.name.clone(),
             stage,
             node,
-        };
+        });
+        let archetype_name = archetype.name.as_str();
         if self.profiling {
             self.frame_profile.callbacks += 1;
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
-        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_experimental_mode(self.runtime_mode);
+        if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+            vm.set_compiled_graph(Some(&self.compiled_graph));
+        } else {
+            vm.set_experimental_memory(self.experimental_memory.take());
+        }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
         vm.set_temp_scratch(temp_buf, temp_hw);
@@ -2530,9 +2746,9 @@ impl<'a> WatchRuntime<'a> {
         match &mut vm.context.entity_archetype {
             Some(existing) => {
                 existing.clear();
-                existing.push_str(&archetype_name);
+                existing.push_str(archetype_name);
             }
-            None => vm.context.entity_archetype = Some(archetype_name.clone()),
+            None => vm.context.entity_archetype = Some(archetype_name.to_owned()),
         }
         let stage_str = stage_name(stage);
         match &mut vm.context.callback_name {
@@ -2563,6 +2779,9 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            self.experimental_memory = vm.take_experimental_memory();
+        }
         std::mem::swap(&mut vm.context, &mut self.context);
         self.context.entity_data_array_writable = false;
         self.context.lifecycle_stage = None;
@@ -2587,7 +2806,7 @@ impl<'a> WatchRuntime<'a> {
             self.profiling,
             &mut self.frame_profile,
             stage,
-            &archetype_name,
+            archetype_name,
             SonoGccCallbackMetrics::from_vm(&vm),
         );
         if self.profiling {
@@ -2642,7 +2861,9 @@ impl<'a> WatchRuntime<'a> {
         // Entity Memory is the only per-entity persistent block. The split
         // keeps the next callback from reapplying this entity's global snapshot.
         self.entities[id].memory = entity_memory;
-        self.callback_log.push(record);
+        if let Some(record) = record {
+            self.callback_log.push(record);
+        }
         self.frame_display_list
             .sprites
             .extend(vm.display_list.sprites);
@@ -2675,13 +2896,18 @@ impl<'a> WatchRuntime<'a> {
     }
 
     fn invoke_global(&mut self, stage: LifecycleStage, node: usize) -> Result<f64> {
-        self.export_control.check()?;
+        self.host_control.check_cancelled()?;
         if self.profiling {
             self.frame_profile.callbacks += 1;
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
-        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_experimental_mode(self.runtime_mode);
+        if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+            vm.set_compiled_graph(Some(&self.compiled_graph));
+        } else {
+            vm.set_experimental_memory(self.experimental_memory.take());
+        }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
         vm.set_temp_scratch(temp_buf, temp_hw);
@@ -2715,6 +2941,9 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let execution = vm.execute(node);
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            self.experimental_memory = vm.take_experimental_memory();
+        }
         std::mem::swap(&mut vm.context, &mut self.context);
         self.context.callback_node = None;
         self.temp_scratch = vm.take_temp_scratch();
@@ -2796,6 +3025,7 @@ impl<'a> WatchRuntime<'a> {
             .ok_or_else(|| anyhow!("Spawn references unknown archetype id {archetype_id}"))?;
         let id = self.entities.len();
         let mut memory = Memory::new();
+        memory.set_fp64_mode(self.runtime_mode.uses_fp64_memory());
         let memory_length = self
             .context
             .entity_memory_length
@@ -2820,6 +3050,7 @@ impl<'a> WatchRuntime<'a> {
             initialized: false,
         });
         self.pending.push(id);
+        self.schedules_dirty = true;
         Ok(id)
     }
 
@@ -3654,13 +3885,41 @@ mod ui_configuration_tests {
             ]
         }))
         .unwrap();
+        struct RecordingHostControl {
+            messages: Arc<std::sync::Mutex<Vec<String>>>,
+            logged_once: Arc<std::sync::Mutex<BTreeMap<String, String>>>,
+        }
+        impl WatchHostControl for RecordingHostControl {
+            fn check_cancelled(&self) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn is_cancelled(&self) -> bool {
+                false
+            }
+            fn log(&self, message: String) {
+                self.messages.lock().unwrap().push(message);
+            }
+            fn log_once(&self, key: String, message: String) -> bool {
+                let mut logged = self.logged_once.lock().unwrap();
+                if logged.contains_key(&key) {
+                    return false;
+                }
+                logged.insert(key, message.clone());
+                drop(logged);
+                self.log(message);
+                true
+            }
+            fn logged_once_messages(&self) -> Vec<String> {
+                self.logged_once.lock().unwrap().values().cloned().collect()
+            }
+        }
         let messages = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = messages.clone();
-        let control = crate::export_control::ExportControl::with_log(move |message| {
-            sink.lock().unwrap().push(message);
+        let control = Arc::new(RecordingHostControl {
+            messages: messages.clone(),
+            logged_once: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         });
         let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
-        runtime.set_export_control(control.clone());
+        runtime.set_host_control(control.clone());
         runtime.preprocess().unwrap();
         let messages = messages.lock().unwrap();
         // StreamSet is a proven no-op in Sonolus v1.1.5 Watch mode
@@ -3950,6 +4209,12 @@ mod ui_configuration_tests {
         let level: LevelData = serde_json::from_value(serde_json::json!({"entities":[]})).unwrap();
         let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
         runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
+        if runtime
+            .execution_mode_status()
+            .contains("unsupported in renderer-core")
+        {
+            return;
+        }
         assert!(runtime.sono_gcc_program.is_none());
         assert!(runtime.sono_gcc_precompile_deferred);
         assert!(runtime
@@ -4170,5 +4435,341 @@ mod standard_timescale_level_entity_tests {
             let error = WatchRuntime::new(&watch, &level).err().unwrap().to_string();
             assert!(error.contains(expected), "{archetype}: {error}");
         }
+    }
+
+    #[test]
+    fn runtime_mode_activation_matrix_and_compiler_gating() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let standard_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Add", "args": []}]
+        }))
+        .unwrap();
+        let extended_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let cases = [
+            (false, false, false, RuntimeMode::Strict),
+            (false, false, true, RuntimeMode::Strict),
+            (false, true, false, RuntimeMode::Strict),
+            (false, true, true, RuntimeMode::Strict),
+            (true, false, false, RuntimeMode::Strict),
+            (true, false, true, RuntimeMode::Additive),
+            (true, true, false, RuntimeMode::FullExperimental),
+            (true, true, true, RuntimeMode::FullExperimental),
+        ];
+
+        for (gui, env, is_extended, expected) in cases {
+            let watch = if is_extended {
+                &extended_watch
+            } else {
+                &standard_watch
+            };
+            let mut runtime = WatchRuntime::new(watch, &empty_level).unwrap();
+            assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+
+            runtime.set_experimental_mode_enabled_with_env(gui, env);
+            assert_eq!(
+                runtime.runtime_mode(),
+                expected,
+                "matrix mismatch for (gui={gui}, env={env}, ext={is_extended})"
+            );
+
+            // Standard engine in Additive toggle stays Strict and retains compiler eligibility.
+            if expected == RuntimeMode::Strict {
+                assert!(runtime.runtime_mode().allows_sono_gcc());
+                runtime.set_execution_mode_with_compile_policy(WatchExecutionMode::SonoGcc, false);
+                assert_eq!(runtime.execution_mode, WatchExecutionMode::SonoGcc);
+            } else {
+                // Extended engine in Additive mode and ANY engine in FullExperimental
+                // must force Interpreter and cannot enter SonoGcc.
+                assert!(!runtime.runtime_mode().allows_sono_gcc());
+                runtime.set_execution_mode(WatchExecutionMode::SonoGcc);
+                assert_eq!(runtime.execution_mode, WatchExecutionMode::Interpreter);
+                assert!(runtime.sono_gcc_program.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn strict_mode_keeps_experimental_memory_unallocated() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Add", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let runtime = WatchRuntime::new(&watch, &empty_level).unwrap();
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        let checkpoint = runtime.capture_checkpoint().unwrap();
+        assert!(checkpoint.experimental_memory.is_none());
+    }
+
+    #[test]
+    fn experimental_memory_checkpoint_restore_and_session_reset() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let extended_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let mut runtime = WatchRuntime::new(&extended_watch, &empty_level).unwrap();
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        // Enter Additive mode (allocates ExperimentalMemory).
+        runtime.set_experimental_mode_enabled_with_env(true, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Additive);
+        assert!(runtime.experimental_memory().is_some());
+
+        let fp64_val: f64 = 1.0 + f64::EPSILON;
+        let i64_val: i64 = -9_007_199_254_740_993; // -(2^53 + 1), loses precision if narrowed
+        let u64_val: u64 = u64::MAX - 42;
+
+        {
+            let mem = runtime.experimental_memory_mut().unwrap();
+            mem.set_f64(1, 0, fp64_val).unwrap();
+            mem.set_f64(1, 1, -0.0).unwrap();
+            mem.set_i64(2, 3, i64_val).unwrap();
+            mem.set_u64(3, 7, u64_val).unwrap();
+            mem.consume_fuel(17).unwrap();
+        }
+
+        let cp = runtime.capture_checkpoint().unwrap();
+        assert!(cp.experimental_memory.is_some());
+
+        // Mutate memory after checkpoint.
+        {
+            let mem = runtime.experimental_memory_mut().unwrap();
+            mem.set_f64(1, 0, 99.5).unwrap();
+            mem.set_f64(1, 1, 0.0).unwrap();
+            mem.set_i64(2, 3, 123).unwrap();
+            mem.set_u64(3, 7, 456).unwrap();
+            mem.consume_fuel(100).unwrap();
+        }
+
+        // Restore checkpoint and verify exact bit-for-bit restoration.
+        runtime.restore_checkpoint(&cp).unwrap();
+        {
+            let mem = runtime.experimental_memory().unwrap();
+            assert_eq!(mem.get_f64(1, 0).to_bits(), fp64_val.to_bits());
+            assert_eq!(mem.get_f64(1, 1).to_bits(), (-0.0_f64).to_bits());
+            assert_eq!(mem.get_i64(2, 3), i64_val);
+            assert_eq!(mem.get_u64(3, 7), u64_val);
+            assert_eq!(mem.fuel_used, 17);
+        }
+
+        // Verify reset() clears all typed slots and fuel.
+        runtime.experimental_memory_mut().unwrap().reset();
+        {
+            let mem = runtime.experimental_memory().unwrap();
+            assert_eq!(mem.total_entries(), 0);
+            assert_eq!(mem.get_f64(1, 0).to_bits(), 0.0_f64.to_bits());
+            assert_eq!(mem.get_i64(2, 3), 0);
+            assert_eq!(mem.get_u64(3, 7), 0);
+            assert_eq!(mem.fuel_used, 0);
+        }
+
+        // Repopulate, then switch back to Strict and verify deallocation.
+        runtime
+            .experimental_memory_mut()
+            .unwrap()
+            .set_u64(0, 0, 777)
+            .unwrap();
+        runtime.set_experimental_mode_enabled_with_env(false, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        // Restoring a Strict checkpoint also clears ExperimentalMemory if present.
+        let strict_cp = runtime.capture_checkpoint().unwrap();
+        assert!(strict_cp.experimental_memory.is_none());
+        runtime.set_experimental_mode_enabled_with_env(true, false);
+        assert!(runtime.experimental_memory().is_some());
+        assert_eq!(runtime.experimental_memory().unwrap().total_entries(), 0);
+        assert_eq!(runtime.experimental_memory().unwrap().get_u64(0, 0), 0);
+        runtime.restore_checkpoint(&strict_cp).unwrap();
+        assert!(runtime.experimental_memory().is_none());
+    }
+
+    #[test]
+    fn fp64_memory_opt_in_strict_additive_vs_full_experimental() {
+        use crate::experimental_vm::RuntimeMode;
+        let precise = 1.0_f64 + 1e-12;
+        let narrowed = crate::watch_numeric::watch_single(precise);
+        assert_eq!(narrowed, 1.0_f64);
+        assert_ne!(precise.to_bits(), narrowed.to_bits());
+
+        // Memory-level verification: Strict/default narrows via watch_single;
+        // fp64_mode preserves full f64 across entity_mem, BTreeMap, and COW views.
+        let mut strict_mem = Memory::new();
+        assert!(!strict_mem.fp64_mode());
+        strict_mem.set(ENTITY_MEMORY, 0, precise);
+        strict_mem.set(2000, 1, precise);
+        assert_eq!(
+            strict_mem.get(ENTITY_MEMORY, 0).to_bits(),
+            narrowed.to_bits()
+        );
+        assert_eq!(strict_mem.get(2000, 1).to_bits(), narrowed.to_bits());
+
+        let mut fp64_global = Memory::new();
+        fp64_global.set_fp64_mode(true);
+        let mut fp64_entity = Memory::new();
+        fp64_entity.set_fp64_mode(true);
+        let mut view = Memory::callback_view(&fp64_global, &fp64_entity);
+        assert!(view.fp64_mode());
+        view.set(ENTITY_MEMORY, 0, precise);
+        view.set(2000, 1, precise);
+        assert_eq!(view.get(ENTITY_MEMORY, 0).to_bits(), precise.to_bits());
+        assert_eq!(view.get(2000, 1).to_bits(), precise.to_bits());
+        let (out_global, out_entity) = view.into_watch_entity_parts(ENTITY_MEMORY, &[]);
+        assert!(out_global.fp64_mode());
+        assert!(out_entity.fp64_mode());
+        assert_eq!(
+            out_entity.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(out_global.get(2000, 1).to_bits(), precise.to_bits());
+
+        // WatchRuntime mode matrix verification.
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name": "Test",
+                "hasInput": false,
+                "preprocess": {"index": 0},
+                "spawnTime": {"index": 0},
+                "spawnOrder": {"index": 0},
+                "shouldSpawn": {"index": 0},
+                "initialize": {"index": 0},
+                "updateSequential": {"index": 0},
+                "updateParallel": {"index": 0},
+                "terminate": {"index": 0},
+                "exports": []
+            }],
+            "nodes": [{"value": 0.0}]
+        }))
+        .unwrap();
+        let watch_ext: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [{
+                "name": "Test",
+                "hasInput": false,
+                "preprocess": {"index": 0},
+                "spawnTime": {"index": 0},
+                "spawnOrder": {"index": 0},
+                "shouldSpawn": {"index": 0},
+                "initialize": {"index": 0},
+                "updateSequential": {"index": 0},
+                "updateParallel": {"index": 0},
+                "terminate": {"index": 0},
+                "exports": []
+            }],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": [{"archetype": "Test", "data": []}]
+        }))
+        .unwrap();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+
+        // Strict (default) narrows.
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(!runtime.global_memory.fp64_mode());
+        runtime.global_memory.set(ENTITY_MEMORY, 0, precise);
+        runtime.global_memory.set(2000, 0, precise);
+        assert_eq!(runtime.global_memory.get(ENTITY_MEMORY, 0), 1.0);
+        assert_eq!(runtime.global_memory.get(2000, 0), 1.0);
+
+        // Additive (gui=true, env=false) stays narrowed.
+        let mut runtime_add = WatchRuntime::new(&watch_ext, &level).unwrap();
+        runtime_add.set_experimental_mode_enabled_with_env(true, false);
+        assert_eq!(runtime_add.runtime_mode(), RuntimeMode::Additive);
+        assert!(!runtime_add.global_memory.fp64_mode());
+        assert!(!runtime_add.entities[0].memory.fp64_mode());
+        runtime_add.entities[0]
+            .memory
+            .set(ENTITY_MEMORY, 0, precise);
+        assert_eq!(runtime_add.entities[0].memory.get(ENTITY_MEMORY, 0), 1.0);
+
+        // FullExperimental (gui=true, env=true) preserves full FP64 precision.
+        runtime.set_experimental_mode_enabled_with_env(true, true);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::FullExperimental);
+        assert!(runtime.global_memory.fp64_mode());
+        assert!(runtime.entities[0].memory.fp64_mode());
+        runtime.global_memory.set(2000, 2, precise);
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 0, precise);
+        assert_eq!(
+            runtime.global_memory.get(2000, 2).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(
+            runtime.entities[0].memory.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+
+        // Precision-sensitive VM arithmetic (Add(1.0, 1e-12)):
+        // Strict narrows to 1.0, FullExperimental preserves exact f64.
+        let arith_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [
+                {"func": "Add", "args": [1, 2]},
+                {"value": 1.0},
+                {"value": 1e-12}
+            ]
+        }))
+        .unwrap();
+        let mut strict_vm = WatchVm::new(&arith_watch.nodes);
+        assert_eq!(strict_vm.execute(0).unwrap(), 1.0);
+        let mut fp64_vm = WatchVm::new(&arith_watch.nodes);
+        fp64_vm.set_experimental_mode(RuntimeMode::FullExperimental);
+        let sum = fp64_vm.execute(0).unwrap();
+        assert_eq!(sum.to_bits(), precise.to_bits());
+        // Rendering-boundary conversion explicitly narrows to f32 while VM keeps f64.
+        assert_eq!((sum as f32), 1.0_f32);
+
+        // Checkpoint capture & restore preserve full FP64 precision and fp64_mode.
+        let fp64_cp = runtime.capture_checkpoint().unwrap();
+        runtime.global_memory.set(2000, 2, 0.0);
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 0, 0.0);
+        runtime.restore_checkpoint(&fp64_cp).unwrap();
+        assert!(runtime.global_memory.fp64_mode());
+        assert!(runtime.entities[0].memory.fp64_mode());
+        assert_eq!(
+            runtime.global_memory.get(2000, 2).to_bits(),
+            precise.to_bits()
+        );
+        assert_eq!(
+            runtime.entities[0].memory.get(ENTITY_MEMORY, 0).to_bits(),
+            precise.to_bits()
+        );
+
+        // Switching back to Strict disables fp64_mode again.
+        runtime.set_experimental_mode_enabled_with_env(false, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(!runtime.global_memory.fp64_mode());
+        assert!(!runtime.entities[0].memory.fp64_mode());
+        runtime.entities[0].memory.set(ENTITY_MEMORY, 1, precise);
+        assert_eq!(runtime.entities[0].memory.get(ENTITY_MEMORY, 1), 1.0);
     }
 }

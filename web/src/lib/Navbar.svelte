@@ -15,12 +15,8 @@
 
     const navItems = [
         { href: "/", label: "Home" },
-        { href: "/levels", label: "Charts" },
-        { href: "/about", label: "About" },
-        { href: "/portfolio", label: "Portfolio" },
-        { href: "/tos", label: "Terms" },
-        { href: "/copyright", label: "Copyright" },
-        { href: "/contact", label: "Contact" },
+        { href: "/levels", label: "Levels" },
+        { href: "/renderer", label: "Renderer" },
     ];
 
     function isActive(href: string) {

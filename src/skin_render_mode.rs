@@ -145,16 +145,20 @@ mod tests {
 
     #[test]
     fn next_rush_explicitly_overrides_standard() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let engine_path = root.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
-        if !engine_path.is_file() {
+        let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let relative = std::path::Path::new("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let candidates = [
+            manifest.join(relative),
+            manifest.join("../../../").join(relative),
+        ];
+        let Some(path) = candidates.into_iter().find(|candidate| candidate.is_file()) else {
             eprintln!(
                 "skipping next_rush_explicitly_overrides_standard: missing {}",
-                engine_path.display()
+                relative.display()
             );
             return;
-        }
-        let engine = crate::formats::load_engine(&engine_path).unwrap();
+        };
+        let engine = crate::formats::load_engine(&path).unwrap();
         assert_eq!(
             engine.watch.skin_render_mode().unwrap(),
             SkinRenderModePreference::Lightweight

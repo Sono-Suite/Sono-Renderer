@@ -18,7 +18,7 @@ const ATTRIBUTION_BADGE_PNG: &[u8] = include_bytes!("../assets/watermark-attribu
 const WATERMARK_PROFILE_FORMAT: &str = "sono-renderer-watermark-profile";
 const WATERMARK_PROFILE_SCHEMA_VERSION: u32 = 1;
 
-fn attribution_badge_bitmap() -> &'static Arc<UiBitmap> {
+pub(crate) fn attribution_badge_bitmap() -> &'static Arc<UiBitmap> {
     static BADGE: OnceLock<Arc<UiBitmap>> = OnceLock::new();
     BADGE.get_or_init(|| {
         let image =
@@ -284,6 +284,7 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum WatermarkLayer {
+    AfterBackground,
     BeforeGameplayUi,
     #[default]
     AfterGameplayUi,
@@ -335,6 +336,7 @@ impl Default for WatermarkAnimation {
 impl WatermarkConfig {
     /// Convert profile-relative assets into explicit paths before embedding a
     /// watermark profile in the shared renderer configuration.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn resolve_profile_resources(&mut self, profile_path: &Path) {
         let base = profile_path
             .parent()
@@ -350,6 +352,7 @@ impl WatermarkConfig {
     }
 
     /// Resolve assets in an embedded config relative to its containing file.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn resolve_config_resources(&mut self, base: &Path) {
         for path in self.assets.values_mut() {
             if !path.as_os_str().is_empty() && !path.is_absolute() {
@@ -360,12 +363,14 @@ impl WatermarkConfig {
         self.loaded_assets.clear();
     }
 
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     pub(crate) fn relativize_config_resources(&mut self, base: &Path) {
         for path in self.assets.values_mut() {
             crate::render::relativize_path(path, base);
         }
     }
 
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     pub fn load_profile(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let data = std::fs::read(path)
@@ -389,6 +394,7 @@ impl WatermarkConfig {
         Ok(config)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_external_data(&mut self) -> Result<()> {
         self.loaded_assets.clear();
         for (id, path) in &self.assets {
@@ -590,6 +596,22 @@ impl WatermarkConfig {
     }
 }
 
+/// Draw a configured moving mark immediately after the background and mask,
+/// beneath gameplay skin sprites, particles, and UI.
+pub(crate) fn render_after_background(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    config: &WatermarkConfig,
+    time: f64,
+) -> Result<()> {
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground
+    {
+        render_moving(rgb, width, height, config, time)?;
+    }
+    Ok(())
+}
+
 /// Draw a configured moving mark beneath the custom gameplay UI layer.
 pub(crate) fn render_before_gameplay_ui(
     rgb: &mut [u8],
@@ -623,6 +645,19 @@ pub(crate) fn render_after_gameplay_ui(
     }
     if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::Topmost {
         render_moving(rgb, width, height, config, time)?;
+    }
+    Ok(())
+}
+
+/// Append a moving watermark immediately after the background and mask to a GPU UI draw plan.
+pub(crate) fn append_after_background_gpu_plan(
+    plan: &mut crate::render_ui::UiGpuPlan,
+    config: &WatermarkConfig,
+    time: f64,
+) -> Result<()> {
+    if config.effective_moving_enabled() && config.moving.layer == WatermarkLayer::AfterBackground
+    {
+        append_moving_gpu_plan(plan, config, time)?;
     }
     Ok(())
 }
@@ -1238,6 +1273,7 @@ fn unit_f64(value: u64) -> f64 {
 mod tests {
     use super::*;
 
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     #[test]
     fn standalone_profile_rejects_an_unsupported_future_schema() {
         let directory = tempfile::tempdir().unwrap();
@@ -1528,6 +1564,144 @@ mod tests {
             assert!((center[0] - expected_center[0]).abs() < 1e-9);
             assert!((center[1] - expected_center[1]).abs() < 1e-9);
             assert_eq!(source, [0, 0, bitmap.width, bitmap.height]);
+        }
+    }
+
+    #[test]
+    fn all_three_attribution_states_and_after_background_layer_work() {
+        let width = 320u32;
+        let height = 180u32;
+        let bg_pixel = [20u8, 20, 20];
+
+        // State 1: Attribution OFF (even with custom enabled) -> zero pixels changed anywhere.
+        let mut off = WatermarkConfig::default();
+        off.enabled = false;
+        off.moving.enabled = true;
+        off.moving.layer = WatermarkLayer::AfterBackground;
+        off.moving.content = WatermarkContent::Text {
+            text: "CUSTOM".into(),
+        };
+        let mut pixels_off = vec![bg_pixel[0]; width as usize * height as usize * 3];
+        render_after_background(&mut pixels_off, width, height, &off, 0.0).unwrap();
+        render_before_gameplay_ui(&mut pixels_off, width, height, &off, 0.0).unwrap();
+        render_after_gameplay_ui(&mut pixels_off, width, height, &off, 0.0).unwrap();
+        assert!(pixels_off.chunks_exact(3).all(|p| p == bg_pixel));
+
+        // State 2: Attribution ON + custom OFF -> attribution only, after_background is no-op.
+        let mut attr_only = WatermarkConfig::default();
+        attr_only.enabled = true;
+        attr_only.moving.enabled = false;
+        attr_only.moving.layer = WatermarkLayer::AfterBackground;
+        let mut pixels_attr_only = vec![bg_pixel[0]; width as usize * height as usize * 3];
+        render_after_background(&mut pixels_attr_only, width, height, &attr_only, 0.0).unwrap();
+        assert!(pixels_attr_only.chunks_exact(3).all(|p| p == bg_pixel));
+        render_after_gameplay_ui(&mut pixels_attr_only, width, height, &attr_only, 0.0).unwrap();
+        assert!(pixels_attr_only.chunks_exact(3).any(|p| p != bg_pixel));
+
+        // State 3: Attribution ON + custom ON (AfterBackground) -> custom renders in after_background,
+        // attribution renders in after_gameplay_ui without overwriting after_background-only region.
+        let mut both = WatermarkConfig::default();
+        both.enabled = true;
+        both.moving.enabled = true;
+        both.moving.layer = WatermarkLayer::AfterBackground;
+        both.moving.movement = WatermarkMovement::Static;
+        both.moving.start = [0.5, 0.25];
+        both.moving.opacity = 0.8;
+        both.moving.content = WatermarkContent::Text {
+            text: "BG-MARK".into(),
+        };
+        let mut pixels_after_bg = vec![bg_pixel[0]; width as usize * height as usize * 3];
+        render_after_background(&mut pixels_after_bg, width, height, &both, 0.0).unwrap();
+        assert!(pixels_after_bg.chunks_exact(3).any(|p| p != bg_pixel));
+        let mut pixels_both = pixels_after_bg.clone();
+        render_after_gameplay_ui(&mut pixels_both, width, height, &both, 0.0).unwrap();
+        assert_ne!(pixels_both, pixels_attr_only);
+        assert_ne!(pixels_both, pixels_after_bg);
+    }
+
+    #[test]
+    fn stationary_above_attribution_and_deterministic_bounce_wrap_clamp_poses() {
+        let mut stationary = WatermarkConfig::default();
+        stationary.enabled = true;
+        stationary.moving.enabled = true;
+        stationary.moving.movement = WatermarkMovement::Static;
+        stationary.moving.start = [0.2, 0.72];
+        let pose_t0 = pose_at(&stationary, 0.0, 1280, 720, [200.0, 36.0]).unwrap();
+        let pose_t5 = pose_at(&stationary, 5.0, 1280, 720, [200.0, 36.0]).unwrap();
+        assert_eq!(pose_t0, pose_t5);
+        assert!(pose_t0.anchor_y < 0.85, "stationary mark sits above bottom attribution");
+
+        for boundary in [
+            LinearBoundary::Bounce,
+            LinearBoundary::Wrap,
+            LinearBoundary::Clamp,
+        ] {
+            let mut moving = WatermarkConfig::default();
+            moving.enabled = true;
+            moving.moving.enabled = true;
+            moving.moving.start = [0.5, 0.5];
+            moving.moving.movement = WatermarkMovement::Linear {
+                velocity: [0.4, 0.3],
+                boundary,
+            };
+            let p1 = pose_at(&moving, 2.5, 1280, 720, [160.0, 32.0]).unwrap();
+            let _ = pose_at(&moving, 9.0, 1280, 720, [160.0, 32.0]).unwrap();
+            let p2 = pose_at(&moving, 2.5, 1280, 720, [160.0, 32.0]).unwrap();
+            assert_eq!(p1, p2, "pose_at must be deterministic for {boundary:?}");
+            assert!((0.05..=0.95).contains(&p1.anchor_x));
+            assert!((0.05..=0.95).contains(&p1.anchor_y));
+        }
+    }
+
+    #[test]
+    fn unicode_and_long_text_stay_clamped_within_bounds() {
+        let mut config = WatermarkConfig::default();
+        config.enabled = true;
+        config.moving.enabled = true;
+        config.moving.content = WatermarkContent::Text {
+            text: "※日本語テストWatermark🎵".repeat(12),
+        };
+        config.moving.font_size = 64.0;
+        config.moving.rotation_degrees = 25.0;
+        config.validate().unwrap();
+        let size = crate::render_ui::measure_watermark_text(
+            match &config.moving.content {
+                WatermarkContent::Text { text } => text,
+                _ => unreachable!(),
+            },
+            config.moving.font_size,
+            None,
+            &config.fonts,
+            &config.loaded_assets,
+        );
+        let pose = pose_at(&config, 0.0, 640, 360, size).unwrap();
+        assert!(pose.scale > 0.0 && pose.scale <= 1.0);
+        let angle = pose.rotation_degrees.to_radians();
+        let w = size[0] * pose.scale;
+        let h = size[1] * pose.scale;
+        let extent_x = angle.cos().abs() * w + angle.sin().abs() * h;
+        let extent_y = angle.sin().abs() * w + angle.cos().abs() * h;
+        assert!(extent_x <= 640.0 * 0.90 + 1.0);
+        assert!(extent_y <= 360.0 * 0.90 + 1.0);
+    }
+
+    #[test]
+    fn serde_backward_compat_for_existing_and_after_background_layers() {
+        let legacy: WatermarkConfig = serde_json::from_str(
+            r#"{"enabled":true,"moving":{"enabled":true,"content":{"kind":"text","text":"Legacy"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.moving.layer, WatermarkLayer::AfterGameplayUi);
+
+        for (raw, expected) in [
+            ("after-background", WatermarkLayer::AfterBackground),
+            ("before-gameplay-ui", WatermarkLayer::BeforeGameplayUi),
+            ("after-gameplay-ui", WatermarkLayer::AfterGameplayUi),
+            ("topmost", WatermarkLayer::Topmost),
+        ] {
+            let decoded: WatermarkLayer = serde_json::from_str(&format!("\"{raw}\"")).unwrap();
+            assert_eq!(decoded, expected);
+            assert_eq!(serde_json::to_string(&expected).unwrap(), format!("\"{raw}\""));
         }
     }
 }

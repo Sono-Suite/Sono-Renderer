@@ -59,12 +59,107 @@ struct TimedFrame {
     duration: f64,
 }
 
+enum TimestampSource {
+    Channel(mpsc::Receiver<(f64, f64)>),
+    Indexed(std::vec::IntoIter<(f64, f64)>),
+}
+
+impl TimestampSource {
+    fn next_timestamp(&mut self) -> Option<(f64, f64)> {
+        match self {
+            Self::Channel(rx) => rx.recv().ok(),
+            Self::Indexed(iter) => iter.next(),
+        }
+    }
+}
+
+/// Probe container packet presentation timestamps (demux only, no video decode)
+/// so `MvDecoder` can omit the expensive per-frame `showinfo` filter.
+/// Returns `None` when timestamps are unavailable, incomplete, or unusable,
+/// allowing `MvDecoder` to fall back cleanly to `showinfo`.
+fn probe_packet_timestamps(
+    tools: &FfmpegInstallation,
+    path: &Path,
+    seek: f64,
+    origin: f64,
+    time_base: f64,
+) -> Option<Vec<(f64, f64)>> {
+    if !time_base.is_finite() || time_base <= 0.0 {
+        return None;
+    }
+    let output = crate::export_control::hide_child_window(&mut Command::new(&tools.ffprobe))
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts,duration,flags",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    let mut packets: Vec<(f64, f64, bool)> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut fields = trimmed.split(',');
+        let pts_raw = fields.next()?.trim();
+        if pts_raw.is_empty() || pts_raw == "N/A" {
+            return None;
+        }
+        let pts = pts_raw.parse::<f64>().ok()? * time_base;
+        let dur_raw = fields.next().unwrap_or("0").trim();
+        let dur = if dur_raw.is_empty() || dur_raw == "N/A" {
+            0.0
+        } else {
+            dur_raw.parse::<f64>().ok()? * time_base
+        };
+        let flags = fields.next().unwrap_or("");
+        if !pts.is_finite() || !dur.is_finite() {
+            return None;
+        }
+        packets.push((pts, dur.max(0.0), flags.contains('K')));
+    }
+    if packets.is_empty() {
+        return None;
+    }
+    let start_idx = if seek <= 1e-6 {
+        0
+    } else {
+        // Match FFmpeg `-ss <seek> -noaccurate_seek`: start at the last keyframe
+        // whose presentation time is at or before `seek` (in decode order).
+        let mut last_kf = None;
+        for (idx, &(pts, _, is_key)) in packets.iter().enumerate() {
+            if is_key && pts - origin <= seek + 1e-6 {
+                last_kf = Some(idx);
+            }
+        }
+        last_kf?
+    };
+    let mut slice: Vec<(f64, f64)> = packets[start_idx..]
+        .iter()
+        .map(|&(pts, dur, _)| (pts - origin, dur))
+        .collect();
+    // Convert decode order to presentation order (handles B-frame reordering).
+    slice.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Some(slice)
+}
+
 pub(crate) struct MvDecoder {
     timeline: ExportTimeline,
     background_percentage: f64,
     child: Child,
     stdout: Option<ChildStdout>,
-    timestamps: Option<mpsc::Receiver<(f64, f64)>>,
+    timestamps: Option<TimestampSource>,
     stderr: Option<JoinHandle<String>>,
     prefetched: Option<mpsc::Receiver<Result<Option<TimedFrame>>>>,
     recycle_tx: Option<mpsc::SyncSender<Vec<u8>>>,
@@ -112,7 +207,7 @@ impl MvDecoder {
     ) -> Result<Self> {
         let probe = crate::export_control::hide_child_window(&mut Command::new(&tools.ffprobe))
             .args(["-v", "error", "-select_streams", "v:0", "-show_entries",
-                "stream=width,height,sample_aspect_ratio,avg_frame_rate,start_time,duration,color_space,color_range:stream_side_data=rotation:format=start_time,duration", "-of", "json"])
+                "stream=width,height,sample_aspect_ratio,avg_frame_rate,time_base,start_time,duration,color_space,color_range:stream_side_data=rotation:format=start_time,duration", "-of", "json"])
             .arg(path).output().context("probing MV")?;
         if !probe.status.success() {
             bail!(
@@ -192,14 +287,18 @@ impl MvDecoder {
             Some("pc" | "jpeg" | "full")
         );
         let use_nv12 = prefer_nv12 && width % 2 == 0 && height % 2 == 0;
+        let time_base = ratio(stream["time_base"].as_str().unwrap_or("0/0"), '/').unwrap_or(f64::NAN);
+        let indexed_timestamps = probe_packet_timestamps(tools, path, seek, origin, time_base);
+        let use_showinfo = indexed_timestamps.is_none();
         let pix_fmt = if use_nv12 { "nv12" } else { "rgba" };
         let needs_scale = (sw - f64::from(width)).abs() > 0.5
             || (sh - f64::from(height)).abs() > 0.5
             || (sar - 1.0).abs() > 1e-4;
-        let vf = if needs_scale {
-            format!("scale={width}:{height},setsar=1,format={pix_fmt},showinfo")
-        } else {
-            format!("setsar=1,format={pix_fmt},showinfo")
+        let vf = match (needs_scale, use_showinfo) {
+            (true, true) => format!("scale={width}:{height},setsar=1,format={pix_fmt},showinfo"),
+            (true, false) => format!("scale={width}:{height},setsar=1,format={pix_fmt}"),
+            (false, true) => format!("setsar=1,format={pix_fmt},showinfo"),
+            (false, false) => format!("setsar=1,format={pix_fmt}"),
         };
         let mut child = crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
             .args([
@@ -207,7 +306,7 @@ impl MvDecoder {
                 "-hide_banner",
                 "-nostats",
                 "-loglevel",
-                "info",
+                if use_showinfo { "info" } else { "error" },
                 "-ss",
                 &seek.to_string(),
                 "-noaccurate_seek",
@@ -236,42 +335,58 @@ impl MvDecoder {
             .stderr
             .take()
             .context("MV decoder stderr unavailable")?;
-        let (sender, receiver) = mpsc::sync_channel(8);
-        let stderr = std::thread::spawn(move || {
-            let mut tail = std::collections::VecDeque::new();
-            let mut time_base = f64::NAN;
-            for line in BufReader::new(stderr_pipe).lines() {
-                let Ok(line) = line else { break };
-                if line.contains("Parsed_showinfo") {
-                    if let Some((_, rest)) = line.split_once("config in time_base:") {
-                        time_base = ratio(rest.split(',').next().unwrap_or("").trim(), '/')
-                            .unwrap_or(f64::NAN);
+        let (timestamp_source, stderr) = if let Some(indexed) = indexed_timestamps {
+            let stderr = std::thread::spawn(move || {
+                let mut tail = std::collections::VecDeque::new();
+                for line in BufReader::new(stderr_pipe).lines() {
+                    let Ok(line) = line else { break };
+                    if tail.len() == 32 {
+                        tail.pop_front();
                     }
-                    if let Some(pts) = field(&line, "pts:") {
-                        if sender
-                            .send((
-                                pts * time_base - origin,
-                                field(&line, "duration:").unwrap_or(0.0) * time_base,
-                            ))
-                            .is_err()
-                        {
-                            break;
+                    tail.push_back(line);
+                }
+                tail.into_iter().collect::<Vec<_>>().join("\n")
+            });
+            (TimestampSource::Indexed(indexed.into_iter()), stderr)
+        } else {
+            let (sender, receiver) = mpsc::sync_channel(8);
+            let stderr = std::thread::spawn(move || {
+                let mut tail = std::collections::VecDeque::new();
+                let mut time_base = f64::NAN;
+                for line in BufReader::new(stderr_pipe).lines() {
+                    let Ok(line) = line else { break };
+                    if line.contains("Parsed_showinfo") {
+                        if let Some((_, rest)) = line.split_once("config in time_base:") {
+                            time_base = ratio(rest.split(',').next().unwrap_or("").trim(), '/')
+                                .unwrap_or(f64::NAN);
+                        }
+                        if let Some(pts) = field(&line, "pts:") {
+                            if sender
+                                .send((
+                                    pts * time_base - origin,
+                                    field(&line, "duration:").unwrap_or(0.0) * time_base,
+                                ))
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
                     }
+                    if tail.len() == 32 {
+                        tail.pop_front();
+                    }
+                    tail.push_back(line);
                 }
-                if tail.len() == 32 {
-                    tail.pop_front();
-                }
-                tail.push_back(line);
-            }
-            tail.into_iter().collect::<Vec<_>>().join("\n")
-        });
+                tail.into_iter().collect::<Vec<_>>().join("\n")
+            });
+            (TimestampSource::Channel(receiver), stderr)
+        };
         Ok(Self {
             timeline,
             background_percentage: 100.0,
             child,
             stdout,
-            timestamps: Some(receiver),
+            timestamps: Some(timestamp_source),
             stderr: Some(stderr),
             prefetched: None,
             recycle_tx: None,
@@ -345,7 +460,7 @@ impl MvDecoder {
             .stdout
             .take()
             .context("MV decoder output unavailable")?;
-        let timestamps = self
+        let mut timestamps = self
             .timestamps
             .take()
             .context("MV timestamps unavailable")?;
@@ -390,9 +505,9 @@ impl MvDecoder {
                         frame_tx.send(Err(anyhow::Error::from(err).context("truncated MV frame")));
                     break;
                 }
-                let (media_pts, duration) = match timestamps.recv() {
-                    Ok(pair) => pair,
-                    Err(_) => {
+                let (media_pts, duration) = match timestamps.next_timestamp() {
+                    Some(pair) => pair,
+                    None => {
                         let _ = frame_tx.send(Err(anyhow::anyhow!("MV frame has no timestamp")));
                         break;
                     }

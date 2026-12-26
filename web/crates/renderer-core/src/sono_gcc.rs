@@ -8,7 +8,7 @@ use crate::watch::EngineNode;
 use anyhow::{bail, Result};
 use std::time::Duration;
 
-pub const NATIVE_FUNCTION_COUNT: usize = 41;
+pub const NATIVE_FUNCTION_COUNT: usize = 80;
 pub const REGION_SIZE_BUCKET_COUNT: usize = 8;
 pub const INLINE_REGION_INPUTS: usize = 8;
 pub const MIN_NATIVE_REGION_NODES: usize = 2;
