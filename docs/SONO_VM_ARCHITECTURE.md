@@ -153,3 +153,10 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
 ## 7. Persistent Post-VM Queue
 
 - **MV Decoding Optimization (Approved, Queued):** [`docs/SONO_HARDWARE_DECODE_AUDIT.md`](SONO_HARDWARE_DECODE_AUDIT.md) Gates 0 → 1 → 2 (CPU profiling & lower-overhead replacement for `showinfo` on SW NV12 → conditional Windows D3D12VA zero-CPU-copy prototype → qualification vs. Gate 0 SW NV12). Do not start until VM architectural migration and qualification finish. Real-world v1.1.1 reference: **10,763 frames in 55.6 s (193.58 effective FPS)**, MV enabled, WGPU, ProSeka Faithful, RTX 3070.
+- **Browser Artifact Hardening (Approved, Queued — after current VM perf qualification):**
+  - Content-digest-based cache busting for both `sono_renderer_renderer.js` and `sono_renderer_renderer_bg.wasm` (must change whenever artifact bytes change, even if the public interface is unchanged).
+  - Startup validation of actual served renderer artifacts across dev, preview, and production startup (no unnecessary Rust rebuilds on startup).
+  - Explicit frontend/WASM compatibility checks during worker initialization with a descriptive stale-artifact error showing expected vs. loaded interface digests/versions (never silently disabling MV optimizations).
+  - Regression tests pairing current frontend code with stale WASM artifacts.
+  - Verify standalone `web-node` distribution and `Sono-Server` cannot silently serve incompatible artifacts. (**Unverified limitation:** sibling `Sono-Server` repo returned `Access is denied` inside sandbox; verify when access is available.)
+  - Document source-to-build-to-deployment workflow and commit hardening separately without modifying `v1.1.1`.
