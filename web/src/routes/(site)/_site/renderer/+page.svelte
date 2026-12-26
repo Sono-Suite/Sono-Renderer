@@ -87,6 +87,7 @@
   let configuredMvOptions = '';
   let loadedPresentation: File | null = null;
   let hudEnabled = $state(true);
+  let hudRenderMode = $state<'faithful' | 'fast'>('faithful');
   let watermarkEnabled = $state(true);
   let animateScore = $state(true);
   let presentationDuration = $state(180);
@@ -220,6 +221,7 @@
           fps: Number(fps),
           backendMode,
           hudEnabled,
+          hudRenderMode,
           watermarkEnabled,
           animateScore,
           exportContainer,
@@ -269,6 +271,7 @@
         if (typeof p.fps === 'number' && Number.isInteger(p.fps) && p.fps >= 1 && p.fps <= 240) fps = p.fps;
         if (p.backendMode === 'auto' || p.backendMode === 'cpu' || p.backendMode === 'webgpu') backendMode = p.backendMode;
         if (typeof p.hudEnabled === 'boolean') hudEnabled = p.hudEnabled;
+        if (p.hudRenderMode === 'faithful' || p.hudRenderMode === 'fast') hudRenderMode = p.hudRenderMode;
         if (typeof p.watermarkEnabled === 'boolean') watermarkEnabled = p.watermarkEnabled;
         if (typeof p.animateScore === 'boolean') animateScore = p.animateScore;
         if (p.exportContainer === 'webm' || p.exportContainer === 'mp4') exportContainer = p.exportContainer;
@@ -716,7 +719,7 @@
       await client.loadPresentation(activePresentation);
       loadedPresentation = activePresentation;
     }
-    if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration));
+    if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration), hudRenderMode === 'fast');
     await client.setWatermarkEnabled(watermarkEnabled);
   }
 
@@ -1076,7 +1079,7 @@
       const result = await exportManager.start({ engine: engineFile, level: levelFile, resources: activeResources, skinName: skinName.trim(), nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined }, {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
-        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, watermark: watermarkEnabled, animateScore, presentationDuration,
+        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, hudRenderMode, watermark: watermarkEnabled, animateScore, presentationDuration,
         entireChart, leadIn: Number(leadIn), tail: Number(endingTail), bgmVolume, sfxVolume, crf: Number(exportCrf),
         playbackSpeed: currentPlaybackRate(),
         audioSpeedMode,
@@ -1517,6 +1520,7 @@
           <label class="grid gap-2 font-semibold"><span>Presentation ZIP override</span><input bind:this={presentationInput} class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
           {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={resetPresentationOverride} disabled={busy}>Use bundled/default presentation</button>{/if}
           <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
+          <label class="grid gap-2 font-semibold"><span>HUD render mode</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={hudRenderMode} onchange={persistRenderSettings} disabled={busy || !hudEnabled || !effectivePresentationFile()}><option value="faithful">Faithful HUD (Default)</option><option value="fast">Fast HUD (Experimental)</option></select></label>
           <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={watermarkEnabled} onchange={() => { persistRenderSettings(); if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame(); }} disabled={busy} />Show attribution watermark</label>
           <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={animateScore} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
           <label class="grid gap-2 font-semibold"><span>Presentation timeline length (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="number" min="0.001" step="0.001" bind:value={presentationDuration} disabled={busy} /></label>

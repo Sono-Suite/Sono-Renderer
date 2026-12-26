@@ -4678,6 +4678,23 @@ impl Desktop {
                     "Off",
                 );
             });
+        egui::ComboBox::from_label("HUD Render Mode")
+            .selected_text(match self.config.ui.hud_render_mode {
+                crate::render_ui::HudRenderMode::Faithful => "Faithful HUD (Default)",
+                crate::render_ui::HudRenderMode::Fast => "Fast HUD (Experimental)",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.config.ui.hud_render_mode,
+                    crate::render_ui::HudRenderMode::Faithful,
+                    "Faithful HUD (Default)",
+                );
+                ui.selectable_value(
+                    &mut self.config.ui.hud_render_mode,
+                    crate::render_ui::HudRenderMode::Fast,
+                    "Fast HUD (Experimental)",
+                );
+            });
         if self.config.ui.mode == crate::render_ui::GameplayUiMode::Legacy {
             ui.collapsing("Legacy HUD components", |ui| {
                 ui.checkbox(&mut self.config.ui.primary_metric.enabled, "Primary metric");
