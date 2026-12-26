@@ -415,6 +415,16 @@ export class RendererSession {
     /**
      * @param {number} width
      * @param {number} height
+     */
+    set_mv_frame_metadata(width, height) {
+        const ret = wasm.renderersession_set_mv_frame_metadata(this.__wbg_ptr, width, height);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {number} width
+     * @param {number} height
      * @param {Uint8Array} rgba
      * @param {number} brightness_percent
      */

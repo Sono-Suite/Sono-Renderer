@@ -32,6 +32,7 @@ export const renderersession_reset: (a: number) => void;
 export const renderersession_set_diagnostics_enabled: (a: number, b: number) => void;
 export const renderersession_set_engine_option_overrides_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];
+export const renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
 export const renderersession_set_watermark_enabled: (a: number, b: number) => void;

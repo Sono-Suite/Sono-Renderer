@@ -3156,9 +3156,11 @@ impl Desktop {
                     Err(error) => {
                         // Keep the project open for inspection and repair even
                         // when its required profile is unavailable.
-                        let paths = project.resolved_inputs(
-                            path.parent().unwrap_or_else(|| std::path::Path::new(".")),
-                        );
+                        let base = path
+                            .parent()
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .unwrap_or_else(|| std::path::Path::new("."));
+                        let paths = project.resolved_inputs(base);
                         self.config.engine = paths.engine.unwrap_or_default();
                         self.config.level = paths.level.unwrap_or_default();
                         self.config.resources = paths.resources.unwrap_or_default();
@@ -3167,6 +3169,37 @@ impl Desktop {
                         self.config.resource_overrides.particles = paths.particle_resources;
                         self.config.resource_overrides.effects = paths.effects_resources;
                         self.config.resource_overrides.background = paths.background_resources;
+                        if let Some(output) = &project.overrides.output {
+                            self.config.output = Some(if output.is_absolute() {
+                                output.clone()
+                            } else {
+                                base.join(output)
+                            });
+                        }
+                        if let Some(value) = project.overrides.start_time {
+                            self.config.start_time = value;
+                        }
+                        if let Some(value) = project.overrides.duration {
+                            self.config.duration = value;
+                        }
+                        if let Some(value) = project.overrides.whole_chart {
+                            self.config.whole_chart = value;
+                        }
+                        if let Some(value) = project.overrides.fps {
+                            self.config.fps = value;
+                        }
+                        if let Some(value) = project.overrides.width {
+                            self.config.width = value;
+                        }
+                        if let Some(value) = project.overrides.height {
+                            self.config.height = value;
+                        }
+                        if let Some(value) = &project.overrides.layers {
+                            self.config.layers = value.clone();
+                        }
+                        if let Some(value) = project.overrides.apply_engine_background_rotation {
+                            self.config.apply_engine_background_rotation = value;
+                        }
                         self.project_error =
                             Some(format!("Project configuration needs attention: {error:#}"));
                         self.error = true;
@@ -3277,7 +3310,8 @@ impl Desktop {
     fn pick_open_project(&mut self) {
         let mut dialog = rfd::FileDialog::new()
             .set_title("Open Sono-Renderer project")
-            .add_filter("Sono-Renderer project", &["sonoproject", "json"]);
+            .add_filter("Sono-Renderer project", &["sonoproject", "json"])
+            .add_filter("All files", &["*"]);
         if let Some(parent) = self.parent.as_deref() {
             dialog = dialog.set_parent(parent);
         }
@@ -16425,7 +16459,12 @@ impl eframe::App for Desktop {
         };
         let queue_active = queue_jobs
             .as_ref()
-            .is_some_and(|jobs| jobs.iter().any(|job| job.state.is_active()));
+            .map(|jobs| jobs.iter().any(|job| job.state.is_active()))
+            .unwrap_or_else(|| {
+                self.job_manager
+                    .as_ref()
+                    .is_some_and(|manager| manager.has_active_jobs())
+            });
         if close_requested && self.presentation_studio.audio_capture.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.presentation_stop_audio();
