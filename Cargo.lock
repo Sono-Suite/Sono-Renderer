@@ -2638,6 +2638,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "skrifa",
  "tar",
  "tempfile",
  "tokio",

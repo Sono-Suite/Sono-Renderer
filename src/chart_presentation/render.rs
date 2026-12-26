@@ -5,21 +5,18 @@
 //! Coordinate convention matches `Sono-Overlay` (1920x1080 centered at `(960, 540)`):
 //! `px = (960.0 + ox) * (width / 1920.0)`, `py = (540.0 + oy) * (height / 1080.0)`.
 //!
-//! Reuses `crate::render_ui::{measure_watermark_text, render_watermark_text,
-//! render_watermark_image, UiBitmap}` and caches decoded embedded PNGs with
-//! `OnceLock` so zero repeated PNG decoding happens per frame.
+//! Reuses `crate::render_ui::{render_watermark_image, UiBitmap}` and
+//! `super::typography` (variable-weight `Noto Sans JP` via `skrifa`) and caches
+//! decoded embedded PNGs with `OnceLock` so zero repeated PNG decoding happens
+//! per frame.
 
 use super::{
+    typography::{draw_text_centered, draw_text_left, FontWeight},
     ChartPresentationConfig, ChartResultsSummary, PresentationAnimationPreset,
     ResolvedChartMetadata, ResultDataSource,
 };
-use crate::render_ui::{
-    measure_watermark_text, render_watermark_image, render_watermark_text, UiBitmap, UiBitmapFont,
-};
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, OnceLock},
-};
+use crate::render_ui::{render_watermark_image, UiBitmap};
+use std::sync::{Arc, OnceLock};
 
 fn smoothstep(t: f64) -> f64 {
     let x = t.clamp(0.0, 1.0);
@@ -296,83 +293,6 @@ fn stroke_rounded_rect_rgba(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_text_left(
-    rgb: &mut [u8],
-    width: u32,
-    height: u32,
-    text: &str,
-    color: [u8; 4],
-    font_size: f64,
-    x: f64,
-    y_center: f64,
-    max_width: f64,
-    opacity: f64,
-) {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || max_width <= 4.0 || opacity <= 0.0 {
-        return;
-    }
-    let fonts: BTreeMap<String, UiBitmapFont> = BTreeMap::new();
-    let assets: BTreeMap<String, Arc<UiBitmap>> = BTreeMap::new();
-    let size = font_size.max(6.0);
-    let measured = measure_watermark_text(trimmed, size, None, &fonts, &assets);
-    let scale = if measured[0] > max_width && measured[0] > 0.0 {
-        (max_width / measured[0]).clamp(0.35, 1.0)
-    } else {
-        1.0
-    };
-    let center = [x + (measured[0] * scale) * 0.5, y_center];
-    render_watermark_text(
-        rgb, width, height, trimmed, color, size, None, &fonts, &assets, measured, center, scale,
-        0.0, opacity,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_text_centered(
-    rgb: &mut [u8],
-    width: u32,
-    height: u32,
-    text: &str,
-    color: [u8; 4],
-    font_size: f64,
-    x_center: f64,
-    y_center: f64,
-    max_width: f64,
-    opacity: f64,
-) {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || max_width <= 4.0 || opacity <= 0.0 {
-        return;
-    }
-    let fonts: BTreeMap<String, UiBitmapFont> = BTreeMap::new();
-    let assets: BTreeMap<String, Arc<UiBitmap>> = BTreeMap::new();
-    let size = font_size.max(6.0);
-    let measured = measure_watermark_text(trimmed, size, None, &fonts, &assets);
-    let scale = if measured[0] > max_width && measured[0] > 0.0 {
-        (max_width / measured[0]).clamp(0.35, 1.0)
-    } else {
-        1.0
-    };
-    render_watermark_text(
-        rgb,
-        width,
-        height,
-        trimmed,
-        color,
-        size,
-        None,
-        &fonts,
-        &assets,
-        measured,
-        [x_center, y_center],
-        scale,
-        0.0,
-        opacity,
-    );
-}
-
 fn difficulty_pill_color(difficulty: Option<&str>, fallback: [u8; 4]) -> [u8; 4] {
     match difficulty.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("easy") => [96, 214, 132, 255],
@@ -533,6 +453,7 @@ fn draw_overlay_song_block(
             "SONO",
             [diff_color[0], diff_color[1], diff_color[2], 255],
             (cover_size * 0.16).max(10.0),
+            FontWeight::ExtraBold,
             cover_center[0],
             cover_center[1],
             cover_size * 0.72,
@@ -568,6 +489,7 @@ fn draw_overlay_song_block(
             &diff_text,
             [255, 255, 255, 255],
             (34.0 * sy).max(11.0),
+            FontWeight::ExtraBold,
             diff_pos[0],
             diff_pos[1],
             520.0 * sx,
@@ -589,6 +511,7 @@ fn draw_overlay_song_block(
             subtitle,
             [accent[0], accent[1], accent[2], 235],
             (28.0 * sy).max(10.0),
+            FontWeight::SemiBold,
             pos[0],
             pos[1],
             text_max_w,
@@ -607,6 +530,7 @@ fn draw_overlay_song_block(
         title,
         text_color,
         title_size,
+        FontWeight::ExtraBold,
         title_pos[0],
         title_pos[1],
         text_max_w,
@@ -623,6 +547,7 @@ fn draw_overlay_song_block(
             artists,
             [text_color[0], text_color[1], text_color[2], 220],
             (32.0 * sy).max(10.0),
+            FontWeight::Bold,
             pos[0],
             pos[1],
             text_max_w,
@@ -642,6 +567,7 @@ fn draw_overlay_song_block(
                 &label,
                 [text_color[0], text_color[1], text_color[2], 195],
                 (26.0 * sy).max(9.0),
+                FontWeight::SemiBold,
                 pos[0],
                 pos[1],
                 text_max_w,
@@ -911,6 +837,7 @@ pub fn render_results_frame_with_video(
             status_text,
             status_color,
             (96.0 * sy).max(20.0),
+            FontWeight::Black,
             banner_center[0],
             banner_center[1],
             banner_w - 40.0 * sx,
@@ -941,6 +868,7 @@ pub fn render_results_frame_with_video(
         provenance_label(results.source),
         text_color,
         (prov_h * 0.48).max(8.0),
+        FontWeight::Bold,
         prov_x + prov_w * 0.5,
         prov_y + prov_h * 0.5,
         prov_w - 18.0 * sx,
@@ -966,6 +894,7 @@ pub fn render_results_frame_with_video(
             "INCOMPLETE FORECAST",
             [255, 245, 224, 255],
             (prov_h * 0.44).max(8.0),
+            FontWeight::Bold,
             prov_x + prov_w * 0.5,
             warn_y + prov_h * 0.5,
             prov_w - 16.0 * sx,
@@ -1017,6 +946,7 @@ pub fn render_results_frame_with_video(
         &format!("SCORE  {}", results.score),
         text_color,
         (36.0 * sy).max(11.0),
+        FontWeight::Bold,
         panel_x + pad,
         panel_y + pad + 18.0 * sy,
         panel_w - pad * 2.0,
@@ -1029,6 +959,7 @@ pub fn render_results_frame_with_video(
         &format!("MAX COMBO  {}", results.max_combo),
         status_color,
         (28.0 * sy).max(10.0),
+        FontWeight::SemiBold,
         panel_x + pad,
         panel_y + pad + 58.0 * sy,
         panel_w - pad * 2.0,
@@ -1054,6 +985,7 @@ pub fn render_results_frame_with_video(
             label,
             *color,
             (row_h * 0.56).max(8.0),
+            FontWeight::Bold,
             panel_x + pad,
             ry,
             panel_w * 0.50,
@@ -1066,6 +998,7 @@ pub fn render_results_frame_with_video(
             &count.to_string(),
             text_color,
             (row_h * 0.60).max(8.0),
+            FontWeight::SemiBold,
             panel_x + panel_w - pad - 60.0 * sx,
             ry,
             panel_w * 0.36,

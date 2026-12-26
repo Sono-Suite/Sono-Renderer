@@ -4721,6 +4721,172 @@ mod tests {
     }
 
     #[test]
+    fn additive_particle_sprites_match_cpu_and_differ_from_normal() {
+        let corners = [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]];
+        let skin = crate::formats::SkinAssets {
+            width: 1,
+            height: 1,
+            interpolation: false,
+            rgba: vec![0; 4],
+            sprites: BTreeMap::new(),
+        };
+        let particles = crate::formats::ParticleAssets {
+            width: 2,
+            height: 1,
+            interpolation: false,
+            // Sprite 0: opaque non-black base; sprite 1: translucent overlay.
+            rgba: vec![100, 120, 140, 255, 200, 160, 80, 192],
+            sprites: vec![
+                crate::formats::ParticleSpriteAsset {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+                crate::formats::ParticleSpriteAsset {
+                    x: 1,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+            ],
+            effects: BTreeMap::new(),
+            warnings: vec![],
+        };
+        let base_draw = crate::particles::ParticleSpriteDraw {
+            sprite_id: 0,
+            corners,
+            color: [255, 255, 255],
+            alpha: 1.0,
+            order: (0, 0, 0, 0),
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
+        };
+        let make_draws = |blend_mode| {
+            vec![
+                base_draw.clone(),
+                crate::particles::ParticleSpriteDraw {
+                    sprite_id: 1,
+                    corners,
+                    color: [255, 255, 255],
+                    alpha: 0.75,
+                    order: (1, 0, 0, 0),
+                    blend_mode,
+                },
+            ]
+        };
+        let transform = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ];
+        let gpu = GpuRenderer::shared().unwrap();
+        let skin_id = atlas_identity(&skin.rgba, skin.width, skin.height);
+        let particle_id = atlas_identity(&particles.rgba, particles.width, particles.height);
+
+        let normal_draws = make_draws(crate::particles::ParticleBlendMode::Normal);
+        let additive_draws = make_draws(crate::particles::ParticleBlendMode::Additive);
+
+        let normal_gpu = render_display_list_rgb(
+            gpu,
+            &crate::runtime::DisplayList::default(),
+            4,
+            4,
+            1.0,
+            &skin,
+            skin_id,
+            &BTreeMap::new(),
+            &transform,
+            None,
+            Some((&particles, &normal_draws, &transform, particle_id)),
+            None,
+        )
+        .unwrap();
+        let additive_gpu = render_display_list_rgb(
+            gpu,
+            &crate::runtime::DisplayList::default(),
+            4,
+            4,
+            1.0,
+            &skin,
+            skin_id,
+            &BTreeMap::new(),
+            &transform,
+            None,
+            Some((&particles, &additive_draws, &transform, particle_id)),
+            None,
+        )
+        .unwrap();
+
+        let mut normal_cpu = vec![0u8; 4 * 4 * 3];
+        crate::runtime::DisplayList::composite_particle_sprites(
+            &mut normal_cpu,
+            4,
+            4,
+            1.0,
+            &particles,
+            &normal_draws,
+            &transform,
+        )
+        .unwrap();
+        let mut additive_cpu = vec![0u8; 4 * 4 * 3];
+        crate::runtime::DisplayList::composite_particle_sprites(
+            &mut additive_cpu,
+            4,
+            4,
+            1.0,
+            &particles,
+            &additive_draws,
+            &transform,
+        )
+        .unwrap();
+
+        let normal_excess = normal_gpu
+            .iter()
+            .zip(&normal_cpu)
+            .filter(|(a, b)| a.abs_diff(**b) > 2)
+            .count();
+        assert_eq!(
+            normal_excess, 0,
+            "{normal_excess} normal particle channels differ from CPU by more than two"
+        );
+        let additive_excess = additive_gpu
+            .iter()
+            .zip(&additive_cpu)
+            .filter(|(a, b)| a.abs_diff(**b) > 2)
+            .count();
+        assert_eq!(
+            additive_excess, 0,
+            "{additive_excess} additive particle channels differ from CPU by more than two"
+        );
+
+        // Verify clamped saturating sum math: clamp(dst + src * a, 0, 255).
+        let a = (192.0_f64 / 255.0) * 0.75;
+        let expected_additive = [
+            (100.0 + 200.0 * a).clamp(0.0, 255.0).round() as u8,
+            (120.0 + 160.0 * a).clamp(0.0, 255.0).round() as u8,
+            (140.0 + 80.0 * a).clamp(0.0, 255.0).round() as u8,
+        ];
+        for (px_idx, (add_px, norm_px)) in additive_gpu
+            .chunks_exact(3)
+            .zip(normal_gpu.chunks_exact(3))
+            .enumerate()
+        {
+            for ch in 0..3 {
+                assert!(
+                    add_px[ch].abs_diff(expected_additive[ch]) <= 2,
+                    "pixel {px_idx} channel {ch}: got {}, expected {} (additive sum)",
+                    add_px[ch],
+                    expected_additive[ch]
+                );
+                assert!(
+                    add_px[ch] > norm_px[ch].saturating_add(20),
+                    "pixel {px_idx} channel {ch}: additive {} must exceed normal {} clearly",
+                    add_px[ch],
+                    norm_px[ch]
+                );
+            }
+        }
+    }
+
+    #[test]
     fn gpu_packed_readback_matches_rgba_unpack_bit_for_bit() {
         let renderer = GpuRenderer::shared().unwrap();
         let width = 64u32;
