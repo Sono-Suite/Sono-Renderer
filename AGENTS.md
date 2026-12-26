@@ -66,3 +66,46 @@ stable releases are manual owner decisions. Keep third-party provenance and
 Supported native/web Rust workspace commands and validation tiers are in
 `docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`. If any GitHub Actions task
 has been running for more than 1 hour without a known cause, investigate why.
+
+## Quota-Aware Agent Orchestration and Scheduled Resumption
+
+When starting a new project, ask the owner whether quota-aware scheduled
+resumption should be enabled and what refresh interval applies before creating
+any scheduled job. Do not assume every model, account, or project shares the
+same quota refresh schedule.
+
+- **Intended interval:** **301 minutes** (5 hours and 1 minute = `18060`
+  seconds), providing a 60-second safety buffer after an expected 5-hour quota
+  refresh. Always compute timestamps in **UTC** to avoid midnight and DST drift.
+- **Why `1 */5 * * *` is incorrect:** Standard 5-field cron evaluates hour and
+  minute fields independently, producing 5-hour gaps during the day
+  (`00:01`, `05:01`, `10:01`, `15:01`, `20:01`) and a **4-hour** gap across
+  midnight (`20:01` → `00:01`).
+- **Scheduler limitation & supported fallback:** In environments where every
+  cron trigger invokes a full model turn, a `* * * * *` eligibility poll would
+  consume model quota every minute instead of conserving it. Use **chained
+  one-shot timers** (`DurationSeconds: 18060`) as the zero-waste exact-interval
+  fallback when lightweight zero-quota scheduler-side guards are unavailable.
+- **Persistent state & resumption checks:** Track the last confirmed refresh
+  timestamp (UTC), next eligible resumption timestamp (UTC), active project and
+  phase, active implementation worker ID, last completed commit, outstanding
+  tasks/validations, scheduled job ID, and completion status. On wakeup:
+  1. If the project is complete, cancel all scheduled jobs and verify none remain.
+  2. If an implementation worker is already active, do not spawn a duplicate.
+  3. If current UTC time precedes the next eligible timestamp, exit immediately.
+  4. Verify actual quota availability where supported before resuming.
+  5. Inspect the repository, active workers, CI jobs, and persisted docs rather
+     than relying solely on prior conversation context.
+  6. Never reset the refresh timestamp solely because a polling wakeup ran.
+- **Concurrency & worker hierarchy:** Keep one primary orchestrator, at most one
+  active implementation worker modifying overlapping files, parallel read-only
+  auditors/reviewers where appropriate, and one level of delegation by default.
+  Avoid heavy parallel builds during quiet-host benchmarks.
+- **Productive work between wakeups:** Scheduled resumption is a recovery
+  mechanism, not a pause; continue implementing, reviewing, testing, and
+  committing approved phases whenever sufficient quota remains.
+- **Project gates & cleanup:** Never let scheduling override authoritative
+  project gates (for Sono-VM, complete and validate Phases 1–4 in
+  `docs/SONO_VM_ARCHITECTURE.md` before integrating Phase 5 experimental work).
+  When all authorized work finishes, cancel all remaining schedules, confirm all
+  workers have exited, preserve final commits/docs, and report completion.
