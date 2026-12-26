@@ -150,18 +150,19 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
 4. Decouple `watch_runtime.rs` from `ExportControl`/`ExportPhase` via minimal host traits; optionally extract `crates/sono-vm`.
 5. Only after phases 1–4 pass review: recover/adapt Experimental VM from `exp/vm-foundation-checkpoint` and integrate incrementally.
 
-## 7. Persistent Post-VM Queue
+## 7. Expanded `v1.1.2` Scope & Persistent Queue
 
-- **MV Decoding Optimization (Approved, Queued):** [`docs/SONO_HARDWARE_DECODE_AUDIT.md`](SONO_HARDWARE_DECODE_AUDIT.md) Gates 0 → 1 → 2 (CPU profiling & lower-overhead replacement for `showinfo` on SW NV12 → conditional Windows D3D12VA zero-CPU-copy prototype → qualification vs. Gate 0 SW NV12). Do not start until VM architectural migration and qualification finish. Real-world v1.1.1 reference: **10,763 frames in 55.6 s (193.58 effective FPS)**, MV enabled, WGPU, ProSeka Faithful, RTX 3070.
-- **Browser Artifact Hardening (Approved, Queued — after current VM perf qualification):**
-  - Content-digest-based cache busting for both `sono_renderer_renderer.js` and `sono_renderer_renderer_bg.wasm` (must change whenever artifact bytes change, even if the public interface is unchanged).
-  - Startup validation of actual served renderer artifacts across dev, preview, and production startup (no unnecessary Rust rebuilds on startup).
-  - Explicit frontend/WASM compatibility checks during worker initialization with a descriptive stale-artifact error showing expected vs. loaded interface digests/versions (never silently disabling MV optimizations).
-  - Regression tests pairing current frontend code with stale WASM artifacts.
-  - Verify standalone `web-node` distribution and `Sono-Server` cannot silently serve incompatible artifacts. (**Unverified limitation:** sibling `Sono-Server` repo returned `Access is denied` inside sandbox; verify when access is available.)
-  - Document source-to-build-to-deployment workflow and commit hardening separately without modifying `v1.1.1`.
-- **Firefox WebGPU Destroyed-Texture Investigation (Queued — separate from hotfix & VM migration):**
-  - Live error on Firefox: `WebGPU device lost: Uncaptured WebGPU error: Validation Error Caused by: In Queue::submit In a draw command, kind: Draw Texture with "" label has been destroyed` (currently falls back to CPU).
-  - Audit texture ownership, destruction timing, cached bind groups, pending command buffers, MV texture replacement, canvas resizing, and async preview lifecycle transitions.
-  - Add descriptive GPU resource labels (`label: "..."`) to identify the exact texture without adding per-frame synchronization.
-  - Determine whether this is an app resource-lifetime bug or a Firefox WebGPU bug; preserve Chromium fast path, CPU fallback, and existing Chromium recommendation.
+- **Active `v1.1.2` Release Scope (authorized `2026-12-26`):**
+  1. Complete **Phase 5** Experimental VM (`5.1` ✅ `baaa471`, `5.2` ✅ `1cb7a0c`, `5.3a` in progress → remaining Priority A families + `FullExperimental` FP64 memory opt-in + GUI toggle).
+  2. **Already integrated for `v1.1.2`:** WASM cache-bust & compat hotfix (`f750e98` on `main`, `bddadc3` on `dev`) + Firefox WebGPU texture lifetime fix (`c8c40a1` on `dev`).
+  3. **Clean-room UNCH-audit optimizations ([`docs/UNCH_RENDERER_COMPARATIVE_AUDIT.md`](UNCH_RENDERER_COMPARATIVE_AUDIT.md), concepts-only — UNCH has no LICENSE):**
+     - **Perf-1:** Parallelize `worker-export.ts` init (`Promise.all`, parallel SFX decode, remove wasted `chartEndEvidence()`→`reset()`) + probe lowest-level H.264 High/Main/Baseline & `latencyMode: "quality"`.
+     - **Perf-2:** Closed-form quadratic inverse bilinear (parallelogram/trapezoid fast paths) + hardware `sampler2D` (pixel-parity tested vs 12-iter Newton-Raphson).
+     - **Perf-3:** Eliminate per-task cloning in desktop `ParallelWorkerPool` (`entity_memory.clone()`, `task.clone()`, `batch.context.clone()`, fresh `WatchVm`).
+     - **Perf-4 (evaluate & qualify separately):** Compact instance stride, straight-subtree bytecode loop, `watch_wasm_jit.rs` outlining/expanded linear-memory blocks, native `createImageBitmap` PNG decode.
+  4. **Final `v1.1.2` qualification:** Each substantial optimization benchmarked against immutable baseline (`DisplayHolic`, `Larp`, `Horizon`, native + web, ≥5 quiet-host reps), strict Sonolus parity preserved, `Sono-Server` compat verified, merge `dev` → `main`, changelog, publish stable `v1.1.2` (leaving `v1.1.1` untouched).
+- **MV Decoding Optimization (Separate Workstream, Non-Blocking for `v1.1.2`):** [`docs/SONO_HARDWARE_DECODE_AUDIT.md`](SONO_HARDWARE_DECODE_AUDIT.md) Gates 0 → 1 → 2 (CPU profiling & lower-overhead replacement for `showinfo` on SW NV12 → conditional Windows D3D12VA zero-CPU-copy prototype → qualification vs. Gate 0 SW NV12). Real-world v1.1.1 reference: **10,763 frames in 55.6 s (193.58 effective FPS)**, MV enabled, WGPU, ProSeka Faithful, RTX 3070.
+- **Browser Artifact Hardening (Additional follow-ups beyond `f750e98`):**
+  - Startup validation across dev/preview/production (**done in `f750e98`/`bddadc3`**).
+  - Verify standalone `web-node` distribution and `Sono-Server` cannot silently serve incompatible artifacts (**unverified limitation:** `Sono-Server` returned `Access is denied` inside sandbox; verify when access is available).
+- **Firefox WebGPU Destroyed-Texture Fix:** Root cause found (non-atomic destroy-before-upload + unlabeled textures in `webgpu.ts`) and **fixed on `dev` in `c8c40a1`**; validate in real Firefox during `v1.1.2` qualification.
