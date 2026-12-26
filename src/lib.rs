@@ -15,6 +15,8 @@ mod content_hash;
 pub mod media_audio;
 pub mod replay_touch;
 pub mod subtitles;
+#[cfg(feature = "svelte-ui")]
+pub mod svelte_ui;
 pub mod tempo_analysis;
 pub mod timeline_playback;
 pub use content_hash::sha256_file;
