@@ -1655,6 +1655,7 @@ impl<'a> FrameSession<'a> {
         Ok((report, ui_state))
     }
 
+    #[cfg(windows)]
     pub(crate) fn encode_global_frame_to_nvenc(
         &mut self,
         frame_index: u64,
