@@ -1,9 +1,13 @@
 //! Deterministic CPU RGB24 visual renderer for unified chart presentation
-//! screens (pre-chart intro card and post-chart AP/results screen).
+//! screens, porting the `Sono-Overlay` `main2_16-9_1920x1080.object` layout
+//! and embedded UI pack assets (`start_grad.png`, `*_bg.png`).
 //!
-//! Zero new dependencies and zero proprietary assets. Reuses the built-in
-//! `crate::render_ui` bitmap text and image helpers so rendering is `wasm32`-clean
-//! (except `load_jacket_bitmap`) and strictly deterministic.
+//! Coordinate convention matches `Sono-Overlay` (1920x1080 centered at `(960, 540)`):
+//! `px = (960.0 + ox) * (width / 1920.0)`, `py = (540.0 + oy) * (height / 1080.0)`.
+//!
+//! Reuses `crate::render_ui::{measure_watermark_text, render_watermark_text,
+//! render_watermark_image, UiBitmap}` and caches decoded embedded PNGs with
+//! `OnceLock` so zero repeated PNG decoding happens per frame.
 
 use super::{
     ChartPresentationConfig, ChartResultsSummary, PresentationAnimationPreset,
@@ -12,11 +16,30 @@ use super::{
 use crate::render_ui::{
     measure_watermark_text, render_watermark_image, render_watermark_text, UiBitmap, UiBitmapFont,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 fn smoothstep(t: f64) -> f64 {
     let x = t.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+/// Quadratic deceleration easing: `1 - (1 - t)^2` (matches `Sono-Overlay`).
+fn decel(t: f64) -> f64 {
+    let x = t.clamp(0.0, 1.0);
+    let inv = 1.0 - x;
+    1.0 - inv * inv
+}
+
+/// Convert `Sono-Overlay` center-origin 1920x1080 coordinates to buffer pixels.
+#[inline]
+fn overlay_to_px(ox: f64, oy: f64, width: u32, height: u32) -> [f64; 2] {
+    [
+        (960.0 + ox) * (f64::from(width) / 1920.0),
+        (540.0 + oy) * (f64::from(height) / 1080.0),
+    ]
 }
 
 /// Smooth-step eased transition alpha in `0.0..=1.0`.
@@ -73,12 +96,96 @@ pub fn blend_rgb24(dst: &mut [u8], src: &[u8], alpha: f64) {
     }
 }
 
-#[inline]
-fn mix_u8(a: u8, b: u8, t: f64) -> u8 {
-    let x = t.clamp(0.0, 1.0);
-    (f64::from(a) * (1.0 - x) + f64::from(b) * x)
-        .round()
-        .clamp(0.0, 255.0) as u8
+/// Deterministic per-channel RGB24 screen blend for compositing `assets/ap.mp4`
+/// over the dimmed results frame (`screen(d, s) = 1 - (1 - d) * (1 - s)`).
+pub fn screen_blend_rgb24(dst: &mut [u8], src: &[u8], opacity: f64) {
+    let op = opacity.clamp(0.0, 1.0);
+    if op <= 0.0 {
+        return;
+    }
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        let dn = f64::from(*d) / 255.0;
+        let sn = f64::from(*s) / 255.0;
+        let screened = 1.0 - (1.0 - dn) * (1.0 - sn);
+        let out = dn + (screened - dn) * op;
+        *d = (out * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Dim an RGB24 buffer in-place by blending toward `tint` at `opacity`.
+fn dim_rgb24(rgb: &mut [u8], tint: [u8; 3], opacity: f64) {
+    let a = opacity.clamp(0.0, 1.0);
+    if a <= 0.0 {
+        return;
+    }
+    let inv = 1.0 - a;
+    let tr = f64::from(tint[0]) * a;
+    let tg = f64::from(tint[1]) * a;
+    let tb = f64::from(tint[2]) * a;
+    for px in rgb.chunks_exact_mut(3) {
+        px[0] = (f64::from(px[0]) * inv + tr).round().clamp(0.0, 255.0) as u8;
+        px[1] = (f64::from(px[1]) * inv + tg).round().clamp(0.0, 255.0) as u8;
+        px[2] = (f64::from(px[2]) * inv + tb).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decode_embedded_png(member: &str) -> Option<UiBitmap> {
+    let bytes = crate::presentation_assets::read_embedded_pack_member(member)?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    let rgba = img.to_rgba8();
+    Some(UiBitmap {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: Arc::new(rgba.into_raw()),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn decode_embedded_png(_member: &str) -> Option<UiBitmap> {
+    None
+}
+
+fn cached_start_grad() -> Option<&'static UiBitmap> {
+    static CACHE: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| decode_embedded_png("assets/start_grad.png"))
+        .as_ref()
+}
+
+fn cached_difficulty_bg(difficulty: Option<&str>) -> Option<&'static UiBitmap> {
+    static EASY: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static NORMAL: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static HARD: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static EXPERT: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static MASTER: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static APPEND: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static ETERNAL: OnceLock<Option<UiBitmap>> = OnceLock::new();
+
+    match difficulty.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("easy") => EASY
+            .get_or_init(|| decode_embedded_png("assets/easy_bg.png"))
+            .as_ref(),
+        Some("normal") => NORMAL
+            .get_or_init(|| decode_embedded_png("assets/normal_bg.png"))
+            .as_ref(),
+        Some("hard") => HARD
+            .get_or_init(|| decode_embedded_png("assets/hard_bg.png"))
+            .as_ref(),
+        Some("expert") => EXPERT
+            .get_or_init(|| decode_embedded_png("assets/expert_bg.png"))
+            .as_ref(),
+        Some("master") => MASTER
+            .get_or_init(|| decode_embedded_png("assets/master_bg.png"))
+            .as_ref(),
+        Some("append") => APPEND
+            .get_or_init(|| decode_embedded_png("assets/append_bg.png"))
+            .as_ref(),
+        Some("eternal") => ETERNAL
+            .get_or_init(|| decode_embedded_png("assets/eternal_bg.png"))
+            .as_ref(),
+        _ => None,
+    }
 }
 
 #[inline]
@@ -103,65 +210,6 @@ fn blend_pixel(rgb: &mut [u8], idx: usize, color: [u8; 4], alpha: f64) {
     rgb[idx + 2] = (f64::from(rgb[idx + 2]) * inv + f64::from(color[2]) * a)
         .round()
         .clamp(0.0, 255.0) as u8;
-}
-
-fn fill_gradient_backdrop(
-    rgb: &mut [u8],
-    width: u32,
-    height: u32,
-    bg: [u8; 4],
-    accent: [u8; 4],
-    local_seconds: f64,
-    total_seconds: f64,
-) {
-    let w = f64::from(width.max(1));
-    let h = f64::from(height.max(1));
-    let progress = if total_seconds.is_finite() && total_seconds > 0.0 {
-        (local_seconds / total_seconds).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let dark = [
-        (f64::from(bg[0]) * 0.52).round() as u8,
-        (f64::from(bg[1]) * 0.54).round() as u8,
-        (f64::from(bg[2]) * 0.62).round() as u8,
-    ];
-    let stride = (width as usize).saturating_mul(3);
-    for y in 0..height {
-        let ny = f64::from(y) / h;
-        let row_offset = (y as usize).saturating_mul(stride);
-        for x in 0..width {
-            let nx = f64::from(x) / w;
-            let diag = (nx * 0.6 + ny * 0.4).clamp(0.0, 1.0);
-            let mut r = mix_u8(bg[0], dark[0], diag);
-            let mut g = mix_u8(bg[1], dark[1], diag);
-            let mut b = mix_u8(bg[2], dark[2], diag);
-
-            // Subtle upper-right radial accent glow.
-            let dx = nx - (0.82 - progress * 0.04);
-            let dy = ny - 0.18;
-            let glow = (1.0 - (dx * dx + dy * dy).sqrt() / 0.65).clamp(0.0, 1.0);
-            let glow_strength = glow * glow * 0.24;
-            r = mix_u8(r, accent[0], glow_strength);
-            g = mix_u8(g, accent[1], glow_strength);
-            b = mix_u8(b, accent[2], glow_strength);
-
-            // Soft diagonal graphic ribbon bands.
-            let band = ((nx * 1.15 - ny * 0.55) + 0.12 * progress).rem_euclid(1.0);
-            if (0.14..0.19).contains(&band) || (0.68..0.705).contains(&band) {
-                r = mix_u8(r, accent[0], 0.08);
-                g = mix_u8(g, accent[1], 0.08);
-                b = mix_u8(b, accent[2], 0.08);
-            }
-
-            let idx = row_offset + (x as usize).saturating_mul(3);
-            if idx + 2 < rgb.len() {
-                rgb[idx] = r;
-                rgb[idx + 1] = g;
-                rgb[idx + 2] = b;
-            }
-        }
-    }
 }
 
 fn rounded_rect_sdf(px: f64, py: f64, x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
@@ -268,12 +316,12 @@ fn draw_text_left(
     let fonts: BTreeMap<String, UiBitmapFont> = BTreeMap::new();
     let assets: BTreeMap<String, Arc<UiBitmap>> = BTreeMap::new();
     let size = font_size.max(6.0);
-    let mut measured = measure_watermark_text(trimmed, size, None, &fonts, &assets);
-    let mut scale = 1.0;
-    if measured[0] > max_width && measured[0] > 0.0 {
-        scale = (max_width / measured[0]).clamp(0.35, 1.0);
-        measured = [measured[0], measured[1]];
-    }
+    let measured = measure_watermark_text(trimmed, size, None, &fonts, &assets);
+    let scale = if measured[0] > max_width && measured[0] > 0.0 {
+        (max_width / measured[0]).clamp(0.35, 1.0)
+    } else {
+        1.0
+    };
     let center = [x + (measured[0] * scale) * 0.5, y_center];
     render_watermark_text(
         rgb, width, height, trimmed, color, size, None, &fonts, &assets, measured, center, scale,
@@ -325,127 +373,6 @@ fn draw_text_centered(
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_jacket_or_placeholder(
-    rgb: &mut [u8],
-    width: u32,
-    height: u32,
-    x: f64,
-    y: f64,
-    size: f64,
-    jacket: Option<&UiBitmap>,
-    accent: [u8; 4],
-    opacity: f64,
-) {
-    let r = (size * 0.05).max(4.0);
-    // Subtle drop plate behind jacket.
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        x + 4.0,
-        y + 5.0,
-        size,
-        size,
-        r,
-        [0, 0, 0, (120.0 * opacity).round() as u8],
-    );
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        x,
-        y,
-        size,
-        size,
-        r,
-        [24, 28, 42, (235.0 * opacity).round() as u8],
-    );
-    if let Some(bitmap) = jacket {
-        let inset = (size * 0.03).max(2.0);
-        let draw_size = (size - inset * 2.0).max(1.0);
-        render_watermark_image(
-            rgb,
-            width,
-            height,
-            bitmap,
-            [0, 0, bitmap.width, bitmap.height],
-            [255, 255, 255, 255],
-            [x + size * 0.5, y + size * 0.5],
-            [draw_size, draw_size],
-            0.0,
-            opacity,
-        );
-    } else {
-        // Clean geometric placeholder.
-        let cx = x + size * 0.5;
-        let cy = y + size * 0.5;
-        let inner = size * 0.44;
-        fill_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            cx - inner * 0.5,
-            cy - inner * 0.5,
-            inner,
-            inner,
-            inner * 0.18,
-            [
-                accent[0],
-                accent[1],
-                accent[2],
-                (48.0 * opacity).round() as u8,
-            ],
-        );
-        stroke_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            cx - inner * 0.5,
-            cy - inner * 0.5,
-            inner,
-            inner,
-            inner * 0.18,
-            (size * 0.02).max(1.5),
-            [
-                accent[0],
-                accent[1],
-                accent[2],
-                (200.0 * opacity).round() as u8,
-            ],
-        );
-        draw_text_centered(
-            rgb,
-            width,
-            height,
-            "SONO",
-            [accent[0], accent[1], accent[2], 255],
-            (size * 0.14).max(10.0),
-            cx,
-            cy,
-            size * 0.72,
-            opacity,
-        );
-    }
-    stroke_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        x,
-        y,
-        size,
-        size,
-        r,
-        (size * 0.015).max(1.5),
-        [
-            accent[0],
-            accent[1],
-            accent[2],
-            (210.0 * opacity).round() as u8,
-        ],
-    );
-}
-
 fn difficulty_pill_color(difficulty: Option<&str>, fallback: [u8; 4]) -> [u8; 4] {
     match difficulty.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("easy") => [96, 214, 132, 255],
@@ -454,20 +381,278 @@ fn difficulty_pill_color(difficulty: Option<&str>, fallback: [u8; 4]) -> [u8; 4]
         Some("expert") => [242, 92, 126, 255],
         Some("master") => [186, 114, 255, 255],
         Some("append") => [255, 124, 212, 255],
+        Some("eternal") => [146, 128, 255, 255],
         _ => fallback,
     }
 }
 
-fn entry_motion(preset: PresentationAnimationPreset, local_seconds: f64, scale: f64) -> (f64, f64) {
-    let ease = smoothstep(local_seconds / 0.45);
-    match preset {
-        PresentationAnimationPreset::None => (1.0, 0.0),
-        PresentationAnimationPreset::Fade => (ease, 0.0),
-        PresentationAnimationPreset::Slide => (ease, (1.0 - ease) * 32.0 * scale),
+/// Draw the shared `Sono-Overlay` bottom-left song card (difficulty backing,
+/// jacket cover, difficulty label, subtitle, title, artists, chart author).
+#[allow(clippy::too_many_arguments)]
+fn draw_overlay_song_block(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    config: &ChartPresentationConfig,
+    metadata: &ResolvedChartMetadata,
+    jacket: Option<&UiBitmap>,
+    local_seconds: f64,
+    total_seconds: f64,
+    opacity: f64,
+    include_author: bool,
+) {
+    let sx = f64::from(width) / 1920.0;
+    let sy = f64::from(height) / 1080.0;
+    let unit = sy.max(0.25);
+    let accent = config.style.accent_color;
+    let text_color = config.style.text_color;
+
+    // Subtle `Sono-Overlay` cover slide-in: X +43 -> 0, Y -43 -> 0 (decel).
+    let slide_dur = (1.85_f64).min(total_seconds.max(0.45) * 0.85).max(0.25);
+    let ease = match config.style.animation_preset {
+        PresentationAnimationPreset::None => 1.0,
+        PresentationAnimationPreset::Fade => decel(local_seconds / 0.45),
+        PresentationAnimationPreset::Slide => decel(local_seconds / slide_dur),
+    };
+    let cover_dx = if config.style.animation_preset == PresentationAnimationPreset::Slide {
+        43.0 * (1.0 - ease)
+    } else {
+        0.0
+    };
+    let cover_dy = if config.style.animation_preset == PresentationAnimationPreset::Slide {
+        -43.0 * (1.0 - ease)
+    } else {
+        0.0
+    };
+
+    let diff_color = difficulty_pill_color(metadata.difficulty.as_deref(), accent);
+
+    // Difficulty backing PNG at Sono-Overlay (-661.5, +288.0).
+    let diff_center = overlay_to_px(-661.5, 288.0, width, height);
+    let cover_size = (0.26 * f64::from(height)).max(48.0);
+    if let Some(bg_bmp) = cached_difficulty_bg(metadata.difficulty.as_deref()) {
+        let scale = (cover_size * 1.18) / f64::from(bg_bmp.height.max(1));
+        let draw_w = f64::from(bg_bmp.width) * scale;
+        let draw_h = f64::from(bg_bmp.height) * scale;
+        render_watermark_image(
+            rgb,
+            width,
+            height,
+            bg_bmp,
+            [0, 0, bg_bmp.width, bg_bmp.height],
+            [255, 255, 255, 255],
+            diff_center,
+            [draw_w, draw_h],
+            0.0,
+            opacity * 0.96,
+        );
+    } else {
+        let bg_w = cover_size * 1.08;
+        let bg_h = cover_size * 1.08;
+        fill_rounded_rect_rgba(
+            rgb,
+            width,
+            height,
+            diff_center[0] - bg_w * 0.5,
+            diff_center[1] - bg_h * 0.5,
+            bg_w,
+            bg_h,
+            10.0 * unit,
+            [
+                diff_color[0],
+                diff_color[1],
+                diff_color[2],
+                (210.0 * opacity).round() as u8,
+            ],
+        );
+    }
+
+    // Cover artwork at Sono-Overlay (-618.0, +245.0) + slide-in.
+    let cover_center = overlay_to_px(-618.0 + cover_dx, 245.0 + cover_dy, width, height);
+    let cover_x = cover_center[0] - cover_size * 0.5;
+    let cover_y = cover_center[1] - cover_size * 0.5;
+    let cover_r = (cover_size * 0.04).max(3.0);
+
+    fill_rounded_rect_rgba(
+        rgb,
+        width,
+        height,
+        cover_x + 4.0 * unit,
+        cover_y + 5.0 * unit,
+        cover_size,
+        cover_size,
+        cover_r,
+        [0, 0, 0, (128.0 * opacity).round() as u8],
+    );
+    if let Some(bitmap) = jacket {
+        render_watermark_image(
+            rgb,
+            width,
+            height,
+            bitmap,
+            [0, 0, bitmap.width, bitmap.height],
+            [255, 255, 255, 255],
+            cover_center,
+            [cover_size, cover_size],
+            0.0,
+            opacity,
+        );
+    } else {
+        fill_rounded_rect_rgba(
+            rgb,
+            width,
+            height,
+            cover_x,
+            cover_y,
+            cover_size,
+            cover_size,
+            cover_r,
+            [22, 26, 38, (235.0 * opacity).round() as u8],
+        );
+        stroke_rounded_rect_rgba(
+            rgb,
+            width,
+            height,
+            cover_x,
+            cover_y,
+            cover_size,
+            cover_size,
+            cover_r,
+            (2.0 * unit).max(1.0),
+            [
+                diff_color[0],
+                diff_color[1],
+                diff_color[2],
+                (210.0 * opacity).round() as u8,
+            ],
+        );
+        draw_text_centered(
+            rgb,
+            width,
+            height,
+            "SONO",
+            [diff_color[0], diff_color[1], diff_color[2], 255],
+            (cover_size * 0.16).max(10.0),
+            cover_center[0],
+            cover_center[1],
+            cover_size * 0.72,
+            opacity,
+        );
+    }
+    stroke_rounded_rect_rgba(
+        rgb,
+        width,
+        height,
+        cover_x,
+        cover_y,
+        cover_size,
+        cover_size,
+        cover_r,
+        (2.0 * unit).max(1.0),
+        [255, 255, 255, (185.0 * opacity).round() as u8],
+    );
+
+    // Difficulty label at Sono-Overlay (-855.0, +446.0).
+    let diff_pos = overlay_to_px(-855.0, 446.0, width, height);
+    let diff_text = match (metadata.difficulty.as_deref(), metadata.level.as_deref()) {
+        (Some(d), Some(l)) => format!("{}  {}", d.to_ascii_uppercase(), l),
+        (Some(d), None) => d.to_ascii_uppercase(),
+        (None, Some(l)) => format!("LV.{l}"),
+        (None, None) => String::new(),
+    };
+    if !diff_text.is_empty() {
+        draw_text_left(
+            rgb,
+            width,
+            height,
+            &diff_text,
+            [255, 255, 255, 255],
+            (34.0 * sy).max(11.0),
+            diff_pos[0],
+            diff_pos[1],
+            520.0 * sx,
+            opacity,
+        );
+    }
+
+    // Text column right of cover matching Sono-Overlay exact coordinates.
+    let text_max_w =
+        (f64::from(width) - overlay_to_px(-380.0, 0.0, width, height)[0] - 48.0 * sx).max(120.0);
+
+    // Subtitle/extra line at (-380.0, +200.0).
+    if let Some(subtitle) = metadata.subtitle.as_deref() {
+        let pos = overlay_to_px(-380.0, 200.0, width, height);
+        draw_text_left(
+            rgb,
+            width,
+            height,
+            subtitle,
+            [accent[0], accent[1], accent[2], 235],
+            (28.0 * sy).max(10.0),
+            pos[0],
+            pos[1],
+            text_max_w,
+            opacity,
+        );
+    }
+
+    // Song title at (-378.5, +274.0).
+    let title_pos = overlay_to_px(-378.5, 274.0, width, height);
+    let title = metadata.title.as_deref().unwrap_or("UNTITLED CHART");
+    let title_size = (config.style.font_size * sy * 1.18).clamp(14.0, 88.0);
+    draw_text_left(
+        rgb,
+        width,
+        height,
+        title,
+        text_color,
+        title_size,
+        title_pos[0],
+        title_pos[1],
+        text_max_w,
+        opacity,
+    );
+
+    // Artists / composer (`description-1`) at (-380.0, +364.5).
+    if let Some(artists) = metadata.artists.as_deref() {
+        let pos = overlay_to_px(-380.0, 364.5, width, height);
+        draw_text_left(
+            rgb,
+            width,
+            height,
+            artists,
+            [text_color[0], text_color[1], text_color[2], 220],
+            (32.0 * sy).max(10.0),
+            pos[0],
+            pos[1],
+            text_max_w,
+            opacity,
+        );
+    }
+
+    // Chart author (`description-2`) at (-380.0, +413.0).
+    if include_author {
+        if let Some(author) = metadata.author.as_deref() {
+            let pos = overlay_to_px(-380.0, 413.0, width, height);
+            let label = format!("CHART: {author}");
+            draw_text_left(
+                rgb,
+                width,
+                height,
+                &label,
+                [text_color[0], text_color[1], text_color[2], 195],
+                (26.0 * sy).max(9.0),
+                pos[0],
+                pos[1],
+                text_max_w,
+                opacity,
+            );
+        }
     }
 }
 
-/// Render the pre-chart song info / intro frame into an RGB24 buffer.
+/// Render the pre-chart song info / intro frame into an RGB24 buffer using the
+/// exact `Sono-Overlay` `main2_16-9_1920x1080.object` layout.
 #[allow(clippy::too_many_arguments)]
 pub fn render_intro_frame(
     rgb: &mut [u8],
@@ -482,233 +667,93 @@ pub fn render_intro_frame(
     if width == 0 || height == 0 || rgb.len() < (width as usize * height as usize * 3) {
         return;
     }
-    let w = f64::from(width);
-    let h = f64::from(height);
-    let unit = (h / 720.0).max(0.25);
     let bg = config.style.background_color;
     let accent = config.style.accent_color;
-    let text_color = config.style.text_color;
-    let (entry_alpha, slide_y) = entry_motion(config.style.animation_preset, local_seconds, unit);
-
-    fill_gradient_backdrop(rgb, width, height, bg, accent, local_seconds, total_seconds);
-
-    let card_w = (w * 0.84).min(h * 1.56);
-    let card_h = (h * 0.60).min(card_w * 0.48);
-    let card_x = (w - card_w) * 0.5;
-    let card_y = (h - card_h) * 0.5 + slide_y;
-    let radius = 22.0 * unit;
-
-    // Glass card fill + border.
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        card_x,
-        card_y,
-        card_w,
-        card_h,
-        radius,
-        [10, 12, 20, (205.0 * entry_alpha).round() as u8],
-    );
-    stroke_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        card_x,
-        card_y,
-        card_w,
-        card_h,
-        radius,
-        (2.5 * unit).max(1.0),
-        [
-            accent[0],
-            accent[1],
-            accent[2],
-            (190.0 * entry_alpha).round() as u8,
-        ],
-    );
-
-    // Top accent bar.
-    fill_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        card_x + 28.0 * unit,
-        card_y + 18.0 * unit,
-        card_w - 56.0 * unit,
-        4.0 * unit,
-        2.0 * unit,
-        [
-            accent[0],
-            accent[1],
-            accent[2],
-            (210.0 * entry_alpha).round() as u8,
-        ],
-    );
-
-    // Jacket artwork on the left.
-    let pad = card_h * 0.11;
-    let jacket_size = (card_h - pad * 2.0 - 10.0 * unit).max(24.0);
-    let jacket_x = card_x + pad;
-    let jacket_y = card_y + (card_h - jacket_size) * 0.5;
-    draw_jacket_or_placeholder(
-        rgb,
-        width,
-        height,
-        jacket_x,
-        jacket_y,
-        jacket_size,
-        jacket,
-        accent,
-        entry_alpha,
-    );
-
-    // Right metadata column.
-    let col_x = jacket_x + jacket_size + pad * 0.85;
-    let col_w = (card_x + card_w - pad - col_x).max(24.0);
-    let base_font = (config.style.font_size * unit).clamp(12.0, 96.0);
-
-    // Difficulty pill + level badge.
-    let mut cursor_y = jacket_y + 18.0 * unit;
-    if metadata.difficulty.is_some() || metadata.level.is_some() {
-        let pill_color = difficulty_pill_color(metadata.difficulty.as_deref(), accent);
-        let pill_text = match (metadata.difficulty.as_deref(), metadata.level.as_deref()) {
-            (Some(d), Some(l)) => format!("{}  LV.{}", d.to_ascii_uppercase(), l),
-            (Some(d), None) => d.to_ascii_uppercase(),
-            (None, Some(l)) => format!("LV.{l}"),
-            (None, None) => String::new(),
-        };
-        let pill_h = (32.0 * unit).max(16.0);
-        let pill_w = (col_w * 0.62).min((pill_text.len() as f64) * pill_h * 0.52 + 28.0 * unit);
-        fill_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            col_x,
-            cursor_y,
-            pill_w,
-            pill_h,
-            pill_h * 0.5,
-            [
-                pill_color[0],
-                pill_color[1],
-                pill_color[2],
-                (235.0 * entry_alpha).round() as u8,
-            ],
-        );
-        draw_text_centered(
-            rgb,
-            width,
-            height,
-            &pill_text,
-            [12, 14, 22, 255],
-            (pill_h * 0.48).max(8.0),
-            col_x + pill_w * 0.5,
-            cursor_y + pill_h * 0.5,
-            pill_w - 16.0 * unit,
-            entry_alpha,
-        );
-        cursor_y += pill_h + 24.0 * unit;
-    }
-
-    let title = metadata.title.as_deref().unwrap_or("UNTITLED CHART");
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        title,
-        text_color,
-        base_font * 0.85,
-        col_x,
-        cursor_y + base_font * 0.42,
-        col_w,
-        entry_alpha,
-    );
-    cursor_y += base_font * 1.12;
-
-    if let Some(artists) = metadata.artists.as_deref() {
-        draw_text_left(
-            rgb,
-            width,
-            height,
-            artists,
-            [text_color[0], text_color[1], text_color[2], 215],
-            base_font * 0.44,
-            col_x,
-            cursor_y + base_font * 0.22,
-            col_w,
-            entry_alpha,
-        );
-        cursor_y += base_font * 0.68;
-    }
-
-    if let Some(author) = metadata.author.as_deref() {
-        let label = format!("CHART: {author}");
-        draw_text_left(
-            rgb,
-            width,
-            height,
-            &label,
-            [accent[0], accent[1], accent[2], 235],
-            base_font * 0.36,
-            col_x,
-            cursor_y + base_font * 0.18,
-            col_w,
-            entry_alpha,
-        );
-        cursor_y += base_font * 0.56;
-    }
-
-    if let Some(subtitle) = metadata.subtitle.as_deref() {
-        draw_text_left(
-            rgb,
-            width,
-            height,
-            subtitle,
-            [text_color[0], text_color[1], text_color[2], 180],
-            base_font * 0.34,
-            col_x,
-            cursor_y + base_font * 0.18,
-            col_w,
-            entry_alpha,
-        );
-    }
-
-    // Animated bottom progress bar inside the card.
     let progress = if total_seconds.is_finite() && total_seconds > 0.0 {
         (local_seconds / total_seconds).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let bar_x = card_x + 28.0 * unit;
-    let bar_y = card_y + card_h - 24.0 * unit;
-    let bar_w = card_w - 56.0 * unit;
-    let bar_h = (6.0 * unit).max(3.0);
-    fill_rounded_rect_rgba(
+    let entry_alpha = match config.style.animation_preset {
+        PresentationAnimationPreset::None => 1.0,
+        PresentationAnimationPreset::Fade | PresentationAnimationPreset::Slide => {
+            decel(local_seconds / 0.35)
+        }
+    };
+
+    // 1. Dark dimmed background (~80% opacity over existing chart frame if present).
+    dim_rgb24(rgb, [bg[0], bg[1], bg[2]], 0.80);
+
+    // 2. Embedded `assets/start_grad.png` sweep: X=0, Y: 1500 -> 0 (decel), scale 150%, opacity 10%.
+    if let Some(grad) = cached_start_grad() {
+        let sweep_t = decel((local_seconds / total_seconds.max(0.5).min(2.0)).clamp(0.0, 1.0));
+        let oy = 1500.0 * (1.0 - sweep_t);
+        let center = overlay_to_px(0.0, oy, width, height);
+        let draw_w = f64::from(width) * 1.5;
+        let draw_h = f64::from(height) * 1.5;
+        render_watermark_image(
+            rgb,
+            width,
+            height,
+            grad,
+            [0, 0, grad.width, grad.height],
+            [255, 255, 255, 255],
+            center,
+            [draw_w, draw_h],
+            0.0,
+            0.10 * entry_alpha,
+        );
+    } else {
+        // Soft fallback sweep line.
+        let sweep_y = f64::from(height) * (1.0 - decel(progress));
+        fill_rounded_rect_rgba(
+            rgb,
+            width,
+            height,
+            0.0,
+            sweep_y - f64::from(height) * 0.12,
+            f64::from(width),
+            f64::from(height) * 0.24,
+            0.0,
+            [
+                accent[0],
+                accent[1],
+                accent[2],
+                (24.0 * entry_alpha).round() as u8,
+            ],
+        );
+    }
+
+    // 3. Exact Sono-Overlay bottom-left cover + difficulty + metadata layout.
+    draw_overlay_song_block(
         rgb,
         width,
         height,
-        bar_x,
-        bar_y,
-        bar_w,
-        bar_h,
-        bar_h * 0.5,
-        [255, 255, 255, (42.0 * entry_alpha).round() as u8],
+        config,
+        metadata,
+        jacket,
+        local_seconds,
+        total_seconds,
+        entry_alpha,
+        true,
     );
+
+    // Subtle bottom accent progress hairline.
+    let bar_h = (f64::from(height) / 1080.0 * 4.0).max(2.0);
     fill_rounded_rect_rgba(
         rgb,
         width,
         height,
-        bar_x,
-        bar_y,
-        (bar_w * progress).max(bar_h),
+        0.0,
+        f64::from(height) - bar_h,
+        f64::from(width) * progress,
         bar_h,
-        bar_h * 0.5,
+        0.0,
         [
             accent[0],
             accent[1],
             accent[2],
-            (235.0 * entry_alpha).round() as u8,
+            (210.0 * entry_alpha).round() as u8,
         ],
     );
 }
@@ -718,7 +763,7 @@ fn results_status_banner(
     fallback_accent: [u8; 4],
 ) -> (&'static str, [u8; 4]) {
     if results.is_all_perfect {
-        ("ALL PERFECT", [255, 214, 96, 255])
+        ("ALL PERFECT!!", [255, 224, 118, 255])
     } else if results.is_full_combo {
         ("FULL COMBO", [255, 118, 206, 255])
     } else {
@@ -734,7 +779,9 @@ fn provenance_label(source: ResultDataSource) -> &'static str {
     }
 }
 
-/// Render the post-chart AP/results screen into an RGB24 buffer.
+/// Render the post-chart results screen into an RGB24 buffer using the exact
+/// `Sono-Overlay` 50% dim + bottom-left song/difficulty/cover geometry +
+/// stylized status banner + provenance badge + score/judgment breakdown.
 #[allow(clippy::too_many_arguments)]
 pub fn render_results_frame(
     rgb: &mut [u8],
@@ -750,123 +797,110 @@ pub fn render_results_frame(
     if width == 0 || height == 0 || rgb.len() < (width as usize * height as usize * 3) {
         return;
     }
-    let w = f64::from(width);
-    let h = f64::from(height);
-    let unit = (h / 720.0).max(0.25);
-    let bg = config.style.background_color;
+    let sx = f64::from(width) / 1920.0;
+    let sy = f64::from(height) / 1080.0;
+    let unit = sy.max(0.25);
     let accent = config.style.accent_color;
     let text_color = config.style.text_color;
-    let (entry_alpha, slide_y) = entry_motion(config.style.animation_preset, local_seconds, unit);
+    let entry_alpha = match config.style.animation_preset {
+        PresentationAnimationPreset::None => 1.0,
+        PresentationAnimationPreset::Fade | PresentationAnimationPreset::Slide => {
+            decel(local_seconds / 0.35)
+        }
+    };
     let (status_text, status_color) = results_status_banner(results, accent);
 
-    fill_gradient_backdrop(
-        rgb,
-        width,
-        height,
-        bg,
-        status_color,
-        local_seconds,
-        total_seconds,
-    );
+    // 1. Dim base by 50% (exact Sono-Overlay main2 layer 13: black shape 透明度=50.00).
+    dim_rgb24(rgb, [0, 0, 0], 0.50);
 
-    let card_w = (w * 0.86).min(h * 1.56);
-    let card_h = (h * 0.80).min(card_w * 0.62);
-    let card_x = (w - card_w) * 0.5;
-    let card_y = (h - card_h) * 0.5 + slide_y;
-    let pad = 28.0 * unit;
-    let radius = 22.0 * unit;
-
+    // 2. Centered stylized banner with rainbow-tinted glow bar for AP.
+    let banner_center = overlay_to_px(0.0, -145.0, width, height);
+    let banner_w = (f64::from(width) * 0.72).max(200.0);
+    let banner_h = (150.0 * sy).max(40.0);
+    let banner_x = banner_center[0] - banner_w * 0.5;
+    let banner_y = banner_center[1] - banner_h * 0.5;
     fill_rounded_rect_rgba(
         rgb,
         width,
         height,
-        card_x,
-        card_y,
-        card_w,
-        card_h,
-        radius,
-        [10, 12, 20, (212.0 * entry_alpha).round() as u8],
+        banner_x,
+        banner_y,
+        banner_w,
+        banner_h,
+        16.0 * unit,
+        [10, 12, 22, (165.0 * entry_alpha).round() as u8],
     );
-    stroke_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        card_x,
-        card_y,
-        card_w,
-        card_h,
-        radius,
-        (2.5 * unit).max(1.0),
-        [
-            status_color[0],
-            status_color[1],
-            status_color[2],
-            (200.0 * entry_alpha).round() as u8,
-        ],
-    );
-
-    // Header row: small jacket + title/artists + provenance pill.
-    let small_jacket = (card_h * 0.19).max(32.0);
-    let header_x = card_x + pad;
-    let header_y = card_y + pad;
-    draw_jacket_or_placeholder(
-        rgb,
-        width,
-        height,
-        header_x,
-        header_y,
-        small_jacket,
-        jacket,
-        status_color,
-        entry_alpha,
-    );
-
-    let info_x = header_x + small_jacket + 20.0 * unit;
-    let prov_w = (230.0 * unit).min(card_w * 0.30);
-    let info_w = (card_x + card_w - pad - prov_w - 16.0 * unit - info_x).max(40.0);
-    let base_font = (config.style.font_size * unit).clamp(12.0, 72.0);
-
-    let title = metadata.title.as_deref().unwrap_or("UNTITLED CHART");
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        title,
-        text_color,
-        base_font * 0.62,
-        info_x,
-        header_y + small_jacket * 0.34,
-        info_w,
-        entry_alpha,
-    );
-    if let Some(artists) = metadata.artists.as_deref() {
-        draw_text_left(
+    if results.is_all_perfect {
+        // Subtle rainbow accent strip along bottom of AP banner.
+        let rainbow: [[u8; 4]; 5] = [
+            [118, 228, 255, (235.0 * entry_alpha).round() as u8],
+            [168, 255, 196, (235.0 * entry_alpha).round() as u8],
+            [255, 232, 118, (235.0 * entry_alpha).round() as u8],
+            [255, 148, 214, (235.0 * entry_alpha).round() as u8],
+            [184, 138, 255, (235.0 * entry_alpha).round() as u8],
+        ];
+        let seg_w = banner_w / rainbow.len() as f64;
+        let strip_h = (6.0 * unit).max(3.0);
+        for (i, col) in rainbow.iter().enumerate() {
+            fill_rounded_rect_rgba(
+                rgb,
+                width,
+                height,
+                banner_x + seg_w * i as f64,
+                banner_y + banner_h - strip_h,
+                seg_w + 1.0,
+                strip_h,
+                0.0,
+                *col,
+            );
+        }
+    } else {
+        stroke_rounded_rect_rgba(
             rgb,
             width,
             height,
-            artists,
-            [text_color[0], text_color[1], text_color[2], 200],
-            base_font * 0.36,
-            info_x,
-            header_y + small_jacket * 0.72,
-            info_w,
-            entry_alpha,
+            banner_x,
+            banner_y,
+            banner_w,
+            banner_h,
+            16.0 * unit,
+            (2.5 * unit).max(1.0),
+            [
+                status_color[0],
+                status_color[1],
+                status_color[2],
+                (215.0 * entry_alpha).round() as u8,
+            ],
         );
     }
+    draw_text_centered(
+        rgb,
+        width,
+        height,
+        status_text,
+        status_color,
+        (96.0 * sy).max(20.0),
+        banner_center[0],
+        banner_center[1],
+        banner_w - 40.0 * sx,
+        entry_alpha,
+    );
 
-    // Provenance pill (top-right).
-    let prov_x = card_x + card_w - pad - prov_w;
-    let prov_h = (30.0 * unit).max(16.0);
+    // 3. Compact provenance badge (top-right) + incomplete forecast warning if needed.
+    let prov_w = (320.0 * sx).max(130.0);
+    let prov_h = (38.0 * sy).max(18.0);
+    let prov_x = f64::from(width) - prov_w - 42.0 * sx;
+    let prov_y = 34.0 * sy;
     fill_rounded_rect_rgba(
         rgb,
         width,
         height,
         prov_x,
-        header_y + 4.0 * unit,
+        prov_y,
         prov_w,
         prov_h,
         prov_h * 0.5,
-        [44, 52, 74, (235.0 * entry_alpha).round() as u8],
+        [24, 30, 46, (225.0 * entry_alpha).round() as u8],
     );
     draw_text_centered(
         rgb,
@@ -874,15 +908,14 @@ pub fn render_results_frame(
         height,
         provenance_label(results.source),
         text_color,
-        (prov_h * 0.44).max(8.0),
+        (prov_h * 0.48).max(8.0),
         prov_x + prov_w * 0.5,
-        header_y + 4.0 * unit + prov_h * 0.5,
-        prov_w - 16.0 * unit,
+        prov_y + prov_h * 0.5,
+        prov_w - 18.0 * sx,
         entry_alpha,
     );
-
     if results.potentially_incomplete {
-        let warn_y = header_y + 4.0 * unit + prov_h + 8.0 * unit;
+        let warn_y = prov_y + prov_h + 10.0 * sy;
         fill_rounded_rect_rgba(
             rgb,
             width,
@@ -892,7 +925,7 @@ pub fn render_results_frame(
             prov_w,
             prov_h,
             prov_h * 0.5,
-            [180, 92, 24, (235.0 * entry_alpha).round() as u8],
+            [184, 92, 24, (235.0 * entry_alpha).round() as u8],
         );
         draw_text_centered(
             rgb,
@@ -900,124 +933,70 @@ pub fn render_results_frame(
             height,
             "INCOMPLETE FORECAST",
             [255, 245, 224, 255],
-            (prov_h * 0.40).max(8.0),
+            (prov_h * 0.44).max(8.0),
             prov_x + prov_w * 0.5,
             warn_y + prov_h * 0.5,
-            prov_w - 14.0 * unit,
+            prov_w - 16.0 * sx,
             entry_alpha,
         );
     }
 
-    // Status banner.
-    let banner_y = header_y + small_jacket + 22.0 * unit;
-    let banner_h = (card_h * 0.14).max(28.0);
-    let banner_w = card_w - pad * 2.0;
+    // 4. Exact Sono-Overlay bottom-left song/difficulty/cover block.
+    draw_overlay_song_block(
+        rgb,
+        width,
+        height,
+        config,
+        metadata,
+        jacket,
+        local_seconds,
+        total_seconds,
+        entry_alpha,
+        false,
+    );
+
+    // 5. Compact right-side score/combo/judgment readout.
+    let panel_w = (540.0 * sx).max(160.0);
+    let panel_h = (320.0 * sy).max(110.0);
+    let panel_x = f64::from(width) - panel_w - 48.0 * sx;
+    let panel_y = overlay_to_px(0.0, 120.0, width, height)[1];
     fill_rounded_rect_rgba(
         rgb,
         width,
         height,
-        header_x,
-        banner_y,
-        banner_w,
-        banner_h,
-        12.0 * unit,
-        [
-            status_color[0],
-            status_color[1],
-            status_color[2],
-            (46.0 * entry_alpha).round() as u8,
-        ],
+        panel_x,
+        panel_y,
+        panel_w,
+        panel_h,
+        14.0 * unit,
+        [10, 14, 24, (190.0 * entry_alpha).round() as u8],
     );
-    stroke_rounded_rect_rgba(
-        rgb,
-        width,
-        height,
-        header_x,
-        banner_y,
-        banner_w,
-        banner_h,
-        12.0 * unit,
-        (2.0 * unit).max(1.0),
-        [
-            status_color[0],
-            status_color[1],
-            status_color[2],
-            (215.0 * entry_alpha).round() as u8,
-        ],
-    );
-    draw_text_centered(
-        rgb,
-        width,
-        height,
-        status_text,
-        status_color,
-        (banner_h * 0.56).max(12.0),
-        card_x + card_w * 0.5,
-        banner_y + banner_h * 0.5,
-        banner_w - 32.0 * unit,
-        entry_alpha,
-    );
-
-    // Body split: Left (Score + Max Combo), Right (5-row Judgment Breakdown).
-    let body_y = banner_y + banner_h + 24.0 * unit;
-    let body_h = (card_y + card_h - pad - body_y).max(40.0);
-    let left_w = banner_w * 0.44;
-    let right_x = header_x + left_w + 24.0 * unit;
-    let right_w = (banner_w - left_w - 24.0 * unit).max(40.0);
-
-    // Left panel: Score & Max Combo.
+    let pad = 20.0 * unit;
     draw_text_left(
         rgb,
         width,
         height,
-        "SCORE",
-        [accent[0], accent[1], accent[2], 235],
-        base_font * 0.34,
-        header_x,
-        body_y + 18.0 * unit,
-        left_w,
-        entry_alpha,
-    );
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        &results.score.to_string(),
+        &format!("SCORE  {}", results.score),
         text_color,
-        base_font * 0.96,
-        header_x,
-        body_y + 66.0 * unit,
-        left_w,
-        entry_alpha,
-    );
-
-    let combo_y = body_y + body_h * 0.54;
-    draw_text_left(
-        rgb,
-        width,
-        height,
-        "MAX COMBO",
-        [accent[0], accent[1], accent[2], 235],
-        base_font * 0.34,
-        header_x,
-        combo_y + 16.0 * unit,
-        left_w,
+        (36.0 * sy).max(11.0),
+        panel_x + pad,
+        panel_y + pad + 18.0 * sy,
+        panel_w - pad * 2.0,
         entry_alpha,
     );
     draw_text_left(
         rgb,
         width,
         height,
-        &results.max_combo.to_string(),
+        &format!("MAX COMBO  {}", results.max_combo),
         status_color,
-        base_font * 0.72,
-        header_x,
-        combo_y + 56.0 * unit,
-        left_w,
+        (28.0 * sy).max(10.0),
+        panel_x + pad,
+        panel_y + pad + 58.0 * sy,
+        panel_w - pad * 2.0,
         entry_alpha,
     );
 
-    // Right panel: 5-row judgment breakdown.
     let rows: [(&str, u64, [u8; 4]); 5] = [
         ("PERFECT", results.perfect, [255, 224, 102, 255]),
         ("GREAT", results.great, [255, 132, 206, 255]),
@@ -1025,31 +1004,21 @@ pub fn render_results_frame(
         ("BAD", results.bad, [118, 224, 146, 255]),
         ("MISS", results.miss, [238, 118, 118, 255]),
     ];
-    let row_gap = 8.0 * unit;
-    let row_h = ((body_h - row_gap * 4.0) / 5.0).max(12.0);
+    let grid_top = panel_y + pad + 92.0 * sy;
+    let grid_h = (panel_y + panel_h - pad - grid_top).max(40.0);
+    let row_h = grid_h / 5.0;
     for (i, (label, count, color)) in rows.iter().enumerate() {
-        let ry = body_y + (row_h + row_gap) * i as f64;
-        fill_rounded_rect_rgba(
-            rgb,
-            width,
-            height,
-            right_x,
-            ry,
-            right_w,
-            row_h,
-            (row_h * 0.25).min(8.0 * unit),
-            [26, 30, 44, (200.0 * entry_alpha).round() as u8],
-        );
+        let ry = grid_top + row_h * (i as f64 + 0.5);
         draw_text_left(
             rgb,
             width,
             height,
             label,
             *color,
-            (row_h * 0.48).max(8.0),
-            right_x + 16.0 * unit,
-            ry + row_h * 0.5,
-            right_w * 0.55,
+            (row_h * 0.56).max(8.0),
+            panel_x + pad,
+            ry,
+            panel_w * 0.50,
             entry_alpha,
         );
         draw_text_centered(
@@ -1058,10 +1027,10 @@ pub fn render_results_frame(
             height,
             &count.to_string(),
             text_color,
-            (row_h * 0.52).max(8.0),
-            right_x + right_w - 44.0 * unit,
-            ry + row_h * 0.5,
-            right_w * 0.36,
+            (row_h * 0.60).max(8.0),
+            panel_x + panel_w - pad - 60.0 * sx,
+            ry,
+            panel_w * 0.36,
             entry_alpha,
         );
     }
@@ -1185,7 +1154,6 @@ mod tests {
 
     #[test]
     fn transition_alpha_endpoints_and_monotonicity() {
-        // Fade-in (Results).
         assert!((transition_alpha(0.0, 2.0, 0.5, true) - 0.0).abs() < 1e-9);
         assert!((transition_alpha(0.5, 2.0, 0.5, true) - 1.0).abs() < 1e-9);
         assert!((transition_alpha(2.0, 2.0, 0.5, true) - 1.0).abs() < 1e-9);
@@ -1194,7 +1162,6 @@ mod tests {
         let a2 = transition_alpha(0.4, 2.0, 0.5, true);
         assert!(a0 <= a1 && a1 <= a2);
 
-        // Fade-out (Intro).
         assert!((transition_alpha(0.0, 2.0, 0.5, false) - 1.0).abs() < 1e-9);
         assert!((transition_alpha(1.5, 2.0, 0.5, false) - 1.0).abs() < 1e-9);
         assert!((transition_alpha(2.0, 2.0, 0.5, false) - 0.0).abs() < 1e-9);
@@ -1225,6 +1192,23 @@ mod tests {
     }
 
     #[test]
+    fn screen_blend_rgb24_matches_exact_formula() {
+        let base = vec![0u8, 128, 255];
+        let src = vec![100u8, 128, 200];
+
+        let mut out0 = base.clone();
+        screen_blend_rgb24(&mut out0, &src, 0.0);
+        assert_eq!(out0, base);
+
+        let mut out1 = base.clone();
+        screen_blend_rgb24(&mut out1, &src, 1.0);
+        // 0 screen 100 = 100; 128 screen 128 = ~192; 255 screen 200 = 255.
+        assert_eq!(out1[0], 100);
+        assert!(out1[1].abs_diff(192) <= 1);
+        assert_eq!(out1[2], 255);
+    }
+
+    #[test]
     fn intro_and_results_render_non_uniform_buffers_with_and_without_jacket() {
         let cfg = sample_config();
         let meta = sample_metadata();
@@ -1244,11 +1228,11 @@ mod tests {
         };
 
         for (w, h) in [(640u32, 360u32), (1280u32, 720u32)] {
-            let mut intro_no_jacket = vec![0u8; (w * h * 3) as usize];
+            let mut intro_no_jacket = vec![40u8; (w * h * 3) as usize];
             render_intro_frame(&mut intro_no_jacket, w, h, &cfg, &meta, None, 0.8, 2.0);
             assert!(is_non_uniform(&intro_no_jacket));
 
-            let mut intro_with_jacket = vec![0u8; (w * h * 3) as usize];
+            let mut intro_with_jacket = vec![40u8; (w * h * 3) as usize];
             render_intro_frame(
                 &mut intro_with_jacket,
                 w,
@@ -1262,7 +1246,7 @@ mod tests {
             assert!(is_non_uniform(&intro_with_jacket));
             assert_ne!(intro_no_jacket, intro_with_jacket);
 
-            let mut res_no_jacket = vec![0u8; (w * h * 3) as usize];
+            let mut res_no_jacket = vec![80u8; (w * h * 3) as usize];
             render_results_frame(
                 &mut res_no_jacket,
                 w,
@@ -1276,7 +1260,7 @@ mod tests {
             );
             assert!(is_non_uniform(&res_no_jacket));
 
-            let mut res_with_jacket = vec![0u8; (w * h * 3) as usize];
+            let mut res_with_jacket = vec![80u8; (w * h * 3) as usize];
             render_results_frame(
                 &mut res_with_jacket,
                 w,
@@ -1294,7 +1278,7 @@ mod tests {
     }
 
     #[test]
-    fn results_status_banners_produce_distinct_outputs() {
+    fn results_status_banners_and_incomplete_warning_produce_distinct_outputs() {
         let cfg = sample_config();
         let meta = sample_metadata();
         let (w, h) = (640u32, 360u32);
@@ -1325,16 +1309,23 @@ mod tests {
             is_full_combo: false,
             ..fc.clone()
         };
+        let incomplete = ChartResultsSummary {
+            potentially_incomplete: true,
+            ..clear.clone()
+        };
 
-        let mut buf_ap = vec![0u8; (w * h * 3) as usize];
-        let mut buf_fc = vec![0u8; (w * h * 3) as usize];
-        let mut buf_clear = vec![0u8; (w * h * 3) as usize];
+        let mut buf_ap = vec![60u8; (w * h * 3) as usize];
+        let mut buf_fc = vec![60u8; (w * h * 3) as usize];
+        let mut buf_clear = vec![60u8; (w * h * 3) as usize];
+        let mut buf_inc = vec![60u8; (w * h * 3) as usize];
         render_results_frame(&mut buf_ap, w, h, &cfg, &meta, &ap, None, 1.0, 3.0);
         render_results_frame(&mut buf_fc, w, h, &cfg, &meta, &fc, None, 1.0, 3.0);
         render_results_frame(&mut buf_clear, w, h, &cfg, &meta, &clear, None, 1.0, 3.0);
+        render_results_frame(&mut buf_inc, w, h, &cfg, &meta, &incomplete, None, 1.0, 3.0);
 
         assert_ne!(buf_ap, buf_fc);
         assert_ne!(buf_fc, buf_clear);
         assert_ne!(buf_ap, buf_clear);
+        assert_ne!(buf_clear, buf_inc);
     }
 }

@@ -1619,6 +1619,7 @@ fn export_using_tools_controlled_once(
                             meta,
                             results,
                             pres_jacket.as_ref(),
+                            &installation.ffmpeg,
                         )?;
                     }
                 }
@@ -3142,9 +3143,57 @@ fn write_results_presentation_frames(
     metadata: &crate::chart_presentation::ResolvedChartMetadata,
     results: &crate::chart_presentation::ChartResultsSummary,
     jacket: Option<&crate::render_ui::UiBitmap>,
+    ffmpeg_path: &Path,
 ) -> Result<()> {
     let total_seconds = frame_count as f64 / f64::from(fps.max(1));
-    let mut rgb = vec![0u8; width as usize * height as usize * 3];
+    let frame_bytes = width as usize * height as usize * 3;
+    let mut rgb = vec![0u8; frame_bytes];
+    // For ALL PERFECT results, decode the embedded Sono-Overlay `ap.mp4`
+    // (`ap_43.mp4` for 4:3) via FFmpeg and screen-blend it over the dimmed
+    // results layout, preserving the original animated AP presentation.
+    let ap_member = if results.is_all_perfect {
+        if u64::from(width) * 3 <= u64::from(height) * 4 {
+            Some("assets/ap_43.mp4")
+        } else {
+            Some("assets/ap.mp4")
+        }
+    } else {
+        None
+    };
+    let ap_temp = ap_member
+        .and_then(crate::presentation_assets::read_embedded_pack_member)
+        .and_then(|bytes| {
+            let mut file = tempfile::Builder::new()
+                .prefix("sono-ap-")
+                .suffix(".mp4")
+                .tempfile()
+                .ok()?;
+            std::io::Write::write_all(&mut file, &bytes).ok()?;
+            file.flush().ok()?;
+            Some(file)
+        });
+    let mut ap_child = ap_temp.as_ref().and_then(|file| {
+        let mut cmd = Command::new(ffmpeg_path);
+        crate::export_control::hide_child_window(&mut cmd);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(file.path())
+            .args([
+                "-vf",
+                &format!("scale={width}:{height}:flags=lanczos,fps={}", fps.max(1)),
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-frames:v",
+                &frame_count.to_string(),
+                "pipe:1",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        cmd.spawn().ok()
+    });
+    let mut ap_stdout = ap_child.as_mut().and_then(|c| c.stdout.take());
+    let mut ap_buf = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
         let local_seconds = idx as f64 / f64::from(fps.max(1));
         crate::chart_presentation::render::render_results_frame(
@@ -3158,10 +3207,22 @@ fn write_results_presentation_frames(
             local_seconds,
             total_seconds,
         );
+        if let Some(stdout) = ap_stdout.as_mut() {
+            if std::io::Read::read_exact(stdout, &mut ap_buf).is_ok() {
+                crate::chart_presentation::render::screen_blend_rgb24(&mut rgb, &ap_buf, 1.0);
+            } else {
+                ap_stdout = None;
+            }
+        }
         writer
             .write_all(&rgb)
             .with_context(|| format!("writing presentation results frame {idx}"))?;
     }
+    drop(ap_stdout);
+    if let Some(mut child) = ap_child {
+        let _ = child.wait();
+    }
+    drop(ap_temp);
     Ok(())
 }
 
