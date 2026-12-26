@@ -3484,6 +3484,133 @@ mod tests {
         real_ap_chart_export(true);
     }
 
+    #[test]
+    #[ignore = "real FFmpeg export integration: verifies Intro -> Chart -> AP Results MP4"]
+    fn real_chart_presentation_intro_and_ap_results_export() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources =
+            repository.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level = repository.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+        if !engine.is_file() || !resources.is_file() || !level.is_file() {
+            eprintln!("skipping real_chart_presentation_intro_and_ap_results_export: local TestingSuite fixtures unavailable");
+            return;
+        }
+        let tools = crate::export_mv::tests::tools()
+            .expect("checked-in FFmpeg 8.1 pair for real export validation");
+        let output_directory = repository.join("target/acceptance-output");
+        std::fs::create_dir_all(&output_directory).unwrap();
+        let output_path = output_directory.join("chart-presentation-e2e.mp4");
+        let mut config = RenderConfig::default();
+        config.engine = engine;
+        config.resources = resources;
+        config.level = level;
+        config.output = Some(output_path.clone());
+        config.start_time = 0.0;
+        config.duration = 2.0;
+        config.fps = 30;
+        config.width = 640;
+        config.height = 360;
+        config.backend = crate::render::RenderBackend::Cpu;
+        config.presentation.enabled = true;
+        config.presentation.intro_enabled = true;
+        config.presentation.results_enabled = true;
+        config.presentation.only_on_full_chart = false;
+        config.presentation.intro.duration_seconds = 1.5;
+        config.presentation.intro.transition_seconds = 0.3;
+        config.presentation.results.duration_seconds = 1.5;
+        config.presentation.results.transition_seconds = 0.3;
+        config.presentation.metadata_overrides.title = Some("Baumkuchen x Retry Now".into());
+        config.presentation.metadata_overrides.artists = Some("Various Artists".into());
+        config.presentation.metadata_overrides.difficulty = Some("MASTER".into());
+        config.presentation.metadata_overrides.level = Some("31".into());
+        let report = export_using_tools(
+            ExportRequest {
+                engine: &config.engine,
+                resources: &config.resources,
+                level: &config.level,
+                music: &config.resources,
+                mv: None,
+                mv_background: 0.0,
+                apply_engine_background_rotation: false,
+                resource_overrides: &config.resource_overrides,
+                output: &output_path,
+                start_time: config.start_time,
+                duration: config.duration,
+                whole_chart: false,
+                fps: config.fps,
+                width: config.width,
+                height: config.height,
+                video_crf: config.video_crf,
+                video_preset: config.video_preset,
+                trace_entity_id: None,
+                level_option_overrides: &[],
+                skin_name: None,
+                particles_enabled: false,
+                sfx_enabled: false,
+                sfx_volume: 0.0,
+                bgm_enabled: false,
+                bgm_volume: 0.0,
+                playback_speed: 1.0,
+                audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
+                direct_gpu_encode: false,
+                hw_mv_decode: false,
+                hw_video_encode: false,
+                ffmpeg_filter_threads: false,
+                ui: &config.ui,
+                presentation: &config.presentation,
+                backend: crate::render::RenderBackend::Cpu,
+                execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
+                watch_compatibility_policy: config.watch_compatibility_policy,
+                watch_random_seed: config.watch_random_seed,
+                parallel_watch_updates: false,
+                watch_workers: None,
+                compile_sono_gcc_on_demand: false,
+                profile: false,
+                profile_frames: false,
+                validate_determinism: false,
+                concurrent_sfx_prepass: false,
+                frame_pipeline: false,
+            },
+            Box::new(|_| {}),
+            move || Ok(tools),
+        )
+        .unwrap();
+        assert!(
+            output_path.is_file(),
+            "expected MP4 output at {}",
+            output_path.display()
+        );
+        let video = report.probe["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["codec_type"] == "video")
+            .expect("video stream");
+        let nb_frames: u64 = video["nb_frames"].as_str().unwrap().parse().unwrap();
+        assert_eq!(
+            nb_frames, 150,
+            "expected 45 intro + 60 chart + 45 results = 150 frames"
+        );
+        let duration: f64 = video["duration"].as_str().unwrap().parse().unwrap();
+        assert!(
+            (duration - 5.0).abs() < 0.1,
+            "unexpected duration {duration}"
+        );
+    }
+
+    #[test]
+    fn audio_padding_preserves_legacy_filter_and_pads_both_stems_equally() {
+        let legacy = audio_map_args_with_volume_and_padding(true, true, 1.0, 0, 0);
+        let orig = audio_map_args_with_volume(true, true, 1.0);
+        assert_eq!(legacy, orig);
+        let padded = audio_map_args_with_volume_and_padding(true, true, 0.8, 66150, 220500);
+        let joined = padded.join(" ");
+        assert!(joined.contains("[1:a]volume=0.800000,adelay=66150S:all=1,apad=whole_len=220500,atrim=end_sample=220500"));
+        assert!(joined
+            .contains("[2:a]adelay=66150S:all=1,apad=whole_len=220500,atrim=end_sample=220500"));
+    }
+
     fn real_ap_chart_export(animate_score_count: bool) {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
         let engine = repository.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
