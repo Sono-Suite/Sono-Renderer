@@ -3196,7 +3196,17 @@ fn write_results_presentation_frames(
     let mut ap_buf = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
         let local_seconds = idx as f64 / f64::from(fps.max(1));
-        crate::chart_presentation::render::render_results_frame(
+        let ap_frame_ok = if let Some(stdout) = ap_stdout.as_mut() {
+            if std::io::Read::read_exact(stdout, &mut ap_buf).is_ok() {
+                true
+            } else {
+                ap_stdout = None;
+                false
+            }
+        } else {
+            false
+        };
+        crate::chart_presentation::render::render_results_frame_with_video(
             &mut rgb,
             width,
             height,
@@ -3206,13 +3216,10 @@ fn write_results_presentation_frames(
             jacket,
             local_seconds,
             total_seconds,
+            ap_frame_ok,
         );
-        if let Some(stdout) = ap_stdout.as_mut() {
-            if std::io::Read::read_exact(stdout, &mut ap_buf).is_ok() {
-                crate::chart_presentation::render::screen_blend_rgb24(&mut rgb, &ap_buf, 1.0);
-            } else {
-                ap_stdout = None;
-            }
+        if ap_frame_ok {
+            crate::chart_presentation::render::screen_blend_rgb24(&mut rgb, &ap_buf, 1.0);
         }
         writer
             .write_all(&rgb)
