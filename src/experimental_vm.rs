@@ -989,6 +989,14 @@ impl ExperimentalMemory {
         self.fuel_used = 0;
     }
 
+    /// Clears all typed memory slots and resets `fuel_used` to zero.
+    pub fn reset(&mut self) {
+        self.f64_slots.clear();
+        self.i64_slots.clear();
+        self.u64_slots.clear();
+        self.fuel_used = 0;
+    }
+
     /// Validates that `start + len` does not overflow and does not exceed `max_entries`.
     pub fn validate_range(start: usize, len: usize, max_entries: usize) -> Result<usize> {
         let end = start

@@ -827,6 +827,7 @@ pub struct WatchRuntime<'a> {
     execution_mode: WatchExecutionMode,
     runtime_mode: crate::experimental_vm::RuntimeMode,
     experimental_gui_enabled: bool,
+    experimental_memory: Option<Box<crate::experimental_vm::ExperimentalMemory>>,
     parallel_updates_enabled: bool,
     parallel_worker_count: Option<usize>,
     parallel_workers: Option<ParallelWorkerPool>,
@@ -879,6 +880,7 @@ pub(crate) struct WatchRuntimeCheckpoint {
     streams: BTreeMap<(i64, i64), Vec<(f64, f64)>>,
     stream_entry_count: usize,
     random_state: u64,
+    experimental_memory: Option<crate::experimental_vm::ExperimentalSnapshot>,
 }
 
 impl WatchRuntime<'static> {
@@ -940,6 +942,10 @@ impl<'a> WatchRuntime<'a> {
                 .context
                 .random_state
                 .load(std::sync::atomic::Ordering::SeqCst),
+            experimental_memory: self
+                .experimental_memory
+                .as_deref()
+                .map(|mem| mem.checkpoint()),
         })
     }
 
@@ -988,6 +994,17 @@ impl<'a> WatchRuntime<'a> {
         self.context
             .random_state
             .store(cp.random_state, std::sync::atomic::Ordering::SeqCst);
+        match &cp.experimental_memory {
+            Some(snapshot) => {
+                let mem = self.experimental_memory.get_or_insert_with(|| {
+                    Box::new(crate::experimental_vm::ExperimentalMemory::default())
+                });
+                mem.restore(snapshot.clone());
+            }
+            None => {
+                self.experimental_memory = None;
+            }
+        }
         Ok(())
     }
 
@@ -1079,6 +1096,16 @@ impl<'a> WatchRuntime<'a> {
         self.runtime_mode
     }
 
+    pub fn experimental_memory(&self) -> Option<&crate::experimental_vm::ExperimentalMemory> {
+        self.experimental_memory.as_deref()
+    }
+
+    pub fn experimental_memory_mut(
+        &mut self,
+    ) -> Option<&mut crate::experimental_vm::ExperimentalMemory> {
+        self.experimental_memory.as_deref_mut()
+    }
+
     /// Enables or disables experimental VM mode (GUI toggle). When disabled,
     /// the runtime always stays in [`crate::experimental_vm::RuntimeMode::Strict`].
     pub fn set_experimental_mode_enabled(&mut self, gui_enabled: bool) {
@@ -1104,10 +1131,17 @@ impl<'a> WatchRuntime<'a> {
             env_overrides_enabled,
             graph_uses_extended,
         );
-        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict
-            && self.execution_mode != WatchExecutionMode::Interpreter
-        {
-            self.set_execution_mode_with_compile_policy(WatchExecutionMode::Interpreter, false);
+        if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
+            if self.experimental_memory.is_none() {
+                self.experimental_memory = Some(Box::new(
+                    crate::experimental_vm::ExperimentalMemory::default(),
+                ));
+            }
+            if self.execution_mode != WatchExecutionMode::Interpreter {
+                self.set_execution_mode_with_compile_policy(WatchExecutionMode::Interpreter, false);
+            }
+        } else {
+            self.experimental_memory = None;
         }
     }
 
@@ -1403,6 +1437,7 @@ impl<'a> WatchRuntime<'a> {
             execution_mode: WatchExecutionMode::Interpreter,
             runtime_mode,
             experimental_gui_enabled,
+            experimental_memory: None,
             parallel_updates_enabled: true,
             parallel_worker_count: None,
             parallel_workers: None,
@@ -4419,5 +4454,119 @@ mod standard_timescale_level_entity_tests {
                 assert!(runtime.sono_gcc_program.is_none());
             }
         }
+    }
+
+    #[test]
+    fn strict_mode_keeps_experimental_memory_unallocated() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Add", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let runtime = WatchRuntime::new(&watch, &empty_level).unwrap();
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        let checkpoint = runtime.capture_checkpoint().unwrap();
+        assert!(checkpoint.experimental_memory.is_none());
+    }
+
+    #[test]
+    fn experimental_memory_checkpoint_restore_and_session_reset() {
+        use crate::experimental_vm::RuntimeMode;
+
+        let extended_watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{"func": "Fma", "args": []}]
+        }))
+        .unwrap();
+        let empty_level: LevelData = serde_json::from_value(serde_json::json!({
+            "entities": []
+        }))
+        .unwrap();
+
+        let mut runtime = WatchRuntime::new(&extended_watch, &empty_level).unwrap();
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        // Enter Additive mode (allocates ExperimentalMemory).
+        runtime.set_experimental_mode_enabled_with_env(true, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Additive);
+        assert!(runtime.experimental_memory().is_some());
+
+        let fp64_val: f64 = 1.0 + f64::EPSILON;
+        let i64_val: i64 = -9_007_199_254_740_993; // -(2^53 + 1), loses precision if narrowed
+        let u64_val: u64 = u64::MAX - 42;
+
+        {
+            let mem = runtime.experimental_memory_mut().unwrap();
+            mem.set_f64(1, 0, fp64_val).unwrap();
+            mem.set_f64(1, 1, -0.0).unwrap();
+            mem.set_i64(2, 3, i64_val).unwrap();
+            mem.set_u64(3, 7, u64_val).unwrap();
+            mem.consume_fuel(17).unwrap();
+        }
+
+        let cp = runtime.capture_checkpoint().unwrap();
+        assert!(cp.experimental_memory.is_some());
+
+        // Mutate memory after checkpoint.
+        {
+            let mem = runtime.experimental_memory_mut().unwrap();
+            mem.set_f64(1, 0, 99.5).unwrap();
+            mem.set_f64(1, 1, 0.0).unwrap();
+            mem.set_i64(2, 3, 123).unwrap();
+            mem.set_u64(3, 7, 456).unwrap();
+            mem.consume_fuel(100).unwrap();
+        }
+
+        // Restore checkpoint and verify exact bit-for-bit restoration.
+        runtime.restore_checkpoint(&cp).unwrap();
+        {
+            let mem = runtime.experimental_memory().unwrap();
+            assert_eq!(mem.get_f64(1, 0).to_bits(), fp64_val.to_bits());
+            assert_eq!(mem.get_f64(1, 1).to_bits(), (-0.0_f64).to_bits());
+            assert_eq!(mem.get_i64(2, 3), i64_val);
+            assert_eq!(mem.get_u64(3, 7), u64_val);
+            assert_eq!(mem.fuel_used, 17);
+        }
+
+        // Verify reset() clears all typed slots and fuel.
+        runtime.experimental_memory_mut().unwrap().reset();
+        {
+            let mem = runtime.experimental_memory().unwrap();
+            assert_eq!(mem.total_entries(), 0);
+            assert_eq!(mem.get_f64(1, 0).to_bits(), 0.0_f64.to_bits());
+            assert_eq!(mem.get_i64(2, 3), 0);
+            assert_eq!(mem.get_u64(3, 7), 0);
+            assert_eq!(mem.fuel_used, 0);
+        }
+
+        // Repopulate, then switch back to Strict and verify deallocation.
+        runtime
+            .experimental_memory_mut()
+            .unwrap()
+            .set_u64(0, 0, 777)
+            .unwrap();
+        runtime.set_experimental_mode_enabled_with_env(false, false);
+        assert_eq!(runtime.runtime_mode(), RuntimeMode::Strict);
+        assert!(runtime.experimental_memory().is_none());
+
+        // Restoring a Strict checkpoint also clears ExperimentalMemory if present.
+        let strict_cp = runtime.capture_checkpoint().unwrap();
+        assert!(strict_cp.experimental_memory.is_none());
+        runtime.set_experimental_mode_enabled_with_env(true, false);
+        assert!(runtime.experimental_memory().is_some());
+        assert_eq!(runtime.experimental_memory().unwrap().total_entries(), 0);
+        assert_eq!(runtime.experimental_memory().unwrap().get_u64(0, 0), 0);
+        runtime.restore_checkpoint(&strict_cp).unwrap();
+        assert!(runtime.experimental_memory().is_none());
     }
 }
