@@ -8,23 +8,26 @@ Tracks mandatory controlled performance qualification across Phases 2–5 of
 | Field | Value |
 | --- | --- |
 | **Baseline Commit** | `c2def736d7ad706fc98bd3ac273d054b2f081e51` (`test(vm): complete Phase 1 RefVm unwind/side-effect/subnormal, sparse overlay, and eval_compiled reusability`) |
-| **Rust Toolchain** | `rustc 1.98.1 (48a229cea 2026-09-01)` / `cargo 1.98.1 (797e8a9bc 2026-08-05)` |
+| **Rust Toolchain** | `rustc 1.98.1 (48a229cea 2026-09-01)` / `cargo 1.98.1 (797e8a9bc 2026-08-05)` (**note:** CI logs use `rustc 1.99.0` — never compare `1.98.1` runs directly against `1.99.0` runs; if upgraded, rebuild and rebenchmark `c2def73` and all milestones under the new toolchain and keep historical results separately) |
 | **OS / Architecture** | Windows (`x86_64-pc-windows-msvc`, VS 2019 BuildTools `vcvars64.bat`) |
-| **Build Profile** | `--release` (production-equivalent; exact `Cargo.toml` LTO/opt-level recorded per run) |
-| **Hardware** | RTX 3070 benchmark host (exact CPU/RAM/driver fields to be populated during quiet-host baseline run) |
+| **Build Profile** | `--release` (production-equivalent; exact `Cargo.toml` LTO/opt-level/codegen-units/target-cpu flags recorded per run) |
+| **Hardware** | RTX 3070 benchmark host (exact CPU/RAM/power/driver fields to be populated during quiet-host baseline run) |
 | **Browser Versions** | To be recorded on browser WASM/JIT benchmark run |
-| **Worktree Policy** | Baseline binary built from a detached read-only worktree at `c2def73` with separate target directory so active `dev` work is never disrupted |
+| **Worktree Policy** | Each milestone (`c2def73`, Phase 2 `7816498`, Phase 3 commit, Phase 4 commit, Phase 5 milestones) is built independently from an isolated detached worktree or reproducible source snapshot with separate target directories so active `dev` work is never disrupted |
 
-## 2. Regression Thresholds & Protocol
+## 2. Regression Thresholds, Phase Dependencies & Protocol
 
 - **Warmup:** ≥ 1 warmup run per workload/mode before measurement.
 - **Measured Repetitions:** ≥ 5 sequential runs on a **quiet host** (zero competing builds, tests, or renders).
-- **Statistics:** Median, min, max, and relative spread (`(max - min) / median`).
+- **Statistics:** Median, min, max, and relative spread (`(max - min) / median`), plus raw measurements.
 - **Thresholds:**
   - `≤ 2%`: potentially measurement noise; verify against observed variability.
   - `2–5%`: investigate and repeat under controlled conditions.
   - `> 5%`: presumptive regression — blocks phase completion until resolved.
-- **Correctness parity required:** Every benchmark run must confirm identical `raw Draw SHA-1` and `display-list SHA-256` hashes (and `RefVm`/differential parity tests passing).
+- **Required classification per entry:** `Pass`, `Fail`, or `Inconclusive` (missing or inconclusive measurements never count as passing).
+- **Isolated VM priority:** End-to-end rendering FPS alone cannot pass a phase gate or offset an isolated VM regression. VM timings must be measured separately from GPU rasterization, MV decode/color conversion, encoding, readback/sync, audio, file I/O, and browser presentation.
+- **Phase dependencies:** Phase 3 cannot be marked `Complete` until Phase 2 passes; Phase 4 production implementation cannot start until Phase 3 passes; Phase 5 production integration cannot start until Phases 1–4 independently pass.
+- **Reproducible evidence fields required per result:** source commit, baseline commit, binary/executable identity (size & SHA-256), exact toolchain/config, exact benchmark command, fixture hashes, raw measurements, median/min/max/variability, Δ vs predecessor and Δ vs `c2def73`, correctness parity (`raw Draw SHA-1` & `display-list SHA-256`), classification, and environmental limitations.
 
 ## 3. Available Workloads & Harnesses
 
