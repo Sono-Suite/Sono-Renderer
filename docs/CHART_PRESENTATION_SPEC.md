@@ -1,43 +1,84 @@
-# Unified Chart Presentation Specification
+# Unified Chart Presentation Specification (`v1.2.0`)
 
-This specification governs both the **Pre-Chart Song Information Screen** (`intro`) and the **Post-Chart Results / ALL PERFECT Screen** (`results`) across:
+Authoritative specification for both the **Pre-Chart Song Information Screen** (`intro`) and the **Post-Chart ALL PERFECT / Ending Screen** (`results`) across:
 
 - Stable desktop UI (`egui`, `src/gui.rs`)
 - Desktop export pipeline (FFmpeg rawvideo pipe & Direct NVENC, `src/video_export.rs`)
 - Browser export pipeline (`web/src/lib/renderer/chart-presentation.ts`)
-- Future experimental Svelte desktop UI (`--features svelte-ui`, `docs/EXPERIMENTAL_SVELTE_UI.md`)
+- Experimental Svelte desktop UI (`--features svelte-ui`, `web/src/lib/renderer/desktop-adapter.ts`, `docs/EXPERIMENTAL_SVELTE_UI.md`)
 
-All surfaces share the single `ChartPresentationConfig` schema (`src/chart_presentation.rs`, mirrored in `web/src/lib/renderer/chart-presentation.ts`).
+All surfaces share the single `ChartPresentationConfig` schema (`src/chart_presentation.rs`, mirrored in `web/src/lib/renderer/chart-presentation.ts`). Target release version: **`v1.2.0`** (there is no `v1.1.3` release).
 
-## 1. Activation & Compatibility
+## 1. Authoritative Reference & Exclusions
 
-- **Master toggle:** `enabled: bool` (default `false`). When `false`, zero presentation frames or audio padding are emitted and existing behavior is 100% preserved.
-- **Independent stage toggles:** `intro_enabled: bool` (default `true`) and `results_enabled: bool` (default `true`). Effective duration is `0.0` when disabled or when `duration_seconds == 0.0`.
+- **Primary & sole visual reference:** **`Sono-Overlay`** (`AGPL-3.0`), specifically `main2_16-9_1920x1080.object`, `main2_4-3_1440x1080.object`, and the embedded `next-sekai-ui-pack` presentation assets (`assets/start_grad.png`, `assets/{easy,normal,hard,expert,master,append,eternal}_bg.png`, `assets/ap.mp4`, `assets/ap_43.mp4`).
+- **Explicitly excluded:** `Supernova Editor` and `Android APK` are **`OWNER_EXCLUDED`** and must not be used as references or asset sources.
+- **`data.ped` audit finding:** `data.ped` is a pipe-delimited scoring telemetry stream (`v|1.2.1`, frame-level score/combo/life/judgment records) — it is **superseded** by `src/sono_overlay_scoring.rs` (`Forecast`) and is not parsed by the presentation renderer.
+
+## 2. Activation, Frozen Frame Contract & Compatibility
+
+- **Master toggle:** `enabled: bool` (default `false`). When `false`, zero presentation frames or audio padding are emitted and existing exports remain bit-identical.
+- **Independent stage toggles:** `intro_enabled: bool` (default `true`) and `results_enabled: bool` (default `true`). A stage with `duration_seconds == 0.0` is cleanly skipped without error.
 - **Partial/mid-chart exports:** `only_on_full_chart: bool` (default `true`) omits both stages on partial exports unless explicitly set to `false`.
-- **Chart isolation:** Neither stage ever invokes `WatchVm::eval` at negative time or past chart end. Chart Watch, MV, BGM, SFX, scoring, and determinism hashes remain untouched.
+- **Frozen first & final gameplay frame contract:**
+  - Intro composites over the **frozen first gameplay frame** (frame `0`).
+  - Ending composites over the **frozen final gameplay frame**.
+  - **Zero `WatchVm::eval` re-run** at negative time or past chart end.
+  - **Zero double watermark** (the watermark/attribution layer is applied once, never duplicated on presentation overlays).
+  - **No custom AP results dashboard:** the score panel, judgment breakdown grid, song info card, placeholder jacket, and `AUTOPLAY FORECAST` provenance badge have been removed from the AP ending screen.
+- **Metadata & artwork:** Metadata auto-fills from `LevelData::metadata` (`.zip` / directory `item.json`, supporting strings, numeric `level`/`rating`, and localized `{ "en": ..., "ja": ... }` maps) with non-empty trimmed manual overrides taking precedence. Jacket artwork loads from `metadata_overrides.cover_path`, or archive members (`cover`, `cover.png`, `cover.jpg`, `jacket.png`).
+- **Default AP ending video duration:** `DEFAULT_AP_VIDEO_DURATION_SECONDS = 10.28335` (`assets/ap.mp4` / `assets/ap_43.mp4`).
 
-## 2. Shared Metadata, Provenance & Assets
+## 3. Exact Recovered `Sono-Overlay` 60 FPS `.object` Timeline
 
-- Metadata auto-fills from `LevelData::metadata` (`.zip` / directory `item.json`, supporting strings, numeric `level`/`rating`, and localized `{ "en": ..., "ja": ... }` maps) with non-empty trimmed manual overrides taking precedence.
-- Jacket artwork loads from `metadata_overrides.cover_path`, or falls back to archive members (`cover`, `cover.png`, `cover.jpg`, `jacket.png`). When absent, a clean geometric placeholder is rendered. Zero proprietary Project SEKAI assets are bundled.
-- Results provenance is always explicit via `ResultDataSource`:
-  - `AutoplayForecast` — derived from `sono_overlay_scoring::Forecast` (never claims verified player replay; displays `AUTOPLAY FORECAST` badge and `INCOMPLETE FORECAST` warning if `potentially_incomplete`).
-  - `ReplayData` — reserved for future engine-specific replay judgment aggregation.
-  - `ManualOverride` — user-supplied counts (`MANUAL` badge).
+Origin is frame center `(width / 2, height / 2)` in reference space:
 
-## 3. Shared Normalized Layout & Visual Rules
+- **16:9 reference (`main2_16-9_1920x1080.object`):** `1920×1080`, offset `(0, 0)`, scale `1.0`.
+- **4:3 reference (`main2_4-3_1440x1080.object`):** `1440×1080`, group offset **`Y = +135`**, scale **`0.75`**.
+- **Shared `'auto'` mode (`web/src/lib/renderer/aspect-mode.ts`):** ultra-experimental uniform-scale (`scaleX === scaleY`) interpolation between `16:9` and `4:3` with safe clamping for `16:10`, ultrawide, square, and portrait outputs (always displays `AUTO_SCALING_WARNING`).
 
-Both `src/chart_presentation/render.rs` (RGB24) and `web/src/lib/renderer/chart-presentation.ts` (2D Canvas) follow the same normalized visual contract:
+### Intro Timeline (`300` frames = `5.0 s` at `60 fps`)
 
-- **Backdrop:** Diagonal gradient using `style.background_color` and `style.accent_color`, plus subtle upper-right glow and accent bands.
-- **Card:** Centered rounded dark card with accent border.
-- **Intro layout:** Framed jacket (left), difficulty pill + level badge, title, optional subtitle, artists/composer, chart author, animated bottom progress bar.
-- **Results layout:** Song header + compact jacket, stylized status banner (`ALL PERFECT` / `FULL COMBO` / `STAGE CLEAR`), explicit provenance pill, large score & max combo, 5-row `PERFECT` / `GREAT` / `GOOD` / `BAD` / `MISS` breakdown grid.
-- **Easing & transitions (`transition_alpha`):** Smooth-step `t * t * (3 - 2 * t)` clamped to `[0, 1]`. Intro holds at `1.0` then fades `1.0 -> 0.0` over the final `intro.transition_seconds`; Results fades `0.0 -> 1.0` over the first `results.transition_seconds` then holds at `1.0`.
-- **Animation presets:** `fade` (opacity ease-in), `slide` (vertical/horizontal ease-out settle), `none` (static).
-- **Parity tolerances:** Native RGB24 (`render_ui` bitmap font) and browser 2D Canvas (system sans-serif) must match layout bounds, colors, jacket framing, status/provenance text, and transition timing. Pixel-exact text glyph equivalence is **not** required due to platform font rasterization and antialiasing; compare card geometry, color balance, and frame-level brightness/transition curves.
+| Layer | Element | Frames (60 fps) | Seconds | Transform / Opacity |
+| ---: | --- | --- | --- | --- |
+| `13` | Black fade overlay | `0..59` | `0.000..0.983` | Opacity `1.0 → 0.0` (linear) |
+| `3` | Song card / cover slide-in | `0..111` | `0.000..1.850` | `X: +43 → 0`, `Y: -43 → 0` (quadratic decel `1 - (1 - t)^2`) |
+| `2` | `start_grad.png` sweep #1 | `60..179` | `1.000..2.983` | `Y: +1500 → 0` (quadratic decel), scale `150%`, opacity `10%` |
+| `2` | `start_grad.png` sweep #2 | `180..299` | `3.000..4.983` | `Y: +1500 → 0` (quadratic decel), scale `150%`, opacity `10%` |
+| `3` | Song card exit fade | `270..299` | `4.500..4.983` | Opacity `1.0 → 0.0` (linear) |
 
-## 4. Rational Frame & Audio Synchronization
+### Bottom-Left Song Card Coordinates (1920×1080 center origin)
+
+- Cover jacket: `(-618.0, +245.0)`
+- Difficulty backing (`assets/{diff}_bg.png`): `(-661.5, +288.0)`
+- Difficulty text: `(-845.0, +422.0)`
+- Subtitle: `(-380.0, +200.0)`
+- Title: `(-378.5, +274.0)` (`(-378.5, +349.0)` on 4:3)
+- Artists (`description-1`): `(-380.0, +364.5)`
+- Chart author (`description-2`): `(-380.0, +413.0)`
+
+### Ending / ALL PERFECT Timeline (relative to ending start frame `3620` at `60 fps`)
+
+| Phase | Frames (abs / rel) | Seconds (rel) | Behavior |
+| --- | --- | --- | --- |
+| Background dim | `3620..4000` / `0..380` | `0.000..6.333` | Dim frozen final gameplay frame by `50%` toward black (`main2` layer 13) |
+| AP video composite | `3620+` / `0+` | `0.000..10.283` | Screen blend `1 - (1 - d) * (1 - s)` of `assets/ap.mp4` (`16:9`) or `assets/ap_43.mp4` (`4:3`) via `render_ap_ending_frame` / `renderApEndingFrame` |
+| Final black fade | `3891..3935` / `271..315` | `4.517..5.250` | Black overlay opacity `0.0 → 1.0` |
+| Final black hold | `3891..4000` / `271..380` | `4.517..6.333` | Held at `1.0` through end of ending |
+
+When no AP video frame is decoded (non-AP fallback or live preview without video decode), `render_results_frame` / `renderResultsFrameToCanvas` draws only the minimal centered status banner (`ALL PERFECT` / `FULL COMBO` / `STAGE CLEAR`) over the 50%-dimmed frame.
+
+## 4. Typography (`Noto Sans JP` Variable Font) & Caching
+
+- **Font:** Embedded variable-weight **`Noto Sans JP`** (`assets/fonts/NotoSansJP-VF.ttf`, **SIL OFL 1.1**, notice in `third_party_licenses/NotoSansJP-OFL-1.1.txt`). No CDN, no system font dependency, no pixel bitmap font fallback.
+- **Weight mapping (`wght` axis `600`–`900`):**
+  - `SemiBold` (`600`): subtitle, chart author
+  - `Bold` (`700`): artists, labels
+  - `ExtraBold` (`800`): song titles, difficulty label, **default watermark text**
+  - `Black` (`900`): fallback centered status banner (`ALL PERFECT` / `FULL COMBO` / `STAGE CLEAR`)
+- **Native rasterizer & bounded FIFO caches (`src/chart_presentation/typography.rs`):** `skrifa = "0.44.0"` with 4× vertical supersampled nonzero-winding scanline coverage, cached with bounded FIFO eviction (`MAX_GLYPH_CACHE_ENTRIES = 4096`, `MAX_MEASURE_CACHE_ENTRIES = 1024`), `cache_stats()`, and `clear_caches()`.
+
+## 5. Rational Frame & Audio Synchronization
 
 Represent frame rate as exact `(fps_num: u64, fps_den: u64)` (`30/1`, `60/1`, `30000/1001`, `60000/1001`):
 
@@ -58,10 +99,7 @@ Represent frame rate as exact `(fps_num: u64, fps_den: u64)` (`30/1`, `60/1`, `3
 - When both are `0`, emit the exact legacy filtergraph unchanged.
 - `sfx_event_sha1` and `sfx_pcm_sha1` continue hashing the unpadded chart-window stem.
 
-## 5. Experimental Desktop GUI Integration
+## 6. Standardized Frontend API & Desktop Integration
 
-`docs/EXPERIMENTAL_SVELTE_UI.md` (`--features svelte-ui`, `wry` + `tao`) is currently spec-only. When implemented, it must reuse:
-
-- `ChartPresentationConfig`, `resolve_metadata`, and `summary_from_autoplay_forecast` directly via the native Rust `AppService` facade.
-- One typed `AppCommand` IPC surface mirroring the browser `RendererBackendAdapter` (zero duplicated config schemas or rendering backends).
-- One shared Svelte 5 presentation editor component supporting interactive intro/results timeline, stage playback, live metadata/style updates, jacket positioning/scaling, animation/transition controls, aspect-ratio previews, and preset management.
+- Both browser (`web/src/lib/renderer/browser-adapter.ts`) and experimental desktop (`web/src/lib/renderer/desktop-adapter.ts`) implement `RendererBackendAdapter` (`web/src/lib/renderer/api-contract.ts`, `protocolVersion: 1`, `docs/FRONTEND_API_CONTRACT.md`).
+- Replay touch visualization (`web/src/lib/renderer/replay-touch.ts`) mirrors the Sonolus 1.1.5 replay touch spec independently of presentation screens and never fabricates touches from note data.

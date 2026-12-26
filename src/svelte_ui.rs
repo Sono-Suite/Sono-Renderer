@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
@@ -249,7 +249,8 @@ pub fn launch() -> Result<()> {
     let service = Arc::new(Mutex::new(
         AppService::open_default().context("initializing shared AppService for Svelte UI")?,
     ));
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let ipc_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Sono-Renderer (Experimental Svelte UI)")
         .build(&event_loop)
@@ -257,7 +258,7 @@ pub fn launch() -> Result<()> {
 
     let protocol_root = web_root.clone();
     let ipc_service = Arc::clone(&service);
-    let _webview = WebViewBuilder::new()
+    let webview = WebViewBuilder::new()
         .with_custom_protocol(CUSTOM_SCHEME.into(), move |_id, request| {
             let path = request.uri().path();
             if let Some(file) = resolve_bundled_asset_path(&protocol_root, path) {
@@ -284,7 +285,12 @@ pub fn launch() -> Result<()> {
                 log::warn!("Rejected IPC from untrusted origin: {uri}");
                 return;
             }
-            let _response = dispatch_ipc(&ipc_service, request.body());
+            let response = dispatch_ipc(&ipc_service, request.body());
+            if let Ok(json) = serde_json::to_string(&response) {
+                if ipc_proxy.send_event(json).is_err() {
+                    log::warn!("Failed to queue IPC response for WebView event loop");
+                }
+            }
         })
         .with_url(&format!("{TRUSTED_ORIGIN}/"))
         .build(&window)
@@ -292,12 +298,134 @@ pub fn launch() -> Result<()> {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            *control_flow = ControlFlow::Exit;
+        match event {
+            Event::UserEvent(json) => {
+                let script = format!("window.__sonoIpcReceive?.({json});");
+                if let Err(err) = webview.evaluate_script(&script) {
+                    log::warn!("Failed to deliver IPC response to WebView: {err}");
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                *control_flow = ControlFlow::Exit;
+            }
+            _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_service() -> (tempfile::TempDir, Arc<Mutex<AppService>>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let prefs_path = dir.path().join("workspace-preferences.json");
+        let service = AppService::open(prefs_path).expect("open AppService");
+        (dir, Arc::new(Mutex::new(service)))
+    }
+
+    #[test]
+    fn is_trusted_origin_allows_only_bundled_app_origins() {
+        assert!(is_trusted_origin("sono://localhost"));
+        assert!(is_trusted_origin("sono://localhost/"));
+        assert!(is_trusted_origin("sono://localhost/settings/presentation"));
+        assert!(is_trusted_origin("http://sono.localhost"));
+        assert!(is_trusted_origin("http://sono.localhost/index.html"));
+
+        assert!(!is_trusted_origin("https://evil.example"));
+        assert!(!is_trusted_origin("https://evil.example/sono://localhost"));
+        assert!(!is_trusted_origin("file:///etc/passwd"));
+        assert!(!is_trusted_origin("javascript:alert(1)"));
+        assert!(!is_trusted_origin("http://sono.localhost.evil.example/"));
+    }
+
+    #[test]
+    fn resolve_bundled_asset_path_handles_root_and_blocks_traversal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let index = dir.path().join("index.html");
+        std::fs::write(&index, b"<!doctype html>").unwrap();
+
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "/"),
+            Some(index.clone())
+        );
+        assert_eq!(resolve_bundled_asset_path(dir.path(), "/?v=1"), Some(index));
+        assert_eq!(resolve_bundled_asset_path(dir.path(), "/../secret"), None);
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "../index.html"),
+            None
+        );
+        assert_eq!(resolve_bundled_asset_path(dir.path(), "/etc/passwd"), None);
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "C:\\Windows\\System32\\cmd.exe"),
+            None
+        );
+    }
+
+    #[test]
+    fn dispatch_ipc_handles_core_methods_and_error_cases() {
+        let (_dir, service) = test_service();
+
+        let caps = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":1,"id":1,"method":"getCapabilities"}"#,
+        );
+        assert!(caps.ok);
+        assert_eq!(caps.id, 1);
+        assert_eq!(
+            caps.result.as_ref().and_then(|v| v["platform"].as_str()),
+            Some("desktop")
+        );
+
+        let prefs = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":1,"id":2,"method":"getPreferences"}"#,
+        );
+        assert!(prefs.ok);
+        assert_eq!(prefs.id, 2);
+        assert!(prefs.result.is_some());
+
+        let bad_json = dispatch_ipc(&service, "{not valid json");
+        assert!(!bad_json.ok);
+        assert_eq!(
+            bad_json.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+
+        let bad_ver = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":99,"id":3,"method":"getCapabilities"}"#,
+        );
+        assert!(!bad_ver.ok);
+        assert_eq!(bad_ver.id, 3);
+        assert_eq!(
+            bad_ver.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+
+        let unknown = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":1,"id":4,"method":"doesNotExist"}"#,
+        );
+        assert!(!unknown.ok);
+        assert_eq!(unknown.id, 4);
+        assert_eq!(
+            unknown.error.as_ref().map(|e| e.code),
+            Some("unsupported_capability")
+        );
+
+        let bad_switch = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":1,"id":5,"method":"requestInterfaceSwitch","params":{"target":"invalid"}}"#,
+        );
+        assert!(!bad_switch.ok);
+        assert_eq!(bad_switch.id, 5);
+        assert_eq!(
+            bad_switch.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
 }

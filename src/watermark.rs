@@ -363,14 +363,14 @@ impl WatermarkConfig {
         self.loaded_assets.clear();
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     pub(crate) fn relativize_config_resources(&mut self, base: &Path) {
         for path in self.assets.values_mut() {
             crate::render::relativize_path(path, base);
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     pub fn load_profile(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let data = std::fs::read(path)
@@ -790,7 +790,7 @@ fn append_moving_gpu_plan(
     ];
     match &moving.content {
         WatermarkContent::Text { text } => {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
             if moving.font.is_none() {
                 if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
                     plan.append_watermark_image(
@@ -905,15 +905,15 @@ fn render_attribution(
     Ok(())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 const DEFAULT_WATERMARK_LINE_HEIGHT: f64 = 1.2;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 fn default_watermark_text_lines(text: &str) -> Vec<&str> {
     text.split('\n').take(16).collect()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 fn measure_default_watermark_text(text: &str, font_size: f64) -> [f64; 2] {
     use crate::chart_presentation::typography::{measure_text, FontWeight};
     let lines = default_watermark_text_lines(text);
@@ -935,7 +935,7 @@ fn measure_default_watermark_text(text: &str, font_size: f64) -> [f64; 2] {
     ]
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 fn default_watermark_text_bitmap(text: &str, font_size: f64) -> Option<std::sync::Arc<UiBitmap>> {
     use crate::chart_presentation::typography::{draw_text_centered, FontWeight};
     use std::sync::{Arc, Mutex, OnceLock};
@@ -1012,7 +1012,7 @@ fn measure_moving_watermark_text(
     fonts: &BTreeMap<String, UiBitmapFont>,
     assets: &BTreeMap<String, std::sync::Arc<UiBitmap>>,
 ) -> [f64; 2] {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     if font_name.is_none() {
         return measure_default_watermark_text(text, font_size);
     }
@@ -1060,7 +1060,7 @@ fn render_moving(
     ];
     match &moving.content {
         WatermarkContent::Text { text } => {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
             if moving.font.is_none() {
                 if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
                     crate::render_ui::render_watermark_image(
@@ -1442,7 +1442,7 @@ fn unit_f64(value: u64) -> f64 {
 mod tests {
     use super::*;
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     #[test]
     fn standalone_profile_rejects_an_unsupported_future_schema() {
         let directory = tempfile::tempdir().unwrap();
@@ -1926,7 +1926,7 @@ mod tests {
         assert!((loop_end[0] - 0.2).abs() < 1e-9);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     #[test]
     fn default_watermark_uses_noto_sans_jp_extrabold_and_caches_bitmap() {
         let first = default_watermark_text_bitmap("Sono-Renderer テスト", 36.0)
@@ -1940,7 +1940,7 @@ mod tests {
             .any(|px| px[3] > 0 && px[3] < 255));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     #[test]
     fn default_watermark_measures_multilingual_text_without_clipping() {
         let en = measure_default_watermark_text("Sono-Renderer", 36.0);
@@ -1952,7 +1952,7 @@ mod tests {
         assert_eq!(measure_default_watermark_text("   ", 36.0), [0.0, 0.0]);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
     #[test]
     fn default_watermark_rotated_pose_stays_within_safe_bounds() {
         let mut config = WatermarkConfig::default();

@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "targetRelease": "v1.2.0",
+  "sourceDocument": "docs/COMPATIBILITY_MATRIX.md",
+  "statusDefinitions": {
+    "Implemented": "Code exists on dev.",
+    "Compilation verified": "Builds cleanly on target toolchain/CI.",
+    "Runtime verified": "Executed end-to-end on real OS/runtime (CPU or software backend).",
+    "Hardware verified": "Executed end-to-end on actual vendor GPU hardware.",
+    "Unsupported": "Not implemented; falls back cleanly to software/standard path.",
+    "Unverified (no hardware)": "Implemented/unit-tested logic, but physical vendor hardware or runner is unavailable.",
+    "OWNER_EXCLUDED": "Permanently excluded from the roadmap by the project owner."
+  },
+  "platforms": [
+    {
+      "platform": "Windows x86_64",
+      "renderer": "CPU + WGPU (dx12, vulkan, gles)",
+      "nativeEguiUi": "Runtime verified",
+      "experimentalSvelteUi": "Compilation checking (--features svelte-ui)",
+      "ffmpegMedia": "Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback",
+      "packagingCi": "windows-2022 CI + package-windows.ps1",
+      "statusCategory": "Hardware verified",
+      "statusDetail": "Runtime & NVIDIA hardware verified"
+    },
+    {
+      "platform": "Linux x86_64",
+      "renderer": "CPU + WGPU (vulkan, gles)",
+      "nativeEguiUi": "CI-verified (ubuntu-24.04)",
+      "experimentalSvelteUi": "Missing WebKitGTK dev deps (libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev)",
+      "ffmpegMedia": "System ffmpeg/ffprobe on PATH; sw encode",
+      "packagingCi": "ubuntu-24.04 CI + scripts/build-linux.sh",
+      "statusCategory": "Compilation verified",
+      "statusDetail": "CI-verified (no desktop runtime smoke locally)"
+    },
+    {
+      "platform": "macOS (Apple Silicon / Intel)",
+      "renderer": "wgpu \"metal\" feature queued in Cargo.toml",
+      "nativeEguiUi": "Unverified (no macOS runner run yet)",
+      "experimentalSvelteUi": "Unverified (macos-build CI job added)",
+      "ffmpegMedia": "System ffmpeg expected",
+      "packagingCi": "macos-latest non-publishing CI job + scripts/build-macos.sh added",
+      "statusCategory": "Unverified (no hardware)",
+      "statusDetail": "Unverified (awaiting macos-latest CI run)"
+    },
+    {
+      "platform": "Browser (Desktop & Mobile)",
+      "renderer": "CPU + WebGPU (WASM)",
+      "nativeEguiUi": null,
+      "experimentalSvelteUi": "N/A (native Svelte frontend)",
+      "ffmpegMedia": "Browser / WebCodecs / FFmpeg.wasm",
+      "packagingCi": "Standalone Node-only npm --prefix web run build",
+      "statusCategory": "Runtime verified",
+      "statusDetail": "Verified (110/110 tests, 35/35 bindings)"
+    },
+    {
+      "platform": "Native Android APK",
+      "renderer": null,
+      "nativeEguiUi": null,
+      "experimentalSvelteUi": null,
+      "ffmpegMedia": null,
+      "packagingCi": null,
+      "statusCategory": "OWNER_EXCLUDED",
+      "statusDetail": "OWNER_EXCLUDED (use mobile browser)"
+    }
+  ],
+  "gpuVendors": [
+    {
+      "vendor": "NVIDIA GeForce",
+      "pciVendorId": "0x10DE",
+      "graphicsBackend": "D3D12 / Vulkan",
+      "readbackPath": "Opt-in packed RGB on Vulkan (SONO_WGPU_EXPERIMENTAL_PACKED_READBACK); standard RGBA default",
+      "hwMvDecode": "CUDA / NVDEC (when available)",
+      "hwVideoEncode": "Direct NVENC (Windows D3D12)",
+      "fallback": "FFmpeg sw encode / RGBA readback",
+      "statusCategory": "Hardware verified",
+      "statusDetail": "Hardware verified (Windows)"
+    },
+    {
+      "vendor": "AMD Radeon",
+      "pciVendorId": "0x1002",
+      "graphicsBackend": "D3D12 / Vulkan",
+      "readbackPath": "Safe standard RGBA readback (src/gpu_render.rs:2100)",
+      "hwMvDecode": "Software fallback",
+      "hwVideoEncode": "AMF Unsupported",
+      "fallback": "FFmpeg sw encode / RGBA readback",
+      "statusCategory": "Unverified (no hardware)",
+      "statusDetail": "Unit-tested logic; unverified (no AMD hardware)"
+    },
+    {
+      "vendor": "Intel Arc / iGPU",
+      "pciVendorId": "0x8086",
+      "graphicsBackend": "D3D12 / Vulkan",
+      "readbackPath": "Safe standard RGBA readback (src/gpu_render.rs:2100)",
+      "hwMvDecode": "Software fallback",
+      "hwVideoEncode": "QSV / VA-API Unsupported",
+      "fallback": "FFmpeg sw encode / RGBA readback",
+      "statusCategory": "Unverified (no hardware)",
+      "statusDetail": "Unit-tested logic; unverified (no Intel hardware)"
+    },
+    {
+      "vendor": "Linux VA-API",
+      "pciVendorId": null,
+      "graphicsBackend": "Vulkan / GLES",
+      "readbackPath": "Safe standard RGBA readback",
+      "hwMvDecode": "Software fallback",
+      "hwVideoEncode": "VA-API Unsupported",
+      "fallback": "FFmpeg sw encode",
+      "statusCategory": "Unsupported",
+      "statusDetail": "Unsupported"
+    }
+  ],
+  "safetyGuarantees": [
+    "hw_mv_decode and hw_video_encode remain independently configurable (default true, serde backward-compatible).",
+    "Unsupported hardware acceleration falls back cleanly to software encoding/decoding without blocking ordinary rendering or exporting.",
+    "NVIDIA Direct NVENC on Windows D3D12 is unaffected by cross-vendor safety rules.",
+    "Mobile browser compatibility is preserved through the standalone Svelte/WASM web renderer."
+  ]
+}
