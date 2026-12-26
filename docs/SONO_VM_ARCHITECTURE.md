@@ -160,3 +160,8 @@ Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md)
   - Regression tests pairing current frontend code with stale WASM artifacts.
   - Verify standalone `web-node` distribution and `Sono-Server` cannot silently serve incompatible artifacts. (**Unverified limitation:** sibling `Sono-Server` repo returned `Access is denied` inside sandbox; verify when access is available.)
   - Document source-to-build-to-deployment workflow and commit hardening separately without modifying `v1.1.1`.
+- **Firefox WebGPU Destroyed-Texture Investigation (Queued — separate from hotfix & VM migration):**
+  - Live error on Firefox: `WebGPU device lost: Uncaptured WebGPU error: Validation Error Caused by: In Queue::submit In a draw command, kind: Draw Texture with "" label has been destroyed` (currently falls back to CPU).
+  - Audit texture ownership, destruction timing, cached bind groups, pending command buffers, MV texture replacement, canvas resizing, and async preview lifecycle transitions.
+  - Add descriptive GPU resource labels (`label: "..."`) to identify the exact texture without adding per-frame synchronization.
+  - Determine whether this is an app resource-lifetime bug or a Firefox WebGPU bug; preserve Chromium fast path, CPU fallback, and existing Chromium recommendation.
