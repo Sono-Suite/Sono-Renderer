@@ -5,7 +5,7 @@
 - **Compared Sono-Renderer Revision:** `dev` (post-`v1.1.1` `a4f59af`, VM Phases 1–4 complete at `f8ac3ab`)
 - **Audit Mode:** Strictly read-only, 5 independent parallel auditors. No production code modified.
 
-> **Licensing Warning (Verified):** UNCH has **no `LICENSE`, `COPYING`, or `NOTICE` file** anywhere in the repository and no `license` field in `Cargo.toml`, `package.json`, or `desktop/package.json`. Under default copyright ("all rights reserved"), **do NOT copy code, shaders, or implementations from UNCH.** All ranked optimizations below are clean-room architectural concepts to be independently designed and implemented.
+> **Licensing & Reference Permission Note:** UNCH has **no `LICENSE`, `COPYING`, or `NOTICE` file** anywhere in the repository and no `license` field in `Cargo.toml`, `package.json`, or `desktop/package.json`. On `2026-12-26`, the Sono-Renderer owner directly contacted the UNCH developer, shared the comparative findings, and received **affirmative permission to use UNCH as a source-level architectural reference**. This is **not** unrestricted source-code redistribution or relicensing permission: Sono-Renderer continues to implement optimizations independently within its own architecture and preserves attribution where appropriate.
 
 ---
 
