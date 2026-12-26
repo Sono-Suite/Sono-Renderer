@@ -14602,4 +14602,248 @@ mod watch_spawn_function_tests {
         assert!(ref_vm.execute(2).is_err());
         assert!(fast_vm.execute(2).is_err());
     }
+
+    #[test]
+    fn differential_eval_compiled_randomized_seeded_graphs() {
+        use crate::runtime::CompiledWatchGraph;
+        use serde_json::json;
+
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                let mut x = self.0;
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                self.0 = x;
+                x
+            }
+            fn usize(&mut self, max: usize) -> usize {
+                (self.next() as usize) % max
+            }
+            fn choice<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+                &items[self.usize(items.len())]
+            }
+        }
+
+        struct Graph {
+            nodes: Vec<EngineNode>,
+        }
+        impl Graph {
+            fn new() -> Self {
+                Self { nodes: Vec::new() }
+            }
+            fn val(&mut self, v: f64) -> usize {
+                let idx = self.nodes.len();
+                self.nodes.push(EngineNode {
+                    func: None,
+                    args: Vec::new(),
+                    value: Some(json!(v)),
+                    extra: Default::default(),
+                });
+                idx
+            }
+            fn call(&mut self, func: &str, args: &[usize]) -> usize {
+                let idx = self.nodes.len();
+                self.nodes.push(EngineNode {
+                    func: Some(func.to_owned()),
+                    args: args.iter().map(|&a| json!(a)).collect(),
+                    value: None,
+                    extra: Default::default(),
+                });
+                idx
+            }
+            fn special(&mut self, rng: &mut Rng) -> usize {
+                match rng.usize(5) {
+                    0 => {
+                        let z = self.val(0.0);
+                        self.call("Divide", &[z, z]) // NaN
+                    }
+                    1 => {
+                        let o = self.val(1.0);
+                        let z = self.val(0.0);
+                        self.call("Divide", &[o, z]) // +Inf
+                    }
+                    2 => {
+                        let n = self.val(-1.0);
+                        let z = self.val(0.0);
+                        self.call("Divide", &[n, z]) // -Inf
+                    }
+                    3 => self.val(-0.0),
+                    _ => self.val(0.0),
+                }
+            }
+        }
+
+        fn gen_expr(g: &mut Graph, rng: &mut Rng, depth: usize, in_block: bool) -> usize {
+            const CONSTS: &[f64] = &[-3.0, -1.0, -0.5, -0.0, 0.0, 0.5, 1.0, 2.0, 3.5];
+            const BLOCKS: &[f64] = &[4000.0, 5000.0, 10000.0];
+            const SLOTS: &[f64] = &[0.0, 1.0, 2.0, 3.0];
+
+            if depth == 0 {
+                return match rng.usize(4) {
+                    0 => g.val(*rng.choice(CONSTS)),
+                    1 => g.special(rng),
+                    _ => {
+                        let b = g.val(*rng.choice(BLOCKS));
+                        let s = g.val(*rng.choice(SLOTS));
+                        g.call("Get", &[b, s])
+                    }
+                };
+            }
+
+            match rng.usize(12) {
+                0 => {
+                    let op = *rng.choice(&["Add", "Subtract", "Multiply", "Divide", "Mod", "Rem"]);
+                    let a = gen_expr(g, rng, depth - 1, in_block);
+                    let b = gen_expr(g, rng, depth - 1, in_block);
+                    g.call(op, &[a, b])
+                }
+                1 => {
+                    let op = *rng.choice(&[
+                        "Min",
+                        "Max",
+                        "Equal",
+                        "NotEqual",
+                        "Greater",
+                        "GreaterOr",
+                        "Less",
+                        "LessOr",
+                    ]);
+                    let a = gen_expr(g, rng, depth - 1, in_block);
+                    let b = gen_expr(g, rng, depth - 1, in_block);
+                    g.call(op, &[a, b])
+                }
+                2 => {
+                    let op = *rng.choice(&["Negate", "Abs", "Floor", "Ceil", "Not"]);
+                    let a = gen_expr(g, rng, depth - 1, in_block);
+                    g.call(op, &[a])
+                }
+                3 => {
+                    let c = gen_expr(g, rng, depth - 1, in_block);
+                    let t = gen_expr(g, rng, depth - 1, in_block);
+                    let f = gen_expr(g, rng, depth - 1, in_block);
+                    g.call("If", &[c, t, f])
+                }
+                4 => {
+                    let op = *rng.choice(&["And", "Or"]);
+                    let a = gen_expr(g, rng, depth - 1, in_block);
+                    let b = gen_expr(g, rng, depth - 1, in_block);
+                    g.call(op, &[a, b])
+                }
+                5 => {
+                    let b = g.val(*rng.choice(BLOCKS));
+                    let s = g.val(*rng.choice(SLOTS));
+                    let v = gen_expr(g, rng, depth - 1, in_block);
+                    g.call("Set", &[b, s, v])
+                }
+                6 => {
+                    let op = *rng.choice(&["SetAdd", "SetSubtract"]);
+                    let b = g.val(*rng.choice(BLOCKS));
+                    let s = g.val(*rng.choice(SLOTS));
+                    let v = gen_expr(g, rng, depth - 1, in_block);
+                    g.call(op, &[b, s, v])
+                }
+                7 => {
+                    let op = *rng.choice(&[
+                        "IncrementPre",
+                        "IncrementPost",
+                        "DecrementPre",
+                        "DecrementPost",
+                    ]);
+                    let b = g.val(*rng.choice(BLOCKS));
+                    let s = g.val(*rng.choice(SLOTS));
+                    g.call(op, &[b, s])
+                }
+                8 => {
+                    let a = gen_expr(g, rng, depth - 1, in_block);
+                    let b = gen_expr(g, rng, depth - 1, in_block);
+                    g.call("Execute", &[a, b])
+                }
+                9 => {
+                    let body = gen_expr(g, rng, depth - 1, true);
+                    g.call("Block", &[body])
+                }
+                10 if in_block => {
+                    let levels = g.val(1.0);
+                    let val = gen_expr(g, rng, depth - 1, in_block);
+                    g.call("Break", &[levels, val])
+                }
+                _ => g.special(rng),
+            }
+        }
+
+        const SEEDS: &[u64] = &[
+            0x1234_5678,
+            0xDEAD_BEEF,
+            0xCAFE_BABE,
+            0x0BAD_F00D,
+            0xFEED_FACE,
+        ];
+        const WATCHED_BLOCKS: &[i64] = &[4000, 5000, 10000];
+        const INIT_MEM: &[(i64, usize, f64)] = &[(4000, 0, 1.0), (5000, 1, -2.0), (10000, 2, 3.0)];
+
+        for &seed in SEEDS {
+            let mut rng = Rng(seed);
+            for case_idx in 0..50 {
+                let mut g = Graph::new();
+                let entry = gen_expr(&mut g, &mut rng, 3, false);
+                let compiled_graph = CompiledWatchGraph::compile(&g.nodes);
+
+                let mut ref_vm = WatchVm::new(&g.nodes);
+                ref_vm.compiled_graph = None;
+                let mut fast_vm = WatchVm::new(&g.nodes);
+                fast_vm.compiled_graph = Some(&compiled_graph);
+                for &(b, s, v) in INIT_MEM {
+                    ref_vm.memory.set(b, s, v);
+                    fast_vm.memory.set(b, s, v);
+                }
+
+                let ref_res = ref_vm.execute(entry);
+                let fast_res = fast_vm.execute(entry);
+
+                match (&ref_res, &fast_res) {
+                    (Ok(expected), Ok(actual)) => {
+                        if expected.is_nan() {
+                            assert!(
+                                actual.is_nan(),
+                                "seed=0x{seed:016x} case={case_idx}: expected NaN, got {actual}"
+                            );
+                        } else {
+                            assert_eq!(
+                                actual.to_bits(),
+                                expected.to_bits(),
+                                "seed=0x{seed:016x} case={case_idx}: bit mismatch expected={expected} [0x{:016x}] actual={actual} [0x{:016x}]",
+                                expected.to_bits(),
+                                actual.to_bits()
+                            );
+                        }
+                    }
+                    (Err(_), Err(_)) => {}
+                    _ => panic!(
+                        "seed=0x{seed:016x} case={case_idx}: Ok/Err mismatch ref={ref_res:?} fast={fast_res:?}"
+                    ),
+                }
+
+                for &b in WATCHED_BLOCKS {
+                    for s in 0..4_usize {
+                        let expected = ref_vm.memory.get(b, s);
+                        let actual = fast_vm.memory.get(b, s);
+                        if expected.is_nan() {
+                            assert!(
+                                actual.is_nan(),
+                                "seed=0x{seed:016x} case={case_idx} mem[{b},{s}]: expected NaN, got {actual}"
+                            );
+                        } else {
+                            assert_eq!(
+                                actual.to_bits(),
+                                expected.to_bits(),
+                                "seed=0x{seed:016x} case={case_idx} mem[{b},{s}]: bit mismatch expected={expected} actual={actual}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

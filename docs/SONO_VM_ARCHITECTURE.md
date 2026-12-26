@@ -1,0 +1,121 @@
+# Sono-VM Architecture & Pre-Experimental Preparation Plan
+
+Status: **Audit complete — ready for owner review before structural refactoring or Experimental VM implementation.**
+Branch: `dev` (post-`v1.1.1` commit `a4f59afe547f51cb1293c3ba1b86ff3d1eb069e3`).
+
+## 1. Current Subsystem Inventory
+
+| File | Total Lines | Role |
+| --- | ---: | --- |
+| `src/runtime.rs` | 14,605 | Mixed: DisplayList/rendering (L1–2667), Watch VM (L2668–8704), tests (L8705–14605) |
+| `src/watch.rs` | 324 | `EngineNode`, `WatchData`, `WatchArchetype`, block length constants |
+| `src/watch_runtime.rs` | 4,174 | `WatchRuntime` host, lifecycle, replay streams, parallel worker pool |
+| `src/watch_diagnostics.rs` | 319 | Bounded execution trace (`SharedWatchTrace`) |
+| `src/watch_block_policy.rs` | 178 | Official Watch block write permissions (`watch_block_write_allowed`) |
+| `src/watch_memory_address.rs` | 131 | Address/index/pointed-value helpers |
+| `src/watch_numeric.rs` | 185 | `f32`/`f64` Watch arithmetic (`watch_single`, `mathematical_modulus`, etc.) |
+| `src/sono_gcc.rs` | 5,531 | Desktop-only native C/Rust CDYLIB compiler, CFG emitter, disk/process cache |
+| `web/crates/renderer-core/src/lib.rs` | 51 | `#[path = "../../../../src/..."]` bridge + `upstream/` mirrors |
+| `web/crates/renderer-core/src/sono_gcc.rs` | 192 | Browser stub adapter for `sono_gcc` |
+| `web/crates/renderer-core/src/watch_wasm_jit.rs` | 2,313 | Browser Watch-to-WASM JIT bytecode emitter |
+
+### Key Coupling Finding
+
+Neither `src/runtime.rs` nor `src/watch_runtime.rs` depends on `wgpu`, `eframe`, `egui`, `winit`, `cpal`, `axum`, `tokio`, `ffmpeg`, `nvenc`, `d3d12`, `dxgi`, `windows`, or `rfd`.
+
+Exact remaining non-VM dependencies:
+1. **`src/runtime.rs` L1–2667 (rendering/display-list section, NOT VM):** imports `formats`, `particles`, `skin_render_mode`, `sha1`, and `hex`. The VM section (L2668–8704) has **zero** rendering/audio/export/FFmpeg/NVENC/WGPU/GUI dependencies.
+2. **`src/watch_runtime.rs`:** imports `formats::{LevelData, LevelEntity}`, `export_control::ExportControl`, `export_progress::ExportPhase`, `performance::SonoGccCompilationMetrics`, and `sono_gcc::*`.
+3. **`src/watch.rs`:** imports `skin_render_mode::SkinRenderModePreference` for one helper (`parse_skin_render_mode`).
+4. **`src/sono_gcc.rs`:** desktop-only coupling to `cache_manager`, `store_paths`, and `export_control::hide_child_window`.
+
+### Upstream Mirror Drift (`web/crates/renderer-core/src/upstream/`)
+
+`runtime.rs`, `watch_block_policy.rs`, `watch_memory_address.rs`, `watch_numeric.rs`, and `zip_member.rs` are compiled directly via `#[path]`. The 9 copied mirrors show:
+- `watch_diagnostics.rs` & `particles.rs`: **identical**.
+- `watch.rs`: `-4` lines drift.
+- `skin_render_mode.rs`: `+10/-7` lines drift.
+- `watch_runtime.rs`: `+99/-242` lines drift (desktop-only `ExportControl`/`SonoGcc` parallel pool).
+- `src/sono_gcc.rs` sets `NATIVE_FUNCTION_COUNT = 80`, while the browser stub `web/crates/renderer-core/src/sono_gcc.rs` still sets `NATIVE_FUNCTION_COUNT = 41`.
+
+## 2. Official Instruction Inventory & Regression Coverage
+
+From `watch_operation_implementation` (`src/runtime.rs:90–248`):
+- **188 recognized official Sonolus 1.1.5 Watch operations:**
+  - **172 `Supported`** (136 explicit + 36 `Ease*` curves)
+  - **16 `Approximate`** (`Random`, `RandomInteger`, 14 `Stack*` ops)
+  - Wildcard `_ => Unknown`
+
+### Test Suite Counts
+- `src/runtime.rs`: **190** `#[test]`
+- `web/crates/renderer-core/src/runtime_browser_tests.rs`: **34** `#[test]`
+- `src/sono_gcc.rs`: **32** `#[test]`
+- `tests/reference_vm_oracle.rs`: **18** `#[test]` (2,089 lines)
+- `tests/watch_scheduler.rs`: **10** `#[test]`
+- `web/crates/renderer-core/src/watch_wasm_jit.rs`: **5** `#[test]`
+- `src/legacy_memory_oracle.rs`: **2** `#[test]` (5 seeds × 400 randomized steps)
+
+### Reference VM Oracle (`RefVm`) Coverage
+- **156 distinct ops `Verified`** differentially against public `WatchVm::execute` (scalar arithmetic 18, comparisons/logic 9, math 19, control flow 11, memory direct/shifted/pointed 39, `Copy` 1, judgment 2, easing 36, stack 14, watch no-ops 2, debug/queries 5).
+- **4 `Documented` only:** `Draw`, `Play`, `PlayScheduled`, `Spawn` (plus `RefStage` write-table & checkpoint/restore tests).
+- **28 `Pending` (missing from `RefVm`):** `DrawCurved*` (6), `PlayLooped*`/`StopLooped*` (4), particle effects (3), `StreamHas`/`StreamGet*` (4), `JumpLoop` (1), `Random*` (2), `BeatTo*`/`TimeTo*` (8).
+
+### Highest-Priority Regression Gaps
+1. Randomized/property-based differential fuzzing between `WatchVm::eval` and `CompiledWatchGraph::eval_compiled` (currently only 10 small cases + 1 limit overflow).
+2. Broad differential parity for `web/crates/renderer-core/src/watch_wasm_jit.rs` (currently 5 tests).
+3. `NaN`, `±Inf`, `-0.0`, and subnormals inside `RefVm` randomized differential graphs (currently finite `-3.0..=7.0` only).
+4. `Set*Shifted`/`Set*Pointed`/`*Pre*`/`*Post*` lifecycle write-permission enforcement in `RefVm` (currently only `Set` and `Copy` call `set_mem_checked`).
+5. Parallel execution determinism and mid-evaluation cooperative cancellation tests.
+6. Cyclic graphs, dangling node indices, malformed `args`, `max_depth` (`2048`) exhaustion, and `Break` unwind cleanup across all backends.
+7. Side-effect (`RefEffect`) read/write ordering differential parity against `WatchVm` execution traces.
+8. High-slot sparse accesses and `overlay()` direct checks in `legacy_memory_oracle.rs`.
+
+## 3. Running VM Tests Headlessly (Zero WGPU / NVENC / FFmpeg / GUI)
+
+```powershell
+# Pure headless — zero wgpu/eframe/winit/cpal compilation:
+cargo test --manifest-path web/crates/renderer-core/Cargo.toml
+
+# Desktop oracle & VM suites (no window/GPU/FFmpeg launched at runtime):
+cargo test --test reference_vm_oracle
+cargo test --test watch_scheduler
+cargo test --lib runtime::
+cargo test --lib legacy_memory_oracle::
+cargo test --lib sono_gcc::
+```
+
+## 4. Proposed Modular Decomposition (`src/runtime.rs`)
+
+Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
+- `runtime::op_policy` (L43–272) — status & compatibility policy
+- `runtime::display_list` (L273–757, L928–2667) — **non-VM**, extract first to isolate `formats`/`particles`/`skin_render_mode`
+- `runtime::events` (L758–927) — output event DTOs
+- `runtime::memory` (L2668–3363) — dense `entity_mem` slab + sparse `BTreeMap`
+- `runtime::compiled_graph` (L3429–3768) — `CompiledWatchGraph`
+- `runtime::vm` (L3364–3428, L3769–4691) — `WatchVm`, `VmContext`, `execute`, `eval`
+- `runtime::vm_memory_io` (L4692–5152, L6639–6773) — memory read/write & pointed helpers
+- `runtime::vm_dispatch` (L5153–6638) — authoritative interpreter oracle
+- `runtime::vm_compiled_dispatch` (L7117–7894) — compiled graph interpreter
+- `runtime::vm_sono_gcc_bridge` (L6774–7116) — strict-mode native callback bridge
+- `runtime::easing` (L7895–8297) — 36 easing curves
+- `runtime::timing` (L8298–8482) — BPM/timescale maps
+- `runtime::helpers` (L8483–8704) — shared numeric/stack/trace helpers
+- `runtime::tests` (L8705–14605) — differential parity & unit tests
+
+### Workspace Crate Extraction Feasibility
+**Verdict: Feasible and low-coupling** once `display_list` is separated and `watch_runtime.rs` uses small trait/DTO hooks for `ExportControl`/`ExportPhase`/`SonoGccCompilationMetrics` (plus a `desktop-sono-gcc` feature gate for `sono_gcc`).
+
+## 5. Strict Compiler Isolation Guarantees
+
+- **Strict mode:** Retains existing `Sono-GCC` (`sono-gcc-codegen-v17-cfg-compact` / `watchvm-callback-abi-v5`) and `watch_wasm_jit.rs` eligibility.
+- **Additive experimental mode:** Interpreter-only (native + WASM). Standard engines with no extended instructions remain eligible for strict-mode compilation.
+- **Full experimental override mode:** Interpreter-only (native + WASM). Never enters `Sono-GCC` or `watch_wasm_jit`.
+- **Cache isolation:** Runtime mode is resolved prior to execution and kept immutable for the session; compiled artifact caches must never be reused across incompatible modes.
+
+## 6. Recommended Phased Migration Order
+
+1. Expand `RefVm` & differential tests (gaps #1–#6 above) and record strict-mode VM throughput baseline.
+2. Extract `runtime::display_list` out of `src/runtime.rs` (zero behavioral change).
+3. Split `src/runtime.rs` into focused submodules under `src/runtime/` while keeping `wasm32` builds green.
+4. Decouple `watch_runtime.rs` from `ExportControl`/`ExportPhase` via minimal host traits; optionally extract `crates/sono-vm`.
+5. Only after phases 1–4 pass review: introduce Experimental VM mode selection, registry, FP64/integer storage, and core instruction families.

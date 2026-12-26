@@ -136,6 +136,11 @@ impl<'a> RefVm<'a> {
         self
     }
 
+    fn with_max_depth(mut self, max_depth: usize) -> Self {
+        self.max_depth = max_depth;
+        self
+    }
+
     fn with_lifecycle_stage(mut self, stage: RefStage) -> Self {
         self.lifecycle_stage = Some(stage);
         self
@@ -774,7 +779,11 @@ impl<'a> RefVm<'a> {
                 let rhs = self.eval_arg(index, 4)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
                 if let Some(s) = slot {
-                    self.set_mem(block, s, result);
+                    if self.lifecycle_stage.is_some() {
+                        self.set_mem_checked(block, s, result)?;
+                    } else {
+                        self.set_mem(block, s, result);
+                    }
                 }
                 result
             }
@@ -793,7 +802,11 @@ impl<'a> RefVm<'a> {
                 let rhs = self.eval_arg(index, 3)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
                 if let Some((b, s)) = addr {
-                    self.set_mem(b, s, result);
+                    if self.lifecycle_stage.is_some() {
+                        self.set_mem_checked(b, s, result)?;
+                    } else {
+                        self.set_mem(b, s, result);
+                    }
                 }
                 result
             }
@@ -825,7 +838,11 @@ impl<'a> RefVm<'a> {
                 };
                 let new = f32_boundary(old + delta);
                 if let Some((b, s)) = addr {
-                    self.set_mem(b, s, new);
+                    if self.lifecycle_stage.is_some() {
+                        self.set_mem_checked(b, s, new)?;
+                    } else {
+                        self.set_mem(b, s, new);
+                    }
                 }
                 // Official Sonolus convention: Pre returns old, Post returns new.
                 if func.contains("Pre") {
@@ -852,7 +869,11 @@ impl<'a> RefVm<'a> {
                 };
                 let new = f32_boundary(old + delta);
                 if let Some(s) = slot {
-                    self.set_mem(block, s, new);
+                    if self.lifecycle_stage.is_some() {
+                        self.set_mem_checked(block, s, new)?;
+                    } else {
+                        self.set_mem(block, s, new);
+                    }
                 }
                 if func.contains("Pre") {
                     old
@@ -2086,4 +2107,221 @@ fn ref_vm_deterministic_external_effect_recording() {
         .iter()
         .any(|e| matches!(e, RefEffect::Play { scheduled_time: Some(t), .. } if *t == 1.0)));
     assert!(vm.effects.iter().any(|e| matches!(e, RefEffect::Spawn { archetype_id, data } if *archetype_id == 1.0 && data.len() == 2)));
+}
+
+#[test]
+fn ref_vm_lifecycle_write_denials_across_direct_shifted_pointed_and_counters() {
+    let mut g = Graph::new();
+    let rom_blk = g.val(3000.0);
+    let ent_blk = g.val(4000.0);
+    let tmp_blk = g.val(10000.0);
+    let s0 = g.val(0.0);
+    let s1 = g.val(1.0);
+    let s2 = g.val(2.0);
+    let v5 = g.val(5.0);
+    let ptr_slot = g.val(10.0);
+    let ptr_off = g.val(1.0);
+
+    // Direct writes
+    let w_direct = g.call("Set", &[ent_blk, s0, v5]);
+    let w_direct_add = g.call("SetAdd", &[rom_blk, s0, v5]);
+    // Shifted writes
+    let w_shifted = g.call("SetShifted", &[ent_blk, s1, s1, s2, v5]);
+    let w_shifted_mul = g.call("SetMultiplyShifted", &[rom_blk, s0, s1, s2, v5]);
+    // Pointed writes (pointer stored in writable temp block 10000)
+    let w_pointed = g.call("SetPointed", &[tmp_blk, ptr_slot, ptr_off, v5]);
+    let w_pointed_sub = g.call("SetSubtractPointed", &[tmp_blk, ptr_slot, ptr_off, v5]);
+    // Counter ops (direct, shifted, pointed)
+    let inc_pre = g.call("IncrementPre", &[ent_blk, s0]);
+    let dec_post = g.call("DecrementPost", &[rom_blk, s0]);
+    let inc_sh = g.call("IncrementPostShifted", &[ent_blk, s0, s1, s2]);
+    let dec_sh = g.call("DecrementPreShifted", &[rom_blk, s0, s1, s2]);
+    let inc_pt = g.call("IncrementPrePointed", &[tmp_blk, ptr_slot, ptr_off]);
+    let dec_pt = g.call("DecrementPostPointed", &[tmp_blk, ptr_slot, ptr_off]);
+
+    let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateSpawn);
+    vm.set_mem(TEMP_BLOCK, 10, 4000.0);
+    vm.set_mem(TEMP_BLOCK, 11, 2.0);
+
+    for (name, entry) in [
+        ("Set", w_direct),
+        ("SetAdd", w_direct_add),
+        ("SetShifted", w_shifted),
+        ("SetMultiplyShifted", w_shifted_mul),
+        ("SetPointed", w_pointed),
+        ("SetSubtractPointed", w_pointed_sub),
+        ("IncrementPre", inc_pre),
+        ("DecrementPost", dec_post),
+        ("IncrementPostShifted", inc_sh),
+        ("DecrementPreShifted", dec_sh),
+        ("IncrementPrePointed", inc_pt),
+        ("DecrementPostPointed", dec_pt),
+    ] {
+        let err = vm
+            .execute(entry)
+            .expect_err(&format!("{name} should be denied"));
+        assert!(
+            err.contains("denied"),
+            "{name} returned unexpected error: {err}"
+        );
+    }
+    assert_eq!(vm.memory.get(&(4000, 0)), None);
+    assert_eq!(vm.memory.get(&(4000, 3)), None);
+    assert_eq!(vm.memory.get(&(3000, 0)), None);
+}
+
+#[test]
+fn differential_nan_inf_signed_zero_graphs() {
+    let mut g = Graph::new();
+    let zero = g.val(0.0);
+    let neg_zero = g.val(-0.0);
+    let one = g.val(1.0);
+    let neg_one = g.val(-1.0);
+    let two = g.val(2.0);
+    let neg_two_five = g.val(-2.5);
+    let pos_sub = g.val(f64::from(f32::from_bits(1)));
+    let neg_sub = g.val(-f64::from(f32::from_bits(1)));
+
+    // Construct NaN, +Inf, -Inf via IEEE-754 operations (JSON has no NaN/Inf literals).
+    let nan = g.call("Divide", &[zero, zero]);
+    let pos_inf = g.call("Divide", &[one, zero]);
+    let neg_inf = g.call("Divide", &[neg_one, zero]);
+
+    let specials = [
+        ("nan", nan),
+        ("pos_inf", pos_inf),
+        ("neg_inf", neg_inf),
+        ("neg_zero", neg_zero),
+        ("pos_zero", zero),
+        ("pos_sub", pos_sub),
+        ("neg_sub", neg_sub),
+    ];
+
+    for (name, v) in specials {
+        for op in [
+            "Negate", "Abs", "Not", "Floor", "Ceil", "Round", "Trunc", "Frac", "Sign",
+        ] {
+            let entry = g.call(op, &[v]);
+            assert_parity_with_memory(&g.nodes, entry, &[], &[], &format!("{op}({name})"));
+        }
+        let clamp_n = g.call("Clamp", &[v, neg_one, one]);
+        assert_parity_with_memory(&g.nodes, clamp_n, &[], &[], &format!("Clamp({name},-1,1)"));
+        let clamp_neg_zero = g.call("Clamp", &[v, neg_zero, one]);
+        assert_parity_with_memory(
+            &g.nodes,
+            clamp_neg_zero,
+            &[],
+            &[],
+            &format!("Clamp({name},-0.0,1)"),
+        );
+    }
+
+    let pairs = [
+        ("nan", nan, "one", one),
+        ("one", one, "nan", nan),
+        ("nan", nan, "nan", nan),
+        ("pos_inf", pos_inf, "neg_inf", neg_inf),
+        ("pos_inf", pos_inf, "zero", zero),
+        ("neg_inf", neg_inf, "pos_inf", pos_inf),
+        ("pos_inf", pos_inf, "pos_inf", pos_inf),
+        ("neg_zero", neg_zero, "pos_zero", zero),
+        ("pos_zero", zero, "neg_zero", neg_zero),
+        ("neg_zero", neg_zero, "neg_zero", neg_zero),
+        ("pos_sub", pos_sub, "neg_sub", neg_sub),
+        ("neg_sub", neg_sub, "two", two),
+        ("neg_two_five", neg_two_five, "neg_zero", neg_zero),
+    ];
+
+    for (an, a, bn, b) in pairs {
+        for op in [
+            "Add",
+            "Subtract",
+            "Multiply",
+            "Divide",
+            "Mod",
+            "Rem",
+            "Min",
+            "Max",
+            "Equal",
+            "NotEqual",
+            "Greater",
+            "GreaterOr",
+            "Less",
+            "LessOr",
+            "And",
+            "Or",
+        ] {
+            let entry = g.call(op, &[a, b]);
+            assert_parity_with_memory(&g.nodes, entry, &[], &[], &format!("{op}({an},{bn})"));
+        }
+    }
+}
+
+#[test]
+fn ref_vm_rejects_malformed_and_cyclic_graphs() {
+    // 1. Cyclic node graph (node 0 -> node 0)
+    let cyclic = vec![EngineNode {
+        func: Some("Negate".to_owned()),
+        args: vec![json!(0)],
+        value: None,
+        extra: BTreeMap::new(),
+    }];
+    let mut vm_cyclic = RefVm::new(&cyclic).with_max_evaluations(32);
+    let err = vm_cyclic.execute(0).unwrap_err();
+    assert!(
+        err.contains("evaluation limit") || err.contains("recursion limit"),
+        "unexpected cyclic error: {err}"
+    );
+
+    // 2. Out-of-bounds node index
+    let oob = vec![EngineNode {
+        func: Some("Negate".to_owned()),
+        args: vec![json!(99)],
+        value: None,
+        extra: BTreeMap::new(),
+    }];
+    let mut vm_oob = RefVm::new(&oob);
+    let err = vm_oob.execute(0).unwrap_err();
+    assert!(err.contains("out of bounds"), "unexpected oob error: {err}");
+
+    // 3. Non-integer argument
+    let non_int = vec![EngineNode {
+        func: Some("Negate".to_owned()),
+        args: vec![json!(1.5)],
+        value: None,
+        extra: BTreeMap::new(),
+    }];
+    let mut vm_non_int = RefVm::new(&non_int);
+    let err = vm_non_int.execute(0).unwrap_err();
+    assert!(
+        err.contains("not a node index"),
+        "unexpected non-integer arg error: {err}"
+    );
+
+    // 4. Node missing both value and func
+    let empty_node = vec![EngineNode {
+        func: None,
+        args: Vec::new(),
+        value: None,
+        extra: BTreeMap::new(),
+    }];
+    let mut vm_empty = RefVm::new(&empty_node);
+    let err = vm_empty.execute(0).unwrap_err();
+    assert!(
+        err.contains("neither value nor func"),
+        "unexpected empty node error: {err}"
+    );
+
+    // 5. max_depth exhaustion via deep acyclic chain
+    let mut g = Graph::new();
+    let mut cur = g.val(1.0);
+    for _ in 0..=32 {
+        cur = g.call("Negate", &[cur]);
+    }
+    let mut vm_depth = RefVm::new(&g.nodes).with_max_depth(32);
+    let err = vm_depth.execute(cur).unwrap_err();
+    assert!(
+        err.contains("recursion limit"),
+        "unexpected max_depth error: {err}"
+    );
 }

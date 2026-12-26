@@ -99,3 +99,10 @@ with validated generated WASM. Use the release workflow and versioned release
 notes for actual packaging procedures. Recover by retaining the previous
 release, verifying checksums/manifests, and publishing a corrected version
 only through the authorized release flow. Do not overwrite existing assets.
+
+## Long-running agent session cadence
+
+When starting a new project, ask the user for the next usage-limit refresh
+time. For long-running tasks that span multiple usage windows, chain
+one-shot wakeup schedules every **5 hours and 5 minutes** (`18300` seconds)
+until the task is complete, and cancel all remaining schedules once done.
