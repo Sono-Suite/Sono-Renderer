@@ -74,22 +74,73 @@ struct Out {
   return out;
 }
 
+fn cross2d(a: vec2<f32>, b: vec2<f32>) -> f32 {
+  return a.x * b.y - a.y * b.x;
+}
+fn solve_bilinear_axis(e: vec2<f32>, f: vec2<f32>, g: vec2<f32>, h: vec2<f32>, t: f32) -> f32 {
+  let denom = e + t * g;
+  if max(abs(denom.x), abs(denom.y)) < 1e-12 { return -1000.0; }
+  let num = h - t * f;
+  return select(num.y / denom.y, num.x / denom.x, abs(denom.x) > abs(denom.y));
+}
 fn invbilinear(coord: vec2<f32>, p00: vec2<f32>, p01: vec2<f32>, p11: vec2<f32>, p10: vec2<f32>) -> vec2<f32> {
-  let cross=p11-p10-p01+p00;
-  var uv=vec2<f32>(0.5,0.5);
-  for (var i=0u; i<12u; i=i+1u) {
-    let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-    let error=point-coord;
-    if max(abs(error.x),abs(error.y)) < 1e-7 { return uv; }
-    let du=p10-p00+uv.y*cross; let dv=p01-p00+uv.x*cross;
-    let det=du.x*dv.y-dv.x*du.y;
-    if abs(det)<1e-12 { return vec2(-1000.0,-1000.0); }
-    uv.x -= (error.x*dv.y-dv.x*error.y)/det;
-    uv.y -= (du.x*error.y-error.x*du.y)/det;
+  let e = p10 - p00;
+  let f = p01 - p00;
+  let g = p11 - p10 - p01 + p00;
+  let h = coord - p00;
+
+  let edge_scale = max(dot(e, e), dot(f, f));
+  if edge_scale < 1e-24 { return vec2<f32>(-1000.0, -1000.0); }
+
+  // Parallelogram fast path: opposite edges parallel within epsilon (no sqrt).
+  if dot(g, g) <= 1e-12 * edge_scale {
+    let det = cross2d(e, f);
+    if abs(det) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let inv_det = 1.0 / det;
+    return vec2<f32>(cross2d(h, f) * inv_det, cross2d(e, h) * inv_det);
   }
-  let point=p00+uv.x*(p10-p00)+uv.y*(p01-p00)+uv.x*uv.y*cross;
-  if max(abs(point.x-coord.x),abs(point.y-coord.y))<1e-5 { return uv; }
-  return vec2(-1000.0,-1000.0);
+
+  let k2 = cross2d(g, f);
+  let k1 = cross2d(e, f) + cross2d(h, g);
+  let k0 = cross2d(h, e);
+
+  // Trapezoid fast path A: vertical opposite edges parallel (g || f -> linear in v, no sqrt).
+  if abs(k2) <= 1e-6 * abs(k1) || abs(k2) < 1e-12 {
+    if abs(k1) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let v = -k0 / k1;
+    let u = solve_bilinear_axis(e, f, g, h, v);
+    if u < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // Trapezoid fast path B: horizontal opposite edges parallel (g || e -> linear in u, no sqrt).
+  let k2_u = cross2d(g, e);
+  let k1_u = cross2d(f, e) + cross2d(h, g);
+  if abs(k2_u) <= 1e-6 * abs(k1_u) || abs(k2_u) < 1e-12 {
+    if abs(k1_u) < 1e-12 { return vec2<f32>(-1000.0, -1000.0); }
+    let u = -cross2d(h, f) / k1_u;
+    let v = solve_bilinear_axis(f, e, g, h, u);
+    if v < -999.0 { return vec2<f32>(-1000.0, -1000.0); }
+    return vec2<f32>(u, v);
+  }
+
+  // General convex quad: numerically stable quadratic formula.
+  let disc = k1 * k1 - 4.0 * k2 * k0;
+  if disc < 0.0 { return vec2<f32>(-1000.0, -1000.0); }
+  let sqrt_disc = sqrt(max(disc, 0.0));
+  let q = -0.5 * (k1 + select(-sqrt_disc, sqrt_disc, k1 >= 0.0));
+  let v1 = select((-k1 - sqrt_disc) / (2.0 * k2), q / k2, abs(q) > 1e-12);
+  let v2 = select((-k1 + sqrt_disc) / (2.0 * k2), k0 / q, abs(q) > 1e-12);
+
+  if v1 >= -1e-5 && v1 <= 1.00001 {
+    let u1 = solve_bilinear_axis(e, f, g, h, v1);
+    if u1 >= -1e-5 && u1 <= 1.00001 { return vec2<f32>(u1, v1); }
+  }
+  if v2 >= -1e-5 && v2 <= 1.00001 {
+    let u2 = solve_bilinear_axis(e, f, g, h, v2);
+    if u2 >= -1e-5 && u2 <= 1.00001 { return vec2<f32>(u2, v2); }
+  }
+  return vec2<f32>(-1000.0, -1000.0);
 }
 fn sample_at(atlas: vec4<f32>, interp: f32, x0: i32, y0: i32, fx: f32, fy: f32) -> vec4<f32> {
   let xlo=i32(atlas.x); let ylo=i32(atlas.y);
@@ -175,6 +226,7 @@ struct DrawOp {
     background: bool,
     mask: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
+    blend_mode: crate::particles::ParticleBlendMode,
 }
 
 enum FrameBase {
@@ -302,6 +354,7 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    pipeline_additive: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     pack_pipeline: wgpu::ComputePipeline,
     pack_layout: wgpu::BindGroupLayout,
@@ -931,7 +984,7 @@ const MAX_IDLE_GPU_SLOTS: usize = 4;
 struct FrameScratch {
     idle_slots: Vec<ReadbackSlot>,
     instance_bytes: Vec<u8>,
-    batches: Vec<(usize, std::ops::Range<u32>)>,
+    batches: Vec<(usize, crate::particles::ParticleBlendMode, std::ops::Range<u32>)>,
     ui_instance_bytes: Vec<u8>,
 }
 
@@ -1844,6 +1897,39 @@ fn gpu_from_parts(
         multiview_mask: None,
         cache: None,
     });
+    let pipeline_additive = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Sonolus ordered sprite pipeline (additive)"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Params>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCE_ATTRIBUTES,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: Some(ui_blend_state(1)),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
     let pack_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("GPU RGBA-to-RGB readback packer"),
         source: wgpu::ShaderSource::Wgsl(PACK_RGB_SHADER.into()),
@@ -1990,6 +2076,7 @@ fn gpu_from_parts(
         device,
         queue,
         pipeline,
+        pipeline_additive,
         layout,
         pack_pipeline,
         pack_layout,
@@ -2092,6 +2179,35 @@ fn render_into(
     mut profile: Option<&mut GpuFrameProfile>,
     out_rgb: &mut Vec<u8>,
 ) -> Result<()> {
+    render_into_with_after_background(
+        renderer,
+        atlases,
+        width,
+        height,
+        aspect,
+        base,
+        draws,
+        None,
+        ui_plan,
+        profile.as_deref_mut(),
+        out_rgb,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_into_with_after_background(
+    renderer: &GpuRenderer,
+    atlases: &[(&[u8], u32, u32, AtlasIdentity)],
+    width: u32,
+    height: u32,
+    aspect: f64,
+    base: FrameBase,
+    draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
+    ui_plan: Option<&crate::render_ui::UiGpuPlan>,
+    mut profile: Option<&mut GpuFrameProfile>,
+    out_rgb: &mut Vec<u8>,
+) -> Result<()> {
     #[cfg(test)]
     let validation_scope = renderer
         .gpu
@@ -2100,7 +2216,7 @@ fn render_into(
     let draw_preparation = profile
         .as_deref()
         .map_or(std::time::Duration::ZERO, |p| p.draw_preparation);
-    let pending = submit_frame(
+    let pending = submit_frame_with_after_background(
         renderer,
         atlases,
         width,
@@ -2108,6 +2224,7 @@ fn render_into(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         profile.is_some(),
         draw_preparation,
@@ -2642,7 +2759,7 @@ enum FrameSubmitResult<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn submit_frame<'a>(
+fn submit_frame_with_after_background<'a>(
     renderer: &'a GpuRenderer,
     atlases: &[(&[u8], u32, u32, AtlasIdentity)],
     width: u32,
@@ -2650,11 +2767,12 @@ fn submit_frame<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
 ) -> Result<PendingGpuFrame<'a>> {
-    match submit_frame_inner(
+    match submit_frame_inner_ext(
         renderer,
         atlases,
         width,
@@ -2662,9 +2780,11 @@ fn submit_frame<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
+        None,
         None,
     )? {
         FrameSubmitResult::Pending(pending) => Ok(pending),
@@ -2683,6 +2803,7 @@ fn submit_frame_inner<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
@@ -2701,6 +2822,7 @@ fn submit_frame_inner<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -2718,6 +2840,7 @@ fn submit_frame_inner_ext<'a>(
     aspect: f64,
     base: FrameBase,
     draws: Vec<DrawOp>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     draw_preparation: std::time::Duration,
@@ -2934,12 +3057,48 @@ fn submit_frame_inner_ext<'a>(
     instance_bytes.reserve(instance_buffer_len);
     batches.clear();
     // Upload/cache UI bitmaps and build UI layer/effect steps outside the main pass.
+    let mut after_bg_tex_views: Vec<Arc<wgpu::TextureView>> = Vec::new();
+    let mut after_bg_tex_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::new();
+    let mut after_bg_main_items: Vec<UiDrawItem> = Vec::new();
     let mut ui_tex_views: Vec<Arc<wgpu::TextureView>> = Vec::new();
     let mut ui_tex_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::new();
     let mut ui_steps: Vec<PreparedUiStep> = Vec::new();
     let mut ui_main_items: Vec<UiDrawItem> = Vec::new();
     let mut ui_instance_count: u32 = 0;
     ui_instance_bytes.clear();
+    let mut next_layer_idx = 2_usize; // 0 = blur_h, 1 = temp
+    let mut next_uniform_idx = 0_usize;
+    if let Some(plan) = after_background_plan.filter(|p| !p.is_empty()) {
+        after_bg_tex_views.reserve(plan.textures.len());
+        after_bg_tex_bgs.reserve(plan.textures.len());
+        for tex in &plan.textures {
+            let (v, bg, uploaded) = renderer.ui_texture(tex)?;
+            if uploaded && collect_profile {
+                frame_profile.atlas_uploads += 1;
+            }
+            after_bg_tex_views.push(v);
+            after_bg_tex_bgs.push(bg);
+        }
+        let mut cursor = 0_usize;
+        after_bg_main_items = build_ui_execution_steps(
+            gpu,
+            &plan.commands,
+            &mut cursor,
+            None,
+            width,
+            height,
+            &after_bg_tex_views,
+            ui_instance_bytes,
+            &mut ui_instance_count,
+            &mut current_slot.ui_layers,
+            &mut next_layer_idx,
+            0,
+            1,
+            &mut current_slot.ui_effect_uniforms,
+            &mut next_uniform_idx,
+            &mut ui_steps,
+        );
+    }
     if let Some(plan) = ui_plan.filter(|p| !p.is_empty()) {
         ui_tex_views.reserve(plan.textures.len());
         ui_tex_bgs.reserve(plan.textures.len());
@@ -2952,8 +3111,6 @@ fn submit_frame_inner_ext<'a>(
             ui_tex_bgs.push(bg);
         }
         let mut cursor = 0_usize;
-        let mut next_layer_idx = 2_usize; // 0 = blur_h, 1 = temp
-        let mut next_uniform_idx = 0_usize;
         ui_main_items = build_ui_execution_steps(
             gpu,
             &plan.commands,
@@ -2972,27 +3129,28 @@ fn submit_frame_inner_ext<'a>(
             &mut next_uniform_idx,
             &mut ui_steps,
         );
-        if ui_instance_count > 0 {
-            let ui_buf_size = ui_instance_bytes.len() as u64;
-            let need_new_ui_buf = current_slot
-                .ui_instance_buffer
-                .as_ref()
-                .is_none_or(|(cap, _)| *cap < ui_buf_size);
-            if need_new_ui_buf {
-                let ui_stride = std::mem::size_of::<UiQuadInstance>() as u64;
-                let new_cap = ui_buf_size.next_power_of_two().max(ui_stride * 64);
-                let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Runtime UI instance buffer"),
-                    size: new_cap,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                current_slot.ui_instance_buffer = Some((new_cap, buf));
-            }
-            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
-            gpu.queue.write_buffer(ui_buf, 0, ui_instance_bytes);
-        }
     }
+    if ui_instance_count > 0 {
+        let ui_buf_size = ui_instance_bytes.len() as u64;
+        let need_new_ui_buf = current_slot
+            .ui_instance_buffer
+            .as_ref()
+            .is_none_or(|(cap, _)| *cap < ui_buf_size);
+        if need_new_ui_buf {
+            let ui_stride = std::mem::size_of::<UiQuadInstance>() as u64;
+            let new_cap = ui_buf_size.next_power_of_two().max(ui_stride * 64);
+            let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Runtime UI instance buffer"),
+                size: new_cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            current_slot.ui_instance_buffer = Some((new_cap, buf));
+        }
+        let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+        gpu.queue.write_buffer(ui_buf, 0, ui_instance_bytes);
+    }
+    let after_bg_end_draw = draws.iter().take_while(|d| d.background || d.mask).count() as u32;
     for (draw_index, draw) in draws.iter().enumerate() {
         let [x, y, w, h] = draw.rect;
         let params = Params {
@@ -3038,13 +3196,13 @@ fn submit_frame_inner_ext<'a>(
         };
         instance_bytes.extend_from_slice(bytemuck::bytes_of(&params));
         let idx = draw_index as u32;
-        if let Some((last_atlas, range)) = batches.last_mut() {
-            if *last_atlas == draw.atlas {
+        if let Some((last_atlas, last_blend, range)) = batches.last_mut() {
+            if *last_atlas == draw.atlas && *last_blend == draw.blend_mode {
                 range.end = idx + 1;
                 continue;
             }
         }
-        batches.push((draw.atlas, idx..idx + 1));
+        batches.push((draw.atlas, draw.blend_mode, idx..idx + 1));
     }
     if collect_profile {
         frame_profile.draw_calls = batches.len();
@@ -3186,12 +3344,82 @@ fn submit_frame_inner_ext<'a>(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if !batches.is_empty() {
+        if !after_bg_main_items.is_empty() {
+            if !batches.is_empty() && after_bg_end_draw > 0 {
+                let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
+                let mut bound_atlas: Option<usize> = None;
+                let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+                for (atlas, blend_mode, range) in batches.iter() {
+                    if range.start >= after_bg_end_draw {
+                        break;
+                    }
+                    let end = range.end.min(after_bg_end_draw);
+                    if bound_blend != Some(*blend_mode) {
+                        pass.set_pipeline(match blend_mode {
+                            crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                            crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                        });
+                        bound_blend = Some(*blend_mode);
+                    }
+                    if bound_atlas != Some(*atlas) {
+                        pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
+                        bound_atlas = Some(*atlas);
+                    }
+                    pass.draw(0..6, range.start..end);
+                }
+            }
+            let ui_buf_size = ui_instance_bytes.len() as u64;
+            let (_, ui_buf) = current_slot.ui_instance_buffer.as_ref().unwrap();
+            pass.set_vertex_buffer(0, ui_buf.slice(0..ui_buf_size));
+            draw_ui_items(
+                &mut pass,
+                &gpu.ui.quad_rgba8,
+                &gpu.ui.dummy_bind_group,
+                &after_bg_tex_bgs,
+                &current_slot.ui_layers,
+                &after_bg_main_items,
+            );
+            if !batches.is_empty() && after_bg_end_draw < draws.len() as u32 {
+                let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
+                pass.set_pipeline(&gpu.pipeline);
+                pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
+                let mut bound_atlas: Option<usize> = None;
+                let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+                for (atlas, blend_mode, range) in batches.iter() {
+                    if range.end <= after_bg_end_draw {
+                        continue;
+                    }
+                    let start = range.start.max(after_bg_end_draw);
+                    if bound_blend != Some(*blend_mode) {
+                        pass.set_pipeline(match blend_mode {
+                            crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                            crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                        });
+                        bound_blend = Some(*blend_mode);
+                    }
+                    if bound_atlas != Some(*atlas) {
+                        pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
+                        bound_atlas = Some(*atlas);
+                    }
+                    pass.draw(0..6, start..range.end);
+                }
+            }
+        } else if !batches.is_empty() {
             let (_, buf) = current_slot.instance_buffer.as_ref().unwrap();
             pass.set_pipeline(&gpu.pipeline);
             pass.set_vertex_buffer(0, buf.slice(0..instance_buffer_size));
             let mut bound_atlas: Option<usize> = None;
-            for (atlas, range) in batches.iter() {
+            let mut bound_blend: Option<crate::particles::ParticleBlendMode> = None;
+            for (atlas, blend_mode, range) in batches.iter() {
+                if bound_blend != Some(*blend_mode) {
+                    pass.set_pipeline(match blend_mode {
+                        crate::particles::ParticleBlendMode::Normal => &gpu.pipeline,
+                        crate::particles::ParticleBlendMode::Additive => &gpu.pipeline_additive,
+                    });
+                    bound_blend = Some(*blend_mode);
+                }
                 if bound_atlas != Some(*atlas) {
                     pass.set_bind_group(0, &*atlas_bindings[*atlas], &[]);
                     bound_atlas = Some(*atlas);
@@ -3359,6 +3587,7 @@ pub(crate) fn encode_display_list_to_nvenc(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3389,6 +3618,7 @@ pub(crate) fn encode_display_list_to_nvenc(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -3422,6 +3652,7 @@ pub(crate) fn render_display_list_to_preview_texture(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3450,6 +3681,7 @@ pub(crate) fn render_display_list_to_preview_texture(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -3667,6 +3899,7 @@ pub(crate) fn render_display_list_rgb_with_skin_mode_into(
         background,
         particles,
         None,
+        None,
         profile,
         skin_mode,
         out_rgb,
@@ -3695,6 +3928,7 @@ pub(crate) fn render_display_list_with_ui_into(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     mut profile: Option<&mut GpuFrameProfile>,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3717,7 +3951,7 @@ pub(crate) fn render_display_list_with_ui_into(
     if let (Some(start), Some(p)) = (draw_prep_start.take(), profile.as_deref_mut()) {
         p.draw_preparation = start.elapsed();
     }
-    render_into(
+    render_into_with_after_background(
         renderer,
         &atlases,
         width,
@@ -3725,6 +3959,7 @@ pub(crate) fn render_display_list_with_ui_into(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         profile.as_deref_mut(),
         out_rgb,
@@ -3770,6 +4005,7 @@ pub(crate) fn submit_display_list_rgb_with_skin_mode<'a>(
         background,
         particles,
         None,
+        None,
         collect_profile,
         skin_mode,
     )
@@ -3797,6 +4033,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         &[f64; 16],
         AtlasIdentity,
     )>,
+    after_background_plan: Option<&crate::render_ui::UiGpuPlan>,
     ui_plan: Option<&crate::render_ui::UiGpuPlan>,
     collect_profile: bool,
     skin_mode: crate::skin_render_mode::SkinRenderMode,
@@ -3816,7 +4053,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         skin_mode,
     )?;
     let draw_preparation = draw_prep_start.map_or(std::time::Duration::ZERO, |s| s.elapsed());
-    submit_frame(
+    submit_frame_with_after_background(
         renderer,
         &atlases,
         width,
@@ -3824,6 +4061,7 @@ pub(crate) fn submit_display_list_with_ui<'a>(
         aspect,
         base,
         draws,
+        after_background_plan,
         ui_plan,
         collect_profile,
         draw_preparation,
@@ -3905,6 +4143,7 @@ fn prepare_draw_list<'a>(
             background: true,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
         let full = [
             [-aspect, -1.0],
@@ -3928,6 +4167,7 @@ fn prepare_draw_list<'a>(
             background: false,
             mask: true,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
     }
     for resolved in crate::runtime::resolve_skin_draws(list, skin, bindings)? {
@@ -3953,6 +4193,7 @@ fn prepare_draw_list<'a>(
             background: false,
             mask: false,
             skin_mode,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         });
     }
     if let Some((assets, particle_draws, particle_runtime, particle_identity)) = particles {
@@ -4003,6 +4244,7 @@ fn prepare_draw_list<'a>(
                 background: false,
                 mask: false,
                 skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+                blend_mode: d.blend_mode,
             });
         }
     }
@@ -4157,6 +4399,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         // Background sampling, full-screen mask, skin and tinted particle paths
         // all blend in the same pass. Compare with the former initialization,
@@ -4246,6 +4489,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let output = render(
             gpu,
@@ -4424,6 +4668,7 @@ mod tests {
             color: [128, 255, 255],
             alpha: 0.5,
             order: (0, 0, 0, 0),
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let transform = [
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -4503,6 +4748,7 @@ mod tests {
             background: false,
             mask: false,
             skin_mode: crate::skin_render_mode::SkinRenderMode::Standard,
+            blend_mode: crate::particles::ParticleBlendMode::Normal,
         };
         let packed = render(
             renderer,
@@ -4782,5 +5028,256 @@ mod tests {
             mae < 0.10,
             "GPU UI MAE too high: max_err={max_err}, mae={mae:.6}, gt1={gt1}, gt2={gt2}"
         );
+    }
+
+    fn invbilinear_newton_ref(
+        coord: [f32; 2],
+        p00: [f32; 2],
+        p01: [f32; 2],
+        p11: [f32; 2],
+        p10: [f32; 2],
+    ) -> [f32; 2] {
+        let cross = [
+            p11[0] - p10[0] - p01[0] + p00[0],
+            p11[1] - p10[1] - p01[1] + p00[1],
+        ];
+        let mut uv = [0.5_f32, 0.5_f32];
+        for _ in 0..12 {
+            let point = [
+                p00[0]
+                    + uv[0] * (p10[0] - p00[0])
+                    + uv[1] * (p01[0] - p00[0])
+                    + uv[0] * uv[1] * cross[0],
+                p00[1]
+                    + uv[0] * (p10[1] - p00[1])
+                    + uv[1] * (p01[1] - p00[1])
+                    + uv[0] * uv[1] * cross[1],
+            ];
+            let err = [point[0] - coord[0], point[1] - coord[1]];
+            if err[0].abs().max(err[1].abs()) < 1e-7 {
+                return uv;
+            }
+            let du = [
+                p10[0] - p00[0] + uv[1] * cross[0],
+                p10[1] - p00[1] + uv[1] * cross[1],
+            ];
+            let dv = [
+                p01[0] - p00[0] + uv[0] * cross[0],
+                p01[1] - p00[1] + uv[0] * cross[1],
+            ];
+            let det = du[0] * dv[1] - dv[0] * du[1];
+            if det.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            uv[0] -= (err[0] * dv[1] - dv[0] * err[1]) / det;
+            uv[1] -= (du[0] * err[1] - err[0] * du[1]) / det;
+        }
+        let point = [
+            p00[0]
+                + uv[0] * (p10[0] - p00[0])
+                + uv[1] * (p01[0] - p00[0])
+                + uv[0] * uv[1] * cross[0],
+            p00[1]
+                + uv[0] * (p10[1] - p00[1])
+                + uv[1] * (p01[1] - p00[1])
+                + uv[0] * uv[1] * cross[1],
+        ];
+        if (point[0] - coord[0]).abs().max((point[1] - coord[1]).abs()) < 1e-5 {
+            uv
+        } else {
+            [-1000.0, -1000.0]
+        }
+    }
+
+    fn invbilinear_closed_form(
+        coord: [f32; 2],
+        p00: [f32; 2],
+        p01: [f32; 2],
+        p11: [f32; 2],
+        p10: [f32; 2],
+    ) -> [f32; 2] {
+        let cross2d = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
+        let dot2d = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1];
+        let e = [p10[0] - p00[0], p10[1] - p00[1]];
+        let f = [p01[0] - p00[0], p01[1] - p00[1]];
+        let g = [
+            p11[0] - p10[0] - p01[0] + p00[0],
+            p11[1] - p10[1] - p01[1] + p00[1],
+        ];
+        let h = [coord[0] - p00[0], coord[1] - p00[1]];
+        let solve_axis = |a: [f32; 2], b: [f32; 2], t: f32| -> f32 {
+            let denom = [a[0] + t * g[0], a[1] + t * g[1]];
+            if denom[0].abs().max(denom[1].abs()) < 1e-12 {
+                return -1000.0;
+            }
+            let num = [h[0] - t * b[0], h[1] - t * b[1]];
+            if denom[0].abs() > denom[1].abs() {
+                num[0] / denom[0]
+            } else {
+                num[1] / denom[1]
+            }
+        };
+
+        let edge_scale = dot2d(e, e).max(dot2d(f, f));
+        if edge_scale < 1e-24 {
+            return [-1000.0, -1000.0];
+        }
+        if dot2d(g, g) <= 1e-12 * edge_scale {
+            let det = cross2d(e, f);
+            if det.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let inv_det = 1.0 / det;
+            return [cross2d(h, f) * inv_det, cross2d(e, h) * inv_det];
+        }
+
+        let k2 = cross2d(g, f);
+        let k1 = cross2d(e, f) + cross2d(h, g);
+        let k0 = cross2d(h, e);
+        if k2.abs() <= 1e-6 * k1.abs() || k2.abs() < 1e-12 {
+            if k1.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let v = -k0 / k1;
+            let u = solve_axis(e, f, v);
+            if u < -999.0 {
+                return [-1000.0, -1000.0];
+            }
+            return [u, v];
+        }
+
+        let k2_u = cross2d(g, e);
+        let k1_u = cross2d(f, e) + cross2d(h, g);
+        if k2_u.abs() <= 1e-6 * k1_u.abs() || k2_u.abs() < 1e-12 {
+            if k1_u.abs() < 1e-12 {
+                return [-1000.0, -1000.0];
+            }
+            let u = -cross2d(h, f) / k1_u;
+            let v = solve_axis(f, e, u);
+            if v < -999.0 {
+                return [-1000.0, -1000.0];
+            }
+            return [u, v];
+        }
+
+        let disc = k1 * k1 - 4.0 * k2 * k0;
+        if disc < 0.0 {
+            return [-1000.0, -1000.0];
+        }
+        let sqrt_disc = disc.max(0.0).sqrt();
+        let q = -0.5 * (k1 + if k1 >= 0.0 { sqrt_disc } else { -sqrt_disc });
+        let (v1, v2) = if q.abs() > 1e-12 {
+            (q / k2, k0 / q)
+        } else {
+            (
+                (-k1 - sqrt_disc) / (2.0 * k2),
+                (-k1 + sqrt_disc) / (2.0 * k2),
+            )
+        };
+
+        if (-1e-5..=1.00001).contains(&v1) {
+            let u1 = solve_axis(e, f, v1);
+            if (-1e-5..=1.00001).contains(&u1) {
+                return [u1, v1];
+            }
+        }
+        if (-1e-5..=1.00001).contains(&v2) {
+            let u2 = solve_axis(e, f, v2);
+            if (-1e-5..=1.00001).contains(&u2) {
+                return [u2, v2];
+            }
+        }
+        [-1000.0, -1000.0]
+    }
+
+    #[test]
+    fn invbilinear_closed_form_matches_newton_reference() {
+        let eval_quad =
+            |p00: [f32; 2], p01: [f32; 2], p11: [f32; 2], p10: [f32; 2], u: f32, v: f32| {
+                let cx = p11[0] - p10[0] - p01[0] + p00[0];
+                let cy = p11[1] - p10[1] - p01[1] + p00[1];
+                [
+                    p00[0] + u * (p10[0] - p00[0]) + v * (p01[0] - p00[0]) + u * v * cx,
+                    p00[1] + u * (p10[1] - p00[1]) + v * (p01[1] - p00[1]) + u * v * cy,
+                ]
+            };
+        let quads: [(&str, [[f32; 2]; 4]); 5] = [
+            // Axis-aligned rectangle (parallelogram fast path)
+            ("rect", [[-0.5, -0.4], [-0.5, 0.6], [0.7, 0.6], [0.7, -0.4]]),
+            // Skewed / rotated parallelogram (parallelogram fast path)
+            (
+                "parallelogram",
+                [[-0.8, -0.3], [-0.4, 0.5], [0.6, 0.7], [0.2, -0.1]],
+            ),
+            // Horizontal-horizon perspective trapezoid (trapezoid fast path, k2 == 0)
+            (
+                "trapezoid_h",
+                [[-0.9, -0.8], [-0.35, 0.7], [0.35, 0.7], [0.9, -0.8]],
+            ),
+            // General convex quad (quadratic fast path, k2 != 0)
+            (
+                "convex_a",
+                [[-0.8, -0.6], [-0.6, 0.5], [0.8, 0.75], [0.55, -0.45]],
+            ),
+            // Strongly perspective-warped convex quad (quadratic fast path)
+            (
+                "convex_b",
+                [[-1.1, -0.9], [-0.25, 0.85], [0.45, 0.6], [0.95, -0.7]],
+            ),
+        ];
+        let mut max_err = 0.0_f32;
+        for (name, [p00, p01, p11, p10]) in quads {
+            for iu in 0..=10 {
+                for iv in 0..=10 {
+                    let u = iu as f32 / 10.0;
+                    let v = iv as f32 / 10.0;
+                    let coord = eval_quad(p00, p01, p11, p10, u, v);
+                    let got = invbilinear_closed_form(coord, p00, p01, p11, p10);
+                    let want = invbilinear_newton_ref(coord, p00, p01, p11, p10);
+                    let err = (got[0] - want[0]).abs().max((got[1] - want[1]).abs());
+                    assert!(
+                        err < 1e-4,
+                        "{name} at ({u},{v}): got={got:?} want={want:?} err={err}"
+                    );
+                    max_err = max_err.max(err);
+                    // Verify true UV recovery too.
+                    let uv_err = (got[0] - u).abs().max((got[1] - v).abs());
+                    assert!(
+                        uv_err < 1e-4,
+                        "{name} true UV mismatch at ({u},{v}): got={got:?} uv_err={uv_err}"
+                    );
+                }
+            }
+            // Outside point should be rejected (discarded).
+            let outside = eval_quad(p00, p01, p11, p10, 1.5, 0.5);
+            let got = invbilinear_closed_form(outside, p00, p01, p11, p10);
+            assert!(
+                got[0] < -1e-7 || got[0] > 1.0000001 || got[1] < -1e-7 || got[1] > 1.0000001,
+                "{name} outside point unexpectedly accepted: {got:?}"
+            );
+        }
+        // Degenerate quads: zero-area, collinear, and collapsed point.
+        let degenerates: [(&str, [[f32; 2]; 4], [f32; 2]); 3] = [
+            ("point", [[0.1, 0.2]; 4], [0.1, 0.2]),
+            (
+                "collinear",
+                [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.25, 0.25]],
+                [0.5, 0.5],
+            ),
+            (
+                "line_edge",
+                [[-0.5, 0.0], [0.5, 0.0], [0.5, 0.0], [-0.5, 0.0]],
+                [0.0, 0.0],
+            ),
+        ];
+        for (name, [p00, p01, p11, p10], coord) in degenerates {
+            let got = invbilinear_closed_form(coord, p00, p01, p11, p10);
+            assert_eq!(
+                got,
+                [-1000.0, -1000.0],
+                "{name} degenerate quad not rejected: {got:?}"
+            );
+        }
+        assert!(max_err < 1e-4, "max_err={max_err}");
     }
 }

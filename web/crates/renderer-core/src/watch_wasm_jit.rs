@@ -158,11 +158,30 @@ pub struct CompiledWasmModule {
 }
 
 /// Compile all eligible Watch callbacks into a single WebAssembly MVP module.
+///
+/// Defense-in-depth: callers must only invoke this JIT in
+/// [`crate::experimental_vm::RuntimeMode::Strict`].
 pub fn compile_watch_callbacks(watch: &WatchData) -> CompiledWasmModule {
     compile_watch_callbacks_with_mode(watch, CompileMode::PureCompute)
 }
 
+/// Compile Watch callbacks only when `runtime_mode` permits the WASM JIT
+/// (strict Sonolus 1.1.5 Watch mode only).
+pub fn compile_watch_callbacks_for_runtime_mode(
+    watch: &WatchData,
+    mode: CompileMode,
+    runtime_mode: crate::experimental_vm::RuntimeMode,
+) -> Option<CompiledWasmModule> {
+    if !runtime_mode.allows_wasm_jit() {
+        return None;
+    }
+    Some(compile_watch_callbacks_with_mode(watch, mode))
+}
+
 /// Compile all eligible Watch callbacks with explicit compile mode.
+///
+/// Defense-in-depth: callers must only invoke this JIT in
+/// [`crate::experimental_vm::RuntimeMode::Strict`].
 pub fn compile_watch_callbacks_with_mode(
     watch: &WatchData,
     mode: CompileMode,

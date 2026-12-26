@@ -62,6 +62,7 @@ payload = {
 pathlib.Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 PY
 cp LICENSE "$stage/$package/LICENSE"
+cp LICENSE-EXCEPTIONS.md "$stage/$package/LICENSE-EXCEPTIONS.md"
 cp ASSET_LICENSES.md "$stage/$package/ASSET_LICENSES.md"
 for support_dir in assets ui-profiles watermark-profiles locales; do
   if [[ -d "$support_dir" ]]; then

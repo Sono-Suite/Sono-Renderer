@@ -542,6 +542,15 @@ enum Command {
         /// Resolve a saved full-render profile instead of the supplied config values.
         #[arg(long, conflicts_with = "config")]
         profile: Option<String>,
+        /// Emit machine-readable NDJSON lifecycle/progress events on stdout (protocol v1).
+        #[arg(long)]
+        json_events: bool,
+    },
+    /// Report machine-readable renderer capabilities for external integrations (protocol v1).
+    Capabilities {
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Validate a shared renderer JSON configuration and all enabled assets.
     ValidateConfig {
@@ -1832,35 +1841,220 @@ fn run_cli(cli: Cli) -> Result<()> {
                 renderer::notifications::flush(std::time::Duration::from_secs(3));
             }
         }
-        Command::RenderConfig { config, profile } => {
-            let config = if let Some(selector) = profile {
-                open_profile_manager(profile_store.clone())?.resolve(&selector)?
+        Command::Capabilities { json } => {
+            let payload = serde_json::json!({
+                "protocol_version": 1,
+                "renderer_version": renderer::build_info::VERSION,
+                "license": "AGPL-3.0-or-later",
+                "license_exceptions": "LICENSE-EXCEPTIONS.md",
+                "backends": ["cpu", "wgpu"],
+                "execution_modes": ["interpreter", "sono-gcc"],
+                "hud_modes": ["faithful", "fast"],
+                "watermark_modes": ["stationary_bottom_left", "moving_background"],
+                "mv_decode": [
+                    "software_nv12_packet_pts",
+                    "software_nv12_showinfo_fallback",
+                    "software_rgba_fallback"
+                ],
+                "experimental_capabilities": [
+                    "experimental_vm_fp64",
+                    "additive_particle_blending"
+                ],
+                "particle_blend_modes": ["normal", "additive"],
+                "events": ["started", "progress", "warning", "completed", "cancelled", "error"],
+                "exit_codes": {
+                    "ok": 0,
+                    "error": 1,
+                    "invalid_config": 2,
+                    "cancelled": 130
+                },
+                "invocation": {
+                    "export": "Sono-Renderer render-config <config.json> --json-events",
+                    "validate": "Sono-Renderer validate-config <config.json>",
+                    "template": "Sono-Renderer default-config <output.json>"
+                }
+            });
+            if json {
+                println!("{}", serde_json::to_string_pretty(&payload)?);
             } else {
-                renderer::render::RenderConfig::load_config(
-                    config.context("provide a config path or --profile")?,
-                )?
+                println!("Sono-Renderer {} (headless export protocol v1)", renderer::build_info::VERSION);
+                println!("Backends: cpu, wgpu");
+                println!("Execution modes: interpreter, sono-gcc");
+                println!("HUD modes: faithful, fast");
+                println!("Experimental capabilities: experimental_vm_fp64, additive_particle_blending");
+                println!("Export: Sono-Renderer render-config <config.json> --json-events");
+            }
+        }
+        Command::RenderConfig {
+            config,
+            profile,
+            json_events,
+        } => {
+            let emit_event = |event: serde_json::Value| {
+                if json_events {
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stdout(), "{event}");
+                    let _ = std::io::stdout().flush();
+                }
             };
-            print_notification_diagnostics(&config.notifications);
-            config.validate_export_inputs()?;
-            let output = config
-                .output
-                .clone()
-                .context("renderer config must set an output MP4 path")?;
-            let report =
-                render_with_diagnostics(&config, renderer::export_progress::terminal_sink());
+            let config = if let Some(selector) = profile {
+                match open_profile_manager(profile_store.clone()).and_then(|m| m.resolve(&selector)) {
+                    Ok(cfg) => cfg,
+                    Err(err) => {
+                        if json_events {
+                            emit_event(serde_json::json!({
+                                "protocol_version": 1,
+                                "event": "error",
+                                "code": "invalid_config",
+                                "message": err.to_string(),
+                            }));
+                            std::process::exit(2);
+                        }
+                        return Err(err);
+                    }
+                }
+            } else {
+                let path = match config {
+                    Some(path) => path,
+                    None => {
+                        if json_events {
+                            emit_event(serde_json::json!({
+                                "protocol_version": 1,
+                                "event": "error",
+                                "code": "invalid_config",
+                                "message": "provide a config path or --profile",
+                            }));
+                            std::process::exit(2);
+                        }
+                        anyhow::bail!("provide a config path or --profile");
+                    }
+                };
+                match renderer::render::RenderConfig::load_config(path) {
+                    Ok(cfg) => cfg,
+                    Err(err) => {
+                        if json_events {
+                            emit_event(serde_json::json!({
+                                "protocol_version": 1,
+                                "event": "error",
+                                "code": "invalid_config",
+                                "message": err.to_string(),
+                            }));
+                            std::process::exit(2);
+                        }
+                        return Err(err);
+                    }
+                }
+            };
+            if !json_events {
+                print_notification_diagnostics(&config.notifications);
+            }
+            if let Err(err) = config.validate_export_inputs() {
+                if json_events {
+                    emit_event(serde_json::json!({
+                        "protocol_version": 1,
+                        "event": "error",
+                        "code": "invalid_config",
+                        "message": err.to_string(),
+                    }));
+                    std::process::exit(2);
+                }
+                return Err(err);
+            }
+            let output = match config.output.clone() {
+                Some(path) => path,
+                None => {
+                    if json_events {
+                        emit_event(serde_json::json!({
+                            "protocol_version": 1,
+                            "event": "error",
+                            "code": "invalid_config",
+                            "message": "renderer config must set an output MP4 path",
+                        }));
+                        std::process::exit(2);
+                    }
+                    anyhow::bail!("renderer config must set an output MP4 path");
+                }
+            };
+            if json_events {
+                emit_event(serde_json::json!({
+                    "protocol_version": 1,
+                    "event": "started",
+                    "output": output.display().to_string(),
+                    "width": config.width,
+                    "height": config.height,
+                    "fps": config.fps,
+                }));
+            }
+            let sink: renderer::export_progress::ProgressSink = if json_events {
+                Box::new(|progress: renderer::export_progress::ExportProgress| {
+                    use std::io::Write;
+                    let ev = serde_json::json!({
+                        "protocol_version": 1,
+                        "event": "progress",
+                        "phase": progress.phase,
+                        "completed_frames": progress.completed_frames,
+                        "total_frames": progress.total_frames,
+                        "percentage": progress.percentage,
+                        "elapsed_seconds": progress.elapsed_seconds,
+                        "frames_per_second": progress.frames_per_second,
+                        "eta_seconds": progress.eta_seconds,
+                    });
+                    let _ = writeln!(std::io::stdout(), "{ev}");
+                    let _ = std::io::stdout().flush();
+                })
+            } else {
+                renderer::export_progress::terminal_sink()
+            };
+            let report = render_with_diagnostics(&config, sink);
             flush_cli_notifications();
-            let report = report?;
-            print_render_warnings(&report);
-            println!("wrote MP4 to {}", output.display());
-            println!(
-                "submitted deterministic frames: {}",
-                report.submitted_frames
-            );
-            println!("Watch execution: {}", report.watch_execution_status);
-            print_performance_record_summary(&report.performance);
-            println!("render diagnostic: {}", report.diagnostics.id);
-            println!("rendered RGB sequence SHA-1: {}", report.second_pass_hash);
-            println!("SFX event sequence SHA-1: {}", report.sfx_event_sha1);
+            let report = match report {
+                Ok(report) => report,
+                Err(err) => {
+                    if json_events {
+                        emit_event(serde_json::json!({
+                            "protocol_version": 1,
+                            "event": "error",
+                            "code": "render_failed",
+                            "message": err.to_string(),
+                        }));
+                    }
+                    return Err(err);
+                }
+            };
+            if json_events {
+                for finding in &report.diagnostics.findings {
+                    if finding.code == "particle_effect_skipped" {
+                        emit_event(serde_json::json!({
+                            "protocol_version": 1,
+                            "event": "warning",
+                            "code": finding.code,
+                            "message": finding.summary,
+                        }));
+                    }
+                }
+                emit_event(serde_json::json!({
+                    "protocol_version": 1,
+                    "event": "completed",
+                    "output": output.display().to_string(),
+                    "submitted_frames": report.submitted_frames,
+                    "watch_execution": report.watch_execution_status,
+                    "diagnostic_id": report.diagnostics.id,
+                    "rgb_sha1": report.second_pass_hash,
+                    "sfx_event_sha1": report.sfx_event_sha1,
+                }));
+            } else {
+                print_render_warnings(&report);
+                println!("wrote MP4 to {}", output.display());
+                println!(
+                    "submitted deterministic frames: {}",
+                    report.submitted_frames
+                );
+                println!("Watch execution: {}", report.watch_execution_status);
+                print_performance_record_summary(&report.performance);
+                println!("render diagnostic: {}", report.diagnostics.id);
+                println!("rendered RGB sequence SHA-1: {}", report.second_pass_hash);
+                println!("SFX event sequence SHA-1: {}", report.sfx_event_sha1);
+            }
         }
         Command::ValidateConfig { config, profile } => {
             let config = if let Some(selector) = profile {
@@ -3132,6 +3326,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 parallel_watch_updates: !single_threaded,
                 watch_workers,
                 compile_sono_gcc_on_demand: true,
+                experimental_vm_enabled: false,
                 profile,
                 profile_frames,
                 validate_determinism,

@@ -439,6 +439,10 @@ impl<'a> WatchFrameStepper<'a> {
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
     }
 
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.runtime.set_experimental_mode_enabled(enabled);
+    }
+
     pub(crate) fn set_watch_compatibility(
         &mut self,
         policy: crate::runtime::WatchCompatibilityPolicy,
@@ -551,9 +555,26 @@ pub struct EventSession<'a> {
     stepper: WatchFrameStepper<'a>,
 }
 
+pub(crate) fn watch_compile_metrics_to_performance(
+    metrics: crate::watch_runtime::WatchCompileMetrics,
+) -> crate::performance::SonoGccCompilationMetrics {
+    crate::performance::SonoGccCompilationMetrics {
+        cache_state: metrics.cache_state,
+        cache_lookup_ms: metrics.cache_lookup_ms,
+        compilation_ms: metrics.compilation_ms,
+        native_load_ms: metrics.native_load_ms,
+        graph_identity_ms: metrics.graph_identity_ms,
+        disk_validation_ms: metrics.disk_validation_ms,
+        metadata_reconstruction_ms: metrics.metadata_reconstruction_ms,
+        cache_write_ms: metrics.cache_write_ms,
+    }
+}
+
 impl<'a> EventSession<'a> {
     pub(crate) fn set_export_control(&mut self, control: crate::export_control::ExportControl) {
-        self.stepper.runtime_mut().set_export_control(control);
+        self.stepper
+            .runtime_mut()
+            .set_host_control(std::sync::Arc::new(control));
     }
 
     pub(crate) fn set_execution_mode_with_compile_policy(
@@ -563,6 +584,10 @@ impl<'a> EventSession<'a> {
     ) {
         self.stepper
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
+    }
+
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.stepper.set_experimental_mode_enabled(enabled);
     }
 
     pub(crate) fn set_watch_compatibility(
@@ -584,7 +609,10 @@ impl<'a> EventSession<'a> {
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {
-        self.stepper.runtime.performance_compile_metrics()
+        self.stepper
+            .runtime
+            .performance_compile_metrics()
+            .map(watch_compile_metrics_to_performance)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -755,7 +783,9 @@ impl<'a> FrameSession<'a> {
                 );
             }
         }
-        self.stepper.runtime_mut().set_export_control(control);
+        self.stepper
+            .runtime_mut()
+            .set_host_control(std::sync::Arc::new(control));
     }
 
     pub(crate) fn set_execution_mode_with_compile_policy(
@@ -765,6 +795,10 @@ impl<'a> FrameSession<'a> {
     ) {
         self.stepper
             .set_execution_mode_with_compile_policy(mode, compile_on_demand);
+    }
+
+    pub(crate) fn set_experimental_mode_enabled(&mut self, enabled: bool) {
+        self.stepper.set_experimental_mode_enabled(enabled);
     }
 
     pub(crate) fn set_watch_compatibility(
@@ -790,7 +824,10 @@ impl<'a> FrameSession<'a> {
     pub(crate) fn performance_compile_metrics(
         &self,
     ) -> Option<crate::performance::SonoGccCompilationMetrics> {
-        self.stepper.runtime.performance_compile_metrics()
+        self.stepper
+            .runtime
+            .performance_compile_metrics()
+            .map(watch_compile_metrics_to_performance)
     }
 
     pub(crate) fn parallel_updates_status(&self) -> String {
@@ -1479,6 +1516,12 @@ impl<'a> FrameSession<'a> {
         } else {
             resources.background.as_ref().map(|assets| (assets, quad))
         };
+        let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_after_background_gpu_plan(
+            &mut after_bg_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
         let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_before_gameplay_ui_gpu_plan(
             &mut ui_plan,
@@ -1531,6 +1574,7 @@ impl<'a> FrameSession<'a> {
                             .expect("particle identity follows loaded particles"),
                     )
                 }),
+            (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
             ui_rendered_on_gpu.then_some(&ui_plan),
             self.profile,
             resources.skin_mode,
@@ -1591,6 +1635,12 @@ impl<'a> FrameSession<'a> {
         } else {
             resources.background.as_ref().map(|assets| (assets, quad))
         };
+        let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+        crate::watermark::append_after_background_gpu_plan(
+            &mut after_bg_plan,
+            &resources.watermark,
+            ui_state.time,
+        )?;
         let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
         crate::watermark::append_before_gameplay_ui_gpu_plan(
             &mut ui_plan,
@@ -1658,6 +1708,7 @@ impl<'a> FrameSession<'a> {
                             .expect("particle identity follows loaded particles"),
                     )
                 }),
+            (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
             ui_rendered_on_gpu.then_some(&ui_plan),
             profile,
             resources.skin_mode,
@@ -2043,6 +2094,12 @@ pub(crate) fn submit_prepared_gpu_frame(
         resources.background.as_ref().map(|assets| (assets, quad))
     };
     let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+    let mut after_bg_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+    crate::watermark::append_after_background_gpu_plan(
+        &mut after_bg_plan,
+        &resources.watermark,
+        ui_state.time,
+    )?;
     let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
     crate::watermark::append_before_gameplay_ui_gpu_plan(
         &mut ui_plan,
@@ -2109,6 +2166,7 @@ pub(crate) fn submit_prepared_gpu_frame(
                         .expect("particle identity follows loaded particles"),
                 )
             }),
+        (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
         ui_rendered_on_gpu.then_some(&ui_plan),
         profile_enabled,
         resources.skin_mode,
@@ -2185,19 +2243,37 @@ pub(crate) fn render_prepared_frame_into(
     let mut ui_plan_build = std::time::Duration::ZERO;
     match resources.backend {
         crate::render::RenderBackend::Cpu => {
-            rgb = report.display_list.render_skin_rgb_with_mode(
-                resources.width,
-                resources.height,
-                f64::from(resources.width) / f64::from(resources.height),
-                &resources.skin,
-                &resources.bindings,
-                &report.runtime_skin_transform,
-                background,
-                resources.skin_mode,
-            )?;
+            rgb = report
+                .display_list
+                .render_skin_rgb_with_mode_and_after_background(
+                    resources.width,
+                    resources.height,
+                    f64::from(resources.width) / f64::from(resources.height),
+                    &resources.skin,
+                    &resources.bindings,
+                    &report.runtime_skin_transform,
+                    background,
+                    resources.skin_mode,
+                    Some(|buf: &mut [u8]| {
+                        crate::watermark::render_after_background(
+                            buf,
+                            resources.width,
+                            resources.height,
+                            &resources.watermark,
+                            ui_state.time,
+                        )
+                    }),
+                )?;
         }
         crate::render::RenderBackend::Wgpu => {
             let ui_plan_start = profile_enabled.then(std::time::Instant::now);
+            let mut after_bg_plan =
+                crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
+            crate::watermark::append_after_background_gpu_plan(
+                &mut after_bg_plan,
+                &resources.watermark,
+                ui_state.time,
+            )?;
             let mut ui_plan = crate::render_ui::UiGpuPlan::new(resources.width, resources.height);
             crate::watermark::append_before_gameplay_ui_gpu_plan(
                 &mut ui_plan,
@@ -2267,6 +2343,7 @@ pub(crate) fn render_prepared_frame_into(
                                 .expect("particle identity follows loaded particles"),
                         )
                     }),
+                (!after_bg_plan.is_empty()).then_some(&after_bg_plan),
                 ui_rendered_on_gpu.then_some(&ui_plan),
                 gpu_profile.as_mut(),
                 resources.skin_mode,

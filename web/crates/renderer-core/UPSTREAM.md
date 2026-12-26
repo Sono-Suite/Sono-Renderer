@@ -19,8 +19,9 @@ Inspect import and generation scripts before changing a mirrored file.
 `resources/default-ui.json` is copied from `ui-profiles/default.json` at the same
 commit. `src/browser_gpu.rs` adapts draw preparation from `src/gpu_render.rs`,
 and `web/src/lib/renderer/sprites.wgsl` vendors its shader. Current Sono-Renderer
-project-owned software uses `AGPL-3.0-or-later` in the repository
-root `LICENSE` (with organization-only additional permissions in `LICENSE-EXCEPTIONS.md`); shader extraction does not run during application builds.
+project-owned software uses `AGPL-3.0-or-later` in the repository root
+`LICENSE` (with organization-only additional permissions in
+`LICENSE-EXCEPTIONS.md`); shader extraction does not run during application builds.
 
 The browser crate compiles the shared Watch evaluator directly from the
 repository-root `src/runtime.rs`; it is not a copied file under `src/upstream/`.

@@ -60,7 +60,7 @@ export type PreparedGpuUi = {
   texture_ids: number[];
   plan: { width: number; height: number; commands: UiGpuCommand[]; max_layer_depth: number };
 };
-export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; ui?: PreparedGpuUi };
+export type GpuFrame = { width: number; height: number; base: number[]; draws?: { texture: number; params: number[] }[]; instance_data?: Float32Array<ArrayBufferLike>; batches?: [number, number, number][]; after_background_ui?: PreparedGpuUi; after_background_end_draw?: number; ui?: PreparedGpuUi };
 export type ReadbackTicket = RingTicket;
 export type MvGpuUpload = {
   source?: VideoFrame | OffscreenCanvas;
@@ -146,11 +146,13 @@ export class WebGpuRenderer {
   private debugValidation = false;
   private experimentalPairedBlur = false;
   private experimentalHalfResolutionBlur = false;
+  private fastHud = false;
   private uiEffectSampler?: GPUSampler;
   readonly adapterInfo: string;
   private constructor(
     private device: GPUDevice,
     private pipeline: GPURenderPipeline,
+    private pipelineAdditive: GPURenderPipeline,
     private layout: GPUBindGroupLayout,
     private uiQuadLayout: GPUBindGroupLayout,
     private uiQuadRgba8: GPURenderPipeline[],
@@ -192,6 +194,16 @@ export class WebGpuRenderer {
         fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
         primitive: { topology: 'triangle-list' }
       });
+      const pipelineAdditive = await device.createRenderPipelineAsync({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: {
+          module,
+          entryPoint: 'vs',
+          buffers: [{ arrayStride: INSTANCE_STRIDE, stepMode: 'instance', attributes: INSTANCE_ATTRIBUTES }]
+        },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm', blend: uiBlendState(1) }] },
+        primitive: { topology: 'triangle-list' }
+      });
 
       const uiQuadModule = device.createShaderModule({ code: uiQuadShader, label: 'Sono Runtime UI quad shader' });
       const uiQuadLayout = device.createBindGroupLayout({ entries: [
@@ -222,7 +234,7 @@ export class WebGpuRenderer {
         primitive: { topology: 'triangle-list' }
       });
 
-      const uiDummyTex = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      const uiDummyTex = device.createTexture({ label: 'sono-ui-dummy', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       device.queue.writeTexture({ texture: uiDummyTex }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
       const uiDummyView = uiDummyTex.createView();
       const uiDummyBindGroup = device.createBindGroup({ layout: uiQuadLayout, entries: [
@@ -232,7 +244,7 @@ export class WebGpuRenderer {
 
       const error = await device.popErrorScope();
       if (error) throw new Error(error.message);
-      return new WebGpuRenderer(device, pipeline, layout, uiQuadLayout, uiQuadRgba8, uiQuadF16, uiEffectLayout, uiEffectPipeline, uiDummyTex, uiDummyView, uiDummyBindGroup, adapter);
+      return new WebGpuRenderer(device, pipeline, pipelineAdditive, layout, uiQuadLayout, uiQuadRgba8, uiQuadF16, uiEffectLayout, uiEffectPipeline, uiDummyTex, uiDummyView, uiDummyBindGroup, adapter);
     } catch (error) { device.destroy(); throw error; }
   }
 
@@ -244,7 +256,7 @@ export class WebGpuRenderer {
     while (this.uiLayers.length <= idx) {
       const w = this.uiLayers.length === idx ? nextPow2Min64(needW) : 1;
       const h = this.uiLayers.length === idx ? nextPow2Min64(needH) : 1;
-      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const texture = this.device.createTexture({ label: `sono-ui-layer-${this.uiLayers.length}`, size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const view = texture.createView();
       const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
         { binding: 0, resource: view },
@@ -257,7 +269,7 @@ export class WebGpuRenderer {
       existing.texture.destroy();
       const w = nextPow2Min64(needW);
       const h = nextPow2Min64(needH);
-      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const texture = this.device.createTexture({ label: `sono-ui-layer-${idx}`, size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const view = texture.createView();
       const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
         { binding: 0, resource: view },
@@ -339,6 +351,10 @@ export class WebGpuRenderer {
     this.experimentalHalfResolutionBlur = mode === 'half-resolution';
   }
 
+  setFastHud(enabled: boolean): void {
+    this.fastHud = enabled;
+  }
+
   get observedReadbackSlotHighWater(): number { return this.readbackRing.observedMaxConcurrentSlots; }
 
   get stageTimings(): WebGpuStageTimings { return { ...this.lastStageTimings }; }
@@ -418,8 +434,7 @@ export class WebGpuRenderer {
         let uploadWidth = mvWidth, uploadHeight = mvHeight;
         const ensureMvTexture = (w: number, h: number) => {
           const canReuse = Boolean(cached && cached.width === w && cached.height === h);
-          const tex = canReuse ? cached!.texture : this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-          if (cached && !canReuse) cached.texture.destroy();
+          const tex = canReuse ? cached!.texture : this.device.createTexture({ label: 'sono-mv-texture', size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
           const view = canReuse ? cached!.view : tex.createView();
           const bindGroup = canReuse ? cached!.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
           const uiBindGroup = canReuse ? cached!.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
@@ -427,25 +442,31 @@ export class WebGpuRenderer {
         };
         let mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
         try {
-          this.device.queue.copyExternalImageToTexture({ source: uploadSource }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
-        } catch (uploadError) {
-          if (typeof VideoFrame !== 'undefined' && uploadSource instanceof VideoFrame && mvGpu.fallbackToCanvas) {
-            const fallbackCanvas = mvGpu.fallbackToCanvas();
-            uploadWidth = fallbackCanvas.width;
-            uploadHeight = fallbackCanvas.height;
-            mvGpu.width = uploadWidth;
-            mvGpu.height = uploadHeight;
-            if (uploadWidth !== mvWidth || uploadHeight !== mvHeight) {
-              if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
-              mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+          try {
+            this.device.queue.copyExternalImageToTexture({ source: uploadSource }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+          } catch (uploadError) {
+            if (typeof VideoFrame !== 'undefined' && uploadSource instanceof VideoFrame && mvGpu.fallbackToCanvas) {
+              const fallbackCanvas = mvGpu.fallbackToCanvas();
+              uploadWidth = fallbackCanvas.width;
+              uploadHeight = fallbackCanvas.height;
+              mvGpu.width = uploadWidth;
+              mvGpu.height = uploadHeight;
+              if (uploadWidth !== mvWidth || uploadHeight !== mvHeight) {
+                if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
+                mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+              }
+              this.device.queue.copyExternalImageToTexture({ source: fallbackCanvas }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+            } else {
+              throw uploadError;
             }
-            this.device.queue.copyExternalImageToTexture({ source: fallbackCanvas }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
-          } else {
-            throw uploadError;
           }
+        } catch (finalError) {
+          if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
+          throw finalError;
         }
         this.mvUploadTracker.recordUpload(mvGpu.frameToken, uploadWidth, uploadHeight, mvGpu.brightnessPercent);
         this.textures.set(info.id, { ...mvEntry, width: uploadWidth, height: uploadHeight, revision });
+        if (cached && mvEntry.texture !== cached.texture) cached.texture.destroy();
         continue;
       }
       if (cached && cached.width === info.width && cached.height === info.height && cached.revision === revision) continue;
@@ -454,13 +475,18 @@ export class WebGpuRenderer {
       const reusable = cached && cached.width === info.width && cached.height === info.height;
       const texture = reusable
         ? cached.texture
-        : this.device.createTexture({ size: [info.width, info.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-      if (cached && !reusable) cached.texture.destroy();
+        : this.device.createTexture({ label: `sono-texture-${info.id}`, size: [info.width, info.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       const view = reusable ? cached.view : texture.createView();
       const bindGroup = reusable ? cached.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
       const uiBindGroup = reusable ? cached.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
-      this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
+      try {
+        this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
+      } catch (writeError) {
+        if (!reusable) texture.destroy();
+        throw writeError;
+      }
       this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: info.width, height: info.height, revision });
+      if (cached && !reusable) cached.texture.destroy();
     }
     this.lastStageTimings.textureUploadMs = performance.now() - uploadStarted;
     const padded = Math.ceil(width * 4 / 256) * 256;
@@ -497,7 +523,7 @@ export class WebGpuRenderer {
         this.directConfigTracker.ensureConfigured(this.directContext, this.directCanvas, this.device, width, height, 'rgba8unorm', 'opaque', false);
       } else {
         if (!this.target) {
-          this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+          this.target = this.device.createTexture({ label: 'sono-readback-target', size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
           this.targetView = this.target.createView();
         }
         const acquired = this.readbackRing.acquire(
@@ -541,13 +567,15 @@ export class WebGpuRenderer {
 
       // Build Runtime UI instance buffer + pre-pass layer/effect steps.
       const uiSteps: UiStep[] = [];
+      let afterBgMainItems: UiDrawItem[] = [];
       let uiMainItems: UiDrawItem[] = [];
       let uiInstanceCount = 0;
-      if (frame.ui && frame.ui.plan.commands.length > 0) {
-        const ui = frame.ui;
-        const cmds = ui.plan.commands;
+      const afterBgCmds = frame.after_background_ui?.plan.commands ?? [];
+      const uiCmds = frame.ui?.plan.commands ?? [];
+      if (afterBgCmds.length > 0 || uiCmds.length > 0) {
         let maxInstances = 0;
-        for (const c of cmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+        for (const c of afterBgCmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
+        for (const c of uiCmds) if (c.kind === 'quad' || c.kind === 'end-layer') maxInstances++;
         const neededBytes = maxInstances * UI_INSTANCE_STRIDE;
         if (!this.uiInstanceBuffer || this.uiInstanceCapacity < neededBytes) {
           this.uiInstanceBuffer?.destroy();
@@ -557,6 +585,41 @@ export class WebGpuRenderer {
           this.uiInstanceCapacity = nextCap;
           this.uiInstanceData = new Float32Array(new ArrayBuffer(nextCap));
         }
+        const data = this.uiInstanceData!;
+        const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
+          const idx = uiInstanceCount++;
+          const o = idx * UI_INSTANCE_FLOATS;
+          data[o] = bounds[0]; data[o + 1] = bounds[1]; data[o + 2] = bounds[2]; data[o + 3] = bounds[3];
+          data[o + 4] = m[0]; data[o + 5] = m[1]; data[o + 6] = m[2]; data[o + 7] = m[3];
+          data[o + 8] = m[4]; data[o + 9] = m[5]; data[o + 10] = tw; data[o + 11] = th;
+          data[o + 12] = rect[0]; data[o + 13] = rect[1]; data[o + 14] = rect[2]; data[o + 15] = rect[3];
+          data[o + 16] = src[0]; data[o + 17] = src[1]; data[o + 18] = src[2]; data[o + 19] = src[3];
+          data[o + 20] = color[0]; data[o + 21] = color[1]; data[o + 22] = color[2]; data[o + 23] = color[3];
+          data[o + 24] = flags[0]; data[o + 25] = flags[1]; data[o + 26] = flags[2]; data[o + 27] = flags[3];
+          return idx;
+        };
+        if (frame.after_background_ui && afterBgCmds.length > 0) {
+          const abUi = frame.after_background_ui;
+          for (const cmd of afterBgCmds) {
+            if (cmd.kind === 'quad') {
+              const mode = cmd.texture_index === U32_MAX ? 0 : cmd.mask_index !== U32_MAX ? 2 : 1;
+              const instIdx = pushInst(cmd.bounds, cmd.matrix, width, height, cmd.rect, cmd.source, cmd.color, [cmd.opacity, cmd.radius, cmd.border, mode]);
+              let bindGroup = this.uiDummyBindGroup;
+              let bindKey = 'd';
+              if (cmd.texture_index !== U32_MAX) {
+                const tEntry = this.textures.get(abUi.texture_ids[cmd.texture_index]);
+                if (!tEntry) throw new Error('AfterBackground watermark quad references a missing texture.');
+                bindGroup = tEntry.uiBindGroup;
+                bindKey = `t${abUi.texture_ids[cmd.texture_index]}`;
+              }
+              afterBgMainItems.push({ instanceIndex: instIdx, blendIdx: uiBlendIndex(cmd.blend), bindGroup, bindKey });
+            }
+          }
+        }
+      }
+      if (frame.ui && frame.ui.plan.commands.length > 0) {
+        const ui = frame.ui;
+        const cmds = ui.plan.commands;
         const data = this.uiInstanceData!;
         const pushInst = (bounds: number[], m: number[], tw: number, th: number, rect: number[], src: number[], color: number[], flags: number[]): number => {
           const idx = uiInstanceCount++;
@@ -616,7 +679,10 @@ export class WebGpuRenderer {
               const myIdx = targetLayerIdx!;
               uiSteps.push({ kind: 'layer', targetIdx: myIdx, width: cmd.width, height: cmd.height, clear: firstPass, items });
               let curTexIdx = myIdx;
-              for (const eff of cmd.effects) {
+              const activeEffects = this.fastHud
+                ? cmd.effects.filter((eff) => eff.kind !== 'glow' && eff.kind !== 'backlight')
+                : cmd.effects;
+              for (const eff of activeEffects) {
                 if (eff.kind === 'glow' || eff.kind === 'backlight') {
                   const halfRes = this.experimentalHalfResolutionBlur && (eff.radius | 0) >= 32 && cmd.width >= 2 && cmd.height >= 2 && cmd.width % 2 === 0 && cmd.height % 2 === 0;
                   const stageWidth = halfRes ? cmd.width / 2 : cmd.width;
@@ -729,7 +795,45 @@ export class WebGpuRenderer {
         ? targetTracker.acquireCurrentTexture(targetContext, targetCanvas, this.device, width, height, 'rgba8unorm', 'opaque', presentOnly).texture.createView()
         : this.targetView!;
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view: outputView, clearValue: { r: frame.base[0] / 255, g: frame.base[1] / 255, b: frame.base[2] / 255, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
-      if (batches.length > 0) {
+      if (afterBgMainItems.length > 0) {
+        const afterBgEnd = frame.after_background_end_draw ?? 0;
+        if (batches.length > 0 && afterBgEnd > 0) {
+          pass.setPipeline(this.pipeline);
+          pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+          let boundTexture: number | undefined;
+          for (const batch of batches) {
+            if (batch.first >= afterBgEnd) break;
+            const count = Math.min(batch.first + batch.count, afterBgEnd) - batch.first;
+            if (boundTexture !== batch.texture) {
+              const entry = this.textures.get(batch.texture);
+              if (!entry) throw new Error('GPU draw references a missing texture.');
+              pass.setBindGroup(0, entry.bindGroup);
+              boundTexture = batch.texture;
+            }
+            pass.draw(6, count, 0, batch.first);
+          }
+        }
+        pass.setVertexBuffer(0, this.uiInstanceBuffer!, 0, uiInstanceCount * UI_INSTANCE_STRIDE);
+        this.drawUiItems(pass, this.uiQuadRgba8, afterBgMainItems);
+        if (batches.length > 0) {
+          pass.setPipeline(this.pipeline);
+          pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
+          let boundTexture: number | undefined;
+          for (const batch of batches) {
+            const batchEnd = batch.first + batch.count;
+            if (batchEnd <= afterBgEnd) continue;
+            const first = Math.max(batch.first, afterBgEnd);
+            const count = batchEnd - first;
+            if (boundTexture !== batch.texture) {
+              const entry = this.textures.get(batch.texture);
+              if (!entry) throw new Error('GPU draw references a missing texture.');
+              pass.setBindGroup(0, entry.bindGroup);
+              boundTexture = batch.texture;
+            }
+            pass.draw(6, count, 0, first);
+          }
+        }
+      } else if (batches.length > 0) {
         pass.setPipeline(this.pipeline);
         pass.setVertexBuffer(0, this.instanceBuffer!, 0, byteLength);
         let boundTexture: number | undefined;

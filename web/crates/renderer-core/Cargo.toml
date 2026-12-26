@@ -4,6 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["browser-core"]
+browser-core = []
+
 [dependencies]
 anyhow = "1"
 flate2 = "1"

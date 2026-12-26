@@ -17,6 +17,10 @@ pub struct PreparedGpuFrame {
     pub base: [u8; 3],
     pub draws: Vec<PreparedGpuDraw>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_background_ui: Option<PreparedGpuUi>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_background_end_draw: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ui: Option<PreparedGpuUi>,
 }
 #[derive(Serialize)]
@@ -108,6 +112,8 @@ pub(crate) fn prepare(
         height,
         base: [0; 3],
         draws: Vec::new(),
+        after_background_ui: None,
+        after_background_end_draw: None,
         ui: None,
     };
     if let Some((bg, quad)) = background {
@@ -156,6 +162,10 @@ pub(crate) fn prepare(
             width,
             height,
         ));
+    }
+    let after_background_end_draw = result.draws.len() as u32;
+    if after_background_end_draw > 0 {
+        result.after_background_end_draw = Some(after_background_end_draw);
     }
     for resolved in runtime::resolve_skin_draws(&packet.display_list, &assets.skin, bindings)? {
         let d = resolved.draw;

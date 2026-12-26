@@ -63,4 +63,5 @@ pub mod watermark;
 pub mod workspace;
 mod zip_member;
 
+pub mod experimental_vm;
 pub mod export_control;

@@ -4678,6 +4678,23 @@ impl Desktop {
                     "Off",
                 );
             });
+        egui::ComboBox::from_label("HUD Render Mode")
+            .selected_text(match self.config.ui.hud_render_mode {
+                crate::render_ui::HudRenderMode::Faithful => "Faithful HUD (Default)",
+                crate::render_ui::HudRenderMode::Fast => "Fast HUD (Experimental)",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.config.ui.hud_render_mode,
+                    crate::render_ui::HudRenderMode::Faithful,
+                    "Faithful HUD (Default)",
+                );
+                ui.selectable_value(
+                    &mut self.config.ui.hud_render_mode,
+                    crate::render_ui::HudRenderMode::Fast,
+                    "Fast HUD (Experimental)",
+                );
+            });
         if self.config.ui.mode == crate::render_ui::GameplayUiMode::Legacy {
             ui.collapsing("Legacy HUD components", |ui| {
                 ui.checkbox(&mut self.config.ui.primary_metric.enabled, "Primary metric");
@@ -5689,9 +5706,6 @@ impl Desktop {
             &mut self.config.watermark.enabled,
             "Enable watermark system",
         );
-        if !self.config.watermark.enabled {
-            self.config.watermark.moving.enabled = false;
-        }
         ui.horizontal(|ui| {
             if ui.button("Load watermark profile...").clicked() {
                 let mut dialog = rfd::FileDialog::new()
@@ -5915,6 +5929,11 @@ impl Desktop {
                 egui::ComboBox::from_label("Layer")
                     .selected_text(format!("{:?}", moving.layer))
                     .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut moving.layer,
+                            crate::watermark::WatermarkLayer::AfterBackground,
+                            "After background",
+                        );
                         ui.selectable_value(
                             &mut moving.layer,
                             crate::watermark::WatermarkLayer::BeforeGameplayUi,
@@ -13518,6 +13537,18 @@ impl Desktop {
                         "Allow compilation on demand during export",
                     );
                     ui.label("Off keeps export responsive while background preparation is incomplete; unsupported paths still use the optimized interpreter.");
+                }
+                ui.checkbox(
+                    &mut self.config.experimental_vm_enabled,
+                    "Enable experimental VM functionality (interpreter-only)",
+                );
+                if self.config.experimental_vm_enabled {
+                    ui.label(
+                        egui::RichText::new(
+                            "Official Sonolus instructions always take precedence. Sono-GCC and WASM JIT stay strict-only. Full overrides and FP64 memory additionally require SONO_EXTENDED_OVERRIDES=1.",
+                        )
+                        .color(ui.visuals().warn_fg_color),
+                    );
                 }
             });
         ui.add_space(16.0);
