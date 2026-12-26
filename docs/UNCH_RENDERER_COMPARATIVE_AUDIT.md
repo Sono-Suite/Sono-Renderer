@@ -16,10 +16,11 @@ Preliminary DisplayHolic full-chart no-MV measurements reported:
 - **Sono-Renderer Native `v1.1.1`:** 48.7 s (7,212 frames)
 - **Sono-Renderer Web `v1.1.1`:** ~80.5 s projected (7,332 frames)
 
-**Verified caveat — these runs are NOT apples-to-apples:**
-1. **UNCH renders NO gameplay UI/HUD** (no combo, score, judgment text, life bar, accuracy, or progress HUD; `judgment` drives only haptics). In `docs/CONFORMANCE.md:62`, `render_gameplay_ui` accounted for **9.586 s (45%)** of a 21.246 s 1,200-frame Sono E2E export.
+**Verified caveat — these runs are NOT fully apples-to-apples:**
+1. **UNCH has no separate host-side gameplay UI compositor** — it forwards Sonolus `UiConfiguration` scale/alpha into Watch global block `1006` (`src/data.rs:535-554`, `src/runtime.rs:1194-1200`), so engine-emitted HUD elements (score, rank, life, combo, judgment text, autoplay indicators, confirmed in `web/export.ts:240`) are rendered as ordinary `skin` sprite quads in the single WebGL2 skin batch (`web/graphics.ts:967-978`) with zero extra passes, `Rgba16Float` scratch layers, or glow/backlight shaders. By contrast, in `docs/CONFORMANCE.md:62`, Sono's separate `render_gameplay_ui` compositor (`src/render_ui.rs:3705`, `src/gpu_render.rs:547, 723, 790, 2186, 2226, 3079`) accounted for **9.586 s (45%)** of a 21.246 s 1,200-frame E2E export.
 2. **Frame count mismatch:** `7,212` vs `7,332` (+120 frames / +2.0 s @ 60 fps).
 3. **Numerical & opcode scope:** UNCH is pure `f32` VM, omits `ExportValue`, `StreamSet`, and all 14 `Stack*` ops, and diverges on `Mod`, `Random`, and `EntityInput` (`4004`) write permissions.
+4. **MV support note (separate functionality difference, not part of the no-MV gap):** The owner noted UNCH lacks MV support in the observed workflow; factually, the local checkout `c21fee82` *does* contain MV code (`web/mv.ts:7-215`, `web/graphics.ts:761-776`, `web/worker.ts:156-162`, `desktop/src/renderer.ts:175,214`), though both benchmarks compared here were run **without MV**.
 
 **However, UNCH also exhibits genuine, high-leverage architectural advantages** worth independently designing into Sono-Renderer (especially for browser startup, shader math, Watch-to-WASM JIT, and desktop parallel callback overhead).
 
@@ -50,7 +51,7 @@ Preliminary DisplayHolic full-chart no-MV measurements reported:
 | **Bilinear Quad Shader** | **Closed-form quadratic inverse bilinear** with vertex-classified fast paths (`mode 0` parallelogram, `mode 1` trapezoid without `sqrt`, `mode 2` general quad) + **hardware `sampler2D`** (`web/graphics.ts:44-131`). | **12-step Newton-Raphson `invbilinear`** + 4× manual `textureLoad` (`src/gpu_render.rs:76-103, 124-134`). |
 | **Instance Stride & Batching** | `bilinear`: **52 B (13 f32)**, `projective`: **68 B (17 f32)**, `particle`: **64 B (16 f32)**. Strictly ~1 draw call per layer (`web/graphics.ts:32, 953-996`). | Watch sprite/particle: **144 B (36 f32)**; UI quad: **112 B (28 f32)**. Consecutive-texture run batching + UI pre-passes. |
 | **Frame IPC** | Flat `Float32Array` (`Frame::encode`, `src/runtime.rs:126-211`) — zero per-draw JSON/object allocations. | JSON frame packet + separate instance buffer. |
-| **HUD / UI Compositing** | **None** (only Canvas 2D tap indicators + cached watermark stamp). | Full GPU Runtime UI compositor (`ui-quad.wgsl`, `ui-effect.wgsl`, `rgba16float` separable Gaussian glow/backlight layers). |
+| **HUD / UI Compositing** | **No separate host compositor** — engine-drawn UI sprites (via `UiConfiguration` in global block `1006`, `src/runtime.rs:1194-1200`) are batched inside the single `skin` draw call (`web/graphics.ts:967-978`), plus optional Canvas 2D tap indicators (`web/touches.ts`) and cached watermark stamp (`web/export.ts:244-279`). | Full GPU Runtime UI compositor (`ui-quad.wgsl`, `ui-effect.wgsl`, `rgba16float` separable Gaussian glow/backlight layers). |
 | **Web Export Readback** | Zero CPU readback (`new VideoFrame(canvas)` / `transferToImageBitmap()`). | Zero CPU readback on direct path; 2-slot `BoundedReadbackRing` only for readback/parity tests. |
 
 ### 2.4 Export & Browser Initialization (~9.5 s Root Cause)
@@ -85,7 +86,7 @@ Four concrete, compounding causes explain Sono-Renderer's ~9.5 s browser prepara
 
 ## 4. Controlled Apples-to-Apples Benchmark Plan (Queued)
 
-Hold identical LevelData, Engine, Skin, Particles, Audio, resolution (`1920×1080`), fps (`60`), exact `[t_start, t_end]` yielding the **same frame count `N`**, and **disable Sono gameplay UI/HUD** for parity tier (recording `+UI` separately). Run 1 warmup + ≥5 quiet-host reps across 5 isolated subsystems:
+Hold identical LevelData, Engine, Skin, Particles, Audio, resolution (`1920×1080`), fps (`60`), exact `[t_start, t_end]` yielding the **same frame count `N`**, and report Sono with **gameplay UI/HUD disabled** (isolating engine+scene rendering) **separately from `+UI`** (since UNCH renders engine-emitted HUD quads directly inside the `skin` batch with no `Rgba16Float` UI post-process passes). Run 1 warmup + ≥5 quiet-host reps across 5 isolated subsystems:
 - **T1:** Watch VM only (no draw/particles/GPU/encode)
 - **T2:** Watch + Particle simulation
 - **T3:** GPU draw only (pre-recorded draws, no readback/encode)
