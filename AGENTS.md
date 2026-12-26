@@ -86,6 +86,24 @@ same quota refresh schedule.
   consume model quota every minute instead of conserving it. Use **chained
   one-shot timers** (`DurationSeconds: 18060`) as the zero-waste exact-interval
   fallback when lightweight zero-quota scheduler-side guards are unavailable.
+- **Successor timer lifecycle & safeguards:** Maintain **at most one** pending
+  recovery timer while authorized work remains incomplete; one-shot timers do
+  not automatically recur, so every wakeup must manage its own successor:
+  1. Recover persisted project state and inspect actual repository/CI progress.
+  2. If all authorized work is complete, cancel any remaining scheduled jobs
+     and do **not** create a successor.
+  3. Verify actual quota availability and the next refresh timestamp where
+     supported — never assume quota has refreshed merely because a timer fired.
+  4. If quota remains exhausted, schedule a single successor for the next
+     eligible refresh plus a 60-second buffer (`DurationSeconds: 18060` fallback).
+  5. If quota is available, establish the next recovery wakeup **before**
+     launching substantial work so unexpected exhaustion cannot break the chain.
+  6. Reconcile persisted timer IDs against actual scheduler state on every
+     manual or scheduled resumption to prevent duplicate timers.
+  7. Persist the successor timer ID and expected UTC wakeup timestamp
+     immediately after scheduling. If scheduling fails, report the failure
+     explicitly rather than assuming automatic resumption.
+  8. Never use frequent model-turn polling to check quota availability.
 - **Persistent state & resumption checks:** Track the last confirmed refresh
   timestamp (UTC), next eligible resumption timestamp (UTC), active project and
   phase, active implementation worker ID, last completed commit, outstanding
