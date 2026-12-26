@@ -1069,7 +1069,6 @@ fn pose_at(
         local
     };
 
-    let mut requested = movement_position(moving, local);
     let animation_phase = moving.animation.as_ref().map_or(0.0, |a| {
         (std::f64::consts::TAU * local / a.period_seconds + a.phase_radians).sin()
     });
@@ -1111,46 +1110,41 @@ fn pose_at(
     let [rotated_width, rotated_height] = rotated_dimensions(box_width, box_height);
     let half_w = rotated_width * 0.5;
     let half_h = rotated_height * 0.5;
+    let min_cx = (bx0 + half_w) / width;
+    let max_cx = (bx1 - half_w) / width;
+    let min_cy = (by0 + half_h) / height;
+    let max_cy = (by1 - half_h) / height;
+    let safe_bounds = [
+        min_cx,
+        min_cy,
+        (max_cx - min_cx).max(0.0),
+        (max_cy - min_cy).max(0.0),
+    ];
     let anchor = moving.anchor.fractions();
-    let center_x = requested[0] * width + (0.5 - anchor[0]) * box_width;
-    let center_y = requested[1] * height + (0.5 - anchor[1]) * box_height;
-    let clamped_center_x = center_x.clamp(bx0 + half_w, bx1 - half_w);
-    let clamped_center_y = center_y.clamp(by0 + half_h, by1 - half_h);
-    requested = [clamped_center_x / width, clamped_center_y / height];
-
-    Some(WatermarkPose {
-        anchor_x: requested[0],
-        anchor_y: requested[1],
-        scale,
-        rotation_degrees: rotation,
-        opacity,
-    })
-}
-
-fn movement_position(moving: &MovingWatermarkConfig, elapsed: f64) -> [f64; 2] {
-    match &moving.movement {
-        WatermarkMovement::Static => moving.start,
-        WatermarkMovement::Linear { velocity, boundary } => {
-            let [left, top, width, height] = moving.bounds;
-            [
-                linear_coordinate(
-                    moving.start[0],
-                    velocity[0],
-                    elapsed,
-                    left,
-                    left + width,
-                    *boundary,
-                ),
-                linear_coordinate(
-                    moving.start[1],
-                    velocity[1],
-                    elapsed,
-                    top,
-                    top + height,
-                    *boundary,
-                ),
-            ]
-        }
+    let start_center = [
+        moving.start[0] + (0.5 - anchor[0]) * (rotated_width / width),
+        moving.start[1] + (0.5 - anchor[1]) * (rotated_height / height),
+    ];
+    let requested = match &moving.movement {
+        WatermarkMovement::Static => start_center,
+        WatermarkMovement::Linear { velocity, boundary } => [
+            linear_coordinate(
+                start_center[0],
+                velocity[0],
+                local,
+                safe_bounds[0],
+                safe_bounds[0] + safe_bounds[2],
+                *boundary,
+            ),
+            linear_coordinate(
+                start_center[1],
+                velocity[1],
+                local,
+                safe_bounds[1],
+                safe_bounds[1] + safe_bounds[3],
+                *boundary,
+            ),
+        ],
         WatermarkMovement::Waypoints {
             points,
             segment_seconds,
@@ -1160,23 +1154,37 @@ fn movement_position(moving: &MovingWatermarkConfig, elapsed: f64) -> [f64; 2] {
             let mut nodes = Vec::with_capacity(points.len() + 1);
             nodes.push(moving.start);
             nodes.extend(points.iter().copied());
-            follow_waypoints(&nodes, elapsed, *segment_seconds, *interpolation, *repeat)
+            let p = follow_waypoints(&nodes, local, *segment_seconds, *interpolation, *repeat);
+            [
+                p[0] + (0.5 - anchor[0]) * (rotated_width / width),
+                p[1] + (0.5 - anchor[1]) * (rotated_height / height),
+            ]
         }
         WatermarkMovement::RandomWaypoints {
             segment_seconds,
             interpolation,
         } => {
-            let segment = (elapsed / segment_seconds).floor().max(0.0) as u64;
-            let phase = (elapsed / segment_seconds - segment as f64).clamp(0.0, 1.0);
+            let segment = (local / segment_seconds).floor().max(0.0) as u64;
+            let phase = (local / segment_seconds - segment as f64).clamp(0.0, 1.0);
             let a = if segment == 0 {
-                moving.start
+                start_center
             } else {
-                random_point(moving.seed, segment, moving.bounds)
+                random_point(moving.seed, segment, safe_bounds)
             };
-            let b = random_point(moving.seed, segment.saturating_add(1), moving.bounds);
+            let b = random_point(moving.seed, segment.saturating_add(1), safe_bounds);
             lerp_point(a, b, interpolate(phase, *interpolation))
         }
-    }
+    };
+    let clamped_center_x = (requested[0] * width).clamp(bx0 + half_w, bx1 - half_w);
+    let clamped_center_y = (requested[1] * height).clamp(by0 + half_h, by1 - half_h);
+
+    Some(WatermarkPose {
+        anchor_x: clamped_center_x / width,
+        anchor_y: clamped_center_y / height,
+        scale,
+        rotation_degrees: rotation,
+        opacity,
+    })
 }
 
 fn follow_waypoints(
@@ -1189,7 +1197,12 @@ fn follow_waypoints(
     if points.len() <= 1 {
         return points.first().copied().unwrap_or([0.5, 0.5]);
     }
-    let segments = points.len() - 1;
+    let close_loop = repeat && points.last() != points.first();
+    let segments = if close_loop {
+        points.len()
+    } else {
+        points.len() - 1
+    };
     let mut step = (elapsed / segment_seconds).max(0.0);
     if repeat {
         step = step.rem_euclid(segments as f64);
@@ -1202,11 +1215,12 @@ fn follow_waypoints(
     } else {
         step.fract()
     };
-    lerp_point(
-        points[index],
-        points[index + 1],
-        interpolate(phase, interpolation),
-    )
+    let next = if close_loop && index + 1 == points.len() {
+        points[0]
+    } else {
+        points[index + 1]
+    };
+    lerp_point(points[index], next, interpolate(phase, interpolation))
 }
 
 fn interpolate(value: f64, interpolation: WatermarkInterpolation) -> f64 {
@@ -1707,5 +1721,51 @@ mod tests {
                 format!("\"{raw}\"")
             );
         }
+    }
+
+    #[test]
+    fn linear_bounce_reverses_at_safe_edge_without_stalling() {
+        let mut config = WatermarkConfig::default();
+        config.moving.enabled = true;
+        config.moving.rotation_degrees = 0.0;
+        config.moving.scale = 1.0;
+        config.moving.bounds = [0.1, 0.1, 0.8, 0.8];
+        config.moving.start = [0.5, 0.5];
+        config.moving.movement = WatermarkMovement::Linear {
+            velocity: [0.4, 0.0],
+            boundary: LinearBoundary::Bounce,
+        };
+        config.moving.content = WatermarkContent::Image {
+            asset: "box".into(),
+            source: [0.0, 0.0, 1.0, 1.0],
+        };
+        config.moving.image_height = 100.0;
+        config.loaded_assets.insert(
+            "box".into(),
+            Arc::new(UiBitmap {
+                width: 200,
+                height: 100,
+                rgba: Arc::new(vec![255; 200 * 100 * 4]),
+            }),
+        );
+        // 1000px wide: box width 200px (0.2), safe center x is [0.2, 0.8].
+        // From 0.5 at +0.4/s, it hits 0.8 at t=0.75 and must immediately reverse.
+        let before = sample_pose(&config, 0.70, 1000, 1000).unwrap().unwrap();
+        let edge = sample_pose(&config, 0.75, 1000, 1000).unwrap().unwrap();
+        let after = sample_pose(&config, 0.80, 1000, 1000).unwrap().unwrap();
+        assert!((edge.anchor_x - 0.8).abs() < 1e-9);
+        assert!(before.anchor_x < edge.anchor_x);
+        assert!(after.anchor_x < edge.anchor_x);
+        assert!((before.anchor_x - after.anchor_x).abs() < 1e-9);
+    }
+
+    #[test]
+    fn repeating_waypoints_close_loop_smoothly() {
+        let points = [[0.2, 0.5], [0.8, 0.5]];
+        // Closed loop has 2 segments: [0.2 -> 0.8] (t=0..1) and [0.8 -> 0.2] (t=1..2).
+        let mid_return = follow_waypoints(&points, 1.5, 1.0, WatermarkInterpolation::Linear, true);
+        let loop_end = follow_waypoints(&points, 2.0, 1.0, WatermarkInterpolation::Linear, true);
+        assert!((mid_return[0] - 0.5).abs() < 1e-9);
+        assert!((loop_end[0] - 0.2).abs() < 1e-9);
     }
 }
