@@ -14,6 +14,8 @@ use std::path::PathBuf;
 
 #[path = "chart_presentation/render.rs"]
 pub mod render;
+#[path = "chart_presentation/typography.rs"]
+pub mod typography;
 
 pub const MAX_STAGE_DURATION_SECONDS: f64 = 30.0;
 pub const MIN_FONT_SIZE: f64 = 8.0;

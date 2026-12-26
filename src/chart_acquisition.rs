@@ -1,0 +1,474 @@
+//! Unified Sonolus chart source detection, API models, URL helpers, and
+//! metadata mapping.
+//!
+//! Ported from `Sono-Overlay/pkg/sonolus/http.go` and
+//! `Sono-Overlay/pkg/sono-overlay/chart.go` (`AGPL-3.0`). This module is pure
+//! data and `wasm32`-compatible: it performs no network or filesystem I/O.
+
+use crate::chart_presentation::ChartMetadataOverrides;
+use serde::{Deserialize, Serialize};
+
+/// Operational status of a known Sonolus chart server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerStatus {
+    Active,
+    Discontinued,
+    Beta,
+}
+
+/// Resolved source metadata for a Sonolus chart identifier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartSource {
+    pub id: String,
+    pub name: String,
+    pub color_hex: String,
+    pub host: String,
+    pub status: ServerStatus,
+}
+
+/// Detect the Sonolus chart source from a chart ID prefix and optional instance
+/// selector (used by `chcy-` for Chart Cyanvas mirrors/custom hosts).
+pub fn detect_chart_source(chart_id: &str, chart_instance: Option<&str>) -> Option<ChartSource> {
+    if chart_id.starts_with("sekai-best-") {
+        return Some(ChartSource {
+            id: "sekai_best".to_owned(),
+            name: "Sekai Best".to_owned(),
+            color_hex: "#4C6EF5".to_owned(),
+            host: "sonolus.sekai.best".to_owned(),
+            status: ServerStatus::Active,
+        });
+    }
+    if chart_id.starts_with("chcy-") {
+        let host = match chart_instance.map(str::trim).filter(|s| !s.is_empty()) {
+            None | Some("0") => "cc.milkbun.org".to_owned(),
+            Some("1") => "chart-cyanvas.com".to_owned(),
+            Some(custom) => custom
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/')
+                .to_owned(),
+        };
+        return Some(ChartSource {
+            id: "chart_cyanvas".to_owned(),
+            name: "Chart Cyanvas".to_owned(),
+            color_hex: "#3BC9DB".to_owned(),
+            host,
+            status: ServerStatus::Active,
+        });
+    }
+    if chart_id.starts_with("ptlv-") {
+        return Some(ChartSource {
+            id: "potato_leaves".to_owned(),
+            name: "Potato Leaves".to_owned(),
+            color_hex: "#F59F00".to_owned(),
+            host: "ptlv.milkbun.org".to_owned(),
+            status: ServerStatus::Active,
+        });
+    }
+    if chart_id.starts_with("utsk-") {
+        return Some(ChartSource {
+            id: "untitled_sekai".to_owned(),
+            name: "Untitled Sekai".to_owned(),
+            color_hex: "#868E96".to_owned(),
+            host: "us.pim4n-net.com".to_owned(),
+            status: ServerStatus::Discontinued,
+        });
+    }
+    if chart_id.starts_with("UnCh-") {
+        return Some(ChartSource {
+            id: "untitledcharts".to_owned(),
+            name: "UntitledCharts".to_owned(),
+            color_hex: "#7950F2".to_owned(),
+            host: "untitledcharts.com".to_owned(),
+            status: ServerStatus::Active,
+        });
+    }
+    if chart_id.starts_with("coconut-horizon-") {
+        return Some(ChartSource {
+            id: "horizon".to_owned(),
+            name: "Sonolus Horizon".to_owned(),
+            color_hex: "#20C997".to_owned(),
+            host: "coconut.sonolus.com/horizon".to_owned(),
+            status: ServerStatus::Beta,
+        });
+    }
+    if chart_id.starts_with("sss-") {
+        return Some(ChartSource {
+            id: "sbuga".to_owned(),
+            name: "Sbuga".to_owned(),
+            color_hex: "#FA5252".to_owned(),
+            host: "sonolus.sbuga.com".to_owned(),
+            status: ServerStatus::Active,
+        });
+    }
+    if chart_id.starts_with("local-") {
+        return Some(ChartSource {
+            id: "local_server".to_owned(),
+            name: "Sono-Server".to_owned(),
+            color_hex: "#40C057".to_owned(),
+            host: "localhost:39039".to_owned(),
+            status: ServerStatus::Beta,
+        });
+    }
+    if chart_id.starts_with("coconut-next-sekai-") {
+        return Some(ChartSource {
+            id: "next_sekai".to_owned(),
+            name: "Next SEKAI".to_owned(),
+            color_hex: "#339AF0".to_owned(),
+            host: "coconut.sonolus.com/next-sekai".to_owned(),
+            status: ServerStatus::Active,
+        });
+    }
+    None
+}
+
+/// Sonolus Resource Locator (`hash` + `url`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Srl {
+    pub url: String,
+    pub hash: String,
+}
+
+/// Wrapper for Sonolus `use*` fields (`useDefault` + optional `item`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UseItem<T> {
+    pub use_default: bool,
+    pub item: Option<T>,
+}
+
+/// Minimal Sonolus `BackgroundItem` info returned inside `LevelInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackgroundInfo {
+    pub name: String,
+    pub title: String,
+    pub subtitle: String,
+    pub author: String,
+    pub thumbnail: Srl,
+    pub data: Srl,
+    pub image: Srl,
+    pub configuration: Srl,
+}
+
+/// Minimal Sonolus `EngineItem` info returned inside `LevelInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EngineInfo {
+    pub name: String,
+    pub title: String,
+    pub subtitle: String,
+    pub author: String,
+    pub version: i32,
+}
+
+/// Sonolus item tag entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TagInfo {
+    pub title: String,
+    pub icon: Option<String>,
+}
+
+/// Sonolus `LevelItem` API payload (`pkg/sonolus/http.go`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LevelInfo {
+    pub name: String,
+    pub title: String,
+    pub artists: String,
+    pub author: String,
+    pub version: i32,
+    pub rating: i32,
+    pub cover: Srl,
+    pub data: Srl,
+    pub preview: Srl,
+    pub use_background: UseItem<BackgroundInfo>,
+    pub engine: EngineInfo,
+    pub tags: Vec<TagInfo>,
+}
+
+/// Envelope returned by `/sonolus/{type}/{itemName}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct InfoResponse<T> {
+    pub item: T,
+}
+
+/// Join a Sonolus base URL and resource path. Absolute `http://`/`https://`
+/// paths pass through unchanged.
+pub fn join_sonolus_url(base: &str, path: &str) -> String {
+    let trimmed_path = path.trim();
+    if trimmed_path.starts_with("http://") || trimmed_path.starts_with("https://") {
+        return trimmed_path.to_owned();
+    }
+    let trimmed_base = base.trim().trim_end_matches('/');
+    if trimmed_path.is_empty() {
+        return trimmed_base.to_owned();
+    }
+    let rel = trimmed_path.trim_start_matches('/');
+    if trimmed_base.is_empty() {
+        format!("/{rel}")
+    } else {
+        format!("{trimmed_base}/{rel}")
+    }
+}
+
+/// Build the Sonolus level info URL for a resolved [`ChartSource`].
+/// Uses `http://` for `local_server` and `https://` for all remote sources.
+pub fn level_info_url(source: &ChartSource, chart_id: &str) -> String {
+    let scheme = if source.id == "local_server" {
+        "http"
+    } else {
+        "https"
+    };
+    let host = source.host.trim_end_matches('/');
+    format!("{scheme}://{host}/sonolus/levels/{chart_id}")
+}
+
+/// Map resolved [`LevelInfo`] fields into [`ChartMetadataOverrides`] so chart
+/// presentation intro/results screens reuse already-acquired metadata without
+/// performing duplicate downloads.
+pub fn to_metadata_overrides(info: &LevelInfo) -> ChartMetadataOverrides {
+    let non_empty = |value: &str| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    };
+    ChartMetadataOverrides {
+        title: non_empty(&info.title),
+        artists: non_empty(&info.artists),
+        author: non_empty(&info.author),
+        difficulty: info.tags.iter().find_map(|tag| non_empty(&tag.title)),
+        level: (info.rating > 0).then(|| info.rating.to_string()),
+        subtitle: None,
+        cover_path: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_all_known_sonolus_prefixes_and_unknown() {
+        let cases = [
+            (
+                "sekai-best-123",
+                None,
+                "sekai_best",
+                "sonolus.sekai.best",
+                ServerStatus::Active,
+            ),
+            (
+                "chcy-abc",
+                None,
+                "chart_cyanvas",
+                "cc.milkbun.org",
+                ServerStatus::Active,
+            ),
+            (
+                "chcy-abc",
+                Some("0"),
+                "chart_cyanvas",
+                "cc.milkbun.org",
+                ServerStatus::Active,
+            ),
+            (
+                "chcy-abc",
+                Some("1"),
+                "chart_cyanvas",
+                "chart-cyanvas.com",
+                ServerStatus::Active,
+            ),
+            (
+                "chcy-abc",
+                Some("https://custom.example.org/"),
+                "chart_cyanvas",
+                "custom.example.org",
+                ServerStatus::Active,
+            ),
+            (
+                "ptlv-42",
+                None,
+                "potato_leaves",
+                "ptlv.milkbun.org",
+                ServerStatus::Active,
+            ),
+            (
+                "utsk-99",
+                None,
+                "untitled_sekai",
+                "us.pim4n-net.com",
+                ServerStatus::Discontinued,
+            ),
+            (
+                "UnCh-xyz",
+                None,
+                "untitledcharts",
+                "untitledcharts.com",
+                ServerStatus::Active,
+            ),
+            (
+                "coconut-horizon-7",
+                None,
+                "horizon",
+                "coconut.sonolus.com/horizon",
+                ServerStatus::Beta,
+            ),
+            (
+                "sss-1",
+                None,
+                "sbuga",
+                "sonolus.sbuga.com",
+                ServerStatus::Active,
+            ),
+            (
+                "local-test",
+                None,
+                "local_server",
+                "localhost:39039",
+                ServerStatus::Beta,
+            ),
+            (
+                "coconut-next-sekai-5",
+                None,
+                "next_sekai",
+                "coconut.sonolus.com/next-sekai",
+                ServerStatus::Active,
+            ),
+        ];
+
+        for (id, instance, expected_id, expected_host, expected_status) in cases {
+            let src = detect_chart_source(id, instance)
+                .unwrap_or_else(|| panic!("expected source for {id:?} (instance={instance:?})"));
+            assert_eq!(src.id, expected_id, "id mismatch for {id}");
+            assert_eq!(src.host, expected_host, "host mismatch for {id}");
+            assert_eq!(src.status, expected_status, "status mismatch for {id}");
+            assert!(src.color_hex.starts_with('#'));
+        }
+
+        assert!(detect_chart_source("unknown-chart-1", None).is_none());
+        assert!(detect_chart_source("", None).is_none());
+    }
+
+    #[test]
+    fn joins_relative_and_passes_absolute_sonolus_urls() {
+        assert_eq!(
+            join_sonolus_url("https://sonolus.sekai.best/", "/sonolus/repository/abc"),
+            "https://sonolus.sekai.best/sonolus/repository/abc"
+        );
+        assert_eq!(
+            join_sonolus_url(
+                "https://coconut.sonolus.com/horizon",
+                "sonolus/repository/x"
+            ),
+            "https://coconut.sonolus.com/horizon/sonolus/repository/x"
+        );
+        assert_eq!(
+            join_sonolus_url("https://example.com", "https://cdn.example.net/file.png"),
+            "https://cdn.example.net/file.png"
+        );
+        assert_eq!(
+            join_sonolus_url("https://example.com", "http://localhost:39039/file"),
+            "http://localhost:39039/file"
+        );
+        assert_eq!(
+            join_sonolus_url("https://example.com/", ""),
+            "https://example.com"
+        );
+    }
+
+    #[test]
+    fn builds_level_info_url_with_expected_scheme() {
+        let local = detect_chart_source("local-my-chart", None).unwrap();
+        assert_eq!(
+            level_info_url(&local, "local-my-chart"),
+            "http://localhost:39039/sonolus/levels/local-my-chart"
+        );
+
+        let remote = detect_chart_source("sekai-best-42", None).unwrap();
+        assert_eq!(
+            level_info_url(&remote, "sekai-best-42"),
+            "https://sonolus.sekai.best/sonolus/levels/sekai-best-42"
+        );
+
+        let horizon = detect_chart_source("coconut-horizon-9", None).unwrap();
+        assert_eq!(
+            level_info_url(&horizon, "coconut-horizon-9"),
+            "https://coconut.sonolus.com/horizon/sonolus/levels/coconut-horizon-9"
+        );
+    }
+
+    #[test]
+    fn deserializes_recorded_info_response_and_maps_metadata_overrides() {
+        let fixture = r#"{
+            "item": {
+                "name": "sekai-best-123",
+                "title": "Sample Track",
+                "artists": "Composer A",
+                "author": "Charter B",
+                "version": 1,
+                "rating": 31,
+                "cover": {
+                    "url": "/sonolus/repository/cover-hash",
+                    "hash": "cover-hash"
+                },
+                "data": {
+                    "url": "https://cdn.example.org/data.gz",
+                    "hash": "data-hash"
+                },
+                "preview": {
+                    "url": "/sonolus/repository/preview-hash",
+                    "hash": "preview-hash"
+                },
+                "useBackground": {
+                    "useDefault": false,
+                    "item": {
+                        "name": "bg-1",
+                        "title": "Stage Background",
+                        "image": {
+                            "url": "/sonolus/repository/bg-img",
+                            "hash": "bg-img"
+                        }
+                    }
+                },
+                "engine": {
+                    "name": "next-sekai",
+                    "title": "Next SEKAI",
+                    "version": 13
+                },
+                "tags": [
+                    { "title": "Master" }
+                ]
+            }
+        }"#;
+
+        let parsed: InfoResponse<LevelInfo> = serde_json::from_str(fixture).unwrap();
+        assert_eq!(parsed.item.name, "sekai-best-123");
+        assert_eq!(parsed.item.rating, 31);
+        assert_eq!(parsed.item.cover.hash, "cover-hash");
+        assert!(!parsed.item.use_background.use_default);
+        assert_eq!(
+            parsed.item.use_background.item.as_ref().unwrap().name,
+            "bg-1"
+        );
+        assert_eq!(parsed.item.engine.name, "next-sekai");
+        assert_eq!(parsed.item.tags.len(), 1);
+
+        let overrides = to_metadata_overrides(&parsed.item);
+        assert_eq!(overrides.title.as_deref(), Some("Sample Track"));
+        assert_eq!(overrides.artists.as_deref(), Some("Composer A"));
+        assert_eq!(overrides.author.as_deref(), Some("Charter B"));
+        assert_eq!(overrides.difficulty.as_deref(), Some("Master"));
+        assert_eq!(overrides.level.as_deref(), Some("31"));
+        assert!(overrides.subtitle.is_none());
+        assert!(overrides.cover_path.is_none());
+
+        // Empty / default LevelInfo yields all-None overrides.
+        let empty = to_metadata_overrides(&LevelInfo::default());
+        assert_eq!(empty, ChartMetadataOverrides::default());
+    }
+}

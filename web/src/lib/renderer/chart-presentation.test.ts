@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  OVERLAY_COORDS,
+  PRESENTATION_FONT_FAMILY,
+  PRESENTATION_FONT_URL,
   defaultChartPresentationConfig,
   effectiveIntroFrames,
   effectiveResultsFrames,
+  loadPresentationFontFace,
+  overlayToPx,
   renderIntroFrameToCanvas,
   renderResultsFrameToCanvas,
   resolveChartMetadata,
@@ -12,41 +17,47 @@ import {
 } from './chart-presentation.ts';
 
 function createMockCanvasContext() {
-  const textDraws: string[] = [];
-  const ops: string[] = [];
+  const textDraws: Array<{ text: string; x: number; y: number; font: string }> = [];
+  const fillStyles: string[] = [];
   const grad = {
     addColorStop() {}
   };
+  let currentFont = '';
+  let currentFillStyle = '';
   const ctx = {
     globalAlpha: 1,
-    fillStyle: '',
+    get fillStyle() { return currentFillStyle; },
+    set fillStyle(value: string) { currentFillStyle = value; fillStyles.push(value); },
     strokeStyle: '',
     lineWidth: 1,
-    font: '',
+    get font() { return currentFont; },
+    set font(value: string) { currentFont = value; },
     textAlign: 'left',
     textBaseline: 'top',
-    save() { ops.push('save'); },
-    restore() { ops.push('restore'); },
-    clearRect() { ops.push('clearRect'); },
-    translate() { ops.push('translate'); },
-    fillRect() { ops.push('fillRect'); },
+    save() {},
+    restore() {},
+    clearRect() {},
+    translate() {},
+    fillRect() {},
     beginPath() {},
     moveTo() {},
     lineTo() {},
     arcTo() {},
     closePath() {},
     clip() {},
-    fill() { ops.push('fill'); },
-    stroke() { ops.push('stroke'); },
-    drawImage() { ops.push('drawImage'); },
+    fill() {},
+    stroke() {},
+    drawImage() {},
     createLinearGradient() { return grad; },
     measureText(text: string) { return { width: text.length * 8 }; },
-    fillText(text: string) { textDraws.push(text); }
+    fillText(text: string, x: number, y: number) {
+      textDraws.push({ text, x, y, font: currentFont });
+    }
   };
   return {
     ctx: ctx as unknown as CanvasRenderingContext2D,
     textDraws,
-    ops
+    fillStyles
   };
 }
 
@@ -63,6 +74,23 @@ test('defaultChartPresentationConfig matches Rust defaults (master opt-in off)',
   assert.equal(cfg.resultsSource, 'auto');
   assert.equal(cfg.style.animationPreset, 'fade');
   assert.equal(cfg.style.fontSize, 48);
+  assert.equal(PRESENTATION_FONT_FAMILY, '"Noto Sans JP"');
+  assert.equal(PRESENTATION_FONT_URL, '/fonts/NotoSansJP-VF.ttf');
+});
+
+test('loadPresentationFontFace is a safe no-op in Node without FontFace/document', async () => {
+  assert.equal(await loadPresentationFontFace(), false);
+});
+
+test('overlayToPx converts exact Sono-Overlay 1920x1080 bottom-left coordinates', () => {
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.coverJacket.x, OVERLAY_COORDS.coverJacket.y, 1920, 1080), { x: 342, y: 785 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.difficultyBacking.x, OVERLAY_COORDS.difficultyBacking.y, 1920, 1080), { x: 298.5, y: 828 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.difficultyText.x, OVERLAY_COORDS.difficultyText.y, 1920, 1080), { x: 115, y: 962 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.subtitle.x, OVERLAY_COORDS.subtitle.y, 1920, 1080), { x: 580, y: 740 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.title.x, OVERLAY_COORDS.title.y, 1920, 1080), { x: 581.5, y: 814 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.artists.x, OVERLAY_COORDS.artists.y, 1920, 1080), { x: 580, y: 904.5 });
+  assert.deepEqual(overlayToPx(OVERLAY_COORDS.author.x, OVERLAY_COORDS.author.y, 1920, 1080), { x: 580, y: 953 });
+  assert.deepEqual(overlayToPx(-380, 200, 1280, 720), { x: 580 * (1280 / 1920), y: 740 * (720 / 1080) });
 });
 
 test('resolveChartMetadata handles strings, numeric rating, localized maps, and overrides', () => {
@@ -99,11 +127,9 @@ test('effectiveIntroFrames and effectiveResultsFrames compute deterministically'
 
   assert.equal(effectiveIntroFrames(cfg, 60, true), 150);
   assert.equal(effectiveResultsFrames(cfg, 60, true), 180);
-  // Partial export skipped when onlyOnFullChart is true.
   assert.equal(effectiveIntroFrames(cfg, 60, false), 0);
   assert.equal(effectiveResultsFrames(cfg, 60, false), 0);
 
-  // Float rounding guard: 0.1 * 30 = 3.0000000000000004 -> 3 frames, not 4.
   cfg.intro = { durationSeconds: 0.1, transitionSeconds: 0 };
   assert.equal(effectiveIntroFrames(cfg, 30, true), 3);
 
@@ -128,20 +154,39 @@ test('transitionAlpha handles fade-in, fade-out, and edge cases', () => {
   assert.equal(transitionAlpha(0.5, 0, 0.5, true), 0);
 });
 
-test('renderIntroFrameToCanvas and renderResultsFrameToCanvas render expected text and provenance', () => {
+test('renderIntroFrameToCanvas and renderResultsFrameToCanvas use Noto Sans JP weights, Sono-Overlay coordinates, and 50% dim', () => {
   const cfg = defaultChartPresentationConfig();
   cfg.enabled = true;
   cfg.intro = { durationSeconds: 2, transitionSeconds: 0.5 };
   cfg.results = { durationSeconds: 3, transitionSeconds: 0.5 };
-  const metadata = resolveChartMetadata({ title: 'Demo Song', artists: 'Demo Artist', author: 'Mapper', difficulty: 'Master', level: '30' });
+  const metadata = resolveChartMetadata({
+    title: '夜に駆ける / Racing into the Night',
+    artists: 'YOASOBI feat. 初音ミク',
+    author: 'Sono Mapper',
+    difficulty: 'Master',
+    level: '30',
+    subtitle: 'Full Version'
+  });
 
   const introMock = createMockCanvasContext();
-  renderIntroFrameToCanvas(introMock.ctx, 1280, 720, cfg, metadata, null, 1.0, 2.0);
-  assert.ok(introMock.textDraws.includes('Demo Song'));
-  assert.ok(introMock.textDraws.includes('Demo Artist'));
-  assert.ok(introMock.textDraws.includes('Chart: Mapper'));
-  assert.ok(introMock.textDraws.includes('Master LV.30'));
-  assert.ok(introMock.textDraws.includes('NO COVER'));
+  renderIntroFrameToCanvas(introMock.ctx, 1920, 1080, cfg, metadata, null, 1.0, 2.0);
+  const titleDraw = introMock.textDraws.find((d) => d.text === '夜に駆ける / Racing into the Night');
+  assert.ok(titleDraw, 'multilingual title should be drawn');
+  assert.equal(titleDraw.x, 581.5);
+  assert.equal(titleDraw.y, 814);
+  assert.match(titleDraw.font, /^800 \d+px "Noto Sans JP", sans-serif$/);
+
+  const artistDraw = introMock.textDraws.find((d) => d.text === 'YOASOBI feat. 初音ミク');
+  assert.ok(artistDraw, 'multilingual artists should be drawn');
+  assert.equal(artistDraw.x, 580);
+  assert.equal(artistDraw.y, 904.5);
+  assert.match(artistDraw.font, /^600 \d+px "Noto Sans JP", sans-serif$/);
+
+  const diffDraw = introMock.textDraws.find((d) => d.text === 'Master LV.30');
+  assert.ok(diffDraw, 'difficulty text should be drawn');
+  assert.equal(diffDraw.x, 115);
+  assert.equal(diffDraw.y, 962);
+  assert.match(diffDraw.font, /^800 \d+px "Noto Sans JP", sans-serif$/);
 
   const results: ChartResultsSummary = {
     source: 'autoplay_forecast',
@@ -157,10 +202,17 @@ test('renderIntroFrameToCanvas and renderResultsFrameToCanvas render expected te
     potentiallyIncomplete: true
   };
   const resultsMock = createMockCanvasContext();
-  renderResultsFrameToCanvas(resultsMock.ctx, 1280, 720, cfg, metadata, results, null, 1.5, 3.0);
-  assert.ok(resultsMock.textDraws.includes('ALL PERFECT'));
-  assert.ok(resultsMock.textDraws.includes('AUTOPLAY FORECAST'));
-  assert.ok(resultsMock.textDraws.includes('INCOMPLETE'));
-  assert.ok(resultsMock.textDraws.includes('1234567'));
-  assert.ok(resultsMock.textDraws.includes('500'));
+  renderResultsFrameToCanvas(resultsMock.ctx, 1920, 1080, cfg, metadata, results, null, 1.5, 3.0);
+  assert.ok(resultsMock.fillStyles.includes('rgba(0, 0, 0, 0.5)'), 'results screen must apply 50% dim scrim');
+
+  const apHeading = resultsMock.textDraws.find((d) => d.text === 'ALL PERFECT');
+  assert.ok(apHeading, 'ALL PERFECT heading should be drawn');
+  assert.match(apHeading.font, /^900 \d+px "Noto Sans JP", sans-serif$/);
+  assert.ok(apHeading.y < 540 && apHeading.x > 960, 'results panel must stay in top-right clear of bottom-left song title');
+
+  assert.ok(resultsMock.textDraws.some((d) => d.text === 'AUTOPLAY FORECAST'));
+  assert.ok(resultsMock.textDraws.some((d) => d.text === 'INCOMPLETE'));
+  assert.ok(resultsMock.textDraws.some((d) => d.text === '1234567'));
+  assert.ok(resultsMock.textDraws.some((d) => d.text === '500'));
+  assert.ok(resultsMock.textDraws.some((d) => d.text === '夜に駆ける / Racing into the Night' && d.y === 814));
 });
