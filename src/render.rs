@@ -174,6 +174,9 @@ pub struct RenderConfig {
     /// Optional unified pre-chart intro and post-chart results presentation (default disabled).
     #[serde(default)]
     pub presentation: crate::chart_presentation::ChartPresentationConfig,
+    /// Optional native replay touch ring overlay (default disabled).
+    #[serde(default)]
+    pub replay_touch: crate::replay_touch::ReplayTouchOverlayConfig,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -455,6 +458,7 @@ impl RenderConfig {
         self.watermark.validate()?;
         self.job_manager.validate()?;
         self.presentation.validate()?;
+        self.replay_touch.validate()?;
         Ok(())
     }
 
@@ -1116,6 +1120,7 @@ impl Default for RenderConfig {
             concurrent_sfx_prepass: default_concurrent_sfx_prepass(),
             frame_pipeline: default_frame_pipeline(),
             presentation: crate::chart_presentation::ChartPresentationConfig::default(),
+            replay_touch: crate::replay_touch::ReplayTouchOverlayConfig::default(),
         }
     }
 }

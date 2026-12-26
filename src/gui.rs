@@ -19209,15 +19209,27 @@ impl Desktop {
             .name("sono-realtime-preview".into())
             .spawn(move || {
                 let result = catch_export_panic(|| {
-                    if worker_config.engine.as_os_str().is_empty() {
-                        worker_config.engine = crate::nse_updater::resolve_active_nse_engine_path()
-                            .context(
-                                "no engine selected and bundled Next SEKAI Engine is unavailable",
-                            )?;
-                    }
+                    let mut resource_cache = crate::resource_resolver::ResourceCache::default();
+                    let resolved = crate::resource_resolver::resolve_local_chart_resources(
+                        &mut resource_cache,
+                        &worker_config.level,
+                        (!worker_config.engine.as_os_str().is_empty())
+                            .then_some(worker_config.engine.as_path()),
+                        worker_config
+                            .music
+                            .as_deref()
+                            .filter(|p| !p.as_os_str().is_empty()),
+                        worker_config
+                            .presentation
+                            .metadata_overrides
+                            .cover_path
+                            .as_deref(),
+                        &worker_config.presentation.metadata_overrides,
+                    )?;
+                    worker_config.engine = resolved.engine_path;
                     let config = worker_config.materialized_config()?;
                     let package = config.load_engine_package()?;
-                    let level = crate::formats::load_level(&config.level)?;
+                    let level = crate::formats::load_level(&resolved.level_path)?;
                     let defaults: std::collections::BTreeMap<_, _> =
                         package.metadata.resource_defaults().into_iter().collect();
                     let selected_skin_override =

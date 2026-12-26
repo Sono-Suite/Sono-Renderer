@@ -1,4 +1,6 @@
 import type { RenderPath } from './webgpu-lifecycle';
+import type { RendererBackendAdapter } from './api-contract';
+import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
 
 export type RendererSummary = {
   frame_index: number;
@@ -259,6 +261,11 @@ export class RendererWorkerClient {
   async reset(): Promise<void> {
     await this.ready;
     await this.send('reset', {});
+  }
+
+  /** Expose this worker client through the standardized `RendererBackendAdapter` contract. */
+  asAdapter(options?: BrowserAdapterOptions): RendererBackendAdapter {
+    return createBrowserRendererAdapter(this, options);
   }
 
   dispose(): void {

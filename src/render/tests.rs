@@ -1177,3 +1177,28 @@ fn sfx_volume_defaults_to_full_and_validates_range() {
         );
     }
 }
+
+#[test]
+fn replay_touch_defaults_disabled_roundtrips_and_validates() {
+    let legacy: RenderConfig =
+        serde_json::from_str(r#"{"engine":"e","resources":"r","level":"l"}"#).unwrap();
+    assert!(!legacy.replay_touch.enabled);
+    assert_eq!(legacy.replay_touch.opacity, 0.65);
+    assert_eq!(legacy.replay_touch.radius, 28.0);
+    assert_eq!(legacy.replay_touch.thickness, 4.0);
+    legacy.validate().unwrap();
+
+    let mut configured = legacy;
+    configured.replay_touch.enabled = true;
+    configured.replay_touch.opacity = 0.5;
+    configured.replay_touch.radius = 32.0;
+    configured.replay_touch.thickness = 5.0;
+    let json = serde_json::to_string(&configured).unwrap();
+    let roundtripped: RenderConfig = serde_json::from_str(&json).unwrap();
+    assert_eq!(roundtripped.replay_touch, configured.replay_touch);
+    roundtripped.validate().unwrap();
+
+    let mut invalid = configured;
+    invalid.replay_touch.opacity = 1.5;
+    assert!(invalid.validate().is_err());
+}
