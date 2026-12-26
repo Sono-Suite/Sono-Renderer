@@ -1,4 +1,4 @@
-// Copied presentation pack schema types from Sono-Renderer (MIT). Browser resolution is in browser_presentation.rs.
+// Copied presentation pack schema types from Sono-Renderer (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). Browser resolution is in browser_presentation.rs.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::PathBuf};

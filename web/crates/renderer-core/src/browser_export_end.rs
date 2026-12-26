@@ -1,4 +1,4 @@
-// Adapted from Sono-Renderer src/export_end.rs (MIT). Native source is read-only.
+// Adapted from Sono-Renderer src/export_end.rs (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). Native source is read-only.
 use crate::{watch::WatchData, watch_runtime::WatchRuntime};
 use anyhow::{bail, Context, Result};
 

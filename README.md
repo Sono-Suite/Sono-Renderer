@@ -1,4 +1,4 @@
-﻿# Sono-Renderer
+# Sono-Renderer
 
 > [!IMPORTANT]
 > **Sono-Renderer is being partially discontinued.**
@@ -9,7 +9,7 @@
 >
 > Existing installations will remain usable, and the web version will continue to be hosted for the foreseeable future.
 >
-> Sono-Renderer is now licensed under **`AGPL-3.0-or-later`** ([LICENSE](LICENSE)), with a custom organization-only additional permission for `UntitledCharts`, `Next-SEKAI`, and `Sonolus` documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).
+> Sono-Renderer is licensed under **`AGPL-3.0-or-later`** ([LICENSE](LICENSE)), with a custom organization-only additional permission for `UntitledCharts`, `Next-SEKAI`, and `Sonolus` documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).
 >
 > This discontinuation only affects Sono-Renderer. The wider SonoSuite project remains unaffected.
 >

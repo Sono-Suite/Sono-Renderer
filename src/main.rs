@@ -5546,7 +5546,8 @@ mod cli_tests {
                 .command,
             super::Command::RenderConfig {
                 config: None,
-                profile: Some(profile)
+                profile: Some(profile),
+                json_events: false,
             } if profile == "YouTube"
         ));
         assert!(super::Cli::try_parse_from([

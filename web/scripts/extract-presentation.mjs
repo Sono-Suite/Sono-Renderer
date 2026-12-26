@@ -49,7 +49,7 @@ impl RendererUiConfig {
 }
 `;
 writeFileSync(path.join(destination, 'render_ui.rs'), '// Copied from Sono-Renderer src/render_ui.rs (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). Browser loading adaptations described in UPSTREAM.md.\n' + ui);
-writeFileSync(path.join(destination, 'sono_overlay_scoring.rs'), '// Sono-Renderer scoring replacement.\n' + read('sono_overlay_scoring.rs').split('#[cfg(test)]\nmod tests')[0]);
+writeFileSync(path.join(destination, 'sono_overlay_scoring.rs'), '// Sono-Renderer scoring replacement accepted at pre-rewrite b109e86.\n' + read('sono_overlay_scoring.rs').split('#[cfg(test)]\nmod tests')[0]);
 const pack = read('presentation_assets.rs');
 const types = pack.slice(pack.indexOf('pub const ASSET_PACK_FORMAT'), pack.indexOf('#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]\npub struct InspectedPresentationAsset'));
 writeFileSync(path.join(destination, 'presentation_assets.rs'), '// Copied presentation pack schema types from Sono-Renderer (AGPL-3.0-or-later; see LICENSE and LICENSE-EXCEPTIONS.md). Browser resolution is in browser_presentation.rs.\nuse serde::{Deserialize, Serialize};\nuse serde_json::Value;\nuse std::{collections::BTreeMap, path::PathBuf};\n' + types);
