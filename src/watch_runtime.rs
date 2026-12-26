@@ -538,6 +538,7 @@ struct ParallelCallbackBatch {
     collect_vm_accounting: bool,
     level_entity_count: usize,
     sono_gcc_program: Option<Arc<SonoGccProgram>>,
+    runtime_mode: crate::experimental_vm::RuntimeMode,
     host_control: Arc<dyn WatchHostControl>,
     next_task: AtomicUsize,
     stop_after: AtomicUsize,
@@ -719,7 +720,10 @@ fn execute_parallel_callback(
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
         WatchVm::new_with_stack_floor(batch.nodes.as_slice(), batch.temporary_memory_floor);
-    vm.set_compiled_graph(Some(&batch.compiled_graph));
+    vm.set_experimental_mode(batch.runtime_mode);
+    if batch.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+        vm.set_compiled_graph(Some(&batch.compiled_graph));
+    }
     vm.set_fast_temp_memory(true);
     vm.set_profiling(batch.profiling);
     vm.set_accounting(batch.collect_vm_accounting);
@@ -2501,6 +2505,7 @@ impl<'a> WatchRuntime<'a> {
             collect_vm_accounting: self.collect_vm_accounting,
             level_entity_count: self.level_entity_count,
             sono_gcc_program: self.sono_gcc_program.clone(),
+            runtime_mode: self.runtime_mode,
             host_control: self.host_control.clone(),
             next_task: AtomicUsize::new(0),
             stop_after: AtomicUsize::new(usize::MAX),
@@ -2690,7 +2695,10 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
-        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_experimental_mode(self.runtime_mode);
+        if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+            vm.set_compiled_graph(Some(&self.compiled_graph));
+        }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
         vm.set_temp_scratch(temp_buf, temp_hw);
@@ -2868,7 +2876,10 @@ impl<'a> WatchRuntime<'a> {
         }
         let phase_start = self.profiling.then(std::time::Instant::now);
         let mut vm = WatchVm::new_with_stack_floor(&self.watch.nodes, self.temporary_memory_floor);
-        vm.set_compiled_graph(Some(&self.compiled_graph));
+        vm.set_experimental_mode(self.runtime_mode);
+        if self.runtime_mode == crate::experimental_vm::RuntimeMode::Strict {
+            vm.set_compiled_graph(Some(&self.compiled_graph));
+        }
         vm.set_fast_temp_memory(true);
         let (temp_buf, temp_hw) = std::mem::take(&mut self.temp_scratch);
         vm.set_temp_scratch(temp_buf, temp_hw);

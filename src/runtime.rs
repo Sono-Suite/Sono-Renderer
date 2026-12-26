@@ -164,6 +164,7 @@ pub struct WatchVm<'a> {
     draw_memory_operations: Vec<MemoryOperationTrace>,
     last_memory_writes: BTreeMap<(i64, usize), (usize, f64)>,
     compiled_graph: Option<&'a CompiledWatchGraph>,
+    experimental_mode: crate::experimental_vm::RuntimeMode,
     temp_fast_enabled: bool,
     temp_fast: Vec<f64>,
     temp_high_water: usize,
@@ -361,6 +362,7 @@ impl<'a> WatchVm<'a> {
             draw_memory_operations: Vec::new(),
             last_memory_writes: BTreeMap::new(),
             compiled_graph: None,
+            experimental_mode: crate::experimental_vm::RuntimeMode::Strict,
             temp_fast_enabled: false,
             temp_fast: Vec::new(),
             temp_high_water: 0,
@@ -369,6 +371,14 @@ impl<'a> WatchVm<'a> {
 
     pub(crate) fn set_compiled_graph(&mut self, graph: Option<&'a CompiledWatchGraph>) {
         self.compiled_graph = graph;
+    }
+
+    pub fn set_experimental_mode(&mut self, mode: crate::experimental_vm::RuntimeMode) {
+        self.experimental_mode = mode;
+    }
+
+    pub fn experimental_mode(&self) -> crate::experimental_vm::RuntimeMode {
+        self.experimental_mode
     }
 
     pub(crate) fn set_fast_temp_memory(&mut self, enabled: bool) {
@@ -867,7 +877,13 @@ impl<'a> WatchVm<'a> {
         }
         self.depth += 1;
         let particle_event_count = self.particle_events.len();
-        let result = self.eval_function(index, function).map(watch_single);
+        let result = if self.experimental_mode != crate::experimental_vm::RuntimeMode::Strict
+            && crate::experimental_vm::is_implemented_experimental(function)
+        {
+            self.eval_function(index, function)
+        } else {
+            self.eval_function(index, function).map(watch_single)
+        };
         self.depth -= 1;
         if self.context.execution_trace.is_some() {
             let (_, arguments) = self.execution_trace_frames.pop().unwrap();
@@ -3036,7 +3052,22 @@ impl<'a> WatchVm<'a> {
                 }
                 Ok(ease_curve(family, direction, value))
             }
-            _ => bail!("unsupported Watch function {name} at node {index}"),
+            _ => {
+                if self.experimental_mode != crate::experimental_vm::RuntimeMode::Strict {
+                    crate::experimental_vm::validate_instruction_allowed(
+                        name,
+                        self.experimental_mode,
+                        false,
+                    )?;
+                    let args = self.all_args(index)?;
+                    if let Some(result) =
+                        crate::experimental_vm::eval_experimental_scalar_op(name, &args)
+                    {
+                        return result;
+                    }
+                }
+                bail!("unsupported Watch function {name} at node {index}");
+            }
         }
     }
 
