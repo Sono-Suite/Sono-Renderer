@@ -1202,3 +1202,77 @@ fn replay_touch_defaults_disabled_roundtrips_and_validates() {
     invalid.replay_touch.opacity = 1.5;
     assert!(invalid.validate().is_err());
 }
+
+#[test]
+#[ignore = "real local SIGNAL visual capture: writes target/signal-glow-check/signal_{cpu,wgpu}_t{15,30}.png"]
+fn signal_ap_combo_glow_capture_cpu_and_wgpu() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+    let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+    let level_path = repo.join("TestingSuite/Next Sekai Engine/levels/Signal/signal.json.gz");
+    let mv_path =
+        repo.join("TestingSuite/Next Sekai Engine/levels/Signal/SIGNAL_213beda49383667f_CFR60.mp4");
+    if !engine_path.is_file() || !resources.is_file() || !level_path.is_file() || !mv_path.is_file()
+    {
+        eprintln!(
+            "skipping signal_ap_combo_glow_capture_cpu_and_wgpu: local SIGNAL TestingSuite fixtures unavailable"
+        );
+        return;
+    }
+
+    let out_dir = repo.join("target/signal-glow-check");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    let width = 1280u32;
+    let height = 720u32;
+    let fps = 60u32;
+    let config: RenderConfig = serde_json::from_value(serde_json::json!({
+        "engine": engine_path,
+        "resources": resources,
+        "level": level_path,
+        "video": mv_path,
+        "mv_enabled": true,
+        "start_time": 0.0,
+        "duration": 31.0,
+        "fps": fps,
+        "width": width,
+        "height": height,
+        "level_options": [{"index": 1, "value": 10.8}, {"index": 22, "value": 1.0}],
+        "layers": {"particles": false, "sfx": false, "bgm": false},
+    }))
+    .unwrap();
+    let config = config.materialized_config().unwrap();
+    let package = config.load_engine_package().unwrap();
+    let level = formats::load_level(&config.level).unwrap();
+    let mut session = configured_test_frame_session(&config, &package, &level, RenderBackend::Wgpu);
+
+    for t_secs in [15u64, 30u64] {
+        let frame_index = t_secs * u64::from(fps);
+        let prepared = session.prepare_global_frame(frame_index).unwrap();
+        let cpu_frame = session
+            .render_prepared_with_backend(prepared.clone(), RenderBackend::Cpu)
+            .unwrap();
+        let wgpu_frame = session
+            .render_prepared_with_backend(prepared, RenderBackend::Wgpu)
+            .unwrap();
+
+        assert_eq!(cpu_frame.rgb.len(), (width * height * 3) as usize);
+        assert_eq!(wgpu_frame.rgb.len(), (width * height * 3) as usize);
+
+        let cpu_path = out_dir.join(format!("signal_cpu_t{t_secs}.png"));
+        let wgpu_path = out_dir.join(format!("signal_wgpu_t{t_secs}.png"));
+        image::RgbImage::from_raw(width, height, cpu_frame.rgb)
+            .expect("cpu RGB buffer size matches dimensions")
+            .save(&cpu_path)
+            .unwrap();
+        image::RgbImage::from_raw(width, height, wgpu_frame.rgb)
+            .expect("wgpu RGB buffer size matches dimensions")
+            .save(&wgpu_path)
+            .unwrap();
+        eprintln!(
+            "saved {} and {} (t={t_secs}s, frame={frame_index})",
+            cpu_path.display(),
+            wgpu_path.display()
+        );
+    }
+}

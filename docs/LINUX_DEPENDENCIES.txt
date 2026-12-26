@@ -28,3 +28,9 @@ Optional speech transcription
 Presentation Studio can install its pinned whisper.cpp runtime and model after
 an explicit user action. That optional operation requires HTTPS access and
 curl; Ubuntu may also require libgomp1.
+
+Optional experimental Svelte desktop UI
+---------------------------------------
+Builds compiled with `--features svelte-ui` (`wry` / `tao`) require the
+WebKitGTK 4.1, GTK3, and libsoup 3 runtime libraries on Ubuntu 24.04:
+libwebkit2gtk-4.1-0, libgtk-3-0, and libsoup-3.0-0.

@@ -41,7 +41,7 @@ const EXPECTED_COORDS: Array<{ label: string; x: string; y: string; rustPattern:
     label: 'title',
     x: '-378.5',
     y: '274.0',
-    rustPattern: /overlay_to_px\(\s*-378\.5,\s*274\.0\b/,
+    rustPattern: /overlay_to_px\(\s*-378\.5,\s*(?:if four_three \{\s*349\.0\s*\} else \{\s*274\.0\s*\}|274\.0)/,
     tsPattern: /title:\s*\{\s*x:\s*-378\.5,\s*y:\s*274\.0\s*\}/
   },
   {
@@ -55,7 +55,7 @@ const EXPECTED_COORDS: Array<{ label: string; x: string; y: string; rustPattern:
     label: 'author',
     x: '-380.0',
     y: '413.0',
-    rustPattern: /overlay_to_px\(\s*-380\.0,\s*413\.0\b/,
+    rustPattern: /overlay_to_px\(\s*-380\.0,\s*(?:if four_three \{\s*413\.5\s*\} else \{\s*413\.0\s*\}|413\.0)/,
     tsPattern: /author:\s*\{\s*x:\s*-380\.0,\s*y:\s*413\.0\s*\}/
   }
 ];
