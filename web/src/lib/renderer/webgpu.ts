@@ -222,7 +222,7 @@ export class WebGpuRenderer {
         primitive: { topology: 'triangle-list' }
       });
 
-      const uiDummyTex = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      const uiDummyTex = device.createTexture({ label: 'sono-ui-dummy', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       device.queue.writeTexture({ texture: uiDummyTex }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
       const uiDummyView = uiDummyTex.createView();
       const uiDummyBindGroup = device.createBindGroup({ layout: uiQuadLayout, entries: [
@@ -244,7 +244,7 @@ export class WebGpuRenderer {
     while (this.uiLayers.length <= idx) {
       const w = this.uiLayers.length === idx ? nextPow2Min64(needW) : 1;
       const h = this.uiLayers.length === idx ? nextPow2Min64(needH) : 1;
-      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const texture = this.device.createTexture({ label: `sono-ui-layer-${this.uiLayers.length}`, size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const view = texture.createView();
       const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
         { binding: 0, resource: view },
@@ -257,7 +257,7 @@ export class WebGpuRenderer {
       existing.texture.destroy();
       const w = nextPow2Min64(needW);
       const h = nextPow2Min64(needH);
-      const texture = this.device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const texture = this.device.createTexture({ label: `sono-ui-layer-${idx}`, size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
       const view = texture.createView();
       const bindGroup = this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [
         { binding: 0, resource: view },
@@ -418,8 +418,7 @@ export class WebGpuRenderer {
         let uploadWidth = mvWidth, uploadHeight = mvHeight;
         const ensureMvTexture = (w: number, h: number) => {
           const canReuse = Boolean(cached && cached.width === w && cached.height === h);
-          const tex = canReuse ? cached!.texture : this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-          if (cached && !canReuse) cached.texture.destroy();
+          const tex = canReuse ? cached!.texture : this.device.createTexture({ label: 'sono-mv-texture', size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
           const view = canReuse ? cached!.view : tex.createView();
           const bindGroup = canReuse ? cached!.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
           const uiBindGroup = canReuse ? cached!.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
@@ -427,25 +426,31 @@ export class WebGpuRenderer {
         };
         let mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
         try {
-          this.device.queue.copyExternalImageToTexture({ source: uploadSource }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
-        } catch (uploadError) {
-          if (typeof VideoFrame !== 'undefined' && uploadSource instanceof VideoFrame && mvGpu.fallbackToCanvas) {
-            const fallbackCanvas = mvGpu.fallbackToCanvas();
-            uploadWidth = fallbackCanvas.width;
-            uploadHeight = fallbackCanvas.height;
-            mvGpu.width = uploadWidth;
-            mvGpu.height = uploadHeight;
-            if (uploadWidth !== mvWidth || uploadHeight !== mvHeight) {
-              if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
-              mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+          try {
+            this.device.queue.copyExternalImageToTexture({ source: uploadSource }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+          } catch (uploadError) {
+            if (typeof VideoFrame !== 'undefined' && uploadSource instanceof VideoFrame && mvGpu.fallbackToCanvas) {
+              const fallbackCanvas = mvGpu.fallbackToCanvas();
+              uploadWidth = fallbackCanvas.width;
+              uploadHeight = fallbackCanvas.height;
+              mvGpu.width = uploadWidth;
+              mvGpu.height = uploadHeight;
+              if (uploadWidth !== mvWidth || uploadHeight !== mvHeight) {
+                if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
+                mvEntry = ensureMvTexture(uploadWidth, uploadHeight);
+              }
+              this.device.queue.copyExternalImageToTexture({ source: fallbackCanvas }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
+            } else {
+              throw uploadError;
             }
-            this.device.queue.copyExternalImageToTexture({ source: fallbackCanvas }, { texture: mvEntry.texture }, [uploadWidth, uploadHeight]);
-          } else {
-            throw uploadError;
           }
+        } catch (finalError) {
+          if (!cached || mvEntry.texture !== cached.texture) mvEntry.texture.destroy();
+          throw finalError;
         }
         this.mvUploadTracker.recordUpload(mvGpu.frameToken, uploadWidth, uploadHeight, mvGpu.brightnessPercent);
         this.textures.set(info.id, { ...mvEntry, width: uploadWidth, height: uploadHeight, revision });
+        if (cached && mvEntry.texture !== cached.texture) cached.texture.destroy();
         continue;
       }
       if (cached && cached.width === info.width && cached.height === info.height && cached.revision === revision) continue;
@@ -454,13 +459,18 @@ export class WebGpuRenderer {
       const reusable = cached && cached.width === info.width && cached.height === info.height;
       const texture = reusable
         ? cached.texture
-        : this.device.createTexture({ size: [info.width, info.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-      if (cached && !reusable) cached.texture.destroy();
+        : this.device.createTexture({ label: `sono-texture-${info.id}`, size: [info.width, info.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
       const view = reusable ? cached.view : texture.createView();
       const bindGroup = reusable ? cached.bindGroup : this.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: view }] });
       const uiBindGroup = reusable ? cached.uiBindGroup : this.device.createBindGroup({ layout: this.uiQuadLayout, entries: [{ binding: 0, resource: view }, { binding: 1, resource: this.uiDummyView }] });
-      this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
+      try {
+        this.device.queue.writeTexture({ texture }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: info.width * 4 }, [info.width, info.height]);
+      } catch (writeError) {
+        if (!reusable) texture.destroy();
+        throw writeError;
+      }
       this.textures.set(info.id, { texture, view, bindGroup, uiBindGroup, width: info.width, height: info.height, revision });
+      if (cached && !reusable) cached.texture.destroy();
     }
     this.lastStageTimings.textureUploadMs = performance.now() - uploadStarted;
     const padded = Math.ceil(width * 4 / 256) * 256;
@@ -497,7 +507,7 @@ export class WebGpuRenderer {
         this.directConfigTracker.ensureConfigured(this.directContext, this.directCanvas, this.device, width, height, 'rgba8unorm', 'opaque', false);
       } else {
         if (!this.target) {
-          this.target = this.device.createTexture({ size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+          this.target = this.device.createTexture({ label: 'sono-readback-target', size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
           this.targetView = this.target.createView();
         }
         const acquired = this.readbackRing.acquire(
