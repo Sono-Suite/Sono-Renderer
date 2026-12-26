@@ -49,9 +49,7 @@ fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<bool> {
         | 4101
         | 4104..=4105
         | 5000..=5001 => Some(stage == Preprocess),
-        1002..=1004 | 2000 | 4002 | 4102 => {
-            Some(matches!(stage, Preprocess | UpdateSequential))
-        }
+        1002..=1004 | 2000 | 4002 | 4102 => Some(matches!(stage, Preprocess | UpdateSequential)),
         4000 => Some(stage != UpdateSpawn),
         10000 => Some(true),
         _ => None,
@@ -159,9 +157,7 @@ impl<'a> RefVm<'a> {
         }
         if let Some(stage) = self.lifecycle_stage {
             if ref_block_write_allowed(block, stage) == Some(false) {
-                return Err(format!(
-                    "write to block {block} denied in stage {stage:?}"
-                ));
+                return Err(format!("write to block {block} denied in stage {stage:?}"));
             }
         }
         Ok(())
@@ -192,7 +188,9 @@ impl<'a> RefVm<'a> {
         let idx = usize::try_from(logical_index)
             .map_err(|_| format!("stack index {logical_index} overflows usize"))?;
         if idx > STACK_DATA_END_SLOT {
-            return Err(format!("stack index {logical_index} overflows stack region"));
+            return Err(format!(
+                "stack index {logical_index} overflows stack region"
+            ));
         }
         Ok(STACK_DATA_END_SLOT - idx)
     }
@@ -206,7 +204,12 @@ impl<'a> RefVm<'a> {
         Ok(self.get_mem(TEMP_BLOCK, slot))
     }
 
-    fn stack_write_raw(&mut self, logical_base: i64, offset: f64, value: f64) -> Result<(), String> {
+    fn stack_write_raw(
+        &mut self,
+        logical_base: i64,
+        offset: f64,
+        value: f64,
+    ) -> Result<(), String> {
         let off = to_i64(offset)?;
         let logical = logical_base
             .checked_add(off)
@@ -942,7 +945,11 @@ impl<'a> RefVm<'a> {
                     },
                     Err(_) => false,
                 };
-                if ok { 1.0 } else { 0.0 }
+                if ok {
+                    1.0
+                } else {
+                    0.0
+                }
             }
 
             // ---------------- External event recording (Draw / Play / Spawn) ----------------
@@ -1946,9 +1953,16 @@ fn differential_stream_set_export_value_debug_and_has_resources() {
         &[ss, ev, dbg_log, dbg_pause, has_skin, has_clip, has_part],
     );
 
-    let (_, effects) =
-        assert_parity_with_memory(&g.nodes, seq, &[], &[(10000, 0), (10000, 1)], "stream_export_dbg");
-    assert!(effects.iter().any(|e| matches!(e, RefEffect::DebugLog { value } if *value == 9.0)));
+    let (_, effects) = assert_parity_with_memory(
+        &g.nodes,
+        seq,
+        &[],
+        &[(10000, 0), (10000, 1)],
+        "stream_export_dbg",
+    );
+    assert!(effects
+        .iter()
+        .any(|e| matches!(e, RefEffect::DebugLog { value } if *value == 9.0)));
     assert!(effects.iter().any(|e| matches!(e, RefEffect::DebugPause)));
 }
 
@@ -2056,8 +2070,20 @@ fn ref_vm_deterministic_external_effect_recording() {
 
     let mut vm = RefVm::new(&g.nodes);
     assert_eq!(vm.execute(seq).unwrap(), 0.0);
-    assert!(vm.effects.iter().any(|e| matches!(e, RefEffect::Draw { sprite_id, .. } if *sprite_id == 12.0)));
-    assert!(vm.effects.iter().any(|e| matches!(e, RefEffect::Play { scheduled_time: None, .. })));
-    assert!(vm.effects.iter().any(|e| matches!(e, RefEffect::Play { scheduled_time: Some(t), .. } if *t == 1.0)));
+    assert!(vm
+        .effects
+        .iter()
+        .any(|e| matches!(e, RefEffect::Draw { sprite_id, .. } if *sprite_id == 12.0)));
+    assert!(vm.effects.iter().any(|e| matches!(
+        e,
+        RefEffect::Play {
+            scheduled_time: None,
+            ..
+        }
+    )));
+    assert!(vm
+        .effects
+        .iter()
+        .any(|e| matches!(e, RefEffect::Play { scheduled_time: Some(t), .. } if *t == 1.0)));
     assert!(vm.effects.iter().any(|e| matches!(e, RefEffect::Spawn { archetype_id, data } if *archetype_id == 1.0 && data.len() == 2)));
 }
