@@ -514,7 +514,6 @@ pub struct WatchDiagnosticTarget {
     pub event_capacity: usize,
 }
 
-#[derive(Clone)]
 struct ParallelCallbackTask {
     active_index: usize,
     entity_id: usize,
@@ -546,7 +545,6 @@ struct ParallelCallbackBatch {
 
 struct ParallelCallbackResult {
     task_index: usize,
-    task: ParallelCallbackTask,
     output: crate::runtime::WatchVmCallbackOutput,
     vm_construction: Duration,
     context_setup: Duration,
@@ -676,6 +674,7 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
         };
         let busy_start = std::time::Instant::now();
         let mut callbacks = Vec::new();
+        let mut worker_context: Option<VmContext> = None;
         loop {
             if batch.host_control.is_cancelled() {
                 break;
@@ -686,11 +685,18 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
             {
                 break;
             }
-            let task = batch.tasks[task_index].clone();
-            let result = execute_parallel_callback(&batch, task_index, task);
+            let task = &batch.tasks[task_index];
+            let context = worker_context.get_or_insert_with(|| {
+                let mut context = batch.context.clone();
+                context.entity_data_array_writable = false;
+                context.lifecycle_stage = Some(batch.stage as u8);
+                context.callback_name = Some(format!("{:?}", batch.stage));
+                context
+            });
+            let result = execute_parallel_callback(&batch, task_index, task, context);
             let unexpected_shared_write = result.output.result.is_ok()
                 && result.output.memory.differs_outside_overlay(
-                    &result.task.entity_memory,
+                    &task.entity_memory,
                     &[ENTITY_MEMORY, TEMPORARY_MEMORY],
                 );
             if result.output.result.is_err() || unexpected_shared_write {
@@ -715,7 +721,8 @@ fn parallel_worker_loop(worker_index: usize, receiver: Receiver<ParallelWorkerMe
 fn execute_parallel_callback(
     batch: &ParallelCallbackBatch,
     task_index: usize,
-    task: ParallelCallbackTask,
+    task: &ParallelCallbackTask,
+    worker_context: &mut VmContext,
 ) -> ParallelCallbackResult {
     let phase_start = batch.profiling.then(std::time::Instant::now);
     let mut vm =
@@ -732,12 +739,14 @@ fn execute_parallel_callback(
         let vm_construction = start.elapsed();
         let context_start = batch.profiling.then(std::time::Instant::now);
         vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
-        vm.context = batch.context.clone();
-        vm.context.entity_data_array_writable = false;
-        vm.context.lifecycle_stage = Some(batch.stage as u8);
+        std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
-        vm.context.entity_archetype = Some(task.archetype_name.clone());
-        vm.context.callback_name = Some(format!("{:?}", batch.stage));
+        if let Some(archetype) = vm.context.entity_archetype.as_mut() {
+            archetype.clear();
+            archetype.push_str(&task.archetype_name);
+        } else {
+            vm.context.entity_archetype = Some(task.archetype_name.clone());
+        }
         vm.context.callback_node = Some(task.node);
         vm.context.has_entity_data = task.has_entity_data;
         vm.context.has_entity_shared_memory = task.has_shared_memory;
@@ -750,10 +759,10 @@ fn execute_parallel_callback(
         let execute_start = batch.profiling.then(std::time::Instant::now);
         let execution = vm.execute(task.node);
         let execution_time = execute_start.map_or(Duration::ZERO, |start| start.elapsed());
+        std::mem::swap(&mut vm.context, worker_context);
         let output = vm.into_callback_output(execution);
         ParallelCallbackResult {
             task_index,
-            task,
             output,
             vm_construction,
             context_setup,
@@ -762,12 +771,14 @@ fn execute_parallel_callback(
         }
     } else {
         vm.set_evaluation_limit(callback_evaluation_limit(batch.level_entity_count));
-        vm.context = batch.context.clone();
-        vm.context.entity_data_array_writable = false;
-        vm.context.lifecycle_stage = Some(batch.stage as u8);
+        std::mem::swap(&mut vm.context, worker_context);
         vm.context.entity_id = Some(task.entity_id);
-        vm.context.entity_archetype = Some(task.archetype_name.clone());
-        vm.context.callback_name = Some(format!("{:?}", batch.stage));
+        if let Some(archetype) = vm.context.entity_archetype.as_mut() {
+            archetype.clear();
+            archetype.push_str(&task.archetype_name);
+        } else {
+            vm.context.entity_archetype = Some(task.archetype_name.clone());
+        }
         vm.context.callback_node = Some(task.node);
         vm.context.has_entity_data = task.has_entity_data;
         vm.context.has_entity_shared_memory = task.has_shared_memory;
@@ -775,9 +786,9 @@ fn execute_parallel_callback(
         vm.memory = Memory::callback_view(&batch.global_memory, &task.entity_memory);
         vm.memory.retain_other_than(TEMPORARY_MEMORY);
         let execution = vm.execute(task.node);
+        std::mem::swap(&mut vm.context, worker_context);
         ParallelCallbackResult {
             task_index,
-            task,
             output: vm.into_callback_output(execution),
             vm_construction: Duration::ZERO,
             context_setup: Duration::ZERO,
@@ -2391,7 +2402,7 @@ impl<'a> WatchRuntime<'a> {
         }
         let mut position = 0;
         while position < active.len() {
-            let mut tasks = Vec::new();
+            let mut pending = Vec::new();
             while position < active.len() {
                 let id = active[position];
                 let Some(node) = self.entity_callback_node(id, stage)? else {
@@ -2402,7 +2413,7 @@ impl<'a> WatchRuntime<'a> {
                     break;
                 };
                 if self.callback_requires_ordered_parallel_execution(node, stage) {
-                    if tasks.is_empty() {
+                    if pending.is_empty() {
                         if self.profiling {
                             self.frame_profile.parallel_ordered_callbacks += 1;
                         }
@@ -2411,44 +2422,30 @@ impl<'a> WatchRuntime<'a> {
                     }
                     break;
                 }
-                let entity = &self.entities[id];
-                tasks.push(ParallelCallbackTask {
-                    active_index: position,
-                    entity_id: id,
-                    archetype_name: entity.archetype.clone(),
-                    node,
-                    has_entity_data: entity.has_entity_data,
-                    has_shared_memory: entity.has_shared_memory,
-                    entity_memory: entity.memory.clone(),
-                    entity_info: (!entity.spawned).then_some([
-                        id as f64,
-                        entity.archetype_index as f64,
-                        if entity.active { 1.0 } else { 0.0 },
-                    ]),
-                });
+                pending.push((position, id, node));
                 position += 1;
             }
 
-            if tasks.is_empty() {
+            if pending.is_empty() {
                 continue;
             }
-            if tasks.len() == 1 {
+            if pending.len() == 1 {
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks += 1;
                 }
-                self.invoke_entity(tasks[0].entity_id, stage)?;
+                self.invoke_entity(pending[0].1, stage)?;
                 continue;
             }
-            if tasks.len() < MIN_PARALLEL_BATCH_CALLBACKS {
+            if pending.len() < MIN_PARALLEL_BATCH_CALLBACKS {
                 if self.profiling {
-                    self.frame_profile.parallel_ordered_callbacks += tasks.len() as u64;
+                    self.frame_profile.parallel_ordered_callbacks += pending.len() as u64;
                 }
-                for task in tasks {
-                    self.invoke_entity(task.entity_id, stage)?;
+                for (_, entity_id, _) in pending {
+                    self.invoke_entity(entity_id, stage)?;
                 }
                 continue;
             }
-            if self.execute_parallel_callback_batch(tasks, active, stage)? {
+            if self.execute_parallel_callback_batch(pending, active, stage)? {
                 return Ok(());
             }
         }
@@ -2460,12 +2457,12 @@ impl<'a> WatchRuntime<'a> {
     /// the remainder of the stage to use the ordered compatibility executor.
     fn execute_parallel_callback_batch(
         &mut self,
-        tasks: Vec<ParallelCallbackTask>,
+        pending: Vec<(usize, usize, usize)>,
         active: &[usize],
         stage: LifecycleStage,
     ) -> Result<bool> {
         let requested_workers = self.parallel_worker_limit();
-        let target_workers = tasks.len().min(requested_workers);
+        let target_workers = pending.len().min(requested_workers);
         if self
             .parallel_workers
             .as_ref()
@@ -2477,20 +2474,39 @@ impl<'a> WatchRuntime<'a> {
                     .context("starting persistent Watch worker pool")?,
             );
         }
-        let active_workers = tasks.len().min(
+        let active_workers = pending.len().min(
             self.parallel_workers
                 .as_ref()
                 .map(ParallelWorkerPool::worker_count)
                 .unwrap_or(0),
         );
         if active_workers <= 1 {
-            for task in tasks {
+            for (_, entity_id, _) in pending {
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks += 1;
                 }
-                self.invoke_entity(task.entity_id, stage)?;
+                self.invoke_entity(entity_id, stage)?;
             }
             return Ok(false);
+        }
+
+        let mut tasks = Vec::with_capacity(pending.len());
+        for (active_index, entity_id, node) in pending {
+            let entity = &self.entities[entity_id];
+            tasks.push(ParallelCallbackTask {
+                active_index,
+                entity_id,
+                archetype_name: entity.archetype.clone(),
+                node,
+                has_entity_data: entity.has_entity_data,
+                has_shared_memory: entity.has_shared_memory,
+                entity_memory: entity.memory.clone(),
+                entity_info: (!entity.spawned).then_some([
+                    entity_id as f64,
+                    entity.archetype_index as f64,
+                    if entity.active { 1.0 } else { 0.0 },
+                ]),
+            });
         }
 
         let batch = Arc::new(ParallelCallbackBatch {
@@ -2527,33 +2543,33 @@ impl<'a> WatchRuntime<'a> {
         self.host_control.check_cancelled()?;
 
         for result in results.drain(..) {
-            let task_index = result.task_index;
-            let task = &batch.tasks[task_index];
+            let task = &batch.tasks[result.task_index];
             let unexpected_global_write = result.output.result.is_ok()
                 && result.output.memory.differs_outside_overlay(
                     &task.entity_memory,
                     &[ENTITY_MEMORY, TEMPORARY_MEMORY],
                 );
             if unexpected_global_write {
-                self.accumulate_parallel_callback_profile(&result, true, stage);
-                let active_index = result.task.active_index;
+                self.accumulate_parallel_callback_profile(task, &result, true, stage);
+                let active_index = task.active_index;
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks +=
                         (active.len() - active_index) as u64;
                 }
-                self.invoke_entity(result.task.entity_id, stage)?;
+                self.invoke_entity(task.entity_id, stage)?;
                 for &id in &active[active_index + 1..] {
                     self.invoke_entity(id, stage)?;
                 }
                 return Ok(true);
             }
-            self.commit_parallel_callback(result, stage)?;
+            self.commit_parallel_callback(task, result, stage)?;
         }
         Ok(false)
     }
 
     fn accumulate_parallel_callback_profile(
         &mut self,
+        task: &ParallelCallbackTask,
         callback: &ParallelCallbackResult,
         speculative: bool,
         stage: LifecycleStage,
@@ -2571,7 +2587,7 @@ impl<'a> WatchRuntime<'a> {
             self.profiling,
             &mut self.frame_profile,
             stage,
-            &callback.task.archetype_name,
+            &task.archetype_name,
             SonoGccCallbackMetrics::from_output(output),
         );
         if self.profiling {
@@ -2592,11 +2608,11 @@ impl<'a> WatchRuntime<'a> {
 
     fn commit_parallel_callback(
         &mut self,
+        task: &ParallelCallbackTask,
         callback: ParallelCallbackResult,
         stage: LifecycleStage,
     ) -> Result<f64> {
-        self.accumulate_parallel_callback_profile(&callback, false, stage);
-        let task = callback.task;
+        self.accumulate_parallel_callback_profile(task, &callback, false, stage);
         let mut output = callback.output;
         self.report_compatibility_warnings(std::mem::take(&mut output.compatibility_warnings));
         let result = match output.result {
@@ -2630,7 +2646,7 @@ impl<'a> WatchRuntime<'a> {
         self.entities[task.entity_id].memory = entity_memory;
         self.callback_log.push(CallbackRecord {
             entity_id: Some(task.entity_id),
-            archetype: task.archetype_name,
+            archetype: task.archetype_name.clone(),
             stage,
             node: task.node,
         });
