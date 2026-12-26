@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod app_service;
 pub mod audio;
 pub mod audio_input;
 pub mod audio_prepass_profile;
@@ -12,6 +13,7 @@ pub mod composition;
 pub mod config_profiles;
 mod content_hash;
 pub mod media_audio;
+pub mod replay_touch;
 pub mod subtitles;
 pub mod tempo_analysis;
 pub mod timeline_playback;

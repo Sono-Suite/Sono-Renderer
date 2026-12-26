@@ -1013,6 +1013,10 @@ pub struct WorkspacePreferences {
     /// it is not copied into render jobs, projects, or reproducibility data.
     #[serde(default = "default_locale")]
     pub locale: String,
+    /// Opt-in Experimental Desktop Interface (Svelte). Defaults to `false`
+    /// and is never copied into render jobs, projects, or reproducibility data.
+    #[serde(default)]
+    pub experimental_svelte_ui: bool,
     pub active: WorkspaceId,
     pub panels: PanelVisibility,
     pub timeline_zoom: u16,
@@ -1033,6 +1037,7 @@ impl Default for WorkspacePreferences {
             schema_version: SCHEMA_VERSION,
             workflow: WorkflowId::Home,
             locale: default_locale(),
+            experimental_svelte_ui: false,
             active: WorkspaceId::Editing,
             panels: PanelVisibility::default(),
             timeline_zoom: 45,

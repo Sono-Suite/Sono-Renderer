@@ -18,6 +18,9 @@ pub mod render;
 pub mod typography;
 
 pub const MAX_STAGE_DURATION_SECONDS: f64 = 30.0;
+/// Full duration of the embedded `Sono-Overlay` `assets/ap.mp4` animation
+/// (617 frames @ 60 fps = 10.28335 s).
+pub const DEFAULT_AP_VIDEO_DURATION_SECONDS: f64 = 10.28335;
 pub const MIN_FONT_SIZE: f64 = 8.0;
 pub const MAX_FONT_SIZE: f64 = 192.0;
 

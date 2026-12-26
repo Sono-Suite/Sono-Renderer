@@ -723,8 +723,21 @@ fn export_using_tools_controlled_once(
     }
     // Validate before initializing any runtime/discovery pass.
     FrameRange::new(request.start_time, request.duration, request.fps)?;
-    let package = crate::formats::load_engine(request.engine)?;
-    let level = crate::formats::load_level(request.level)?;
+    let mut resource_cache = crate::resource_resolver::ResourceCache::default();
+    let resolved = crate::resource_resolver::resolve_local_chart_resources(
+        &mut resource_cache,
+        request.level,
+        (!request.engine.as_os_str().is_empty()).then_some(request.engine),
+        request.bgm_enabled.then_some(request.music),
+        request
+            .presentation
+            .metadata_overrides
+            .cover_path
+            .as_deref(),
+        &request.presentation.metadata_overrides,
+    )?;
+    let package = crate::formats::load_engine(&resolved.engine_path)?;
+    let level = crate::formats::load_level(&resolved.level_path)?;
     let resource_defaults: std::collections::BTreeMap<_, _> =
         package.metadata.resource_defaults().into_iter().collect();
     let skin_name = request
@@ -1499,6 +1512,17 @@ fn export_using_tools_controlled_once(
                 progress.phase(ExportPhase::Rendering, None);
                 if intro_frames > 0 {
                     if let Some(meta) = pres_metadata.as_ref() {
+                        let first_frame_rgb = if output_range.frame_count > 0 {
+                            let first_global = output_range.index(0)?;
+                            let mut preview_session = make_session()?;
+                            Some(
+                                preview_session
+                                    .render_global_frame_into(first_global, Vec::new())?
+                                    .rgb,
+                            )
+                        } else {
+                            None
+                        };
                         write_intro_presentation_frames(
                             &mut shared_stdin,
                             request.width,
@@ -1508,14 +1532,26 @@ fn export_using_tools_controlled_once(
                             request.presentation,
                             meta,
                             pres_jacket.as_ref(),
+                            first_frame_rgb.as_deref(),
                         )?;
                     }
                 }
+                let frame_bytes = request.width as usize * request.height as usize * 3;
+                let last_frame_capture = if results_frames > 0 {
+                    Some(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())))
+                } else {
+                    None
+                };
+                let gameplay_writer = LastFrameCaptureWriter {
+                    inner: shared_stdin.clone(),
+                    frame_bytes,
+                    last_frame: last_frame_capture.clone(),
+                };
                 let frames = if request.frame_pipeline {
                     match stream_frames_pipelined(
                         streaming_session,
                         output_range,
-                        shared_stdin.clone(),
+                        gameplay_writer,
                         expected_frames.as_deref(),
                         &package.watch,
                         request.trace_entity_id,
@@ -1583,7 +1619,7 @@ fn export_using_tools_controlled_once(
                     match stream_frames(
                         streaming_session,
                         output_range,
-                        shared_stdin.clone(),
+                        gameplay_writer,
                         expected_frames.as_deref(),
                         &package.watch,
                         request.trace_entity_id,
@@ -1609,6 +1645,11 @@ fn export_using_tools_controlled_once(
                     if let (Some(meta), Some(results)) =
                         (pres_metadata.as_ref(), pres_results.as_ref())
                     {
+                        let last_frame_rgb = last_frame_capture
+                            .as_ref()
+                            .and_then(|arc| arc.lock().ok())
+                            .filter(|buf| buf.len() == frame_bytes)
+                            .map(|buf| buf.clone());
                         write_results_presentation_frames(
                             &mut shared_stdin,
                             request.width,
@@ -1620,6 +1661,7 @@ fn export_using_tools_controlled_once(
                             results,
                             pres_jacket.as_ref(),
                             &installation.ffmpeg,
+                            last_frame_rgb.as_deref(),
                         )?;
                     }
                 }
@@ -3100,6 +3142,32 @@ impl<W: Write> Write for SharedPipeWriter<W> {
     }
 }
 
+struct LastFrameCaptureWriter<W> {
+    inner: W,
+    frame_bytes: usize,
+    last_frame: Option<std::sync::Arc<std::sync::Mutex<Vec<u8>>>>,
+}
+
+impl<W: Write> Write for LastFrameCaptureWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(target) = self.last_frame.as_ref() {
+            if buf.len() == self.frame_bytes && self.frame_bytes > 0 {
+                if let Ok(mut guard) = target.lock() {
+                    if guard.len() != self.frame_bytes {
+                        guard.resize(self.frame_bytes, 0);
+                    }
+                    guard.copy_from_slice(buf);
+                }
+            }
+        }
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_intro_presentation_frames(
     writer: &mut impl Write,
@@ -3110,10 +3178,21 @@ fn write_intro_presentation_frames(
     config: &crate::chart_presentation::ChartPresentationConfig,
     metadata: &crate::chart_presentation::ResolvedChartMetadata,
     jacket: Option<&crate::render_ui::UiBitmap>,
+    frozen_first_gameplay_frame: Option<&[u8]>,
 ) -> Result<()> {
     let total_seconds = frame_count as f64 / f64::from(fps.max(1));
-    let mut rgb = vec![0u8; width as usize * height as usize * 3];
+    let frame_bytes = width as usize * height as usize * 3;
+    let mut rgb = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
+        if let Some(base) = frozen_first_gameplay_frame {
+            if base.len() == frame_bytes {
+                rgb.copy_from_slice(base);
+            } else {
+                rgb.fill(0);
+            }
+        } else {
+            rgb.fill(0);
+        }
         let local_seconds = idx as f64 / f64::from(fps.max(1));
         crate::chart_presentation::render::render_intro_frame(
             &mut rgb,
@@ -3144,13 +3223,14 @@ fn write_results_presentation_frames(
     results: &crate::chart_presentation::ChartResultsSummary,
     jacket: Option<&crate::render_ui::UiBitmap>,
     ffmpeg_path: &Path,
+    frozen_last_gameplay_frame: Option<&[u8]>,
 ) -> Result<()> {
     let total_seconds = frame_count as f64 / f64::from(fps.max(1));
     let frame_bytes = width as usize * height as usize * 3;
     let mut rgb = vec![0u8; frame_bytes];
     // For ALL PERFECT results, decode the embedded Sono-Overlay `ap.mp4`
     // (`ap_43.mp4` for 4:3) via FFmpeg and screen-blend it over the dimmed
-    // results layout, preserving the original animated AP presentation.
+    // frozen final gameplay frame, preserving the original animated AP ending.
     let ap_member = if results.is_all_perfect {
         if u64::from(width) * 3 <= u64::from(height) * 4 {
             Some("assets/ap_43.mp4")
@@ -3195,6 +3275,15 @@ fn write_results_presentation_frames(
     let mut ap_stdout = ap_child.as_mut().and_then(|c| c.stdout.take());
     let mut ap_buf = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
+        if let Some(base) = frozen_last_gameplay_frame {
+            if base.len() == frame_bytes {
+                rgb.copy_from_slice(base);
+            } else {
+                rgb.fill(0);
+            }
+        } else {
+            rgb.fill(0);
+        }
         let local_seconds = idx as f64 / f64::from(fps.max(1));
         let ap_frame_ok = if let Some(stdout) = ap_stdout.as_mut() {
             if std::io::Read::read_exact(stdout, &mut ap_buf).is_ok() {
@@ -3206,20 +3295,21 @@ fn write_results_presentation_frames(
         } else {
             false
         };
-        crate::chart_presentation::render::render_results_frame_with_video(
-            &mut rgb,
-            width,
-            height,
-            config,
-            metadata,
-            results,
-            jacket,
-            local_seconds,
-            total_seconds,
-            ap_frame_ok,
-        );
         if ap_frame_ok {
-            crate::chart_presentation::render::screen_blend_rgb24(&mut rgb, &ap_buf, 1.0);
+            crate::chart_presentation::render::render_ap_ending_frame(&mut rgb, &ap_buf, 0.50);
+        } else {
+            crate::chart_presentation::render::render_results_frame_with_video(
+                &mut rgb,
+                width,
+                height,
+                config,
+                metadata,
+                results,
+                jacket,
+                local_seconds,
+                total_seconds,
+                false,
+            );
         }
         writer
             .write_all(&rgb)

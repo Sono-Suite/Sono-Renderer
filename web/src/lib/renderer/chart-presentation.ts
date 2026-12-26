@@ -8,6 +8,7 @@
  */
 
 export const MAX_STAGE_DURATION_SECONDS = 30.0;
+export const DEFAULT_AP_VIDEO_DURATION_SECONDS = 10.28335;
 export const MIN_FONT_SIZE = 8.0;
 export const MAX_FONT_SIZE = 192.0;
 
@@ -402,40 +403,32 @@ function drawJacket(
   ctx.stroke();
 }
 
-function drawPill(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  fontSize: number,
-  weight: number,
-  bgColor: string,
-  textColor: string
-): number {
-  ctx.font = `${weight} ${fontSize}px ${FONT_STACK}`;
-  const padX = Math.round(fontSize * 0.75);
-  const height = Math.round(fontSize * 1.65);
-  const width = Math.ceil(ctx.measureText(text).width + padX * 2);
-  roundedRectPath(ctx, x, y, width, height, height / 2);
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-  ctx.fillStyle = textColor;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + padX, y + height / 2 + 0.5);
-  return width;
-}
-
-function provenanceLabel(source: ResultDataSource): string {
-  if (source === 'autoplay_forecast') return 'AUTOPLAY FORECAST';
-  if (source === 'replay_data') return 'REPLAY';
-  return 'MANUAL';
-}
-
 function resultsBadgeLabel(results: ChartResultsSummary): { text: string; color: string } {
   if (results.isAllPerfect) return { text: 'ALL PERFECT', color: 'rgba(104, 224, 255, 0.96)' };
   if (results.isFullCombo) return { text: 'FULL COMBO', color: 'rgba(255, 198, 92, 0.96)' };
   return { text: 'STAGE CLEAR', color: 'rgba(160, 225, 168, 0.94)' };
+}
+
+/**
+ * Composite an `assets/ap.mp4` / `assets/ap_43.mp4` RGB24 frame over the frozen
+ * final gameplay frame using the `Sono-Overlay` dim toward black + screen blend
+ * (`1 - (1 - d) * (1 - s)`). Mirrors Rust `render_ap_ending_frame`.
+ */
+export function renderApEndingFrame(
+  rgb: Uint8Array | Uint8ClampedArray,
+  apRgb: Uint8Array | Uint8ClampedArray,
+  dimOpacity = 0.5
+): void {
+  const a = clamp01(dimOpacity);
+  const inv = 1 - a;
+  const len = Math.min(rgb.length, apRgb.length);
+  for (let i = 0; i < len; i++) {
+    const dimmed = Math.round(rgb[i] * inv);
+    const dn = dimmed / 255;
+    const sn = apRgb[i] / 255;
+    const screened = 1 - (1 - dn) * (1 - sn);
+    rgb[i] = Math.min(255, Math.max(0, Math.round(screened * 255)));
+  }
 }
 
 /**
@@ -533,13 +526,13 @@ function drawOverlaySongBlock(
   ctx.font = `800 ${titlePx}px ${FONT_STACK}`;
   ctx.fillText(metadata.title ?? 'Untitled Chart', titlePos.x, titlePos.y, maxTextW);
 
-  // Artists at (-380.0, +364.5) — Rodin NTLG DB equivalent (600).
+  // Artists at (-380.0, +364.5) — Rodin NTLG DB / Bold equivalent (700).
   if (metadata.artists) {
     const p = overlayToPx(OVERLAY_COORDS.artists.x, OVERLAY_COORDS.artists.y, width, height);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = rgbaCss(style.textColor, 0.88);
-    ctx.font = `600 ${artistPx}px ${FONT_STACK}`;
+    ctx.font = `700 ${artistPx}px ${FONT_STACK}`;
     ctx.fillText(metadata.artists, p.x, p.y, maxTextW);
   }
 
@@ -581,22 +574,33 @@ export function renderIntroFrameToCanvas(
   ctx.restore();
 }
 
+/**
+ * Render the post-chart ending frame over the frozen final gameplay frame.
+ *
+ * The custom AP results dashboard (score panel, judgment grid, song info card,
+ * placeholder jacket, and provenance badge) has been removed.
+ * When `apVideoActive` is `true`, only the `Sono-Overlay` 50% dim is applied so
+ * `assets/ap.mp4` / `assets/ap_43.mp4` can be screen-blended cleanly on top.
+ * When `apVideoActive` is `false`, only the minimal centered status banner is
+ * drawn over the dimmed frame.
+ */
 export function renderResultsFrameToCanvas(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   config: ChartPresentationConfig,
-  metadata: ResolvedChartMetadata,
+  _metadata: ResolvedChartMetadata,
   results: ChartResultsSummary,
-  jacket: PresentationJacketImage | null | undefined,
+  _jacket: PresentationJacketImage | null | undefined,
   localSeconds: number,
-  totalSeconds: number
+  totalSeconds: number,
+  apVideoActive = false
 ): void {
   const { style } = config;
   const sx = width / OVERLAY_REF_WIDTH;
   const sy = height / OVERLAY_REF_HEIGHT;
   const scale = Math.min(sx, sy);
-  const { alpha, coverOffsetX, coverOffsetY } = stageEnvelope(
+  const { alpha } = stageEnvelope(
     localSeconds,
     totalSeconds,
     config.results,
@@ -604,120 +608,33 @@ export function renderResultsFrameToCanvas(
   );
 
   ctx.save();
-  ctx.clearRect(0, 0, width, height);
-  drawBackdrop(ctx, width, height, style);
-
-  // Native-matching 50% dim scrim over the backdrop.
+  // 1. Native-matching 50% dim scrim over the frozen final gameplay frame.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
   ctx.fillRect(0, 0, width, height);
 
-  ctx.globalAlpha = alpha;
-
-  // Bottom-left Sono-Overlay song block (kept clear of the top-right results panel).
-  drawOverlaySongBlock(ctx, width, height, style, metadata, jacket, coverOffsetX, coverOffsetY);
-
-  // Top-right results panel with provenance badge + score/combo/judgment grid.
-  const panelW = Math.round(780 * sx);
-  const panelH = Math.round(440 * sy);
-  const panelX = width - panelW - Math.round(72 * sx);
-  const panelY = Math.round(64 * sy);
-  roundedRectPath(ctx, panelX, panelY, panelW, panelH, 24 * scale);
-  ctx.fillStyle = rgbaCss([12, 16, 28, 224]);
-  ctx.fill();
-  ctx.lineWidth = Math.max(1.5, 2.5 * scale);
-  ctx.strokeStyle = rgbaCss(style.accentColor, 0.6);
-  ctx.stroke();
-
-  const pad = Math.round(40 * scale);
-  const innerX = panelX + pad;
-  const innerW = panelW - pad * 2;
-  let cursorY = panelY + pad;
-
-  const badge = resultsBadgeLabel(results);
-  const headingPx = Math.max(20, Math.round(54 * scale));
-  const pillPx = Math.max(11, Math.round(20 * scale));
-  const labelPx = Math.max(11, Math.round(18 * scale));
-  const valuePx = Math.max(16, Math.round(42 * scale));
-
-  // Provenance badge(s) pinned at top-right of the panel.
-  const provText = provenanceLabel(results.source);
-  ctx.font = `700 ${pillPx}px ${FONT_STACK}`;
-  const provW = Math.ceil(ctx.measureText(provText).width + pillPx * 1.5);
-  drawPill(
-    ctx,
-    provText,
-    panelX + panelW - pad - provW,
-    cursorY,
-    pillPx,
-    700,
-    rgbaCss(style.accentColor, 0.22),
-    rgbaCss(style.accentColor, 1)
-  );
-  if (results.potentiallyIncomplete) {
-    const incText = 'INCOMPLETE';
-    const incPx = Math.max(10, Math.round(pillPx * 0.85));
-    ctx.font = `700 ${incPx}px ${FONT_STACK}`;
-    const incW = Math.ceil(ctx.measureText(incText).width + incPx * 1.5);
-    drawPill(
-      ctx,
-      incText,
-      panelX + panelW - pad - incW,
-      cursorY + Math.round(pillPx * 2.0),
-      incPx,
-      700,
-      'rgba(255, 112, 92, 0.26)',
-      'rgba(255, 178, 162, 0.98)'
-    );
+  // 2. When ap.mp4 is composited on top, keep the ending completely clean.
+  if (apVideoActive) {
+    ctx.restore();
+    return;
   }
 
-  // Prominent results heading — weight 900.
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  // 3. Fallback when no AP video frame is available: minimal centered status banner only.
+  ctx.globalAlpha = alpha;
+  const badge = resultsBadgeLabel(results);
+  const bannerW = Math.max(200, width * 0.68);
+  const bannerH = Math.max(40, 150 * sy);
+  const bannerX = (width - bannerW) / 2;
+  const bannerY = (height - bannerH) / 2;
+  roundedRectPath(ctx, bannerX, bannerY, bannerW, bannerH, 16 * scale);
+  ctx.fillStyle = 'rgba(10, 12, 22, 0.6471)';
+  ctx.fill();
+
+  const headingPx = Math.max(20, Math.round(96 * sy));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = badge.color;
   ctx.font = `900 ${headingPx}px ${FONT_STACK}`;
-  ctx.fillText(badge.text, innerX, cursorY, innerW - provW - 16 * sx);
-  cursorY += Math.round(headingPx * 1.6);
-
-  // Score & Max Combo row — labels 600, values 800.
-  const colW = Math.floor(innerW / 2);
-  ctx.fillStyle = rgbaCss(style.textColor, 0.68);
-  ctx.font = `600 ${labelPx}px ${FONT_STACK}`;
-  ctx.fillText('SCORE', innerX, cursorY);
-  ctx.fillStyle = rgbaCss(style.textColor, 1);
-  ctx.font = `800 ${valuePx}px ${FONT_STACK}`;
-  ctx.fillText(String(Math.max(0, Math.round(results.score))), innerX, cursorY + Math.round(labelPx * 1.35));
-
-  ctx.fillStyle = rgbaCss(style.textColor, 0.68);
-  ctx.font = `600 ${labelPx}px ${FONT_STACK}`;
-  ctx.fillText('MAX COMBO', innerX + colW, cursorY);
-  ctx.fillStyle = rgbaCss(style.textColor, 1);
-  ctx.font = `800 ${valuePx}px ${FONT_STACK}`;
-  ctx.fillText(
-    String(Math.max(0, Math.round(results.maxCombo))),
-    innerX + colW,
-    cursorY + Math.round(labelPx * 1.35)
-  );
-
-  // Judgment grid — labels 700, values 700.
-  const judges: Array<[string, number]> = [
-    ['PERFECT', results.perfect],
-    ['GREAT', results.great],
-    ['GOOD', results.good],
-    ['BAD', results.bad],
-    ['MISS', results.miss]
-  ];
-  const judgeRowY = Math.round(cursorY + valuePx * 2.1);
-  const judgeCellW = Math.floor(innerW / judges.length);
-  for (let i = 0; i < judges.length; i++) {
-    const [label, value] = judges[i];
-    const x = innerX + i * judgeCellW;
-    ctx.fillStyle = rgbaCss(style.accentColor, 0.92);
-    ctx.font = `700 ${labelPx}px ${FONT_STACK}`;
-    ctx.fillText(label, x, judgeRowY);
-    ctx.fillStyle = rgbaCss(style.textColor, 1);
-    ctx.font = `700 ${Math.round(valuePx * 0.72)}px ${FONT_STACK}`;
-    ctx.fillText(String(Math.max(0, Math.round(value))), x, judgeRowY + Math.round(labelPx * 1.4));
-  }
+  ctx.fillText(badge.text, width / 2, height / 2, Math.max(40, bannerW - 40 * sx));
 
   ctx.restore();
 }
