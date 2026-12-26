@@ -1,6 +1,6 @@
 # Sono-Renderer Hardware MV Decoding Audit (vs. v1.1.1 Software NV12)
 
-> **Status:** Read-only preliminary performance & feasibility audit (queued for post-VM architectural migration; no production source code modified).
+> **Status:** **Approved & queued (post-VM migration)** — Owner approved Gates 0–2 on `2026-12-25` for autonomous execution **only after** the Sono-VM architectural migration & qualification (`docs/SONO_VM_ARCHITECTURE.md`) completes. No production code modified yet; do not launch a hardware decode implementation worker prematurely.
 > **Baseline:** v1.1.1 production pipeline (software NV12 FFmpeg pipe → GPU WGSL NV12→RGBA → WGPU render → Direct D3D12 NVENC).
 > **Evidence labeling:** Items grounded in source inspection or prior measured runs are marked **[Verified]**. Projections, bandwidth estimates, and unmeasured prototype outcomes are marked **[Theoretical / Estimate]**.
 
@@ -132,21 +132,35 @@
 
 ---
 
-## 5. Recommended Implementation Architecture & Decision Gate
+## 5. Approved Conditional Implementation Plan (Queued Post-VM Migration)
 
-Use a **two-gate approach** (queued for after the VM architectural migration):
+> **Prerequisite:** Do not begin Gate 0 until `docs/SONO_VM_ARCHITECTURE.md` Phases 1–4 (and any active Phase 5 qualification) are complete. Keep single-writer policy, quiet-host benchmarking, and quota-aware scheduled resumption active. Do not modify `v1.1.1` or publish a new release without separate authorization.
 
-1. **Gate 0 — Measure & Optimize Cheap Wins First (Low Risk)**
-   - Profile CPU time spent in `ffmpeg` vs. `sono-renderer` Watch VM / draw-prep during the exact v1.1.1 10,763-frame ProSeka Faithful MV export.
-   - Prototype removing `showinfo` from SW NV12 (replace with container packet timestamps via `ffprobe` or demux PTS) to measure how much of `339.1 -> 442.7 FPS` transfers to end-to-end export FPS.
-   - **Decision rule:** If removing `showinfo` leaves FFmpeg consuming a substantial share of total CPU (e.g., ≥15–20% or measurable wall-clock bottleneck), proceed to Gate 1. If Watch VM dominates (>85% CPU), **defer HW decode** in favor of Watch VM optimization.
+| Gate | Status | Prerequisite | Summary |
+| --- | --- | --- | --- |
+| **Gate 0** | **Queued** | VM migration & perf qualification complete | Profile real MV export CPU share (Watch VM vs. FFmpeg decode vs. timestamp parsing vs. frame prep). Reproduce `showinfo` overhead. Replace `showinfo` with an equivalent lower-overhead PTS mechanism (preserving VFR, seeking, frame selection, reuse, color metadata, sync). Benchmark vs. v1.1.1 SW NV12 + run correctness/cancel/lifetime/visual tests. |
+| **Gate 1** | **Queued (conditional)** | Gate 0 shows meaningful remaining CPU decode overhead/contention | Isolated Windows **D3D12VA zero-CPU-copy** prototype via in-process FFmpeg `libav*` matching `ID3D12Device::GetAdapterLuid()`, GPU-resident NV12, fenced `CopyTextureRegion` into persistent WGPU `R8Unorm`/`Rg8Unorm` planes (reusing `NV12_TO_RGBA_SHADER`), releasing DPB surfaces only after dependent GPU work finishes. Evaluate CUDA/NVDEC or D3D11VA if D3D12VA proves unsuitable. Objective: **zero CPU pixel-copy** (GPU→GPU copy is acceptable). |
+| **Gate 2** | **Queued (conditional)** | Gate 1 prototype passes basic correctness | Compare HW prototype vs. **Gate 0 optimized SW NV12** (≥5 quiet-host reps after warmup). Measure end-to-end FPS, CPU %/time, isolated Watch VM perf, HW decode/encode %, GPU sync overhead, RAM/VRAM, startup, sustained perf, cancellation. Keep SW NV12 + RGBA fallbacks. Do not enable HW decode by default until correctness, compatibility, and measured capability-based selection pass (meaningful CPU reduction without throughput regression is also a valid win). |
 
-2. **Gate 1 — Windows D3D12VA Zero-Copy Prototype (Recommended Primary Path)**
-   - Works across NVIDIA, AMD, and Intel on Windows with one implementation.
-   - Matches Sono-Renderer's existing DX12 WGPU device and `nvenc_d3d12.rs` fence/barrier architecture directly.
-   - Preserves FFmpeg's container/codec/VFR/PTS/rotation support (via `libavformat`/`libavcodec`/`libavutil`).
-   - Strict `ID3D12Device::GetAdapterLuid()` match with automatic fallback to SW NV12; copy decoded NV12 subresource on-GPU via fenced `CopyTextureRegion` into WGPU's persistent `R8Unorm` Y + `Rg8Unorm` UV textures; opt-in env flag during qualification.
-   - Alternative if shared `libav*` DLLs are unacceptable: Windows MediaFoundation (`IMFSourceReader` + D3D11 shared handle → D3D12) for H.264/HEVC MP4 only, falling back to FFmpeg SW NV12 otherwise.
+### Gate 0 — Software NV12 Optimization & CPU Profiling
+1. Profile actual CPU workload during representative MV-enabled exports (separating Watch VM, FFmpeg decode, timestamp processing, frame preparation, and other overhead).
+2. Reproduce existing `showinfo` measurements under controlled conditions (`339.1 -> 442.7 FPS` isolated reference).
+3. Replace or eliminate `showinfo` overhead **without dropping required PTS data** (equivalent lower-overhead timestamp mechanism).
+4. Preserve VFR, seeking, frame selection, repeated-frame reuse, color metadata, and MV sync.
+5. Benchmark against v1.1.1 SW NV12 (real-world reference: **10,763 frames in 55.6 s / 193.58 effective FPS**, MV enabled, WGPU, ProSeka Faithful, RTX 3070).
+6. Run correctness, cancellation, resource-lifetime, and visual regression tests.
+
+### Gate 1 — Windows D3D12VA Zero-CPU-Copy Prototype
+- In-process FFmpeg libraries with compatible versions and documented distribution requirements.
+- Strict adapter selection using the rendering device's DXGI `LUID`; fallback to SW NV12 on mismatch or unsupported codec/profile.
+- GPU-resident NV12 surfaces + fenced GPU-to-GPU copy (`CopyTextureRegion`) into persistent WGPU-compatible Y/UV texture planes; reuse `NV12_TO_RGBA_SHADER`.
+- Correct resource transitions, queue synchronization, and surface ownership; release decoder surfaces only after dependent GPU ops complete.
+- No CPU pixel readback in the accelerated path. Evaluate CUDA/NVDEC or D3D11VA if D3D12VA proves unsuitable.
+
+### Gate 2 — Qualification & Capability-Based Backend Selection
+- Compare against Gate 0 optimized SW NV12 (never obsolete SW RGBA) using ≥5 quiet-host repetitions after warmup.
+- Validate CFR/VFR, seeking, timestamp discontinuities, color range/matrix, odd dims, unsupported codecs, device loss, repeated exports, and cancellation.
+- Retain SW NV12 and SW RGBA fallbacks; enable HW decode by default only after validated capability-based selection and measured benefits are proven.
 
 ---
 
