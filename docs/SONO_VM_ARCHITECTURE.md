@@ -127,13 +127,21 @@ Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
 Tracked in [`docs/SONO_VM_PERFORMANCE_REPORT.md`](SONO_VM_PERFORMANCE_REPORT.md).
 
 - **Immutable baseline commit:** `c2def736d7ad706fc98bd3ac273d054b2f081e51` (last validated pre-refactoring Phase 1 commit).
+- **Independent milestone benchmarking:** Preserve and independently build every intermediate milestone (`c2def73`, Phase 2 `7816498`, Phase 3 commit, Phase 4 commit, and each Phase 5 milestone) in isolated Git worktrees without resetting `dev`. Compare each milestone against both its immediate predecessor and `c2def73` so later gains never mask earlier regressions.
+- **Identical benchmark environments:** All compared builds must share identical Rust/Cargo toolchain (note local host `rustc 1.98.1` vs CI `1.99.0` — never mix compiler versions as equivalent), target, optimization/LTO/codegen flags, compiler flags, target CPU features, dependencies, hardware/power/driver, browser/WASM config, and fixture hashes. If a toolchain upgrade occurs, rebuild and rebenchmark the baseline and milestones under the new toolchain while preserving prior results separately.
+- **Phase dependency gates:**
+  - Phase 3 must not be marked `Complete` until Phase 2 passes correctness and performance qualification.
+  - Phase 4 production implementation must not begin until Phase 3 passes qualification (read-only analysis may proceed concurrently).
+  - Phase 5 production integration must not begin until Phases 1–4 independently pass all correctness and performance gates.
+  - Inconclusive or missing measurements never count as passing.
+- **Isolated VM separation:** End-to-end rendering FPS alone is insufficient and must not mask or offset isolated VM regressions (measure VM execution separately from GPU rasterization, MV decode/color conversion, encoding, readback/sync, audio, file I/O, and browser presentation).
 - **No phase may be marked `Complete` until its performance qualification passes** against both its immediate predecessor and baseline `c2def73`.
-- **Protocol:** Optimized release-equivalent builds, warmup runs, at least 5 measured repetitions sequentially on a quiet host (no concurrent heavy builds, tests, or renders). Record median, min, max, variability, memory, WASM size, and exact SHA-1/SHA-256 parity hashes.
+- **Protocol:** Optimized release-equivalent builds, warmup runs, at least 5 measured repetitions sequentially on a quiet host (no concurrent heavy builds, tests, or renders). Record source/baseline commits, binary identity, exact command, toolchain/config, fixture hashes, raw measurements, median/min/max/variability, Δ vs predecessor and baseline, correctness parity (`SHA-1`/`SHA-256`), pass/fail/inconclusive classification, and any environmental limitations.
 - **Thresholds:**
   - `≤ 2%`: potentially measurement noise; verify against observed variability.
   - `2–5%`: investigate and repeat under controlled conditions.
   - `> 5%`: presumptive regression — blocks phase completion until resolved.
-- **Required coverage:** recursive interpreter, compiled-graph interpreter, Sono-GCC native, WASM interpreter & JIT (where executable), sequential & parallel Watch callbacks, dense/sparse memory & checkpointing, DisplayList construction, real-chart workloads (`DISPLAYHOLIC`, `Larp`, `Horizon` where available), and end-to-end renderer separation of VM time from raster/decode/encode.
+- **Required coverage:** recursive interpreter, compiled-graph interpreter, Sono-GCC native, WASM interpreter & JIT (where executable), sequential & parallel Watch callbacks, dense/sparse memory & checkpointing, DisplayList construction, graph compile/init latency, dispatch/host overhead, allocation counts/bytes, compiler eligibility/cache reuse, real-chart workloads (`DISPLAYHOLIC`, `Larp`, `Horizon` where available), and end-to-end renderer separation of VM time from raster/decode/encode.
 - **Architectural risks to audit:** lost inlining/cross-crate LTO, extra heap allocations/refcounts/clones, dynamic dispatch on hot paths, extra bounds/policy checks, host abstraction overhead, lock contention, cache locality, WASM binary size/init time, and compiler eligibility/cache reuse.
 
 1. Expand `RefVm` & differential tests (gaps #1–#8 above) and record strict-mode VM throughput baseline.
