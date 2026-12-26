@@ -347,7 +347,7 @@ jobs:
       - name: Check native macOS build with svelte-ui feature
         run: cargo check --locked --features svelte-ui
       - name: Run chart presentation smoke test on Apple Silicon
-        run: cargo test --locked --lib chart_presentation::
+        run: 'cargo test --locked --lib chart_presentation::'
 
   browser-renderer-wasm:
     needs: [classify-change, nse-engine-bundle]
