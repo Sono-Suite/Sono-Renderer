@@ -88,7 +88,6 @@ const EXPECTED = [
 // still reported as passing. Nothing here changes an expected value.
 const KNOWN_DIVERGENCES = {
   div_zero: "division by zero (JIT divide-by-zero handling)",
-  mod_zero: "Mod by zero (large/zero quotient handling)",
   sign_nan: "Sign of a non-finite argument (divide-by-zero origin)",
   unlerp_equal_bounds: "Unlerp with equal bounds",
   remap_equal_bounds: "Remap with equal from-bounds",

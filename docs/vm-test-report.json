@@ -1,0 +1,4230 @@
+{
+  "source": "docs/vm-conformance-matrix.json and the registries named in the generator header",
+  "generated_by": "scripts/generate_vm_test_report.py",
+  "scope": "official operations (191 rows); experimental registry excluded (VM-EX-06)",
+  "summary": {
+    "official_operations": 191,
+    "testing_vm_executed": 189,
+    "testing_vm_missing": 2,
+    "evidence_independent": 8,
+    "evidence_partly_assumed": 181,
+    "compiled_graph_direct": 91,
+    "compiled_graph_generic_fallback": 100,
+    "sono_gcc_direct": 80,
+    "sono_gcc_fallback": 111,
+    "wasm_jit_direct": 76,
+    "wasm_jit_host_bridge": 76,
+    "wasm_jit_absent": 39,
+    "wasm_jit_runner_cases_total": 39,
+    "wasm_jit_runner_known_divergences": 9,
+    "operations_with_wasm_jit_runner_case": 28,
+    "operations_with_known_discrepancy": 29,
+    "registry_entries": 29
+  },
+  "operations": [
+    {
+      "operation": "Abs",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Add",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "add",
+          "dag_outlined"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "variadic fold order assumed left-to-right"
+      ]
+    },
+    {
+      "operation": "And",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Arccos",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Arcsin",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Arctan",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Arctan2",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "BeatToBPM",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: no-configured-map"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "boundary predicate partly decoded",
+        "before-first-change result 0.0 follows the decoded not-found path"
+      ]
+    },
+    {
+      "operation": "BeatToStartingBeat",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: no-configured-map"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "boundary predicate partly decoded",
+        "before-first-change result 0.0"
+      ]
+    },
+    {
+      "operation": "BeatToStartingTime",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "boundary predicate and time anchor as BeatToTime"
+      ]
+    },
+    {
+      "operation": "BeatToTime",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "time 0 anchored at the first change (initial accumulator not decoded)",
+        "beat exactly on a change belongs to the new segment (FCMP predicate in BPMUtils not fully decoded)",
+        "before-first-change is an error (zero-BPM division not established)"
+      ]
+    },
+    {
+      "operation": "Block",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "block_break1",
+          "block_break2"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Break",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "block_break1",
+          "block_break2"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Ceil",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Clamp",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "clamp_reversed"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: clamp_reversed"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Copy",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "Cos",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Cosh",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "DebugLog",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "recorded as RefEffect only; empty resource sets in the default WatchVm"
+      ]
+    },
+    {
+      "operation": "DebugPause",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "recorded as RefEffect only; empty resource sets in the default WatchVm"
+      ]
+    },
+    {
+      "operation": "Degree",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "DecrementPost",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DecrementPostPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DecrementPostShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DecrementPre",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DecrementPrePointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DecrementPreShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "DestroyParticleEffect",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "lifecycle after destroy and unknown-id handling are RefVm's own"
+      ]
+    },
+    {
+      "operation": "Divide",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "div_zero"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: div_zero"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "DoWhile",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "dowhile_false"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Draw",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedB",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedBT",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedL",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedLR",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedR",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "DrawCurvedT",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ]
+    },
+    {
+      "operation": "Equal",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Execute",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Execute0",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "ExportValue",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "return value 0 is a compile-side convention (not decoded)"
+      ]
+    },
+    {
+      "operation": "Floor",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Frac",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "frac_neg"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "standard-mode operands are Single-valued; the f64 computation is exact for Single inputs",
+        "x - floor(x) with single-precision operation, not fractional-part library routine"
+      ]
+    },
+    {
+      "operation": "Get",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "slab_rw",
+          "slab_oob"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "GetPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "GetShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "Greater",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "GreaterOr",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "HasEffectClip",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "recorded as RefEffect only; empty resource sets in the default WatchVm"
+      ]
+    },
+    {
+      "operation": "HasParticleEffect",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "recorded as RefEffect only; empty resource sets in the default WatchVm"
+      ]
+    },
+    {
+      "operation": "HasSkinSprite",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "recorded as RefEffect only; empty resource sets in the default WatchVm"
+      ]
+    },
+    {
+      "operation": "If",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "if_nan"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "IncrementPost",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "inc_pre_post"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "IncrementPostPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "IncrementPostShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "IncrementPre",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "inc_pre_post"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "IncrementPrePointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "IncrementPreShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "block addressing and overlap-safe copy are model choices; out-of-range behaviour is partly pinned"
+      ]
+    },
+    {
+      "operation": "Judge",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "source-first stack order is the interpreter convention, not shown by the function evidence",
+        "source-first stack order inferred from the operand-order evidence, not from compile-side source"
+      ]
+    },
+    {
+      "operation": "JudgeSimple",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "source-first stack order inferred from the operand-order evidence"
+      ]
+    },
+    {
+      "operation": "JumpLoop",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "jumploop"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "fractional, NaN and infinite selectors return 0: production repair, official text silent (production-derived sub-behaviour)",
+        "Break inside JumpLoop unverified"
+      ]
+    },
+    {
+      "operation": "Lerp",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "lerp"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "LerpClamped",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "lerp_clamped"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Less",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "LessOr",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Log",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "natural-log base is assumed; not pinned"
+      ]
+    },
+    {
+      "operation": "Max",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "max_nan"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: max_nan"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Min",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "min_nan"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: min_nan"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Mod",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "mod_neg",
+          "mod_zero",
+          "mod_large_quotient"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: mod_large_quotient"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "signed-zero and NaN results untested beyond the special-float test"
+      ]
+    },
+    {
+      "operation": "MoveParticleEffect",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "lookup of an unknown instance is an unspecified no-op in RefVm"
+      ]
+    },
+    {
+      "operation": "Multiply",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "variadic fold order assumed left-to-right"
+      ]
+    },
+    {
+      "operation": "Negate",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Not",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "not_nan"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "NotEqual",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "independent",
+      "classification": "independently verified (literal expectation)",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Or",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Play",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
+      ]
+    },
+    {
+      "operation": "PlayLooped",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: instance-id-origin"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "instance identifiers start at 1 (assumption; official origin unspecified)",
+        "order-of-first-appearance comparison only"
+      ]
+    },
+    {
+      "operation": "PlayLoopedScheduled",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: instance-id-origin"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "identifier origin as PlayLooped",
+        "0.5 s lead recorded, not enforced as an error"
+      ]
+    },
+    {
+      "operation": "PlayScheduled",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
+      ]
+    },
+    {
+      "operation": "Power",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Radian",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Rem",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "rem_neg",
+          "rem_large_quotient"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: rem_large_quotient"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "signed-zero and NaN results untested beyond the special-float test"
+      ]
+    },
+    {
+      "operation": "Remap",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "remap",
+          "remap_equal_bounds"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: remap_equal_bounds"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "RemapClamped",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "remap_clamped"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "Round",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "round_pos_half",
+          "round_neg_half",
+          "round_2_5",
+          "round_neg_2_5",
+          "round_below_half"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "tie rule (ties away from zero) is an assumption"
+      ]
+    },
+    {
+      "operation": "Set",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "slab_rw"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "entity-memory length guard and Runtime block policy are production-side and not re-derived here"
+      ]
+    },
+    {
+      "operation": "SetAdd",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetAddPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetAddShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetDivide",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetDividePointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetDivideShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetMod",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetModPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetModShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetMultiply",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetMultiplyPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetMultiplyShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetPower",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetPowerPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetPowerShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetRem",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetRemPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetRemShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetSubtract",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetSubtractPointed",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "SetSubtractShifted",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
+      ]
+    },
+    {
+      "operation": "Sign",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "sign_neg",
+          "sign_zero",
+          "sign_nan"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: sign_nan"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "Sin",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Sinh",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Spawn",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
+      ]
+    },
+    {
+      "operation": "SpawnParticleEffect",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "instance handle origin unspecified officially (RefVm uses 1)",
+        "corner order as recorded from the official page"
+      ]
+    },
+    {
+      "operation": "StopLooped",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "effect record shape is RefVm's own"
+      ]
+    },
+    {
+      "operation": "StopLoopedScheduled",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-id"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "effect record shape and 0.5 s lead handling are RefVm's own"
+      ]
+    },
+    {
+      "operation": "StreamGetNextKey",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "strict neighbour rule from 1.1.4 static only"
+      ]
+    },
+    {
+      "operation": "StreamGetPreviousKey",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "strict neighbour rule from 1.1.4 static only"
+      ]
+    },
+    {
+      "operation": "StreamGetValue",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "linear formula for interior keys: official text gives no formula; 1.1.4 compatibility research supports linear",
+        "empty stream returns 0 (1.1.4 compatibility research)"
+      ]
+    },
+    {
+      "operation": "StreamHas",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "float key equality (1.1.4 compatibility research)",
+        "host-injected stream tables (StreamSet is a no-op in 1.1.5)"
+      ]
+    },
+    {
+      "operation": "Subtract",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "left-to-right push order and fold"
+      ]
+    },
+    {
+      "operation": "Switch",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "SwitchInteger",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "StreamSet",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "versionless wiki return value applies to 1.1.5"
+      ]
+    },
+    {
+      "operation": "SwitchIntegerWithDefault",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "switch_int"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "SwitchWithDefault",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Tan",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "Tanh",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "in-domain values only; out-of-domain results follow IEEE (unpinned)",
+        "libm function identity established by resolved library symbol; bit-exactness not"
+      ]
+    },
+    {
+      "operation": "TimeToScaledTime",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: no-configured-map"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "scale-change beat->time conversion through the BPM map (InitializeTimeScaleChanges not fully decoded)",
+        "boundary belongs to the new segment",
+        "negative-time integration with scale 1"
+      ]
+    },
+    {
+      "operation": "TimeToStartingScaledTime",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: no-configured-map"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "scaled-time integration between change points",
+        "anchor 0 before the first change"
+      ]
+    },
+    {
+      "operation": "TimeToStartingTime",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "boundary convention; BPM-map conversion"
+      ]
+    },
+    {
+      "operation": "TimeToTimeScale",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "boundary convention; BPM-map conversion of change beats"
+      ]
+    },
+    {
+      "operation": "Trunc",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "library routine exact for representable inputs"
+      ]
+    },
+    {
+      "operation": "Unlerp",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "unlerp",
+          "unlerp_equal_bounds"
+        ]
+      },
+      "known_discrepancies": [
+        "wasm-jit: unlerp_equal_bounds"
+      ],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "UnlerpClamped",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "unlerp_clamped"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
+      ]
+    },
+    {
+      "operation": "While",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "direct",
+        "wasm_jit_runner_cases": [
+          "while_false"
+        ]
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "multi-level Break unwinding and Break inside JumpLoop are not verified against the official client"
+      ]
+    },
+    {
+      "operation": "Random",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "PRNG seed: 1.1.5 seeds each state from the engine random source (ContextUtils.InitializeRandoms); no fixed seed is established"
+      ]
+    },
+    {
+      "operation": "RandomInteger",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent"
+      ],
+      "evidence_assumptions": [
+        "PRNG seed: 1.1.5 seeds each state from the engine random source (ContextUtils.InitializeRandoms); no fixed seed is established"
+      ]
+    },
+    {
+      "operation": "StackInit",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackEnter",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackLeave",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackGrow",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackPush",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackPop",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackGet",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackSet",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackGetFrame",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackSetFrame",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackGetPointer",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackSetPointer",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackGetFramePointer",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "StackSetFramePointer",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [
+        "interpreter/compiled-graph arity: non-integer-offset"
+      ],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
+      ]
+    },
+    {
+      "operation": "EaseInSine",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInQuad",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInCubic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInQuart",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInQuint",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInExpo",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInCirc",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInBack",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInElastic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutSine",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutQuad",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutCubic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutQuart",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutQuint",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutExpo",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutCirc",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutBack",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutElastic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutSine",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutQuad",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutCubic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutQuart",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutQuint",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutExpo",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutCirc",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutBack",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseInOutElastic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInSine",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInQuad",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInCubic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "direct",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInQuart",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInQuint",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInExpo",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInCirc",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInBack",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "EaseOutInElastic",
+      "category": "Easing",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "direct",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [],
+      "evidence_assumptions": [
+        "Ease outside [0,1] unclamped in RefVm; client behaviour unverified"
+      ]
+    },
+    {
+      "operation": "AddLifeScheduled",
+      "category": "Watch",
+      "testing_vm": "executed",
+      "evidence_class": "partly-assumed",
+      "classification": "Testing VM executed; expectation partly assumed",
+      "backends": {
+        "interpreter": "direct",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "absent",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "sono_gcc absent",
+        "WASM JIT absent"
+      ],
+      "evidence_assumptions": [
+        "meaning and units of the time argument unspecified: recorded, not interpreted",
+        "the preprocess-only restriction is enforced only when a lifecycle stage is set"
+      ]
+    },
+    {
+      "operation": "BeatToStartingScaledTime",
+      "category": "Watch",
+      "testing_vm": "missing",
+      "evidence_class": null,
+      "classification": "unresolved: no Testing VM expectation",
+      "backends": {
+        "interpreter": "absent",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "Testing VM missing",
+        "sono_gcc absent",
+        "no test mentions"
+      ],
+      "evidence_assumptions": []
+    },
+    {
+      "operation": "BeatToTimeScale",
+      "category": "Watch",
+      "testing_vm": "missing",
+      "evidence_class": null,
+      "classification": "unresolved: no Testing VM expectation",
+      "backends": {
+        "interpreter": "absent",
+        "compiled_graph": "generic-fallback",
+        "sono_gcc": "fallback",
+        "wasm_jit_route": "host-bridge",
+        "wasm_jit_runner_cases": []
+      },
+      "known_discrepancies": [],
+      "coverage_gaps": [
+        "Testing VM missing",
+        "sono_gcc absent",
+        "no test mentions"
+      ],
+      "evidence_assumptions": []
+    }
+  ],
+  "registry": [
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "BeatToBPM",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "no-configured-map"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "BeatToStartingBeat",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "no-configured-map"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "TimeToScaledTime",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "no-configured-map"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "TimeToStartingScaledTime",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "no-configured-map"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "DestroyParticleEffect",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "Play",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "PlayScheduled",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "Spawn",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StopLooped",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StopLoopedScheduled",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-id"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackEnter",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackGrow",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackGet",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackSet",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackGetFrame",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackSetFrame",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackSetPointer",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "StackSetFramePointer",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "non-integer-offset"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "PlayLooped",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "instance-id-origin"
+    },
+    {
+      "backend": "interpreter / compiled-graph",
+      "subject": "PlayLoopedScheduled",
+      "kind": "arity/value disagreement with RefVm",
+      "reason": "instance-id-origin"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "div_zero",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "division by zero (JIT divide-by-zero handling)"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "sign_nan",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Sign of a non-finite argument (divide-by-zero origin)"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "unlerp_equal_bounds",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Unlerp with equal bounds"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "remap_equal_bounds",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Remap with equal from-bounds"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "min_nan",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Min with NaN operand"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "max_nan",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Max with NaN operand"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "clamp_reversed",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Clamp with reversed bounds"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "rem_large_quotient",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Rem with large quotient"
+    },
+    {
+      "backend": "wasm-jit",
+      "subject": "mod_large_quotient",
+      "kind": "runner mismatch against Testing VM expectation",
+      "reason": "Mod with large quotient"
+    }
+  ]
+}

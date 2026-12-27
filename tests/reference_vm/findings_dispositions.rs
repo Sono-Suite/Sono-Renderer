@@ -16,21 +16,21 @@
 use super::*;
 
 /// One finding-derived case: a graph, optional seeded memory and the expected result.
-struct Case {
-    finding: &'static str,
-    name: String,
-    build: Box<dyn Fn(&mut Graph) -> usize>,
-    mem: &'static [(i64, usize, f64)],
-    expected: f64,
+pub(super) struct Case {
+    pub(super) finding: &'static str,
+    pub(super) name: String,
+    pub(super) build: Box<dyn Fn(&mut Graph) -> usize>,
+    pub(super) mem: &'static [(i64, usize, f64)],
+    pub(super) expected: f64,
     /// Absolute tolerance. Zero means exact. Easing endpoints use a rounding tolerance:
     /// the standard formulas evaluate to about 2.2e-16 at 0 (not a semantic difference).
-    tol: f64,
+    pub(super) tol: f64,
 }
 
 /// Rounding tolerance for easing endpoint expectations (formula evaluation noise).
 const EASE_ENDPOINT_TOL: f64 = 1e-12;
 
-fn within(actual: f64, expected: f64, tol: f64) -> bool {
+pub(super) fn within(actual: f64, expected: f64, tol: f64) -> bool {
     if actual.is_nan() || expected.is_nan() {
         return actual.is_nan() && expected.is_nan();
     }
@@ -163,7 +163,7 @@ fn ease_name(dir: &str, fam: &str) -> String {
     format!("Ease{dir}{fam}")
 }
 
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     const DIRS: &[&str] = &["In", "Out", "InOut", "OutIn"];
     const FAMS: &[&str] = &[
         "Sine", "Quad", "Cubic", "Quart", "Quint", "Expo", "Circ", "Back", "Elastic",

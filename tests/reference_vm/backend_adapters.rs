@@ -13,11 +13,10 @@
 //! - `Unreachable`: no public test API reaches the backend. These entries are
 //!   listed in `UNREACHABLE_BACKENDS` and are never reported as verified.
 //!
-//! Only `WatchVm::new` (interpreter, no compiled graph attached) is reachable
-//! from integration tests. `CompiledWatchGraph` is `pub(crate)`, Sono-GCC needs
-//! `set_sono_gcc_program` (pub(crate)) and a native toolchain, and the browser
-//! WASM JIT lives in a separate crate. Those need a test-only accessor proposed
-//! in `src/` (not edited by this suite).
+//! The interpreter (`WatchVm`), the compiled graph and Sono-GCC are reached through the
+//! hidden `renderer::vm_test_entry` functions (`run_compiled_graph`, `run_sono_gcc`), which
+//! are used by `backend_runs.rs`. The browser WASM JIT lives in a separate crate
+//! (`web/crates/renderer-core`) and is only executed by `web/scripts/watch-jit-parity-run.mjs`.
 
 use super::*;
 
@@ -41,22 +40,15 @@ pub(super) struct BackendRun {
     pub(super) block: BlockState,
 }
 
-/// Backends that no public test API reaches. Each entry is a reason, not a
-/// result: none of them is verified by this suite.
-pub(super) const UNREACHABLE_BACKENDS: &[(&str, &str)] = &[
-    (
-        "compiled-graph",
-        "the compiled-graph module in src/runtime is pub(crate); no public test entry point",
-    ),
-    (
-        "sono-gcc",
-        "the native program setter is pub(crate); precompile needs rustc and a native toolchain",
-    ),
-    (
-        "wasm-jit",
-        "the browser JIT lives in web/crates/renderer-core, a separate crate not built by this suite",
-    ),
-];
+/// Backends that no Rust integration test reaches. Each entry is a reason, not a
+/// result: none of them is verified by this suite. The compiled graph and Sono-GCC
+/// are reachable through `renderer::vm_test_entry` and are not listed here.
+#[allow(dead_code)]
+pub(super) const UNREACHABLE_BACKENDS: &[(&str, &str)] = &[(
+    "wasm-jit",
+    "the browser JIT lives in web/crates/renderer-core, a separate crate not built by this suite; \
+     only the Node parity runner (web/scripts/watch-jit-parity-run.mjs) executes it",
+)];
 
 fn normalize_block(entries: impl Iterator<Item = (usize, f64)>) -> BlockState {
     entries

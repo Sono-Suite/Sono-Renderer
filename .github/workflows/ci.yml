@@ -168,6 +168,7 @@ jobs:
           set -euo pipefail
           python3 scripts/check_vm_matrix.py --self-test
           python3 scripts/check_vm_matrix.py
+          python3 scripts/generate_vm_test_report.py --check
 
   validation-summary:
     if: always()

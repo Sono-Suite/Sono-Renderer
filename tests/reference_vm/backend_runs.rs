@@ -514,3 +514,62 @@ fn findings_sono_gcc_switch_integer_fractional_discriminant() {
         "3 + documented 0 for the fractional switch"
     );
 }
+
+/// Finding-derived cases (VM-DISP-02 Rust-reachable findings) on the compiled graph and
+/// Sono-GCC, scalar outcome only. Expected values are the Testing VM literals in
+/// `findings_dispositions.rs`; backend output is compared to them, never copied.
+/// Each mismatch must be listed as (backend, finding, name). The list fails on a new
+/// mismatch and on a stale entry. Listed items are reported for Phase 2, not fixed here.
+const KNOWN_BACKEND_FINDING_DISCREPANCIES: &[(&str, &str, &str)] = &[];
+
+#[test]
+fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {
+    let mut unexpected = Vec::new();
+    let mut stale = Vec::new();
+    for case in super::findings_dispositions::cases() {
+        let mut g = Graph::new();
+        let entry = (case.build)(&mut g);
+        let runs = [
+            (
+                "compiled-graph",
+                run_compiled_graph(&g.nodes, entry, case.mem, LITERAL_RAW_BLOCK),
+            ),
+            (
+                "sono-gcc",
+                run_sono_gcc(&g.nodes, entry, case.mem, LITERAL_RAW_BLOCK),
+            ),
+        ];
+        for (backend, run) in runs {
+            let agrees = match run.outcome {
+                Ok(actual) => super::findings_dispositions::within(actual, case.expected, case.tol),
+                Err(_) => false,
+            };
+            let class = if run.root_direct {
+                "direct"
+            } else {
+                "fallback"
+            };
+            eprintln!(
+                "[findings] {backend} {} {} {class} {}",
+                case.finding,
+                case.name,
+                if agrees { "AGREE" } else { "DIFFER" }
+            );
+            let listed = KNOWN_BACKEND_FINDING_DISCREPANCIES
+                .iter()
+                .any(|&(b, f, n)| b == backend && f == case.finding && n == case.name);
+            match (agrees, listed) {
+                (true, true) => stale.push(format!("{backend} {} {}", case.finding, case.name)),
+                (false, false) => {
+                    unexpected.push(format!("{backend} {} {}", case.finding, case.name))
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(stale.is_empty(), "stale known discrepancies: {stale:?}");
+    assert!(
+        unexpected.is_empty(),
+        "new backend discrepancies not in the known list: {unexpected:?}"
+    );
+}
