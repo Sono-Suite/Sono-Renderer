@@ -1,99 +1,184 @@
 # Campaign continuation record
 
-Updated 2026-12-27. Objective and approval boundaries: [GOAL.md](GOAL.md).
-Acceptance rows: [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md). Verify this record
+Written 2026-12-27 for a controlled session reset: all work is suspended and a
+fresh session continues it. This is not a restart, scope cut or cancellation.
+
+Read in this order: [GOAL.md](GOAL.md) (objective and approval boundaries),
+[AGENTS.md](../AGENTS.md) **from disk**, this record, then
+[CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) (acceptance rows). Verify this record
 against the repository and CI before trusting it.
+
+## Semantic authority (read first)
+
+**The production interpreter is not an authoritative semantic reference.** The
+Testing VM is the independent reference; no production backend is. Official
+application behavior beats conflicting documentation. See "Reference direction"
+in `AGENTS.md`. Any cached copy of `AGENTS.md` calling `WatchVm::eval` the "sole
+authoritative oracle" is obsolete. Agents started in the previous session were
+shown that cached copy, which is why the old rule kept reappearing. State the
+current policy in every worker brief anyway.
 
 ## Repository state
 
-- Branch `dev`; history was corrected on 2026-12-27 (DOC-DISC-01), so commit
-  hashes from earlier records changed. Cited hashes in `docs/` were updated; CI
-  run pages and published manifests keep the earlier ones. Re-clone or reset
-  older clones; do not merge old history back.
-- `main` is at `ee1d976`.
-- `v1.2.0` is tagged but not published.
-- Leave `web/static/nse/manifest.json` and `scripts/__pycache__/` alone.
+- Branch `dev`. History was corrected on 2026-12-27, so earlier commit hashes
+  changed; CI run pages and published manifests keep the earlier ones. Never
+  merge old history back.
+- `main` is at `ee1d976` (CI run `52082027839` succeeded).
+- `dev` CI run `52082027994` (`d5ebd4f`) succeeded. Runs `52082234558`
+  (`5e0b55f`), `52082517150` (`2ad7c2a`) and `52082614387` (`afecc71`) were still
+  in progress at 2026-12-27 08:47 UTC: check them.
+- Both workflows are active. The release workflow was disabled only during the
+  tag push and re-enabled.
+- `v1.2.0` is tagged but not published. Latest published release: `v1.1.2`.
+- `web/static/nse/manifest.json` belongs to the owner: never commit or revert it.
+  Leave `scripts/__pycache__/` alone.
 
-## Completed
+## Delegation
 
-Watermark modes; browser checkpoint seeking; egui parity; build information
-footer; CI trigger optimization; browser export stage timing; profile, lock and
-worker failure fixes (AUD-008/011/012); Testing VM `Sign`, `Frac`, `Judge`
-corrections; re-audit of the `independent` VM entries (8 remain); literal
-arithmetic and rounding tests; open-criteria reconciliation; owner verification
-guide.
+Haiku-first: at most **three** active workers, non-overlapping file ownership,
+Sonnet reviews, integrates and owns Git and release. The temporary five-worker
+research exception has ended (B0 to B8 research is documented).
 
-## Standing rule for workers
+## Engineering order
 
-The Testing VM is the independent reference; production is never its reference
-(AGENTS.md, "Reference direction"). Put this in every VM brief. Drafted backend
-parity tests whose expected values came from the interpreter show consistency
-only; each needs an independent source before it asserts correctness.
+1. VM Phase 1: independent Testing VM verification and test infrastructure
+   restructuring (VM-SEQ-01, VM-TEST-01..14).
+2. VM Phase 2: production correctness fixes (VM-SEQ-02).
+3. VM Phase 3: production optimization (VM-SEQ-03, CC-01..03).
+4. VM Phase 4: major visual regression audit (VR-01..05).
 
-## Active
+No substantive production VM optimization before Phase 1 and 2 work is
+reasonably complete. Reproduction tests, evidence collection, baselines and
+unrelated renderer maintenance may run alongside. These are not release gates.
 
-- DOC-DISC-01: repository history, tags and release descriptions are corrected.
-  Remaining: the owner-authorized repackaging of affected release archives
-  (prepared locally first, then reviewed and uploaded), with a neutral packaging
-  revision note. Private records are in `TestingSuite/vm-research/`.
-- VM: batches B1 to B4 have specification and static backend records. Suspected
-  backend divergences (B2, B4) are being reproduced with executable tests
-  against independently supported expectations. None is fixed yet.
+## Suspended work and how to resume it
 
-## Pending, in order
+Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.
+Start with `notes/HANDOFF.md` there.
 
-1. Review and upload the repackaged archives; verify downloads and checksums.
-2. VM Phase 1 (VM-SEQ-01): finish B0 to B8 and inventory reconciliation; then
-   restructure the VM test infrastructure (VM-TEST-01..14; audit and design
-   first, reviewed before changes) and strengthen the Testing VM from
-   independent evidence (missing instructions,
-   VM-REF-01, edge cases, memory, order, side effects, lifecycle, numerics).
-3. VM Phase 2 (VM-SEQ-02): correct production backends; capture visual
-   baselines before the first change in behaviour.
-4. VM Phase 3 (VM-SEQ-03): measured production optimization, with the
-   compilation coverage matrix (CC-01..03). No substantive VM optimization
-   before this; baseline measurements may run earlier on a quiet host.
-5. VM Phase 4 (VM-SEQ-04): post-VM visual regression audit (VR-01..05).
-6. Alongside the above: application audit remainder, Svelte gaps (preview
-   audio), parity items, other renderer maintenance.
-7. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
-   unpublished tag, attempt certification, dispatch release, verify assets.
-8. Activate v1.2.1: baseline audit, then its approved sequence.
+| Work | State | Resume |
+| --- | --- | --- |
+| Release archive remediation | Originals of the 10 affected releases (v1.0.3, v1.0.3-preview.6 to .9 and .12, v1.1.0, v1.1.0-preview.1, v1.1.1, v1.1.2) are backed up and hash-checked outside the repository. No revised archive is written; nothing is uploaded or changed on GitHub. See `notes/checkpoint-release-assets.md`. | Finish scanning web and Linux archives, build revised portable zips, update checksums and manifests, verify; Sonnet reviews before any upload. |
+| Semantic authority audit | Stopped early; no tracked file edited. Conflicts and next steps in `notes/checkpoint-authority-audit.md`. | Fix comments and test names, relabel production-derived expectations, add the regression check, correct research records, add dated correction notes where needed. |
+| Test infrastructure audit (VM-TEST-01) | Partial: findings and staged plan in `notes/test-infrastructure-audit.md`. | Finish unfinished sections, review the design and its open decisions, then restructure in stages. |
+| Behaviour research on contested instructions | Partial verdicts and remaining order in `notes/contested-behaviour.md`. | Continue its "Remaining work" list. |
 
-## Temporary worker exception (owner, 2026-12-27)
+Known conflicting wording still in tracked files (authority audit):
+`src/sono_gcc.rs:3`, `web/crates/renderer-core/src/sono_gcc.rs:3`,
+`src/legacy_memory_oracle.rs:10`, `src/main.rs:1210`,
+`src/runtime/tests/host_and_draw.rs` (test name near 649, comment near 691),
+`src/sono_gcc/tests.rs:948` (test name), and in `docs/REFERENCE_VM.md` the
+evidence hierarchy and the `AddLifeScheduled` "owner decision" wording. The
+published v1.1.0 and v1.1.0-preview.1 descriptions need dated correction notes,
+not rewrites.
 
-Up to five active Haiku workers while the remaining VM research batches (B5 to
-B8 and their consolidation) are open. The two extra slots are research only: no
-production changes, builds, benchmarks or history changes, and they must not
-interfere with implementation workers. The limit returns to three automatically
-when those batches and their documentation are complete; the exception does not
-extend to implementation, optimization, release work or v1.2.1.
+Test infrastructure findings to carry forward: the Testing VM is compared only
+against the interpreter; the WASM JIT has no test executor in Rust; several
+tests pass silently or skip; regular CI reportedly does not run the Testing VM
+(not yet verified).
 
-## Blockers and limitations
+## VM research state
 
-- No item currently waits on the owner. Owner-run checks are listed in
-  [OWNER_VERIFICATION_GUIDE.md](OWNER_VERIFICATION_GUIDE.md) and do not block.
-- The CPU/WGPU MV test fails locally by the owner-waived 1-step pixel
-  difference; threshold unchanged.
-- AP ending audio is about 6 ms early: accepted limitation.
+- Specification and static backend records exist for batches B1 to B8, plus an
+  inventory reconciliation: 191 official operations; `Paint` and `Print` are
+  missing from the project matrix; `BeatToStartingScaledTime` and
+  `BeatToTimeScale` are project extras (removing them needs owner approval).
+  The tracked matrix is not yet updated.
+- `AddLifeScheduled` is implemented only by the interpreter, with no Testing VM
+  coverage. Its argument order is established; the meaning of its time argument
+  is unresolved research, not an owner decision. Play mode is out of scope.
+- Unresolved semantics include: beat queries before the first tempo change,
+  `Break` across loops, `And`/`Or`/`JumpLoop` behavior, stack pointer return
+  values (the specification and research disagree), draw and particle sentinel
+  ids, and NaN or zero-divisor handling for several math operations. Do not
+  guess; see the local verdicts.
 
-## Next executable actions
+## Backend defects and pending patches
 
-Review worker reports as they arrive; keep at most three workers; assign B5 when
-a slot is free.
+Executed and confirmed: the browser WASM JIT differs from the interpreter,
+compiled graph and Sono-GCC for divide by zero, `Unlerp`/`Remap` with equal
+bounds, `Min`/`Max` with NaN, `Clamp` with reversed bounds, and `Rem`/`Mod` with
+large quotients. A difference is not proof of which side is right: `Rem`/`Mod`
+is settled by mathematics, `Clamp` provisionally by the specification wording,
+the rest need the behaviour research. Draft patches for `Clamp` and `Rem`/`Mod`
+are in the local workspace; they wait for Phase 2.
+
+Suspected from reading code only (not executed): JIT `Copy`, increment and
+decrement return values, shifted and compound `Set` forms, `And`/`Or`,
+`JumpLoop`, and possible double evaluation of host-bridged arguments. The JIT is
+experimental and off by default. Capture visual baselines before the first
+production VM behaviour change.
+
+## Other pending v1.2.0 work
+
+Application audit remainder; Svelte gaps (preview audio); parity items; Firefox
+and Chromium export stage measurements (quiet host); matrix inventory update;
+VM-REF-01; build of the compilation coverage matrix; final `dev` CI; merge to
+`main`; version bump; replace the unpublished tag; attempt certification;
+dispatch the release; verify assets.
+
+## Authorizations, restrictions and waivers
+
+Authorized without further approval:
+
+- Implementation, fixes, tests, documentation, commits and pushes to `dev`,
+  merge to `main`, VM test restructuring, measured production optimization.
+- Publishing v1.2.0 once achievable work is done, including replacing its
+  unpublished tag. Verified publication activates the v1.2.1 campaign.
+- `owner_certification_waiver` for v1.2.0 if Windows and Linux certification
+  cannot be completed; disclose it in the release notes.
+- Repackaging and replacing affected historical release archives, only to
+  revise bundled documentation under the documentation policy: back up originals, manifests and checksums
+  first; verify contents independently; keep executables, libraries, resources,
+  engine packages and unrelated files byte for byte; never rebuild from current
+  source; keep licences and attribution; update checksums and manifests
+  consistently; add a neutral packaging revision notice; verify extraction,
+  inventories, hashes and downloads; leave unaffected assets unchanged; no
+  duplicate release runs. Installers that cannot be safely repackaged need
+  separate authorization. Downloaded copies and caches cannot be recalled.
+
+Needs owner approval: publishing v1.2.1 or any release or tag other than v1.2.0;
+changing protected Testing VM semantics; new, removed or redesigned VM
+instructions or execution modes; scope cuts, new waivers or exclusions; using the
+keyboard, mouse or foreground desktop; other changes to published assets;
+deploying to the production server; editing `LICENSE`; deleting user resources or
+`TestingSuite/` content.
+
+Waived, excluded or accepted: the 1-step NV12/MV pixel difference (threshold
+unchanged; the CPU/WGPU MV test fails locally because of it); AP ending audio
+about 6 ms early; Android APK and Supernova Editor excluded. Unverifiable items
+are listed in [OWNER_VERIFICATION_GUIDE.md](OWNER_VERIFICATION_GUIDE.md) and do
+not block the release.
+
+Disclosure: tracked files, commit messages, tags and release text never describe
+restricted research methods; they may say "compatibility research" and that
+records are kept in the local TestingSuite workspace.
+
+After v1.2.0 is published and verified, v1.2.1 runs automatically and stops at a
+verified, unpublished release candidate.
+
+## Open points for the release archives
+
+- The Windows installers of the affected releases are unsigned and could not be
+  opened with available tools, so their contents are unverified. Repackaging,
+  replacing or removing them needs separate owner authorization.
+- Each affected release manifest carries a verification statement that will not
+  describe a revised archive: decide the wording during review, keeping it
+  accurate, and keep the original privately.
+
+## Next actions for a fresh session
+
+1. Check `git status`, `git log`, `origin` and the CI runs above.
+2. Read `TestingSuite/vm-research/notes/HANDOFF.md` and the four checkpoint notes.
+3. Assume earlier workers are gone. Assign up to three: release archives, the
+   authority audit, then the test infrastructure or behaviour research.
+4. Restore scheduled resumption: create one one-shot timer about 301 minutes
+   ahead and record its id and UTC time here; keep at most one.
 
 ## Recovery
 
-- Claude Code uses one session-only one-shot timer (current id `043f39fe`, due
-  2026-12-27 09:03 UTC). When it fires, schedule the next about 301 minutes
-  later before starting work. Keep at most one.
-- The timer in the tracker header belongs to Gemini's independent watchdog. Do
-  not create, change or cancel it.
-- **If the session or timer ends**, nothing resumes automatically. The owner
-  starts a new session in this repository and says: "Continue the campaign from
-  docs/CONTINUATION.md." That session then: reads GOAL.md, AGENTS.md and this
-  record; checks `git status`, `git log`, `origin` and recent CI; reads the
-  notes in `TestingSuite/vm-research/`; assumes earlier workers are gone and
-  inspects their output before reassigning; checks for running builds it did not
-  start and leaves them alone; creates one recovery timer; continues with the
-  first unfinished pending item. Do not restart completed work.
+No Claude Code timer is scheduled: the previous one was cancelled for this reset,
+so nothing resumes automatically. The owner starts a new session and says
+"Continue the campaign from docs/CONTINUATION.md." The timer in the tracker
+header belongs to Gemini's independent watchdog; do not create, change or cancel
+it.
