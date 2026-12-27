@@ -344,3 +344,11 @@ Implemented official entries (182): **independent 29** (was 26; added `Sign`, `F
 ### 12.7 Verification
 
 `cargo test --test reference_vm_oracle --target-dir target/ref-vm-oracle`: **52 passed, 0 failed, 0 ignored** (49 before this review, plus `ref_vm_draw_optional_z_arity_and_corner_depths`, `ref_random_mapping_matches_established_1_1_5_behaviour` and `ref_random_integer_infinite_bounds_follow_established_behaviour`; the empty-range test was rewritten as `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected`). Run on the final sources. The library build was briefly broken by another worker's in-progress `src/config_profiles.rs` edit; this run was after that was fixed. Not run: any production or WASM test (out of scope).
+
+## 14. Binary provenance correction (2026-12-27)
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository. The evidence behind sections 12 and 13 was re-checked against the official 1.1.5 release. This does not change any evidence class and does not cover client runtime behaviour.
+
+## 15. Independence audit of the 30 entries previously marked independent (2026-12-27)
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
