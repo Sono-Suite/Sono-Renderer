@@ -293,11 +293,11 @@ verified, unpublished release candidate.
 
 ## Recovery
 
-Exactly one recovery job: Claude Code session cron `dd896fb7` (`13,28,43,58 14,15 27
-12 *`, local time UTC-05:00). First firing about 2026-12-27 14:19 local (19:19Z), then
-about every 15 minutes until about 16:00 local. The first successful wakeup deletes it
-and creates one successor about 301 minutes later. It replaced `7cd1facd`, which fired
-at 09:11 local (14:11Z) and confirmed delivery after the quota reset.
+Exactly one recovery job: Claude Code session cron `b0840267` (`29,44,59 19,20 27
+12 *`, local time UTC-05:00). First firing about 2026-12-27 19:34 local (2026-12-28
+00:34Z), then about every 15 minutes until about 21:00 local. The first successful
+wakeup deletes it and creates one successor about 301 minutes later. It replaced
+`dd896fb7`, which fired at 14:25 local (19:25Z).
 
 It is session-only: it needs this Claude Code session and VS Code to stay open and the
 PC to stay on. If the session ends, the owner starts a new one and says "Continue the
