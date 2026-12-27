@@ -212,6 +212,7 @@ fn real_chart_presentation_intro_and_ap_results_export() {
             ffmpeg_filter_threads: false,
             ui: &config.ui,
             presentation: &config.presentation,
+            watermark: &crate::watermark::WatermarkConfig::default(),
             backend: crate::render::RenderBackend::Cpu,
             execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
             watch_compatibility_policy: config.watch_compatibility_policy,
@@ -706,6 +707,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
                     ffmpeg_filter_threads: true,
                     ui: &ui,
                     presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
+                    watermark: &crate::watermark::WatermarkConfig::default(),
                     backend,
                     execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                     watch_compatibility_policy:
@@ -1251,6 +1253,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
             ffmpeg_filter_threads: true,
             ui: &ui,
             presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
+            watermark: &crate::watermark::WatermarkConfig::default(),
             backend: crate::render::RenderBackend::Cpu,
             execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
             watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy::Permissive,
@@ -1316,6 +1319,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
                 ffmpeg_filter_threads: true,
                 ui: &ui,
                 presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
+                watermark: &crate::watermark::WatermarkConfig::default(),
                 backend: crate::render::RenderBackend::Cpu,
                 execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
                 watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy::Permissive,
@@ -1387,6 +1391,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
             ffmpeg_filter_threads: true,
             ui: &ui,
             presentation: &crate::chart_presentation::ChartPresentationConfig::default(),
+            watermark: &crate::watermark::WatermarkConfig::default(),
             backend: crate::render::RenderBackend::Cpu,
             execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
             watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy::Permissive,
@@ -2570,6 +2575,7 @@ fn real_chart_presentation_full_ap_ending_audio_fade_hold() {
             ffmpeg_filter_threads: false,
             ui: &config.ui,
             presentation: &config.presentation,
+            watermark: &crate::watermark::WatermarkConfig::default(),
             backend: crate::render::RenderBackend::Cpu,
             execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
             watch_compatibility_policy: config.watch_compatibility_policy,
@@ -2898,5 +2904,106 @@ fn export_cancelled_before_start_returns_typed_cancellation_without_io() {
     assert!(
         !output.exists(),
         "cancelled export must not create its output"
+    );
+}
+
+/// Regression for AUD-015: the watermark mode reaches the MP4 export path.
+/// Each mode is exported through `export_config_with_progress`, the same entry
+/// the CLI and the GUI use, then the first decoded frame is compared.
+#[test]
+fn watermark_modes_reach_the_mp4_export_path() {
+    use crate::watermark::WatermarkMode;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+    let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+    let level = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !engine.is_file() || !resources.is_file() || !level.is_file() {
+        eprintln!("skipping watermark_modes_reach_the_mp4_export_path: local TestingSuite fixtures unavailable");
+        return;
+    }
+    let Some(tools) = crate::export_mv::tests::tools() else {
+        eprintln!("skipping watermark_modes_reach_the_mp4_export_path: no FFmpeg pair");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let width = 640usize;
+    let height = 360usize;
+    let mut frames = std::collections::BTreeMap::new();
+    for mode in [
+        WatermarkMode::Default,
+        WatermarkMode::CustomWithDefault,
+        WatermarkMode::CustomOnly,
+        WatermarkMode::None,
+    ] {
+        let mut config = crate::render::RenderConfig::default();
+        config.engine = engine.clone();
+        config.resources = resources.clone();
+        config.level = level.clone();
+        let output = dir.path().join(format!("{}.mp4", mode.id()));
+        config.output = Some(output.clone());
+        config.start_time = 0.0;
+        config.duration = 0.1;
+        config.fps = 30;
+        config.width = width as u32;
+        config.height = height as u32;
+        config.backend = crate::render::RenderBackend::Cpu;
+        config.layers.particles = false;
+        config.layers.sfx = false;
+        config.layers.bgm = false;
+        config.presentation.enabled = false;
+        config.video_crf = 0;
+        config.watermark.set_mode(mode);
+        export_config_with_progress(&config, Box::new(|_| {})).unwrap();
+        let decoded = std::process::Command::new(&tools.ffmpeg)
+            .args(["-v", "error", "-i"])
+            .arg(&output)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        assert!(decoded.status.success(), "decode failed for {}", mode.id());
+        assert_eq!(decoded.stdout.len(), width * height * 3);
+        frames.insert(mode.id(), decoded.stdout);
+    }
+    let differing = |a: &str, b: &str| -> Vec<(usize, usize)> {
+        let (fa, fb) = (&frames[a], &frames[b]);
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let i = (y * width + x) * 3;
+                if fa[i..i + 3] != fb[i..i + 3] {
+                    pixels.push((x, y));
+                }
+            }
+        }
+        pixels
+    };
+    // none removes only the fixed attribution line.
+    let none_diff = differing("default", "none");
+    assert!(
+        !none_diff.is_empty(),
+        "mode none rendered the same frame as default (AUD-015)"
+    );
+    // The attribution line measures x 14..403, y 322..351 at 640x360; allow
+    // the bottom-left band to hold it, and nothing else. Crf 0 keeps the
+    // encoder from adding differences outside the drawn text.
+    assert!(
+        none_diff
+            .iter()
+            .all(|&(x, y)| x < width * 2 / 3 && y >= height * 4 / 5),
+        "mode none changed pixels outside the attribution line"
+    );
+    assert!(
+        !differing("default", "custom_with_default").is_empty(),
+        "custom_with_default drew no moving watermark (AUD-015)"
+    );
+    assert!(
+        !differing("default", "custom_only").is_empty(),
+        "custom_only matched default (AUD-015)"
+    );
+    assert!(
+        !differing("custom_only", "none").is_empty(),
+        "custom_only matched none; the moving watermark is not drawn"
     );
 }

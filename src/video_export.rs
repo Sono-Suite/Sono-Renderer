@@ -207,6 +207,8 @@ pub struct ExportRequest<'a> {
     pub ffmpeg_filter_threads: bool,
     pub ui: &'a crate::render_ui::RendererUiConfig,
     pub presentation: &'a crate::chart_presentation::ChartPresentationConfig,
+    /// Renderer watermark configuration; every frame session draws with it.
+    pub watermark: &'a crate::watermark::WatermarkConfig,
     pub backend: crate::render::RenderBackend,
     pub execution_mode: crate::sono_gcc::WatchExecutionMode,
     pub watch_compatibility_policy: crate::runtime::WatchCompatibilityPolicy,
@@ -259,6 +261,16 @@ pub fn export_config_controlled(
     export_config_with_tools_controlled(config, sink, ffmpeg::resolve, control)
 }
 
+/// The watermark exactly as the frame sessions must draw it: external image
+/// assets are loaded here, once, as `RenderConfig::materialized_config` does.
+fn materialized_watermark(config: &RenderConfig) -> Result<crate::watermark::WatermarkConfig> {
+    let mut watermark = config.watermark.clone();
+    if watermark.enabled && watermark.loaded_assets.is_empty() && !watermark.assets.is_empty() {
+        watermark.load_external_data()?;
+    }
+    Ok(watermark)
+}
+
 fn export_config_with_tools_controlled(
     config: &RenderConfig,
     sink: crate::export_progress::ProgressSink,
@@ -279,6 +291,7 @@ fn export_config_with_tools_controlled(
         .iter()
         .map(|item| (item.index, item.value))
         .collect();
+    let watermark = materialized_watermark(config)?;
     export_using_tools_controlled(
         ExportRequest {
             engine: &config.engine,
@@ -314,6 +327,7 @@ fn export_config_with_tools_controlled(
             ffmpeg_filter_threads: config.ffmpeg_filter_threads,
             ui: &config.ui,
             presentation: &config.presentation,
+            watermark: &watermark,
             backend: config.backend,
             execution_mode: config.execution_mode,
             watch_compatibility_policy: config.watch_compatibility_policy,
@@ -1004,7 +1018,7 @@ fn export_using_tools_controlled_once(
     let watch_execution_status = std::cell::RefCell::new(String::new());
     let sono_gcc_metrics = std::cell::RefCell::new(initial_sono_gcc_metrics);
     let make_session = || {
-        let mut session = FrameSession::new_configured_with_sources(
+        let mut session = FrameSession::new_configured_with_sources_and_watermark(
             &package.watch,
             &package.rom,
             &package.configuration,
@@ -1026,6 +1040,8 @@ fn export_using_tools_controlled_once(
             request.profile,
             request.trace_entity_id.is_some(),
             request.resource_overrides,
+            request.watermark.clone(),
+            None,
         )?;
         if !unity_speed {
             session.set_playback_speed(timeline.playback_speed)?;
