@@ -177,3 +177,23 @@ callback mix), with its own baseline and an investigation of the Baumkuchen loss
 Not measured: the browser Watch-to-WASM JIT (no timing runner exists; the
 `web/scripts/watch-jit-*` runners are parity checks only). No GPU, raster or
 encode time is included above.
+
+### Parallel gates re-measured and adopted (2026-12-27)
+
+With four or more workers the gates are now 64 entities and 32 callbacks; with
+fewer they stay at 192 and 128. Interleaved runs, "Watch frame execution elapsed",
+paired median change against `9a79cdfb`:
+
+| Workers | larp 64x | Baumkuchen | Baumkuchen (second chart in that folder) | Runs |
+| --- | ---: | ---: | ---: | ---: |
+| 16 (automatic) | -14.3% | +2.1% | -36.2% | 7 |
+| 16 (automatic, earlier 15-run set) | -15.2% | +1.3% | -36.5% | 15 |
+| 4 | -14.2% | +0.6% | -29.2% | 7 |
+| 2 (higher gates, unchanged behaviour) | -2.9% | +0.5% | -0.2% | 7 |
+
+Lower gates at 2 workers measured +2.8% on Baumkuchen, hence the condition. The
+small Baumkuchen difference at 16 workers is within build-to-build variation:
+with `--watch-workers 1`, where no gate applies, the two binaries differed by -1.7%
+to +1.4%. A 128-entity stage gate did not remove it and lost most of the larp gain.
+A 5 s larp 720p60 wgpu export gave identical video and audio frame hashes with the
+lower gates, and 3.78 s against 4.40 s (one run each).

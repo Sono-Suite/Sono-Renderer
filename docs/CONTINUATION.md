@@ -42,9 +42,8 @@ tolerance and waiver scope.
 
 Phase: VM Phase 2 corrections integrated; Phase 1 items below remain open. v1.2.0
 only; publication of v1.2.0 is authorized once achievable work is done, v1.2.1 and
-any other release need owner approval. Active worker: `a4805f01949cbc2a1` (Haiku), VM performance
-baseline and one measured optimization; keep the host otherwise idle. The v1.1.2 export
-and memory comparison and the updated release notes are done.
+any other release need owner approval. No workers are active. The v1.1.2 export and memory comparison,
+the updated release notes and the parallel-gate optimization are done.
 
 Integrated in Phase 2: the recorded WASM JIT discrepancies (finding runners have no
 known-divergence entries left), `StackSet`/`StackSetFrame` return values, and the

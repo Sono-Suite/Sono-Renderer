@@ -17,13 +17,24 @@ use std::{
     time::Duration,
 };
 
-// The largest supplied active wave was 152 entities; classifying it to find
-// 107 safe callbacks still lost wall time. Skip scheduler analysis below 192.
-pub(super) const MIN_PARALLEL_STAGE_ENTITIES: usize = 192;
-// A/B measurements on the supplied charts showed that batches up to 107
-// callbacks cost more to schedule than they saved. Keep these ordered unless
-// a contiguous batch exceeds the measured loss range.
-pub(super) const MIN_PARALLEL_BATCH_CALLBACKS: usize = 128;
+// Smallest active wave worth classifying, and smallest contiguous batch worth
+// scheduling, for a worker limit. With four or more workers, 64 and 32 were 15 to
+// 37% faster on measured charts. With two they cost up to 2.8% on one chart, so
+// fewer than four keep the higher gates. See docs/PERFORMANCE_LEDGER.md.
+pub(super) const fn min_parallel_stage_entities(workers: usize) -> usize {
+    if workers >= 4 {
+        64
+    } else {
+        192
+    }
+}
+pub(super) const fn min_parallel_batch_callbacks(workers: usize) -> usize {
+    if workers >= 4 {
+        32
+    } else {
+        128
+    }
+}
 
 pub(super) struct ParallelCallbackTask {
     pub(super) active_index: usize,

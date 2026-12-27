@@ -2052,7 +2052,7 @@ impl<'a> WatchRuntime<'a> {
     }
 
     fn run_parallel_entity_stage(&mut self, active: &[usize], stage: LifecycleStage) -> Result<()> {
-        if active.len() < MIN_PARALLEL_STAGE_ENTITIES {
+        if active.len() < min_parallel_stage_entities(self.parallel_worker_limit()) {
             for &id in active {
                 self.invoke_entity(id, stage)?;
             }
@@ -2094,7 +2094,7 @@ impl<'a> WatchRuntime<'a> {
                 self.invoke_entity(pending[0].1, stage)?;
                 continue;
             }
-            if pending.len() < MIN_PARALLEL_BATCH_CALLBACKS {
+            if pending.len() < min_parallel_batch_callbacks(self.parallel_worker_limit()) {
                 if self.profiling {
                     self.frame_profile.parallel_ordered_callbacks += pending.len() as u64;
                 }
