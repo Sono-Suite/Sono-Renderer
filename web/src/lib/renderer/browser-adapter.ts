@@ -86,6 +86,14 @@ function requireBrowserFile(handle: ResourceHandle, field: string): File {
   return handle.file;
 }
 
+/**
+ * Legacy presentation timeline length passed as the 3rd argument of
+ * `set_presentation_options`. This is NOT the intro duration: renderer-core
+ * rejects non-positive values and the worker default is 180. The intro
+ * duration is a separate chart-presentation setting and must never be passed here.
+ */
+export const PRESENTATION_TIMELINE_SECONDS = 180;
+
 export function createBrowserRendererAdapter(
   client: BrowserWorkerClientLike,
   options: BrowserAdapterOptions = {}
@@ -258,7 +266,7 @@ export function createBrowserRendererAdapter(
       await client.setPresentationOptions(
         presentation.enabled,
         presentation.style.animationPreset !== 'none',
-        presentation.intro.durationSeconds,
+        PRESENTATION_TIMELINE_SECONDS,
         hudMode === 'fast'
       );
     },
@@ -272,7 +280,7 @@ export function createBrowserRendererAdapter(
       await client.setPresentationOptions(
         presentation.enabled,
         presentation.style.animationPreset !== 'none',
-        presentation.intro.durationSeconds,
+        PRESENTATION_TIMELINE_SECONDS,
         hudMode === 'fast'
       );
     },
