@@ -1,3 +1,6 @@
+#[path = "support/skip_report.rs"]
+mod skip_report;
+
 use renderer::formats::{load_level, LevelData, LevelEntity};
 use renderer::sono_overlay_scoring::{
     extract_events_with_policy, simulate, ExtractionPolicy, ForecastConfig, RatingSource, ScoreMode,
@@ -552,7 +555,10 @@ fn deterministic_seeded_sequence_has_locked_intermediate_snapshots() {
 fn real_baumkuchen_fixture_baseline_samples_are_reproducible() {
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
     if !path.is_file() {
-        eprintln!("skip missing fixture {}", path.display());
+        skip_report::report_skip(
+            "real_baumkuchen_fixture_baseline_samples_are_reproducible",
+            &format!("missing fixture {}", path.display()),
+        );
         return;
     }
     let chart = load_level(&path).unwrap();

@@ -2076,6 +2076,31 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Visible skip record (prints `SKIPPED` under `--nocapture` and appends to
+    /// `<target>/test-skips.log`). Mirrors `tests/support/skip_report.rs`.
+    fn report_skip(test: &str, reason: &str) {
+        use std::io::Write;
+        eprintln!("SKIPPED {test}: {reason}");
+        let path = match std::env::var_os("CARGO_TARGET_DIR") {
+            Some(dir) => std::path::PathBuf::from(dir).join("test-skips.log"),
+            None => std::path::PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../target"
+            ))
+            .join("test-skips.log"),
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "SKIPPED {test}: {reason}");
+        }
+    }
+
     fn lit(v: f64) -> EngineNode {
         EngineNode {
             func: None,
@@ -2158,6 +2183,10 @@ mod tests {
         ] {
             let zip_path = format!("{}{}", env!("CARGO_MANIFEST_DIR"), rel);
             if !std::path::Path::new(&zip_path).exists() {
+                report_skip(
+                    "emits_and_reports_phase2_coverage_for_horizon_and_nse",
+                    &format!("{label} package unavailable at {zip_path}"),
+                );
                 continue;
             }
             let bytes = std::fs::read(&zip_path).unwrap();
@@ -2285,6 +2314,17 @@ mod tests {
             lit(200.0),                                 // 75
             op("Remap", vec![65, 66, 74, 75, 72]),      // 76: 250.0
             op("RemapClamped", vec![65, 66, 74, 75, 72]), // 77: 200.0
+            // Divergence probes (Testing VM IEEE binary32 semantics; see
+            // scripts/watch-jit-parity-run.mjs for the expected values).
+            op("Divide", vec![0, 0]),                   // 78: 0/0 = NaN
+            op("Unlerp", vec![65, 65, 70]),             // 79: equal bounds -> +Inf
+            op("Remap", vec![65, 65, 74, 75, 70]),      // 80: equal from-bounds -> +Inf
+            op("Min", vec![78, 1]),                     // 81: Min(NaN, 1) -> 1
+            op("Max", vec![78, 1]),                     // 82: Max(NaN, 1) -> 1
+            op("Clamp", vec![70, 66, 65]),              // 83: reversed bounds, x < lo -> lo = 20
+            lit(100000000.0),                           // 84: 1e8 (exact in binary32)
+            op("Rem", vec![84, 3]),                     // 85: 1e8 rem 3 = 1
+            op("Mod", vec![84, 3]),                     // 86: 1e8 mod 3 = 1
         ];
         let targets = vec![
             ("add".to_owned(), 6),
@@ -2319,6 +2359,13 @@ mod tests {
             ("unlerp_clamped".to_owned(), 73),
             ("remap".to_owned(), 76),
             ("remap_clamped".to_owned(), 77),
+            ("unlerp_equal_bounds".to_owned(), 79),
+            ("remap_equal_bounds".to_owned(), 80),
+            ("min_nan".to_owned(), 81),
+            ("max_nan".to_owned(), 82),
+            ("clamp_reversed".to_owned(), 83),
+            ("rem_large_quotient".to_owned(), 85),
+            ("mod_large_quotient".to_owned(), 86),
         ];
         let compiled = compile_targets(&nodes, &targets, CompileMode::PureCompute);
         assert_eq!(

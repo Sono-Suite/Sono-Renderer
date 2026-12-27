@@ -1,3 +1,6 @@
+#[path = "support/skip_report.rs"]
+mod skip_report;
+
 use flate2::{write::GzEncoder, Compression};
 use std::io::{Read, Write};
 
@@ -2243,8 +2246,9 @@ fn supplied_horizon_background_resource_resolves_and_decodes() {
     let engine_path = repo.join("TestingSuite/Horizon/Horizon.zip");
     let scp_path = repo.join("TestingSuite/Horizon/project(1).scp");
     if !engine_path.is_file() || !scp_path.is_file() {
-        eprintln!(
-            "skipping supplied_horizon_background_resource_resolves_and_decodes: local TestingSuite/Horizon fixtures are unavailable"
+        skip_report::report_skip(
+            "supplied_horizon_background_resource_resolves_and_decodes",
+            "local TestingSuite/Horizon fixtures are unavailable",
         );
         return;
     }
@@ -2266,8 +2270,9 @@ fn supplied_arrow_skin_loads_and_renders_with_next_sekai_engine() {
         "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
     );
     if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
-        eprintln!(
-            "skipping supplied_arrow_skin_loads_and_renders_with_next_sekai_engine: local Arrow.scp/NSE fixtures are unavailable"
+        skip_report::report_skip(
+            "supplied_arrow_skin_loads_and_renders_with_next_sekai_engine",
+            "local Arrow.scp/NSE fixtures are unavailable",
         );
         return;
     }
@@ -2357,8 +2362,9 @@ fn supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference() {
         "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
     );
     if !arrow_scp.is_file() || !engine_path.is_file() || !level_path.is_file() {
-        eprintln!(
-            "skipping supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference: local Arrow.scp/NSE fixtures are unavailable"
+        skip_report::report_skip(
+            "supplied_arrow_skin_renders_on_wgpu_and_matches_cpu_reference",
+            "local Arrow.scp/NSE fixtures are unavailable",
         );
         return;
     }

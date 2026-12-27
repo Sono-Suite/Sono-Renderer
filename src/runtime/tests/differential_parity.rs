@@ -240,6 +240,32 @@ fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
     }
 }
 
+#[allow(dead_code)] // unused where the 3-way test is compiled out (wasm32, browser-core)
+/// Visible skip record: prints a `SKIPPED` line (shown with `--nocapture`) and
+/// appends it to `<target>/test-skips.log`, which CI prints after the test step.
+/// Mirrors `tests/support/skip_report.rs`; kept local because `src/` cannot
+/// include files from `tests/`.
+fn report_skip(test: &str, reason: &str) {
+    use std::io::Write;
+    eprintln!("SKIPPED {test}: {reason}");
+    let path = match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) => std::path::PathBuf::from(dir).join("test-skips.log"),
+        None => std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-skips.log"),
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "SKIPPED {test}: {reason}");
+    }
+}
+
 #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 #[test]
 fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
@@ -265,8 +291,9 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
                 || msg.contains("No such file")
                 || msg.contains("cannot find")
             {
-                eprintln!(
-                    "differential_parity_fuzzer_3way_eval_compiled_sono_gcc: sono_gcc unsupported on this host ({msg})"
+                report_skip(
+                    "differential_parity_fuzzer_3way_eval_compiled_sono_gcc",
+                    &format!("sono_gcc unsupported on this host ({msg})"),
                 );
                 return;
             }
@@ -278,6 +305,7 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
     let mut native_regions_checked = 0usize;
     let mut nan_count = 0usize;
     let mut inf_count = 0usize;
+    let mut ok_count = 0usize;
 
     for (case, &root) in roots.iter().enumerate() {
         let mut vm_oracle = WatchVm::new(&builder.nodes);
@@ -297,6 +325,7 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
             native_regions_checked += 1;
         }
         if let Ok(v) = expected {
+            ok_count += 1;
             if v.is_nan() {
                 nan_count += 1;
             } else if v.is_infinite() {
@@ -319,5 +348,17 @@ fn differential_parity_fuzzer_3way_eval_compiled_sono_gcc() {
         native_regions_checked > 0,
         "expected at least one fuzzed root to execute via a compiled sono_gcc region"
     );
-    assert!(nan_count > 0 || inf_count > 0 || roots.len() == 32);
+    eprintln!(
+        "differential_parity_fuzzer_3way_eval_compiled_sono_gcc: {} roots, {ok_count} evaluated, {nan_count} NaN, {inf_count} infinite (expected-value coverage)",
+        roots.len()
+    );
+    assert_eq!(roots.len(), 32, "fuzzer must generate 32 roots");
+    assert!(
+        nan_count > 0 || inf_count > 0,
+        "fuzzer must cover special values (NaN or infinity) in the expected results"
+    );
+    assert!(
+        ok_count > 0,
+        "at least one fuzzed root must evaluate without error on the interpreter oracle"
+    );
 }

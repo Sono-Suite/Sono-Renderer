@@ -1,3 +1,6 @@
+#[path = "support/skip_report.rs"]
+mod skip_report;
+
 use renderer::{runtime::WatchVm, watch::EngineNode};
 use serde_json::json;
 
@@ -59,7 +62,10 @@ fn canonical_next_rush_normal_holds_schedule_three_matched_intervals() {
     use std::path::Path;
     let dir = Path::new("TestingSuite/Next Sekai Engine/levels/larp 64x");
     if !dir.join("Next RUSH.zip").is_file() {
-        eprintln!("canonical local fixture unavailable; primitive regressions still run");
+        skip_report::report_skip(
+            "canonical_next_rush_normal_holds_schedule_three_matched_intervals",
+            "canonical local fixture unavailable; primitive regressions still run",
+        );
         return;
     }
     for (file, hash) in [
@@ -138,7 +144,10 @@ fn choose_your_fighter_fake_hold_uses_engine_requested_sfx_and_seeks_determinist
     );
     let resources = Path::new("TestingSuite/proseka_official+2.scp");
     if !engine_path.is_file() || !level_path.is_file() || !resources.is_file() {
-        eprintln!("Choose Your Fighter local fixture unavailable; generic loop tests still run");
+        skip_report::report_skip(
+            "choose_your_fighter_fixture_test",
+            "Choose Your Fighter local fixture unavailable; generic loop tests still run",
+        );
         return;
     }
 

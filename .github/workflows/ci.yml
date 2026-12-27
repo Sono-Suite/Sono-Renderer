@@ -129,6 +129,9 @@ jobs:
       - name: Fast native unit regressions
         if: needs.classify-change.outputs.native == 'true'
         run: cargo test --locked --lib --no-fail-fast -- --skip looped_sfx_does_not_suppress_subsequent_oneshot_play_on_same_clip --skip malformed_or_unsupported_present_clip_remains_fatal --skip missing_and_empty_payload_clips_warn_once_and_valid_clip_still_mixes --skip mixes_play_and_loop_requests_and_requires_declared_clip_binding
+      - name: Testing VM independent reference oracle
+        if: needs.classify-change.outputs.native == 'true'
+        run: cargo test --locked --test reference_vm_oracle --no-fail-fast
       - uses: actions/setup-node@v4
         if: needs.classify-change.outputs.browser == 'true'
         with:
@@ -152,6 +155,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/check_doc_links.py .
+      - name: Check Testing VM reference direction
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_reference_direction.py --self-test
+          python3 scripts/check_reference_direction.py
 
   validation-summary:
     if: always()
@@ -251,6 +260,20 @@ jobs:
         run: cargo build --locked --release --bin renderer
       - name: Run Rust regression suite
         run: cargo test --locked --lib --no-fail-fast
+      - name: Testing VM independent reference oracle
+        run: cargo test --locked --test reference_vm_oracle --no-fail-fast
+      - name: Report skipped local-fixture tests
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          log="target/test-skips.log"
+          if [[ -f "$log" ]]; then
+            echo "Tests that skipped for missing local fixtures or host support:"
+            cat "$log"
+          else
+            echo "No test reported a skip."
+          fi
 
   linux-x86_64:
     needs: [classify-change, nse-engine-bundle]
