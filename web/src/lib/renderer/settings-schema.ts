@@ -208,7 +208,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     description: 'Uses the streamlined gameplay HUD rendering path.',
     category: 'Experiments',
     scope: 'Preview',
-    stability: 'stable',
+    stability: 'experimental',
     applyMode: 'live',
     valueType: 'boolean',
     defaultValue: false,

@@ -122,7 +122,7 @@
       <span class="toggle-body">
         <span class="experiment-title">
           <span>Fast HUD mode</span>
-          <span class="badge badge-stable">Stable</span>
+          <span class="badge badge-exp">EXPERIMENTAL</span>
           <span class="badge badge-apply">Hot</span>
         </span>
         <span class="experiment-desc">
