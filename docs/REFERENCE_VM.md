@@ -84,9 +84,9 @@ Status legend:
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Verified | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. |
 | External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | Deterministic `RefEffect` recording in `RefVm`; differential check requires public `WatchVm` context hooks. |
 | Enforced block permissions & checkpoints | `RefStage` write table + `checkpoint()`/`restore()` | Documented | Tested in `ref_vm_enforced_memory_policy_and_checkpoint_restore`; public `WatchVm` does not expose lifecycle-stage setter directly. |
-| Random (2) | `Random`, `RandomInteger` | Documented (partly-assumed) | `tests/reference_vm/random.rs`. Interval shape is official; the 1.1.5 mantissa and multiply-high mappings are established from compatibility research; the seed is not established. Sequences are not compared. |
+| Random (2) | `Random`, `RandomInteger` | Documented (partly-assumed) | `tests/reference_vm/random.rs`. The official Random page says inclusive, but the 1.1.5 construction is half-open (see Known Limitations); the 1.1.5 mantissa and multiply-high mappings are established from compatibility research; the seed is not established. Sequences are not compared. |
 | Time/beat (8) | `BeatToTime`, `BeatToStartingTime`, `BeatToBPM`, `BeatToStartingBeat`, `TimeToScaledTime`, `TimeToStartingScaledTime`, `TimeToStartingTime`, `TimeToTimeScale` | Documented (partly-assumed) | `tests/reference_vm/time_beat.rs`. Not-found defaults follow the 1.1.5 static return paths. Time anchor and change boundary are assumptions. |
-| Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0 (production-derived). |
+| Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0; this convention is shared with production, so the row is classed partly-assumed under the matrix legend. |
 | Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `tests/reference_vm/effects.rs`. Instance identifiers start at 1 (assumption; official origin unspecified). |
 | Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | Accepts 11 operands, or 14 with z2-z4. Counts 12 and 13 fail closed. Absent z2-z4 reuse z1 (production policy). |
 | Curved draws (6) | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Operand order and arity from the official pages (accessed 2026-12-27). Accepted counts: 14 or 17 (`B`, `L`, `R`, `T`), 16 or 19 (`BT`, `LR`). Operands are recorded; the curve geometry is not evaluated (see Known Limitations). |
@@ -193,6 +193,27 @@ contending with another build's target directory, pass
   writes when no stage is enforced. The interpreter denies writes to read-only blocks
   in the same case. Whether an official callback can run with no stage is not
   established, so RefVm is not changed here. This needs review before any change.
+- **Entity Input (4004) stage writability (open conflict):** the official Entity Input page
+  (<https://wiki.sonolus.com/engine-specs/watch-blocks/entity-input>, accessed 2026-12-27) marks writes allowed at
+  every stage except `updateSpawn`. RefVm (`ref_block_write_allowed`, group `4004..=4006`) allows them at
+  `preprocess` only. The compatibility research records give no per-stage evidence for this block, and
+  the stated preprocess-only claim has no recorded evidence behind it. Per the Testing VM protection rules
+  the RefVm value is not protected, but the documented and recorded evidence do not agree, so it is left
+  unchanged. Open: needs independent per-stage evidence before any change.
+- **Runtime UI Configuration (1006) and Entity Life Array (4106) (corrected 2026-12-27):** both official
+  pages (`runtime-ui-configuration`, `entity-life-array`, accessed 2026-12-27) permit writes at `preprocess`
+  only. RefVm previously had no entry for either, so writes were never denied under stage enforcement. Both
+  are now preprocess-only, with per-stage tests in `tests/reference_vm/block_write_permissions.rs`. Production
+  (`src/watch_block_policy.rs`) lists neither block; this is an open Phase 2 finding.
+- **Unofficial IDs in RefVm (open):** RefVm 1007 has no official block page, and 4104 has no official page
+  either. Their preprocess-only entries are unverified and unchanged.
+- **Read permissions not enforced (open finding):** the official read table denies reads of Entity Memory,
+  Entity Data, Entity Shared Memory, Entity Info, Entity Input, Entity Score and Entity Life at `updateSpawn`.
+  RefVm gates writes only (`write_permitted`). Not changed; open.
+- **Random upper bound (documented vs application, no semantic change):** the official Random page says the
+  interval is inclusive of `max`. The 1.1.5 construction gives `[min, max)` except through f32 rounding, and
+  RefVm follows the application construction, as the evidence hierarchy requires. This is recorded as a
+  documented-vs-application discrepancy. `RandomInteger` is half-open in both the page and RefVm.
 - `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
   integer without specifying tie-breaking).
 - **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is

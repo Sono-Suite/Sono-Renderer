@@ -4408,7 +4408,7 @@
       "expected_semantics": "documented: branch_0..branch_last; runs branch_0 then the branch selected by each result; returns last branch result or 0",
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: branch-selection contract from pinned page; unmatched, fractional, NaN and infinite selectors return 0 without running another branch; Break interaction follows Execute convention (ASSUMPTION)",
-      "notes": "RefVm implemented (VM-1 P4). Differential vs WatchVm passes for nested branches and fractional selector.",
+      "notes": "Evidence class note (2026-12-27): the 0 for fractional and non-finite selectors is a convention shared with production; the row stays partly-assumed under the matrix legend and is not production-derived (docs/REFERENCE_VM.md). RefVm implemented (VM-1 P4). Differential vs WatchVm passes for nested branches and fractional selector.",
       "coverage_gap": [
         "sono_gcc absent"
       ],
@@ -9895,7 +9895,7 @@
       "expected_semantics": "documented: min, max; value in closed interval [min,max]",
       "v114_to_v115": "no change recorded",
       "testing_vm_expected_values_independent": "partial: interval shape [min,max] and bound-conversion expectations only; PRNG seed and mapping are ASSUMPTIONS, no sequence expectation; differential property-only vs WatchVm",
-      "notes": "RefVm implemented (VM-1 P2) with xorshift32 stepping (13,17,5) from the cited 1.1.5 evidence; initial state and float mapping are ASSUMPTIONS (tests/reference_vm/random.rs). Reversed/non-finite bounds unspecified: reference errors, not compared to production.",
+      "notes": "Documented-vs-application note (2026-12-27): the official page says the maximum is inclusive; the 1.1.5 construction gives [min,max) except through f32 rounding. RefVm follows the application construction; no semantic change (docs/REFERENCE_VM.md Known Limitations). RefVm implemented (VM-1 P2) with xorshift32 stepping (13,17,5) from the cited 1.1.5 evidence; initial state and float mapping are ASSUMPTIONS (tests/reference_vm/random.rs). Reversed/non-finite bounds unspecified: reference errors, not compared to production.",
       "coverage_gap": [
         "sono_gcc absent"
       ],

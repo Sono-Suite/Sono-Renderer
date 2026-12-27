@@ -20,6 +20,8 @@ mod b6_regression_cases;
 mod backend_adapters;
 #[path = "reference_vm/backend_runs.rs"]
 mod backend_runs;
+#[path = "reference_vm/block_write_permissions.rs"]
+mod block_write_permissions;
 #[path = "reference_vm/composition.rs"]
 mod composition;
 #[path = "reference_vm/curved_and_scheduled.rs"]
@@ -65,15 +67,20 @@ fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<bool> {
     use RefStage::*;
     match block {
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
+        // 1006 (Runtime UI Configuration) and 4106 (Entity Life Array): official
+        // preprocess-only, added 2026-12-27 (tests/reference_vm/block_write_permissions.rs).
+        // 4004 (Entity Input) stays here pending its unresolved conflict with the official
+        // table (docs/REFERENCE_VM.md, Evidence Review); do not change it on the docs alone.
         1000
         | 1005
+        | 1006
         | 1007
         | 2001
         | 2003..=2005
         | 4001
         | 4004..=4006
         | 4101
-        | 4104..=4105
+        | 4104..=4106
         | 5000..=5001 => Some(stage == Preprocess),
         1002..=1004 | 2000 | 4002 | 4102 => Some(matches!(stage, Preprocess | UpdateSequential)),
         4000 => Some(stage != UpdateSpawn),
