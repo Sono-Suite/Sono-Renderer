@@ -7,6 +7,7 @@
    * implement are listed as unavailable rather than simulated.
    */
   import { onDestroy, onMount } from 'svelte';
+  import BuildInfoFooter from '$lib/components/BuildInfoFooter.svelte';
   import {
     createDesktopRendererAdapter,
     type DesktopPathHandle,
@@ -61,6 +62,7 @@
   let unsubscribe: (() => void) | undefined;
   let connected = $state(false);
   let status = $state('Connecting to the native renderer…');
+  let nativeRendererVersion = $state<string | null>(null);
   let error = $state('');
   let level = $state<DesktopPathHandle | null>(null);
   let engine = $state<DesktopPathHandle | null>(null);
@@ -455,6 +457,9 @@
         .then(() => {
           status = 'Native renderer connected. Choose a chart level to begin.';
           void refreshProfiles();
+          void adapter?.getDiagnostics()
+            .then((diagnostics) => { nativeRendererVersion = diagnostics.rendererVersion ?? null; })
+            .catch(() => { nativeRendererVersion = null; });
         })
         .catch((reason: unknown) => {
           error = messageOf(reason);
@@ -611,4 +616,5 @@
       {/each}
     </ul>
   </section>
+  <BuildInfoFooter surface="desktop" nativeRendererVersion={nativeRendererVersion} />
 </section>

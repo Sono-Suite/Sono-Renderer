@@ -310,6 +310,8 @@ export type RendererApiEvent =
 
 export interface DiagnosticsSnapshot {
   protocolVersion: typeof API_PROTOCOL_VERSION;
+  /** Native renderer crate version; absent from older shells. */
+  rendererVersion?: string;
   activeJobs: number;
   warnings: string[];
   lastError: ApiError | null;

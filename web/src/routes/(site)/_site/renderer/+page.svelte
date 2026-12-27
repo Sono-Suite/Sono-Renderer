@@ -29,6 +29,7 @@
   import { estimatePcmBytes, LARGE_PCM_WARNING_BYTES } from '$lib/renderer/offline-audio';
   import ExperimentsPanel from '$lib/components/ExperimentsPanel.svelte';
   import DesktopRenderer from '$lib/components/DesktopRenderer.svelte';
+  import BuildInfoFooter from '$lib/components/BuildInfoFooter.svelte';
   import { isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import type { AspectMode } from '$lib/renderer/aspect-mode';
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
@@ -2129,6 +2130,7 @@
       </aside>
     </div>
   </section>
+  <BuildInfoFooter surface="web" />
 </main>
 {/if}
 
