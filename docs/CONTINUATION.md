@@ -79,11 +79,10 @@ Open:
   reference, AUD-004 AUTO badge, results-stage preview untested, preview audio not
   shifted for the intro, Firefox check not rerun since the config fix.
 
-DOC-DISC-01 residue (2026-12-27): current files are fixed on `dev`; `main`, the tags
-and older history still carry a few lines. A corrected history is prepared and
-verified, but its force-push was refused by the session permission check and waits
-for the owner. Do not work around it. Finish it before creating the v1.2.0 tag.
-Procedure and private detail: `TestingSuite/vm-research/rewrite/`.
+DOC-DISC-01 (2026-12-27): finished. The owner published the corrected history;
+all branches and tags were checked afterwards and releases and assets are
+unchanged. Commit IDs quoted in records before this date belong to the old
+history. Procedure and private detail: `TestingSuite/vm-research/rewrite/`.
 
 Certification rehearsal on Windows (`7472154c`): 9 of 10 jobs passed;
 `renderer-core` found a watermark panic, fixed in `4b626cd3`. CI does not run the
