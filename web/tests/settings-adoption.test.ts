@@ -42,6 +42,15 @@ test('DesktopRenderer playback config reads shared defaults where the desktop sh
   assert.match(src, /hwVideoEncode: false,/);
 });
 
+test('DesktopRenderer export label is derived from the submitted configuration, not hard-coded', () => {
+  const src = read(desktopPath);
+  assert.doesNotMatch(src, /Export \(1920×1080, 60 fps, CPU\)/);
+  assert.match(src, /function exportButtonLabel\(\): string \{\s*const config = playbackConfig\(\);/);
+  assert.match(src, /\{exportButtonLabel\(\)\}/);
+  // startExport must submit the same playbackConfig() the label reads from.
+  assert.match(src, /const config = playbackConfig\(\);\s*await api\.setSettings\(config\);\s*const \{ jobId \} = await api\.submitExport\(\{ output, config \}\);/);
+});
+
 test('the gameplay HUD default comes from the schema and stays on, separate from intro/ending', async () => {
   const { defaultSettingValue } = await import('../src/lib/renderer/settings-schema.ts');
   assert.equal(defaultSettingValue('hudEnabled'), true);

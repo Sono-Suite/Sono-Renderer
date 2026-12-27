@@ -283,9 +283,9 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | FP-3-09 | Prioritize: A dedicated Experiments section. | PARTIALLY_VERIFIED | web/src/lib/components/ExperimentsPanel.svelte exists |
 | FP-3-10 | Prioritize: Clear preview and export controls. | NOT_YET_IMPLEMENTED | — |
 | FP-3-11 | Prioritize: Responsive layouts across desktop and tablet screen sizes. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md B, K |
-| FP-3-12 | Prioritize: Elimination of duplicate, confusing or nonfunctional controls. | NOT_YET_IMPLEMENTED | — |
-| FP-3-13 | Prioritize: Clear validation and actionable error messages. | NOT_YET_IMPLEMENTED | — |
-| FP-3-14 | Prioritize: Accurate progress and stage reporting. | NOT_YET_IMPLEMENTED | — |
+| FP-3-12 | Prioritize: Elimination of duplicate, confusing or nonfunctional controls. | PARTIALLY_VERIFIED | duplicate controls mostly already removed; desktop export label derived from submitted config; no GUI check |
+| FP-3-13 | Prioritize: Clear validation and actionable error messages. | PARTIALLY_VERIFIED | browser quick-render preflight with tests exists (quick-render-preflight.ts); no GUI check |
+| FP-3-14 | Prioritize: Accurate progress and stage reporting. | PARTIALLY_VERIFIED | phase, step, frame count and progress bar exist; accuracy not measured |
 | FP-3-15 | Prioritize: Appropriate hardware and codec recommendations. | NOT_YET_IMPLEMENTED | — |
 | FP-3-16 | Prioritize: Accessible explanations for unsupported configurations. | NOT_YET_IMPLEMENTED | — |
 | FP-3-17 | Ordinary users should not need to understand WASM, WebGPU, WebCodecs or internal renderer architecture to export a chart. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md B, K |
@@ -329,7 +329,7 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | FP-5-04 | Continue adoption of: RendererBackendAdapter. | PARTIALLY_VERIFIED | browser adapter in /renderer; desktop adapter has no web/src callers |
 | FP-5-05 | Continue adoption of: AppService. | PARTIALLY_VERIFIED | AppService boundary (app_service:: 4/4); migration remaining |
 | FP-5-06 | Continue adoption of: Shared configuration and resource contracts. | PARTIALLY_VERIFIED | AppService boundary (app_service:: 4/4); migration remaining |
-| FP-5-07 | Ensure frontend settings reach the actual runtime and are not silently ignored. | NOT_YET_IMPLEMENTED | — |
+| FP-5-07 | Ensure frontend settings reach the actual runtime and are not silently ignored. | PARTIALLY_VERIFIED | browser setSettings now warns about non-default fields it does not apply (web tests 251); they are still not applied |
 | FP-5-08 | Avoid unnecessary duplication of business logic between egui, Svelte desktop and browser implementations. | STANDING_CONSTRAINT | — |
 | FP-5-09 | Preserve the standalone Node-only web build and existing headless protocol compatibility. | PARTIALLY_VERIFIED | npm --prefix web test 223/223 (AUDIT); standalone build not re-run here |
 | FP-5-10 | Do not force browser-specific abstractions onto native rendering hot paths where doing so would introduce unnecessary overhead. | STANDING_CONSTRAINT | — |

@@ -62,8 +62,9 @@ unrelated renderer maintenance may run alongside. These are not release gates.
 - CI now runs the Testing VM oracle and reports skipped fixture tests; the WASM
   JIT executes under `web/scripts/watch-jit-parity-run.mjs` (30 of 39 match).
 - Testing VM baseline: `VM_CONFORMANCE_AUDIT.md` section 16.
-- Running: release archive preparation, the native comparison baseline (NC
-  rows) and research on unsettled semantics.
+- Running (five): release archive preparation, browser usability (`web/`) and
+  application audit (non-VM Rust, `ci.yml`, audit ledger); native comparison
+  baseline (NC rows) and research on unsettled semantics (both local only).
 - Next test-infrastructure stages: independence guard test, full state
   comparison, backend adapters, CI wiring for the JIT runner.
 

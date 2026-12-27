@@ -104,6 +104,31 @@ function requireBrowserFile(handle: ResourceHandle, field: string): File {
  */
 export const PRESENTATION_TIMELINE_SECONDS = 180;
 
+/**
+ * Settings-level fields that `setSettings` on the browser adapter does not apply.
+ * Returns the fields whose value differs from the browser default, so a caller
+ * that sets them learns they had no effect here instead of the value vanishing silently.
+ * Default values are never reported; the protocol itself is unchanged.
+ */
+export function findUnappliedBrowserSettings(config: RenderConfigPayload): string[] {
+  const unapplied: string[] = [];
+  const schemaFields: Array<[string, unknown]> = [
+    ['width', config.width],
+    ['height', config.height],
+    ['videoCrf', config.videoCrf],
+    ['bgmVolume', config.bgmVolume],
+    ['sfxVolume', config.sfxVolume],
+    ['hwMvDecode', config.hwMvDecode],
+    ['hwVideoEncode', config.hwVideoEncode]
+  ];
+  for (const [id, value] of schemaFields) {
+    if (value !== browserDefaultSettingValue(id)) unapplied.push(id);
+  }
+  if (config.playbackSpeed !== 1) unapplied.push('playbackSpeed');
+  if (config.audioSpeedMode !== 'preserve-pitch') unapplied.push('audioSpeedMode');
+  return unapplied;
+}
+
 export function createBrowserRendererAdapter(
   client: BrowserWorkerClientLike,
   options: BrowserAdapterOptions = {}
@@ -270,6 +295,10 @@ export function createBrowserRendererAdapter(
           'sono-gcc execution mode is not supported in browser adapter',
           true
         );
+      }
+      const unapplied = findUnappliedBrowserSettings(config);
+      if (unapplied.length > 0) {
+        console.warn(`[renderer] browser setSettings does not apply non-default fields: ${unapplied.join(', ')}`);
       }
       fps = config.fps;
       hudMode = config.hudMode;

@@ -137,6 +137,12 @@
     };
   }
 
+  /** Export button label derived from the configuration that `startExport` submits, so it cannot drift from the real settings. */
+  function exportButtonLabel(): string {
+    const config = playbackConfig();
+    return `Export (${config.width}×${config.height}, ${config.fps} fps, ${config.backend.toUpperCase()})`;
+  }
+
   function drawFrame(frame: CapturedFrame) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -541,7 +547,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickOutput} disabled={!connected}>Output file…</button>
       <span class="text-sm">{output?.label ?? 'No output chosen'}</span>
-      <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={startExport} disabled={!output || !chart || !connected || exportJob?.state === 'running'}>Export (1920×1080, 60 fps, CPU)</button>
+      <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={startExport} disabled={!output || !chart || !connected || exportJob?.state === 'running'} title="Fixed settings for this shell; the label is derived from the exact configuration submitted">{exportButtonLabel()}</button>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={cancelExport} disabled={exportJob?.state !== 'running'}>Cancel</button>
     </div>
     {#if exportJob}
