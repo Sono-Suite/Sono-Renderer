@@ -202,3 +202,84 @@ export function renderReplayTouchesRgb24(
     }
   }
 }
+
+export const MAX_REPLAY_GZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Decode a gzip-compressed Sonolus 1.1.5 replay data stream using the standard
+ * Web `DecompressionStream('gzip')` API with magic-byte validation and a
+ * bounded 64 MiB decompressed size cap.
+ */
+export async function decodeReplayTouchesGzip(
+  bytes: Uint8Array,
+  maxBytes: number = MAX_REPLAY_GZIP_UNCOMPRESSED_BYTES
+): Promise<ReplayTouchTrack> {
+  if (bytes.byteLength < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    throw new Error('Invalid replay gzip stream: missing 0x1f 0x8b magic bytes');
+  }
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('DecompressionStream is unavailable in this runtime');
+  }
+
+  const stream = new Blob([bytes.slice().buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel('Replay gzip stream exceeded maximum decompressed size');
+        throw new Error(`Invalid replay gzip stream: decompressed payload exceeds ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(merged));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid replay gzip payload: expected top-level JSON object');
+  }
+  return decodeReplayTouches(parsed as Record<string, unknown>);
+}
+
+export interface ReplayTouchOverlayHandle {
+  applyToRgb24(rgb: Uint8Array | Uint8ClampedArray, width: number, height: number, time: number): void;
+  setConfig(next: ReplayTouchOverlayConfig): void;
+  getConfig(): ReplayTouchOverlayConfig;
+}
+
+/**
+ * Reusable deterministic post-scene replay touch overlay hook shared by
+ * browser preview and export pipelines.
+ */
+export function createReplayTouchOverlay(
+  track: ReplayTouchTrack,
+  initialConfig: ReplayTouchOverlayConfig = defaultReplayTouchOverlayConfig()
+): ReplayTouchOverlayHandle {
+  let config: ReplayTouchOverlayConfig = { ...initialConfig };
+  return {
+    applyToRgb24(rgb, width, height, time) {
+      renderReplayTouchesRgb24(rgb, width, height, track, time, config);
+    },
+    setConfig(next) {
+      config = { ...next };
+    },
+    getConfig() {
+      return { ...config };
+    }
+  };
+}

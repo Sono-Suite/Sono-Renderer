@@ -87,6 +87,10 @@ resources_dir="$contents_dir/Resources"
 mkdir -p "$macos_dir" "$resources_dir/assets/fonts"
 
 install -m 0755 "$binary" "$macos_dir/renderer"
+if [[ -f "web/build/index.html" ]]; then
+  cp -a "web/build" "$macos_dir/web-build"
+  rm -rf "$macos_dir/web-build/renderer-wasm" "$macos_dir/web-build/ffmpeg"
+fi
 
 cat > "$contents_dir/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

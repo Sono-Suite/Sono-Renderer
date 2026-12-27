@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activeTouchesAt,
+  createReplayTouchOverlay,
   decodeReplayTouches,
+  decodeReplayTouchesGzip,
   defaultReplayTouchOverlayConfig,
   mapTouchToPx,
   renderReplayTouchesRgb24
@@ -117,4 +119,49 @@ test('renderReplayTouchesRgb24 is strict no-op when disabled and keeps ring cent
   assert.ok(rgb[ringIdx] > 100 && rgb[ringIdx] < 160, `expected blended grey, got ${rgb[ringIdx]}`);
   assert.equal(rgb[ringIdx], rgb[ringIdx + 1]);
   assert.equal(rgb[ringIdx + 1], rgb[ringIdx + 2]);
+});
+
+test('decodeReplayTouchesGzip roundtrips valid gzip and rejects invalid streams', async () => {
+  const payload = JSON.stringify({
+    playArea: { width: 16, height: 9 },
+    touches: { l: [0.5], t: [1.25], x: [3.0], y: [-1.0] }
+  });
+  const raw = new TextEncoder().encode(payload);
+  const compressedStream = new Blob([raw.buffer]).stream().pipeThrough(new CompressionStream('gzip'));
+  const compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+
+  const track = await decodeReplayTouchesGzip(compressed);
+  assert.deepEqual(track.playArea, { width: 16, height: 9 });
+  assert.deepEqual(track.touches, [{ startTime: 1.25, lifetime: 0.5, x: 3.0, y: -1.0 }]);
+
+  // Rejects non-gzip magic bytes.
+  await assert.rejects(() => decodeReplayTouchesGzip(raw), /magic bytes/);
+
+  // Rejects truncated/corrupt gzip payload even with valid magic bytes.
+  await assert.rejects(() => decodeReplayTouchesGzip(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff])));
+
+  // Rejects decompressed payload exceeding maxBytes cap.
+  await assert.rejects(() => decodeReplayTouchesGzip(compressed, 16), /exceeds 16 bytes/);
+});
+
+test('createReplayTouchOverlay supports disabled no-op, enabled rendering, and dynamic setConfig', () => {
+  const track = decodeReplayTouches({
+    playArea: { width: 16, height: 9 },
+    touches: { l: [1.0], t: [0.0], x: [0.0], y: [0.0] }
+  });
+  const [w, h] = [160, 120];
+  const base = new Uint8Array(w * h * 3).fill(20);
+  const overlay = createReplayTouchOverlay(track);
+
+  assert.equal(overlay.getConfig().enabled, false);
+  const bufDisabled = base.slice();
+  overlay.applyToRgb24(bufDisabled, w, h, 0.5);
+  assert.deepEqual(bufDisabled, base);
+
+  overlay.setConfig({ enabled: true, opacity: 0.65, radius: 28, thickness: 4 });
+  assert.equal(overlay.getConfig().enabled, true);
+  const bufEnabled = base.slice();
+  overlay.applyToRgb24(bufEnabled, w, h, 0.5);
+  const ringIdx = (Math.floor(h / 2) * w + (Math.floor(w / 2) + 28)) * 3;
+  assert.ok(bufEnabled[ringIdx] > 100 && bufEnabled[ringIdx] < 160);
 });

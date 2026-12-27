@@ -5860,4 +5860,121 @@ mod tests {
         let gross_overrun = make_probe("2.500000", "2.000000", Some("2.500000"));
         assert!(validate_probe(&gross_overrun, 120, 1920, 1080, 60, 2.0, true).is_err());
     }
+
+    #[test]
+    #[ignore = "real 4:3 1440x1080 Intro -> Chart -> Ending MP4 export; requires local TestingSuite fixtures"]
+    fn real_chart_presentation_4_3_1440x1080_export() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level = repo.join(
+            "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+        );
+        if !engine.is_file() || !resources.is_file() || !level.is_file() {
+            eprintln!(
+                "skipping real_chart_presentation_4_3_1440x1080_export: fixtures unavailable"
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("presentation_4_3_1440x1080.mp4");
+        let mut config: crate::render::RenderConfig = serde_json::from_value(serde_json::json!({
+            "engine": engine,
+            "resources": resources,
+            "level": level,
+            "output": out,
+            "start_time": 0.0,
+            "duration": 1.0,
+            "fps": 30,
+            "width": 1440,
+            "height": 1080,
+            "layers": { "particles": false, "sfx": false, "bgm": false },
+            "backend": "wgpu",
+            "presentation": {
+                "enabled": true,
+                "intro_enabled": true,
+                "results_enabled": true,
+                "only_on_full_chart": false,
+                "aspect_mode": "4:3",
+                "intro": { "duration_seconds": 1.0, "transition_seconds": 0.25 },
+                "results": { "duration_seconds": 1.0, "transition_seconds": 0.25 }
+            }
+        }))
+        .unwrap();
+        config.presentation.aspect_mode = crate::chart_presentation::AspectMode::FourThree;
+        let report = export_config_with_progress(&config, Box::new(|_| {})).unwrap();
+        let probe = &report.probe;
+        let vstream = probe["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["codec_type"] == "video")
+            .expect("video stream missing");
+        let nb_frames: u64 = vstream["nb_frames"].as_str().unwrap().parse().unwrap();
+        let duration: f64 = probe["format"]["duration"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(vstream["width"].as_u64(), Some(1440));
+        assert_eq!(vstream["height"].as_u64(), Some(1080));
+        assert_eq!(nb_frames, 90, "expected 30 intro + 30 chart + 30 results");
+        assert!(
+            (duration - 3.0).abs() <= 0.05,
+            "expected ~3.0s duration, got {duration}s (output={})",
+            out.display()
+        );
+    }
+
+    #[test]
+    #[ignore = "real SIGNAL live-MV combo glow frame capture; requires local SIGNAL fixture"]
+    fn real_signal_mv_export_combo_glow_capture() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level = repo.join("TestingSuite/Next Sekai Engine/levels/Signal/signal.json.gz");
+        let mv = repo
+            .join("TestingSuite/Next Sekai Engine/levels/Signal/SIGNAL_213beda49383667f_CFR60.mp4");
+        if !engine.is_file() || !resources.is_file() || !level.is_file() || !mv.is_file() {
+            eprintln!(
+                "skipping real_signal_mv_export_combo_glow_capture: SIGNAL fixtures unavailable"
+            );
+            return;
+        }
+        let out_dir = repo.join("target/signal-glow-check");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let mp4_out = out_dir.join("signal_mv_t15.mp4");
+        let png_out = out_dir.join("signal_live_mv_t15.png");
+        let config: crate::render::RenderConfig = serde_json::from_value(serde_json::json!({
+            "engine": engine,
+            "resources": resources,
+            "level": level,
+            "mv": mv,
+            "mv_enabled": true,
+            "output": mp4_out,
+            "start_time": 14.5,
+            "duration": 1.0,
+            "fps": 30,
+            "width": 1280,
+            "height": 720,
+            "layers": { "particles": false, "sfx": false, "bgm": false },
+            "backend": "wgpu"
+        }))
+        .unwrap();
+        export_config_with_progress(&config, Box::new(|_| {})).unwrap();
+        let tools = crate::export_mv::tests::tools().expect("managed FFmpeg tools");
+        let status = std::process::Command::new(&tools.ffmpeg)
+            .args(["-v", "error", "-y", "-ss", "0.5", "-i"])
+            .arg(&mp4_out)
+            .args(["-frames:v", "1"])
+            .arg(&png_out)
+            .status()
+            .unwrap();
+        assert!(status.success(), "ffmpeg frame extraction failed");
+        assert!(
+            png_out.is_file(),
+            "expected captured frame at {}",
+            png_out.display()
+        );
+    }
 }

@@ -134,6 +134,16 @@ foreach ($destination in @($installedStage, $portableStage)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\LINUX_DEPENDENCIES.txt') `
         -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'locales\README.md') -Destination (Join-Path $destination 'LOCALIZATION.md')
+    if (Test-Path -LiteralPath (Join-Path $repoRoot 'web\build\index.html') -PathType Leaf) {
+        $webBuildDest = Join-Path $destination 'web-build'
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'web\build') -Destination $webBuildDest -Recurse
+        foreach ($excluded in @('renderer-wasm', 'ffmpeg')) {
+            $excludedPath = Join-Path $webBuildDest $excluded
+            if (Test-Path -LiteralPath $excludedPath) {
+                Remove-Item -LiteralPath $excludedPath -Recurse -Force
+            }
+        }
+    }
     [System.IO.File]::WriteAllText((Join-Path $destination 'build-info.json'), $buildInfo, [System.Text.UTF8Encoding]::new($false))
 }
 & (Join-Path $PSScriptRoot 'generate-third-party-notices.ps1') -OutputPath (Join-Path $installedStage 'THIRD_PARTY_NOTICES.md')

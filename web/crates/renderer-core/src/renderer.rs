@@ -90,7 +90,9 @@ pub struct BrowserRenderer {
     presentation_revision: u64,
     mv_background: Option<BackgroundAssets>,
     mv_background_revision: u64,
+    mv_enabled: bool,
     mv_follow_runtime_background: bool,
+    has_explicit_background_override: bool,
     diagnostics_enabled: bool,
     watermark: crate::watermark::WatermarkConfig,
     skin_rgba_sha1: Option<String>,
@@ -185,7 +187,9 @@ impl BrowserRenderer {
             presentation_revision: 0,
             mv_background: None,
             mv_background_revision: 0,
+            mv_enabled: false,
             mv_follow_runtime_background: false,
+            has_explicit_background_override: false,
             diagnostics_enabled: false,
             watermark: crate::watermark::WatermarkConfig::default(),
             skin_rgba_sha1: None,
@@ -233,6 +237,7 @@ impl BrowserRenderer {
             // notes or make the gameplay layer translucent.
             pixel[3] = 255;
         }
+        self.mv_enabled = true;
         self.mv_background = Some(BackgroundAssets {
             width,
             height,
@@ -275,6 +280,7 @@ impl BrowserRenderer {
             self.mv_background.as_ref(),
             Some(bg) if bg.width == width && bg.height == height
         );
+        self.mv_enabled = true;
         self.mv_background = Some(BackgroundAssets {
             width,
             height,
@@ -300,6 +306,16 @@ impl BrowserRenderer {
     pub fn clear_mv_frame(&mut self) {
         self.mv_background = None;
         self.mv_background_revision = self.mv_background_revision.wrapping_add(1);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_mv_enabled(&mut self, enabled: bool) {
+        self.mv_enabled = enabled;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_explicit_background_override(&mut self, enabled: bool) {
+        self.has_explicit_background_override = enabled;
     }
 
     pub fn set_mv_follow_runtime_background(&mut self, enabled: bool) -> Result<()> {
@@ -1264,6 +1280,9 @@ impl BrowserRenderer {
                 mv_quad
             };
             Ok(Some((mv, quad)))
+        } else if self.mv_enabled && !self.has_explicit_background_override {
+            // Default to pure black when MV is enabled without a decoded frame or explicit override.
+            Ok(None)
         } else {
             Ok(assets
                 .background
@@ -1679,5 +1698,69 @@ mod mv_browser_tests {
         assert_eq!((bg.width, bg.height), (1920, 1080));
         assert!(bg.rgba.is_empty());
         assert!(quad.iter().flat_map(|p| p.iter()).all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn mv_enabled_defaults_to_black_when_no_frame_and_no_override() {
+        let mut renderer = BrowserRenderer::new();
+        renderer.assets = Some(crate::browser_formats::BrowserAssets {
+            skin: std::sync::Arc::new(crate::formats::SkinAssets {
+                width: 1,
+                height: 1,
+                rgba: vec![0, 0, 0, 255],
+                sprites: Default::default(),
+                interpolation: false,
+            }),
+            background: Some(crate::formats::BackgroundAssets {
+                width: 1,
+                height: 1,
+                rgba: vec![10, 20, 30, 255],
+                data: crate::formats::BackgroundData {
+                    aspect_ratio: None,
+                    fit: "contain".into(),
+                    color: "#000".into(),
+                    scale_x: None,
+                    scale_y: None,
+                },
+                configuration: crate::formats::BackgroundConfiguration {
+                    blur: 0.0,
+                    mask: "#0000".into(),
+                },
+            }),
+            effects: None,
+            particles: None,
+        });
+        let packet = super::FramePacket {
+            frame_index: 0,
+            time_seconds: 0.0,
+            display_list: crate::runtime::DisplayList::default(),
+            particle_draws: Vec::new(),
+            layers: Vec::new(),
+            runtime_skin_transform: [0.0; 16],
+            runtime_particle_transform: [0.0; 16],
+            runtime_background_quad: [0.0; 8],
+            report: crate::watch_runtime::FrameReport::default(),
+            ui_state: None,
+        };
+
+        // MV disabled keeps SCP background.
+        assert!(renderer
+            .background_for_packet(&packet, 1920, 1080)
+            .unwrap()
+            .is_some());
+
+        // MV enabled without decoded frame or explicit override defaults to black (None).
+        renderer.set_mv_enabled(true);
+        assert!(renderer
+            .background_for_packet(&packet, 1920, 1080)
+            .unwrap()
+            .is_none());
+
+        // Explicit background override stays intact even when MV is enabled.
+        renderer.set_explicit_background_override(true);
+        assert!(renderer
+            .background_for_packet(&packet, 1920, 1080)
+            .unwrap()
+            .is_some());
     }
 }

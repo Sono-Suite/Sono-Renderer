@@ -78,6 +78,10 @@ done
 python3 scripts/install-presentation-pack.py \
   web/static/presentation \
   "$stage/$package"
+if [[ -f "web/build/index.html" ]]; then
+  cp -a "web/build" "$stage/$package/web-build"
+  rm -rf "$stage/$package/web-build/renderer-wasm" "$stage/$package/web-build/ffmpeg"
+fi
 cp docs/LINUX_DEPENDENCIES.txt "$stage/$package/LINUX_DEPENDENCIES.txt"
 python3 scripts/generate-third-party-notices.py \
   --target "$target" \

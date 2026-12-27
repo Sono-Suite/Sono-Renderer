@@ -65,7 +65,7 @@ impl IpcResponse {
     }
 
     fn err(id: u64, code: &'static str, message: impl Into<String>) -> Self {
-        let recoverable = matches!(code, "invalid_argument" | "io_error");
+        let recoverable = matches!(code, "invalid_argument" | "io_error" | "not_found");
         Self {
             kind: "response",
             protocol_version: PROTOCOL_VERSION,
@@ -180,8 +180,27 @@ pub fn desktop_capabilities_json() -> Value {
     })
 }
 
-/// Dispatch one validated IPC request against the shared `AppService`.
-pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse {
+/// Shared mutable desktop shell state guarded by a mutex for IPC dispatch.
+pub struct DesktopUiState {
+    pub service: AppService,
+    pub config: crate::render::RenderConfig,
+    pub active_exports: std::collections::HashMap<String, crate::export_control::ExportControl>,
+    pub next_job_id: u64,
+}
+
+impl DesktopUiState {
+    pub fn new(service: AppService) -> Self {
+        Self {
+            service,
+            config: crate::render::RenderConfig::default(),
+            active_exports: std::collections::HashMap::new(),
+            next_job_id: 1,
+        }
+    }
+}
+
+/// Dispatch one validated IPC request against the shared `DesktopUiState`.
+pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcResponse {
     let req: IpcRequest = match serde_json::from_str(raw) {
         Ok(r) => r,
         Err(err) => {
@@ -195,9 +214,11 @@ pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse 
             format!("unsupported protocolVersion {}", req.protocol_version),
         );
     }
-    let mut guard = match service.lock() {
+    let mut guard = match state.lock() {
         Ok(g) => g,
-        Err(_) => return IpcResponse::err(req.id, "internal_error", "AppService lock poisoned"),
+        Err(_) => {
+            return IpcResponse::err(req.id, "internal_error", "DesktopUiState lock poisoned")
+        }
     };
     match req.method.as_str() {
         "getCapabilities" => IpcResponse::success(req.id, desktop_capabilities_json()),
@@ -206,14 +227,204 @@ pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse 
             json!({
                 "platform": "desktop",
                 "protocolVersion": PROTOCOL_VERSION,
-                "activeJobs": 0,
+                "activeJobs": guard.active_exports.len(),
                 "rendererVersion": env!("CARGO_PKG_VERSION"),
             }),
         ),
-        "getPreferences" => match serde_json::to_value(&guard.preferences) {
+        "getPreferences" => match serde_json::to_value(&guard.service.preferences) {
             Ok(v) => IpcResponse::success(req.id, v),
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
         },
+        "setSettings" => {
+            let candidate: crate::render::RenderConfig =
+                match serde_json::from_value(req.params.clone()) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("invalid RenderConfig: {err}"),
+                        )
+                    }
+                };
+            if let Err(err) = guard.service.validate_export(&candidate) {
+                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+            }
+            guard.config = candidate;
+            IpcResponse::success(req.id, json!({ "updated": true }))
+        }
+        "setWatermark" => {
+            let candidate: crate::watermark::WatermarkConfig =
+                match serde_json::from_value(req.params.clone()) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("invalid WatermarkConfig: {err}"),
+                        )
+                    }
+                };
+            if let Err(err) = candidate.validate() {
+                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+            }
+            guard.config.watermark = candidate;
+            IpcResponse::success(req.id, json!({ "updated": true }))
+        }
+        "setPresentation" => {
+            let candidate: crate::chart_presentation::ChartPresentationConfig =
+                match serde_json::from_value(req.params.clone()) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("invalid ChartPresentationConfig: {err}"),
+                        )
+                    }
+                };
+            if let Err(err) = candidate.validate() {
+                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+            }
+            guard.config.presentation = candidate;
+            IpcResponse::success(req.id, json!({ "updated": true }))
+        }
+        "loadChartResources" => {
+            let mut candidate = guard.config.clone();
+            if let Some(level_str) = req.params.get("levelPath").and_then(|v| v.as_str()) {
+                let trimmed = level_str.trim();
+                if trimmed.is_empty() {
+                    return IpcResponse::err(
+                        req.id,
+                        "invalid_argument",
+                        "levelPath must not be empty",
+                    );
+                }
+                candidate.level = PathBuf::from(trimmed);
+            }
+            if candidate.level.as_os_str().is_empty() {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "no levelPath provided and active config has no level",
+                );
+            }
+            let resolved = match guard.service.resolve_chart(&candidate) {
+                Ok(r) => r,
+                Err(err) => {
+                    return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"))
+                }
+            };
+            guard.config.level = resolved.level_path.clone();
+            match serde_json::to_value(&resolved) {
+                Ok(v) => IpcResponse::success(req.id, v),
+                Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+            }
+        }
+        "listProfiles" => match crate::config_profiles::ConfigProfileManager::open_default()
+            .and_then(|mgr| mgr.list())
+        {
+            Ok(profiles) => {
+                let items: Vec<Value> = profiles
+                    .into_iter()
+                    .map(|p| json!({ "id": p.id, "name": p.name }))
+                    .collect();
+                IpcResponse::success(req.id, json!({ "profiles": items }))
+            }
+            Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
+        },
+        "saveProfile" => {
+            let name = req
+                .params
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            if name.is_empty() {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "profile name must not be empty",
+                );
+            }
+            let config = guard.config.clone();
+            match crate::config_profiles::ConfigProfileManager::open_default()
+                .and_then(|mgr| mgr.create(name, config))
+            {
+                Ok(profile) => {
+                    IpcResponse::success(req.id, json!({ "id": profile.id, "name": profile.name }))
+                }
+                Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
+            }
+        }
+        "deleteProfile" => {
+            let id = req
+                .params
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            if id.is_empty() {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "profile id must not be empty",
+                );
+            }
+            match crate::config_profiles::ConfigProfileManager::open_default()
+                .and_then(|mgr| mgr.delete(id))
+            {
+                Ok(_) => IpcResponse::success(req.id, json!({ "deleted": true })),
+                Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
+            }
+        }
+        "submitExport" => {
+            if let Err(err) = guard.service.validate_export(&guard.config) {
+                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+            }
+            let job_id = format!("export-{}", guard.next_job_id);
+            guard.next_job_id = guard.next_job_id.saturating_add(1);
+            let control = crate::export_control::ExportControl::default();
+            guard.active_exports.insert(job_id.clone(), control.clone());
+            let config = guard.config.clone();
+            let cleanup_state = Arc::clone(state);
+            let cleanup_job_id = job_id.clone();
+            std::thread::spawn(move || {
+                let result = crate::video_export::export_config_controlled(
+                    &config,
+                    Box::new(|_| {}),
+                    control,
+                );
+                if let Err(err) = result {
+                    log::warn!("Background export {cleanup_job_id} failed: {err:#}");
+                }
+                if let Ok(mut g) = cleanup_state.lock() {
+                    g.active_exports.remove(&cleanup_job_id);
+                }
+            });
+            IpcResponse::success(req.id, json!({ "jobId": job_id, "status": "started" }))
+        }
+        "cancelExport" => {
+            let job_id = req
+                .params
+                .get("jobId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            if job_id.is_empty() {
+                return IpcResponse::err(req.id, "invalid_argument", "jobId must not be empty");
+            }
+            if let Some(control) = guard.active_exports.get(job_id) {
+                control.cancel();
+                IpcResponse::success(req.id, json!({ "jobId": job_id, "cancelled": true }))
+            } else {
+                IpcResponse::err(
+                    req.id,
+                    "not_found",
+                    format!("export job '{job_id}' was not found"),
+                )
+            }
+        }
         "requestInterfaceSwitch" => {
             let target = req
                 .params
@@ -231,8 +442,8 @@ pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse 
                     )
                 }
             };
-            guard.preferences.experimental_svelte_ui = enable_svelte;
-            if let Err(err) = guard.save_preferences() {
+            guard.service.preferences.experimental_svelte_ui = enable_svelte;
+            if let Err(err) = guard.service.save_preferences() {
                 return IpcResponse::err(req.id, "io_error", format!("{err:#}"));
             }
             IpcResponse::success(req.id, json!({ "target": target, "restartRequired": true }))
@@ -261,9 +472,9 @@ pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse 
 /// fall back automatically to the stable `egui` interface.
 pub fn launch() -> Result<()> {
     let web_root = locate_web_build_dir()?;
-    let service = Arc::new(Mutex::new(
+    let service = Arc::new(Mutex::new(DesktopUiState::new(
         AppService::open_default().context("initializing shared AppService for Svelte UI")?,
-    ));
+    )));
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let ipc_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
@@ -335,11 +546,11 @@ pub fn launch() -> Result<()> {
 mod tests {
     use super::*;
 
-    fn test_service() -> (tempfile::TempDir, Arc<Mutex<AppService>>) {
+    fn test_service() -> (tempfile::TempDir, Arc<Mutex<DesktopUiState>>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let prefs_path = dir.path().join("workspace-preferences.json");
         let service = AppService::open(prefs_path).expect("open AppService");
-        (dir, Arc::new(Mutex::new(service)))
+        (dir, Arc::new(Mutex::new(DesktopUiState::new(service))))
     }
 
     #[test]
@@ -480,5 +691,104 @@ mod tests {
             Some("invalid_argument")
         );
         assert_eq!(bad_switch.error.as_ref().map(|e| e.recoverable), Some(true));
+    }
+
+    #[test]
+    fn dispatch_ipc_handles_watermark_presentation_and_profiles() {
+        let (_dir, state) = test_service();
+
+        let wm_ok = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":10,"method":"setWatermark","params":{"enabled":false}}"#,
+        );
+        assert_eq!(wm_ok.kind, "response");
+        assert!(wm_ok.ok);
+        assert!(!state.lock().unwrap().config.watermark.enabled);
+
+        let pres_ok = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":11,"method":"setPresentation","params":{"enabled":true,"aspect_mode":"4:3","style":{"font_size":42.0}}}"#,
+        );
+        assert_eq!(pres_ok.kind, "response");
+        assert!(pres_ok.ok);
+        {
+            let guard = state.lock().unwrap();
+            assert!(guard.config.presentation.enabled);
+            assert_eq!(
+                guard.config.presentation.aspect_mode,
+                crate::chart_presentation::AspectMode::FourThree
+            );
+        }
+
+        let pres_bad = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":12,"method":"setPresentation","params":{"enabled":true,"style":{"font_size":999.0}}}"#,
+        );
+        assert_eq!(pres_bad.kind, "response");
+        assert!(!pres_bad.ok);
+        assert_eq!(
+            pres_bad.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert_eq!(pres_bad.error.as_ref().map(|e| e.recoverable), Some(true));
+
+        let profiles = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":13,"method":"listProfiles"}"#,
+        );
+        assert_eq!(profiles.kind, "response");
+        assert!(profiles.ok);
+        assert!(profiles
+            .result
+            .as_ref()
+            .and_then(|v| v["profiles"].as_array())
+            .is_some());
+    }
+
+    #[test]
+    fn dispatch_ipc_validates_profile_mutations_and_cancel_export() {
+        let (_dir, state) = test_service();
+
+        let save_empty = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":20,"method":"saveProfile","params":{"name":"   "}}"#,
+        );
+        assert_eq!(save_empty.kind, "response");
+        assert!(!save_empty.ok);
+        assert_eq!(
+            save_empty.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert_eq!(save_empty.error.as_ref().map(|e| e.recoverable), Some(true));
+
+        let delete_empty = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":21,"method":"deleteProfile","params":{"id":""}}"#,
+        );
+        assert_eq!(delete_empty.kind, "response");
+        assert!(!delete_empty.ok);
+        assert_eq!(
+            delete_empty.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert_eq!(
+            delete_empty.error.as_ref().map(|e| e.recoverable),
+            Some(true)
+        );
+
+        let cancel_missing = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":22,"method":"cancelExport","params":{"jobId":"export-999"}}"#,
+        );
+        assert_eq!(cancel_missing.kind, "response");
+        assert!(!cancel_missing.ok);
+        assert_eq!(
+            cancel_missing.error.as_ref().map(|e| e.code),
+            Some("not_found")
+        );
+        assert_eq!(
+            cancel_missing.error.as_ref().map(|e| e.recoverable),
+            Some(true)
+        );
     }
 }

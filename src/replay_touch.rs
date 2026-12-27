@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 /// Hard safety cap on decoded replay touch records.
 pub const MAX_REPLAY_TOUCH_ENTRIES: usize = 1_000_000;
 
+/// Hard safety cap on decompressed gzipped replay JSON payload size (64 MiB),
+/// matching `watch_runtime::replay` against gzip bombs.
+const MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
 /// Grey outline RGB color used for rendered replay touch rings.
 const TOUCH_RING_COLOR: [u8; 3] = [192, 192, 192];
 
@@ -118,6 +122,29 @@ struct RawTouches {
 }
 
 impl ReplayTouchTrack {
+    /// Decode gzip-compressed Sonolus 1.1.5 Replay Data JSON (`playArea` + `touches`).
+    /// Decompression is bounded against gzip bombs via
+    /// `MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES`.
+    pub fn from_replay_gzip(bytes: &[u8]) -> Result<Self> {
+        use std::io::Read;
+        if !bytes.starts_with(&[0x1f, 0x8b]) {
+            bail!("replay touch data must be gzip-compressed JSON");
+        }
+        let mut decoder = flate2::read::GzDecoder::new(bytes);
+        let mut json = Vec::new();
+        decoder
+            .by_ref()
+            .take((MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES as u64) + 1)
+            .read_to_end(&mut json)
+            .context("decompressing Sonolus replay JSON")?;
+        if json.len() > MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES {
+            bail!(
+                "decompressed replay touch JSON exceeds {MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES}-byte safety limit"
+            );
+        }
+        Self::from_replay_json(&json)
+    }
+
     /// Decode Sonolus 1.1.5 Replay Data JSON (`playArea` + `touches`).
     ///
     /// In Sonolus Replay Data, `t`, `x`, and `y` are delta-encoded and `l` is
@@ -525,5 +552,34 @@ mod tests {
             .map(|x| pixel(x, 64)[0])
             .any(|v| v > 0 && v < on_ring[0]);
         assert!(has_aa_pixel, "expected antialiased edge pixels along ring");
+    }
+
+    #[test]
+    fn from_replay_gzip_roundtrips_and_rejects_corrupt_input() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let raw = br#"{
+            "playArea": { "width": 16.0, "height": 9.0 },
+            "touches": {
+                "l": [0.25, 0.4],
+                "t": [1.0, 0.5],
+                "x": [-2.0, 4.0],
+                "y": [1.0, -2.0]
+            }
+        }"#;
+        let expected = ReplayTouchTrack::from_replay_json(raw).unwrap();
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(raw).unwrap();
+        let gz = encoder.finish().unwrap();
+
+        let decoded = ReplayTouchTrack::from_replay_gzip(&gz).unwrap();
+        assert_eq!(decoded, expected);
+
+        // Rejects non-gzip bytes and truncated/corrupted gzip streams.
+        assert!(ReplayTouchTrack::from_replay_gzip(raw).is_err());
+        assert!(ReplayTouchTrack::from_replay_gzip(&gz[..gz.len() / 2]).is_err());
+        assert!(ReplayTouchTrack::from_replay_gzip(b"").is_err());
     }
 }
