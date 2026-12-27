@@ -90,6 +90,13 @@ notice and the earlier correction sentence is updated. Do not repeat this. Older
 text below describing it as pending is historical. Open: installers are
 unchanged pending an owner decision.
 
+**Browser open items (after the chart stage groundwork):** intro and results
+stages are not yet composed into preview or export (export needs frame-index and
+audio-offset changes); `renderer:browser-test` stops at the live playback speed
+change; Firefox shows a constant 2935 pixel mismatch that predates this work;
+layout at 1024x768 and 768x1024, backward seek against replay and video
+validation of fresh output are not run.
+
 ## Suspended work and how to resume it
 
 Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.
