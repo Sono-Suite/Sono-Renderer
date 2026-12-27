@@ -2450,6 +2450,8 @@ struct Desktop {
     workspace_preferences: crate::workspace::WorkspacePreferences,
     workspace_preferences_path: PathBuf,
     workspace_preferences_error: Option<String>,
+    /// Set when the existing preferences file could not be read; saving is refused so it is never overwritten.
+    workspace_write_blocked: bool,
     workspace_name_input: String,
     command_palette_open: bool,
     command_palette_query: String,
@@ -2623,6 +2625,7 @@ impl Default for Desktop {
                 Ok(preferences) => (preferences, None),
                 Err(error) => (Default::default(), Some(format!("{error:#}"))),
             };
+        let workspace_write_blocked = workspace_preferences_error.is_some();
         let mut presentation_studio = PresentationStudioView::default();
         presentation_studio.timeline_zoom = workspace_preferences.timeline_zoom as f32;
         presentation_studio.timeline_track_height =
@@ -2808,6 +2811,7 @@ impl Default for Desktop {
             workspace_preferences,
             workspace_preferences_path,
             workspace_preferences_error,
+            workspace_write_blocked,
             workspace_name_input: String::new(),
             command_palette_open: false,
             command_palette_query: String::new(),
@@ -6972,6 +6976,10 @@ impl Desktop {
     }
 
     fn save_workspace_preferences(&mut self) {
+        if self.workspace_write_blocked {
+            // The load error stays visible; overwriting an unreadable or newer file would destroy it.
+            return;
+        }
         if self.workspace_preferences.workflow == crate::workspace::WorkflowId::PresentationStudio {
             self.workspace_preferences.timeline_zoom = self
                 .presentation_studio
@@ -20955,6 +20963,28 @@ mod tests {
         assert_eq!(export_config.ui, app.config.ui);
     }
 
+    #[test]
+    fn unreadable_workspace_preferences_are_never_overwritten() {
+        let mut app = Desktop::default();
+        let temp = tempfile::TempDir::new().unwrap();
+        let path = temp.path().join("workspace_preferences.json");
+        let garbage = b"{ not a workspace preference document";
+        std::fs::write(&path, garbage).unwrap();
+        app.workspace_preferences_path = path.clone();
+        app.workspace_preferences_error = Some("parsing workspace preferences".into());
+        app.workspace_write_blocked = true;
+
+        app.save_workspace_preferences();
+
+        assert_eq!(std::fs::read(&path).unwrap(), garbage);
+        assert!(app.workspace_preferences_error.is_some());
+
+        app.workspace_write_blocked = false;
+        app.workspace_preferences_error = None;
+        app.save_workspace_preferences();
+        assert!(app.workspace_preferences_error.is_none());
+        assert!(crate::workspace::WorkspacePreferences::load(&path).is_ok());
+    }
     #[test]
     fn desktop_skip_persists_and_hides_first_run_home() {
         let mut app = Desktop::default();
