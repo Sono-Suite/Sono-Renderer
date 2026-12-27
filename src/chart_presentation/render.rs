@@ -1051,13 +1051,41 @@ pub fn render_ap_ending_timeline_frame(
     fps: u32,
     total_seconds: f64,
 ) {
+    render_ap_ending_timeline_frame_with_transition(
+        rgb,
+        ap_rgb,
+        frame_index,
+        fps,
+        total_seconds,
+        0.0,
+    );
+}
+
+/// [`render_ap_ending_timeline_frame`] with an optional results transition.
+///
+/// `transition_seconds == 0.0` is the `Sono-Overlay` reference: the 50% dim is
+/// applied at full strength from the first ending frame, and the output bytes
+/// are unchanged. A positive value eases the dim in over that many output
+/// seconds (the same `smoothstep` as the results stage), so the change from the
+/// chart is no longer a cut. The black fade and hold are unaffected.
+pub fn render_ap_ending_timeline_frame_with_transition(
+    rgb: &mut [u8],
+    ap_rgb: &[u8],
+    frame_index: u64,
+    fps: u32,
+    total_seconds: f64,
+    transition_seconds: f64,
+) {
     let local_seconds =
         frame_index as f64 / f64::from(fps.max(1)) * ending_time_scale(total_seconds).recip();
     if local_seconds >= OVERLAY_ENDING_HOLD_END_SECS - 1e-9 {
         rgb.fill(0);
         return;
     }
-    render_ap_ending_frame(rgb, ap_rgb, AP_ENDING_DIM_OPACITY);
+    let output_seconds = frame_index as f64 / f64::from(fps.max(1));
+    let dim = AP_ENDING_DIM_OPACITY
+        * transition_alpha(output_seconds, total_seconds, transition_seconds, true);
+    render_ap_ending_frame(rgb, ap_rgb, dim);
     fade_rgb24_to_black(rgb, ending_black_fade_opacity(local_seconds));
 }
 
@@ -1749,6 +1777,90 @@ mod tests {
             let mut buf = vec![32u8; (w * h * 3) as usize];
             render_intro_frame(&mut buf, w, h, &cfg, &meta, Some(&jacket), 1.5, 5.0);
             assert!(is_non_uniform(&buf), "auto intro blank at {w}x{h}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod ap_ending_transition_tests {
+    use super::*;
+
+    /// The reference ending frame, written out from its definition rather than
+    /// through the function under test: dim at 50%, unmult, then the fade.
+    fn reference_frame(frame_index: u64, fps: u32, total: f64, ap: &[u8], base: &[u8]) -> Vec<u8> {
+        let mut rgb = base.to_vec();
+        let local = frame_index as f64 / f64::from(fps) * ending_time_scale(total).recip();
+        if local >= OVERLAY_ENDING_HOLD_END_SECS - 1e-9 {
+            return vec![0; base.len()];
+        }
+        render_ap_ending_frame(&mut rgb, ap, 0.50);
+        fade_rgb24_to_black(&mut rgb, ending_black_fade_opacity(local));
+        rgb
+    }
+
+    fn frame(transition: f64, index: u64, total: f64, ap: &[u8], base: &[u8]) -> Vec<u8> {
+        let mut rgb = base.to_vec();
+        render_ap_ending_timeline_frame_with_transition(&mut rgb, ap, index, 30, total, transition);
+        rgb
+    }
+
+    fn inputs() -> (Vec<u8>, Vec<u8>) {
+        let base: Vec<u8> = (0..(16 * 9 * 3)).map(|i| (i * 7 % 251) as u8).collect();
+        let ap: Vec<u8> = (0..(16 * 9 * 3)).map(|i| (i * 13 % 253) as u8).collect();
+        (base, ap)
+    }
+
+    #[test]
+    fn zero_transition_keeps_the_reference_bytes() {
+        let (base, ap) = inputs();
+        let total = 10.28335;
+        for index in [0_u64, 1, 15, 60, 150, 250, 300] {
+            assert_eq!(
+                frame(0.0, index, total, &ap, &base),
+                reference_frame(index, 30, total, &ap, &base),
+                "frame {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn old_profile_without_a_transition_field_is_the_reference() {
+        // Profiles written before the transition was honoured omit the field or
+        // keep 0; both deserialize to the reference behaviour.
+        let omitted: ChartPresentationConfig = serde_json::from_value(
+            serde_json::json!({ "results": { "durationSeconds": 10.28335 } }),
+        )
+        .unwrap();
+        assert_eq!(omitted.results.transition_seconds, 0.0);
+        let (base, ap) = inputs();
+        let t = omitted.results.transition_seconds;
+        assert_eq!(
+            frame(t, 0, 10.28335, &ap, &base),
+            reference_frame(0, 30, 10.28335, &ap, &base)
+        );
+    }
+
+    #[test]
+    fn custom_transition_eases_the_dim_in_then_matches_the_reference() {
+        let (base, ap) = inputs();
+        let total = 10.28335;
+        let first = frame(0.3, 0, total, &ap, &base);
+        let reference_first = reference_frame(0, 30, total, &ap, &base);
+        assert_ne!(
+            first, reference_first,
+            "a custom transition must change the first frame"
+        );
+        // At frame 0 the dim is zero, so the frame is the AP layer alone blended onto the base.
+        let mut undimmed = base.clone();
+        unmult_blend_rgb24(&mut undimmed, &ap);
+        assert_eq!(first, undimmed);
+        // Once the transition has elapsed the output equals the reference.
+        for index in [9_u64, 10, 20, 60] {
+            assert_eq!(
+                frame(0.3, index, total, &ap, &base),
+                reference_frame(index, 30, total, &ap, &base),
+                "frame {index} after the transition"
+            );
         }
     }
 }

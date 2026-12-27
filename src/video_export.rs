@@ -3524,12 +3524,13 @@ fn write_results_presentation_frames(
             false
         };
         if ap_frame_ok {
-            crate::chart_presentation::render::render_ap_ending_timeline_frame(
+            crate::chart_presentation::render::render_ap_ending_timeline_frame_with_transition(
                 &mut rgb,
                 &ap_buf,
                 idx,
                 fps.max(1),
                 config.results.duration_seconds,
+                config.results.transition_seconds,
             );
         } else {
             crate::chart_presentation::render::render_results_frame_with_video(

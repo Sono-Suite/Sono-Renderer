@@ -27,12 +27,14 @@ impl MvColorMatrix {
         }
     }
 
-    fn from_ffprobe(color_space: Option<&str>, height: u32) -> Self {
+    /// Untagged streams take BT.601 at every height. That is the matrix the CPU
+    /// reference path (ffmpeg swscale, RGBA output) uses for them; measured on
+    /// untagged 1280x720 footage, BT.601 matched swscale (max 3) and BT.709 did not (max 26).
+    fn from_ffprobe(color_space: Option<&str>) -> Self {
         match color_space.map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("bt709") => Self::Bt709,
             Some("bt2020nc" | "bt2020c" | "bt2020") => Self::Bt2020,
             Some("bt470bg" | "smpte170m" | "smpte240m" | "fcc" | "bt470m") => Self::Bt601,
-            _ if height >= 720 => Self::Bt709,
             _ => Self::Bt601,
         }
     }
@@ -381,7 +383,7 @@ impl MvDecoder {
         let seek = (timeline.output_to_media(0.0) - 1.0 / fps)
             .max(0.0)
             .min(source_end);
-        let color_matrix = MvColorMatrix::from_ffprobe(stream["color_space"].as_str(), height);
+        let color_matrix = MvColorMatrix::from_ffprobe(stream["color_space"].as_str());
         let full_range = matches!(
             stream["color_range"]
                 .as_str()

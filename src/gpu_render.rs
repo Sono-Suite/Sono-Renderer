@@ -2051,10 +2051,14 @@ fn gpu_from_parts(
         multiview_mask: None,
         cache: None,
     });
+    // Point sampling, not linear: the CPU reference (ffmpeg swscale, RGBA output)
+    // duplicates each chroma sample over its 2x2 luma block. Linear chroma
+    // interpolation here differed from it by up to 35 LSB on real 720p footage;
+    // point sampling reduced that to 3. Luma is sampled at texel centres, so it is exact either way.
     let nv12_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("GPU NV12 linear sampler"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
+        label: Some("GPU NV12 point sampler"),
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
         ..Default::default()
