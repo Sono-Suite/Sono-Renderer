@@ -59,3 +59,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   independent evidence or production-derived assumption in the audit and matrix,
   and report conformance counts separately (random generator constants, time
   origin, boundary, instance ids, interpolation are suspect).
+- Owner, 2026-12-27: build-resource, process-ownership and recovery amendment
+  (end of CAMPAIGN_TRACKER.md). Put it in every worker brief.

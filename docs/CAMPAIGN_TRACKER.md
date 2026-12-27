@@ -1127,3 +1127,21 @@ Testing VM evidence rule (owner, 2026-12-27): keep independently established
 semantics separate from assumptions derived from production behavior. Agreement
 with a production-derived assumption is not independent conformance evidence and
 is not counted as such.
+
+## Owner amendment 2026-12-27: build resources, process ownership and recovery
+
+Applies to Sonnet and all workers, this campaign and the next.
+
+- Coordinate Cargo, linking, test and WASM builds; reuse artifacts; serialize
+  only conflicting builds; track who owns running builds and tests.
+- On locks or hangs, investigate before retrying. Terminate only processes whose
+  ownership is established (PID, path, command line, parent, start time,
+  assignment). No name-based, tree-wide or system-wide kills.
+- Isolated target directories only when justified; reuse them and record why.
+- Track large temporary directories; remove confirmed worker-owned ones that are
+  not needed. Never delete owner files, unknown artifacts, fixtures, golden
+  references or active caches.
+- Infrastructure failures are neither pass nor fail: fix, rerun, record. Use
+  bounded waits. An achievable test is not "unavailable" because its first run
+  hit an infrastructure problem.
+- Existing input and foreground restrictions and the three-worker cap stand.
