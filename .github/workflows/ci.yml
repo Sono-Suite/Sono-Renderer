@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       comprehensive:
-        description: Run comprehensive integration and release qualification
+        description: Manual full-CI override. Every manual dispatch runs full CI regardless of this value; kept for compatibility.
         required: true
         type: boolean
         default: false
@@ -20,9 +20,14 @@ on:
 permissions:
   contents: read
 
+# Concurrency policy (see docs/OPERATIONS.md, "CI trigger policy"):
+# - pull_request runs for one PR share a group and supersede older runs for that PR.
+# - push, workflow_dispatch and workflow_call runs are keyed by ref AND commit, so a
+#   later push can never cancel or replace an active or queued run for another commit.
+#   A documentation-only push therefore cannot cancel an implementation run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   harness-validation:
@@ -37,10 +42,17 @@ jobs:
         run: |
           python scripts/test_harness.py self-test
           python scripts/verify-release-certification.py --self-test
+      - name: Regression tests for change classification and documentation links
+        run: |
+          python3 scripts/test_classify_change.py
+          python3 scripts/test_check_doc_links.py
 
   classify-change:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       docs-only: ${{ steps.scope.outputs.docs-only }}
       native: ${{ steps.scope.outputs.native }}
@@ -48,65 +60,55 @@ jobs:
       workflow: ${{ steps.scope.outputs.workflow }}
       integration: ${{ steps.scope.outputs.integration }}
       fast: ${{ steps.scope.outputs.fast }}
+      full: ${{ steps.scope.outputs.full }}
+      reason: ${{ steps.scope.outputs.reason }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Classify changed paths conservatively
+      - name: Check whether the push base commit has a successful CI run
+        id: base
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          validated=false
+          # A documentation-only push may use the lightweight tier only when the
+          # commit it builds on was itself validated by a successful ci.yml run.
+          # Failed, cancelled, pending or missing runs fail open to full CI.
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$BASE_SHA" =~ ^0+$ ]]; then
+            count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BASE_SHA&status=success&per_page=1" --jq '.total_count' 2>/dev/null || true)"
+            if [[ "$count" =~ ^[1-9][0-9]*$ ]]; then validated=true; fi
+          fi
+          echo "validated=$validated" >> "$GITHUB_OUTPUT"
+      - name: Classify the trigger into validation tiers
         id: scope
         shell: bash
         env:
-          INPUTS_COMPREHENSIVE: ${{ inputs.comprehensive }}
-          INPUTS_INTEGRATION: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || github.base_ref == 'dev' || github.base_ref == 'main' }}
-          PUSH_BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          RANGE_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          RANGE_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          BASE_VALIDATED: ${{ steps.base.outputs.validated || 'false' }}
+          FULL_REQUESTED: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || inputs.comprehensive == true }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_call || "${INPUTS_COMPREHENSIVE:-false}" == true || "${INPUTS_INTEGRATION:-false}" == true ]]; then
-            changed="ALL"
-          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            base="$GITHUB_BASE_REF"
-            git fetch origin "$base" --depth=1
-            changed="$(git diff --name-only "origin/$base...$GITHUB_SHA")"
-          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-            changed="$(git diff --name-only "$PUSH_BEFORE" "$GITHUB_SHA")"
-          elif [[ "$GITHUB_EVENT_NAME" == workflow_call ]]; then
-            changed="ALL"
-          else
-            changed="ALL"
-          fi
-          docs_only=false
-          native=false
-          browser=false
-          workflow=false
-          integration=false
-          fast=false
-          if [[ "$changed" != ALL && -n "$changed" ]]; then
-            docs_only=true
-            while IFS= read -r path; do
-              [[ -z "$path" ]] && continue
-              case "$path" in
-                .github/workflows/*|.github/actions/*) workflow=true; docs_only=false ;;
-                docs/*|web/docs/*|README.md|Goal.md|AGENTS.md|SONOLUS_CONFORMANCE_GOAL.md|.agents/*.md|.agents/agents/*.md) ;;
-                web/crates/renderer-core/*|web/crates/renderer-wasm/*) native=true; browser=true; docs_only=false; fast=true ;;
-                web/*) browser=true; docs_only=false; fast=true ;;
-                *) native=true; docs_only=false; fast=true ;;
-              esac
-            done <<< "$changed"
-          fi
-          if [[ "${INPUTS_INTEGRATION:-false}" == true || "${INPUTS_COMPREHENSIVE:-false}" == true || "$GITHUB_EVENT_NAME" == workflow_call ]]; then integration=true; fi
-          if [[ "$changed" == ALL ]]; then
-            docs_only=false
-            native=true
-            browser=true
-            fast=true
-          fi
-          if [[ "$workflow" == true ]]; then integration=true; native=true; browser=true; fi
-          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
-          echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "browser=$browser" >> "$GITHUB_OUTPUT"
-          echo "workflow=$workflow" >> "$GITHUB_OUTPUT"
-          echo "integration=$integration" >> "$GITHUB_OUTPUT"
-          echo "fast=$fast" >> "$GITHUB_OUTPUT"
+          full_flag=()
+          if [[ "$FULL_REQUESTED" == true ]]; then full_flag=(--full); fi
+          python3 scripts/classify_change.py \
+            --event-name "$EVENT_NAME" \
+            --ref "$REF" \
+            --base-ref "$BASE_REF" \
+            --range-base "$RANGE_BASE" \
+            --range-head "$RANGE_HEAD" \
+            --base-validated "$BASE_VALIDATED" \
+            --repo . \
+            --github-output "$GITHUB_OUTPUT" \
+            "${full_flag[@]}"
 
   fast-check:
     needs: classify-change
@@ -139,32 +141,17 @@ jobs:
         working-directory: web
 
   docs-validation:
+    # Runs for every classification (cheap). Scope excludes docs/archive/.
     needs: classify-change
-    if: needs.classify-change.outputs.docs-only == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Check Markdown links to repository files
+      - name: Check Markdown links in active documentation
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          files = [Path("README.md"), *Path("docs").rglob("*.md"), *Path("web/docs").rglob("*.md")]
-          missing = []
-          for file in files:
-              for target in re.findall(r"\[[^]]*\]\(([^)]+)\)", file.read_text(encoding="utf-8")):
-                  target = target.split("#", 1)[0]
-                  if not target or "://" in target or target.startswith(("mailto:", "#")):
-                      continue
-                  if not (file.parent / target).resolve().exists() and not Path(target.lstrip("/ ")).exists():
-                      missing.append(f"{file}: {target}")
-          if missing:
-              raise SystemExit("Missing local documentation links:\n" + "\n".join(missing))
-          print(f"Checked links in {len(files)} Markdown files")
-          PY
+          python3 scripts/check_doc_links.py .
 
   validation-summary:
     if: always()

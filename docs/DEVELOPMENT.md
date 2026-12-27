@@ -88,6 +88,13 @@ Integration on `dev` and explicitly comprehensive events covers affected
 native/browser paths and bundled resources. Release qualification runs the
 full platform and distribution checks on the exact release source commit.
 Path classification is conservative around workflow/shared-source changes.
+The trigger policy, classification table, and fail-open rules are in
+`docs/OPERATIONS.md` ("CI trigger policy"). Before changing the classifier,
+workflow trigger logic, or documentation link scope, run
+`python3 scripts/test_classify_change.py` and
+`python3 scripts/test_check_doc_links.py`, then `python3 scripts/check_doc_links.py .`.
+Adding a new reader of a `docs/` file (a test, script, packaging step, or build
+input) requires updating the classification table in `scripts/classify_change.py`.
 
 Do not rewrite tests or fixtures as part of application changes. A renderer
 regression test proves current internal behavior unless an independent

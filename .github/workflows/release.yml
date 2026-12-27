@@ -99,12 +99,15 @@ jobs:
           echo "commit=$source_commit" >> "$GITHUB_OUTPUT"
 
   release-qualification:
+    # Always full CI for release sources. actions: read lets the called ci.yml
+    # classifier query its own run history; it cannot change release behavior.
     needs: release-metadata
     uses: ./.github/workflows/ci.yml
     with:
       comprehensive: true
     permissions:
       contents: read
+      actions: read
 
   pinned-resources:
     needs: [release-metadata, release-qualification]

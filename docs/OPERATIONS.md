@@ -69,12 +69,92 @@ settings are owner-managed.
    production, presentation, audio/video, rendering, compatibility, and
    packaging validation for explicit release candidates and releases.
 
-Workflow paths and shared imports determine affected scope. Unknown/shared
-changes run conservatively. Required summary checks must handle skipped jobs
-without branch-protection deadlock. CI concurrency cancels superseded ordinary
-runs; release publication is not canceled by development pushes. Caches must
-key platform, toolchain, dependency, source, and build inputs. Do not reuse
-artifacts or results across incompatible commits or configurations.
+Changed paths determine affected scope through `scripts/classify_change.py`
+(see "CI trigger policy" below). Unknown/shared changes run conservatively.
+Required summary checks (`validation-summary`) always report and handle skipped
+jobs without branch-protection deadlock. Concurrency is per pull request for
+PR runs and per commit for push, manual and release runs, so a push never
+cancels another commit's run. Caches must key platform, toolchain, dependency,
+source, and build inputs. Do not reuse artifacts or results across incompatible
+commits or configurations.
+
+## CI trigger policy
+
+Implemented in `.github/workflows/ci.yml` (job `classify-change`) with the
+classification table in `scripts/classify_change.py`. Regression tests run in
+the `harness-validation` job (`scripts/test_classify_change.py`,
+`scripts/test_check_doc_links.py`).
+
+**Classification.** Every changed path is assigned one category; the most
+expensive category present sets the tier:
+
+| Category | Paths (first matching rule wins) | Effect |
+|---|---|---|
+| workflow | `.github/**`, `scripts/classify_change.py`, `scripts/test_classify_change.py`, `scripts/check_doc_links.py`, `scripts/test_check_doc_links.py` | Full CI, including integration |
+| native+browser | `web/crates/renderer-core/**`, `web/crates/renderer-wasm/**` | Native and browser fast checks |
+| browser | `web/**` (except `web/docs/**` Markdown), `web/docs/licenses/**` (copied into the browser build by `web/scripts/prepare-ffmpeg.mjs`) | Browser fast checks |
+| native | Default for every other path: `src/`, `tests/`, `scripts/`, `assets/`, `ui-profiles/`, `artifacts/` (test fixtures), `Cargo.*`, `LICENSE*`, `ASSET_LICENSES.md`, `PROSEKA_FAITHFUL_ASSET_TERMS.md`, `docs/LINUX_DEPENDENCIES.txt` (copied by `build-linux.sh`), unknown extensions such as `.svg` | Native fast checks |
+| light | `docs/CONFORMANCE.md` and `docs/TEST_COVERAGE.md` (read by scripts), `release-notes/**` (read by release only), and any deleted documentation file | Validation only; no compile |
+| docs | `docs/**/*.md`, `docs/**/*.json`, `docs/**/*.csv` (no build or test reader), `web/docs/**/*.md`, `.agents/**/*.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md` | Documentation link check only |
+
+Source, dependency, build-script, runtime asset, fixture, workflow, and packaging
+paths are never docs. Markdown, JSON, and text files are classified by what reads
+them, not by extension. Re-audit this table when a new reader of a `docs/` file is
+added (`grep` for the file name in `src/`, `tests/`, `scripts/`, `web/`).
+
+**Range.** Push runs classify `github.event.before..github.sha` (every commit in
+the push, not only the last). Pull request runs classify
+`base.sha...head.sha`. Renames are reported as delete plus add, so a source file
+moved into `docs/` is still implementation.
+
+**Fail-open.** Any uncertainty selects full CI: a zero, missing, malformed,
+unreachable, or force-pushed base; an empty change set; a git failure; a new
+branch; and a documentation-only push whose base commit has no successful
+`ci.yml` run.
+
+**Chained validation.** A documentation-only push may use the lightweight tier
+only when the commit it builds on has a successful `ci.yml` run (queried through
+the Actions API for `head_sha`). Therefore a documentation commit after a failed,
+cancelled, or still-running implementation run receives full CI. A documentation
+commit after a validated commit is validated by its own lightweight run, which
+keeps the chain intact. This does not depend on the commit message.
+
+**Tiers by event.**
+
+| Event | Classification | Integration jobs (native/browser platforms, WASM, packaging smoke) |
+|---|---|---|
+| `push` to `dev`/`main` or `pull_request` into `dev`/`main` | Range rules above | Run only for build-relevant changes (native, browser, or workflow) |
+| `push` to other branches, `pull_request` into other branches | Range rules above | Run only for workflow changes |
+| `push` on a new branch, unknown base | Full (fail-open) | Run |
+| `workflow_dispatch` (manual full-CI override) | Full | Run |
+| `workflow_call` from `release.yml` (`comprehensive: true`) | Full | Run |
+| Release tags (`v*-preview.*`, etc.) and stable release dispatch | `release.yml` always calls full CI, then runs its own pinned-resource, package, and publication jobs | Run |
+
+Documentation-only pushes never run native compilation, WASM builds, browser
+suites, GPU or regression suites, or cross-platform packaging.
+
+**Concurrency.** Pull request runs share one group per PR and cancel superseded
+PR runs. Push, manual, and release runs are keyed by ref and commit, and never
+cancel. A documentation-only push therefore cannot cancel an implementation run.
+The trade-off is that rapid pushes each run to completion.
+
+**Required checks.** `validation-summary` is required and runs with `if: always()`.
+Skipped tiers are accepted; failed or cancelled applicable jobs fail the summary.
+`docs-validation` runs for every classification.
+
+**Manual full CI.** Use `workflow_dispatch` on `ci.yml` (any ref). Every manual
+dispatch runs full CI; the `comprehensive` input is kept for compatibility.
+
+**Documentation link check.** `scripts/check_doc_links.py` covers README, `docs/`,
+and `web/docs/`, excluding `docs/archive/`. The archive is non-authoritative
+history per `AGENTS.md`, and its links to files no longer in the repository were
+not repaired. Dead links in active documentation are repaired or converted to
+code references only when the target is absent from the repository.
+
+**Limits.** The lightweight tier is not evidence that compiled code still builds.
+Classification trusts git history reachable from the checkout; a rewritten
+history that cannot be resolved falls back to full CI. Branch protection must
+require `validation-summary` (not individual jobs) so skipped tiers do not block.
 
 ## Publication and failure handling
 
