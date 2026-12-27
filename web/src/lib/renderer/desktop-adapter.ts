@@ -172,8 +172,34 @@ export interface DesktopReplayTouchConfig {
   replayPath?: DesktopPathHandle | null;
 }
 
+/** Request for `acquireChart`. With `fetch: false` only the source is resolved. */
+export interface DesktopAcquireChartRequest {
+  chartId: string;
+  instance?: string;
+  fetch: boolean;
+}
+
+/**
+ * Result of `acquireChart`. Acquired files arrive as path-token handles, so they
+ * can be passed to `loadChartResources({ level })` without exposing native paths.
+ */
+export interface DesktopAcquiredChart {
+  chartId: string;
+  source: unknown;
+  levelInfoUrl: string;
+  fetched: boolean;
+  paths?: {
+    level: DesktopPathHandle;
+    bgm?: DesktopPathHandle;
+    cover?: DesktopPathHandle;
+    infoJson?: DesktopPathHandle;
+  };
+  metadataOverrides?: unknown;
+}
+
 export interface DesktopRendererAdapter extends RendererBackendAdapter {
   loadChartResources(bundle: DesktopChartBundle): Promise<ChartLoadResult>;
+  acquireChart(request: DesktopAcquireChartRequest): Promise<DesktopAcquiredChart>;
   submitExport(request: ExportSubmitRequest): Promise<{ jobId: ExportJobId }>;
   pickPath(purpose: DesktopPickPurpose): Promise<DesktopPathPick>;
   setReplayTouch(config: DesktopReplayTouchConfig): Promise<void>;
@@ -466,6 +492,27 @@ export function createDesktopRendererAdapter(
         skinName: bundle.skinName
       };
       return call<ChartLoadResult>('loadChartResources', payload);
+    },
+    async acquireChart(request: DesktopAcquireChartRequest) {
+      const chartId = typeof request.chartId === 'string' ? request.chartId.trim() : '';
+      if (chartId === '') {
+        throw createApiError('invalid_argument', 'chartId must not be empty', true, { field: 'chartId' });
+      }
+      const params: Record<string, unknown> = { chartId, fetch: request.fetch === true };
+      if (request.instance !== undefined) params.instance = request.instance;
+      const raw = await call<DesktopAcquiredChart & { paths?: Record<string, unknown> }>('acquireChart', params);
+      if (!raw || typeof raw.chartId !== 'string' || typeof raw.fetched !== 'boolean') {
+        throw createApiError('internal_error', 'acquireChart returned a malformed result', true);
+      }
+      if (raw.paths === undefined) return raw as DesktopAcquiredChart;
+      const paths: NonNullable<DesktopAcquiredChart['paths']> = {
+        level: requirePathHandle(raw.paths.level as DesktopPathHandle | undefined, 'paths.level', true) as DesktopPathHandle
+      };
+      for (const key of ['bgm', 'cover', 'infoJson'] as const) {
+        const handle = raw.paths[key] as DesktopPathHandle | undefined;
+        if (handle !== undefined) paths[key] = requirePathHandle(handle, `paths.${key}`, true) as DesktopPathHandle;
+      }
+      return { ...raw, paths } as DesktopAcquiredChart;
     },
     async pickPath(purpose: DesktopPickPurpose) {
       const result = await call<{ cancelled?: unknown; token?: unknown; label?: unknown }>('pickPath', { purpose });

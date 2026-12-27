@@ -443,3 +443,39 @@ test('desktop setPresentation and setWatermark pass shell summaries through unch
   await wm;
   adapter.dispose();
 });
+
+test('desktop acquireChart sends the id, returns path-token handles only and rejects malformed results', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const acquired = adapter.acquireChart({ chartId: ' sekai-best-123 ', fetch: true });
+  assert.equal(sent[0].method, 'acquireChart');
+  assert.deepEqual(sent[0].params, { chartId: 'sekai-best-123', fetch: true });
+  replyOk(adapter, sent[0].id, {
+    chartId: 'sekai-best-123',
+    source: { id: 'sekai_best' },
+    levelInfoUrl: 'https://example.invalid/info',
+    fetched: true,
+    paths: {
+      level: { kind: 'path_token', token: 'path-10', label: 'level.json' },
+      bgm: { kind: 'path_token', token: 'path-11', label: 'bgm.mp3' },
+      infoJson: { kind: 'path_token', token: 'path-12', label: 'info.json' }
+    }
+  });
+  const result = await acquired;
+  assert.equal(result.paths?.level.token, 'path-10');
+  assert.equal(result.paths?.bgm?.token, 'path-11');
+  assert.equal(result.paths?.cover, undefined);
+  assert.equal(JSON.stringify(result).includes('C:'), false);
+
+  const noFetch = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: false });
+  replyOk(adapter, sent[1].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: false });
+  assert.equal((await noFetch).paths, undefined);
+
+  const malformed = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: true });
+  replyOk(adapter, sent[2].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: true, paths: {} });
+  await assert.rejects(malformed, (err: unknown) => isApiError(err) && err.code === 'invalid_argument');
+
+  await assert.rejects(adapter.acquireChart({ chartId: '   ', fetch: false }), (err: unknown) => isApiError(err) && err.code === 'invalid_argument');
+  adapter.dispose();
+});

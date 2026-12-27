@@ -89,6 +89,7 @@
   let watermarkMode = $state<'default' | 'custom_with_default' | 'none'>('default');
   let profiles = $state<RenderProfile[]>([]);
   let profileName = $state('My profile');
+  let chartId = $state('');
   let selectedProfileId = $state('');
 
   let renderGeneration = 0;
@@ -191,6 +192,31 @@
       level = handle;
       chart = null;
       previewReady = false;
+    }
+  }
+
+  /** Download a chart by prefixed ID or Sonolus level URL; the acquired level becomes the chart. */
+  async function acquireChartById() {
+    const id = chartId.trim();
+    if (!id) {
+      error = 'Enter a chart ID or Sonolus level URL';
+      return;
+    }
+    error = '';
+    status = 'Acquiring chart in the native renderer…';
+    try {
+      const acquired = await requireAdapter().acquireChart({ chartId: id, fetch: true });
+      if (!acquired.paths) {
+        status = `Chart ${acquired.chartId} resolved; nothing was downloaded.`;
+        return;
+      }
+      level = acquired.paths.level;
+      chart = null;
+      previewReady = false;
+      status = `Acquired ${acquired.chartId}. Press Load chart to preview it.`;
+    } catch (reason) {
+      error = messageOf(reason);
+      status = 'Chart acquisition failed.';
     }
   }
 
@@ -514,6 +540,8 @@
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={pickLevel} disabled={!connected}>Choose level…</button>
       <span class="text-sm">{level?.label ?? 'No level selected'}</span>
+      <input type="text" class="w-64 rounded border px-2 py-1 text-sm text-slate-900" placeholder="Chart ID or Sonolus level URL" aria-label="Chart ID or Sonolus level URL" bind:value={chartId} disabled={!connected} />
+      <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={acquireChartById} disabled={!connected || !chartId.trim()}>Acquire chart</button>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickEngine} disabled={!connected}>Engine (optional)…</button>
       <span class="text-sm text-slate-600 dark:text-slate-400">{engine?.label ?? 'default engine'}</span>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickResources} disabled={!connected}>Resources (optional)…</button>

@@ -1083,10 +1083,44 @@ pub fn dispatch_ipc_with_sink(
                 .service
                 .acquire_chart(chart_id, instance, &dest_dir, fetch)
             {
-                Ok(outcome) => match serde_json::to_value(outcome) {
-                    Ok(v) => IpcResponse::success(req.id, v),
-                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
-                },
+                Ok(outcome) => {
+                    // Acquired file paths never cross IPC: each becomes a path token that
+                    // `loadChartResources` (level) or a later pick can use.
+                    let tokens = outcome.paths.as_ref().map(|paths| {
+                        let entries = [
+                            ("level", Some(paths.level_data_path.clone())),
+                            ("bgm", paths.bgm_path.clone()),
+                            ("cover", paths.cover_path.clone()),
+                            ("infoJson", Some(paths.info_json_path.clone())),
+                        ];
+                        let mut map = serde_json::Map::new();
+                        for (key, path) in entries {
+                            let Some(path) = path else { continue };
+                            let label = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            let token = guard.issue_token(path);
+                            map.insert(
+                                key.to_owned(),
+                                json!({ "kind": "path_token", "token": token, "label": label }),
+                            );
+                        }
+                        Value::Object(map)
+                    });
+                    match serde_json::to_value(&outcome) {
+                        Ok(mut v) => {
+                            if let Some(obj) = v.as_object_mut() {
+                                obj.remove("paths");
+                                if let Some(tokens) = tokens {
+                                    obj.insert("paths".to_owned(), tokens);
+                                }
+                            }
+                            IpcResponse::success(req.id, v)
+                        }
+                        Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                    }
+                }
                 Err(err) => IpcResponse::err(
                     req.id,
                     if fetch {
@@ -1995,6 +2029,20 @@ mod tests {
         assert_eq!(
             acquire_bad.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
+        );
+
+        // Without fetch there are no acquired files, so no paths or tokens are returned.
+        let acquire_no_fetch = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":42,"method":"acquireChart","params":{"chartId":"sekai-best-123","fetch":false}}"#,
+        );
+        assert!(acquire_no_fetch.ok);
+        assert_eq!(
+            acquire_no_fetch
+                .result
+                .as_ref()
+                .map(|v| v.get("paths").is_none()),
+            Some(true)
         );
     }
 
