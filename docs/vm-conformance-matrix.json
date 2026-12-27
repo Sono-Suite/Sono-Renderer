@@ -8747,5 +8747,59 @@
   "production-derived": 0
  },
  "evidence_counts_official_missing": 9,
- "counts_scope": "counts.official_inventory = inventory entries; evidence_counts_* count only Testing VM implemented entries (see docs/VM_CONFORMANCE_AUDIT.md section 12)"
+ "counts_scope": "counts.official_inventory = inventory entries; evidence_counts_* count only Testing VM implemented entries (see docs/VM_CONFORMANCE_AUDIT.md section 12)",
+ "binary_inventory_b0": {
+   "batch": "B0 inventory reconciliation (VM-BIN-01)",
+   "status": "partial: class-dump reconciliation done; authoritative count NOT established",
+   "matrix_entries": 191,
+   "instruction_class_dumps": 194,
+   "function_class_dumps": 193,
+   "metadata_namespace_strings_found": "Sonolus.Runtimes.Instructions and Sonolus.Runtimes.Functions each once; type-name attribution needs a full research metadata parser (not done)",
+   "node_level_candidates_outside_matrix": {
+    "Paint": "Function and Instruction dumps; not in the 191 catalog",
+    "Print": "Function and Instruction dumps; not in the 191 catalog",
+    "MapId": "Instruction dump only; semantics unchecked"
+   },
+   "machine_level_instruction_classes_not_nodes": [
+    "Push",
+    "Push0",
+    "PushInt",
+    "Pop",
+    "Get0",
+    "Set0",
+    "Set0D",
+    "SetD",
+    "Jump",
+    "JumpIfEqual",
+    "JumpIfFalse",
+    "JumpIfTrue",
+    "JumpTable",
+    "BlockEnter",
+    "BlockLeave"
+   ],
+   "non_runtime_dump_classes": [
+    "Constant",
+    "FunctionUtils"
+   ],
+   "control_flow_nodes_without_instruction_class": [
+    "And",
+    "Or",
+    "Execute",
+    "Execute0",
+    "If",
+    "Switch",
+    "SwitchInteger",
+    "SwitchIntegerWithDefault",
+    "SwitchWithDefault",
+    "While",
+    "DoWhile",
+    "Block",
+    "JumpLoop"
+   ],
+   "matrix_entries_without_any_dump": [
+    "BeatToStartingScaledTime",
+    "BeatToTimeScale"
+   ],
+   "script": "scripts/research/inventory_reconcile.py"
+  }
 }

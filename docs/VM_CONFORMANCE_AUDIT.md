@@ -401,3 +401,22 @@ Not counted as evidence: pure IEEE or mathematical results (they do not establis
 - The libm build used by the official client (trig bit-exactness).
 - Official client runtime behaviour for any of the 30: none recorded.
 - Return value of `StreamSet` and `ExportValue` (15.4).
+
+## 16. Binary-level investigation progress (VM-BIN-01..12)
+
+Scope extension approved 2026-12-27 (tracker VM-BIN in docs/CAMPAIGN_TRACKER.md). Batches: B0 inventory; B1 the 30 entries; B2 scalar/math; B3 easing; B4 memory and Set-family; B5 control flow and stack; B6 random, judge, time, beat, timescale, streams; B7 draw, particle, audio, spawn, debug, export; B8 the rest, including the nine not in the Testing VM. Evidence kinds are kept separate: mathematics, documentation, static binary, runtime (none). Classifications are proposals until Sonnet reviews them.
+
+| Batch | Done | Total | Status | Open items |
+| --- | --- | --- | --- | --- |
+| Compatibility research (details not public) | | | | |
+| B1 the 30 | 30 | 30 | Classified in §15 (8 independent, 22 partly-assumed). Per-backend comparison only partly done: interpreter (runtime.rs) checked by reading for most ops; compiled graph, Sono-GCC and WASM JIT not compared. | Compiled/Sono-GCC/WASM comparison for the 30; Functions/*.txt Compile for variadic order. |
+| B2-B8 | 0 | remaining | Not started. | Per batch. |
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+- Machine-level classes with no node meaning: Push, Push0, PushInt, Pop, Get0, Set0, Set0D, SetD, Jump, JumpIfEqual, JumpIfFalse, JumpIfTrue, JumpTable, BlockEnter, BlockLeave.
+- Non-runtime dump classes: Constant, FunctionUtils.
+- Node-level candidates outside the 191 catalog: Paint, Print (both Function and Instruction dumps), MapId (Instruction dump only).
+- Control-flow nodes with no Instruction class (compiled to jumps): And, Or, Execute, Execute0, If, Switch, SwitchInteger, SwitchIntegerWithDefault, SwitchWithDefault, While, DoWhile, Block, JumpLoop.
+- Catalog entries with no dump: BeatToStartingScaledTime, BeatToTimeScale.
+
+Matrix field: `binary_inventory_b0`. Helper findings table: to be added in B2.
