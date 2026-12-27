@@ -1222,3 +1222,18 @@ capability. egui, browser and Svelte expose exactly three modes and no
 independent default-watermark toggle. A loaded custom-only configuration is kept
 unmodified and shown accurately without becoming a selectable option;
 explicitly choosing a supported mode replaces it.
+
+## Owner assignment 2026-12-27: CI trigger optimization (v1.2.0 maintenance)
+
+- Documentation-only changes (trackers, continuation, audits, ledgers and other
+  non-runtime docs) get lightweight validation only: no native or WASM builds,
+  GPU suites or cross-platform packaging.
+- Source, dependencies, build scripts, runtime assets, fixtures, workflows and
+  packaging keep full coverage, as do mixed commits. Audit real build and test
+  dependencies before treating any Markdown, JSON or text file as documentation.
+- Keep branch-protection checks from staying pending: classify, then run jobs
+  conditionally. Handle multi-commit pushes, pull requests, new branches and
+  manual dispatch; provide a full-CI override.
+- Release tags, release, certification and publication always verify fully.
+- A documentation push must not cancel an active implementation run.
+- Add classification regression coverage and document the trigger policy.

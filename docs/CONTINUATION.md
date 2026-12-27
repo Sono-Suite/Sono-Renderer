@@ -103,3 +103,8 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   (PV-LA rows); not before the activation gate.
 - Watermark consolidation is v1.2.0 scope (WM-* rows), assigned. External
   backend API is v1.2.1 (PV-API-* rows).
+
+- NEXT free slot: CI trigger optimization (tracker). Known cause: ci.yml sets
+  INPUTS_INTEGRATION for dev/main refs, so every push there classifies as ALL,
+  and the concurrency group cancels in-progress branch runs. Until fixed, hold
+  docs-only pushes while a run is active.
