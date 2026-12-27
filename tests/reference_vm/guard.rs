@@ -1,0 +1,245 @@
+//! VM-TEST-02 guard: the Testing VM reference modules must not use production
+//! execution helpers.
+//!
+//! The scanned modules are `tests/reference_vm_oracle.rs` and every file under
+//! `tests/reference_vm/` except this one. The guard reads their source text at
+//! compile time and checks non-comment code lines only.
+//!
+//! Allowed production imports (exact code lines; each is a comparison or input
+//! type, never an expected-value source):
+//! - `use renderer::runtime::WatchVm;` — the production subject of consistency
+//!   comparisons. Usable only inside comparison harnesses (see below).
+//! - `use renderer::watch::EngineNode;` — the JSON-shaped graph node type that
+//!   both VMs consume as input.
+//! - `use renderer::runtime::{AudioEffectEvent, ParticleEffectEvent};` — shapes
+//!   of production host-effect records, used only to compare recorded effects.
+//!
+//! `WatchVm` may appear only inside functions whose name starts with
+//! `differential_` or `literal_`, or is one of `assert_parity_with_memory`,
+//! `assert_state_parity` or `check_literal_cases`. Any other `renderer::` path,
+//! and any forbidden production helper name (compiled graph, Sono-GCC, WASM JIT,
+//! production numeric or memory-layout helpers, diagnostics), fails the guard.
+//!
+//! The guard is a lexical check. It does not prove independence by itself; it
+//! prevents accidental drift into production helpers.
+
+const SCANNED_MODULES: &[(&str, &str)] = &[
+    (
+        "tests/reference_vm_oracle.rs",
+        include_str!("../reference_vm_oracle.rs"),
+    ),
+    ("tests/reference_vm/effects.rs", include_str!("effects.rs")),
+    ("tests/reference_vm/random.rs", include_str!("random.rs")),
+    (
+        "tests/reference_vm/streams_loops.rs",
+        include_str!("streams_loops.rs"),
+    ),
+    (
+        "tests/reference_vm/time_beat.rs",
+        include_str!("time_beat.rs"),
+    ),
+    (
+        "tests/reference_vm/math_literals.rs",
+        include_str!("math_literals.rs"),
+    ),
+];
+
+const ALLOWED_RENDERER_IMPORTS: &[&str] = &[
+    "use renderer::runtime::WatchVm;",
+    "use renderer::runtime::{AudioEffectEvent, DebugEvent, WatchVm};",
+    "use renderer::watch::EngineNode;",
+    "use renderer::runtime::{AudioEffectEvent, ParticleEffectEvent};",
+];
+
+const COMPARISON_FN_PREFIXES: &[&str] = &["differential_", "literal_", "state_comparison_"];
+const COMPARISON_FN_NAMES: &[&str] = &[
+    "assert_parity_with_memory",
+    "state_mismatches",
+    "prod_effect_records",
+    "check_literal_cases",
+];
+
+/// Named exceptions: functions that assert hand-written RefVm expectations and
+/// additionally run WatchVm as a consistency check. Their WatchVm output is
+/// never used as an expected value. Any new entry needs the same justification.
+const PRODUCTION_CONSISTENCY_FNS: &[&str] = &[
+    "both_ok",
+    "prod_stream",
+    "prod_unary",
+    "ref_random_interval_shape_and_arity_errors",
+    "ref_random_integer_half_open_and_trunc_toward_zero",
+];
+
+const FORBIDDEN_HELPERS: &[&str] = &[
+    "CompiledWatchGraph",
+    "compiled_graph",
+    "SonoGcc",
+    "sono_gcc",
+    "watch_wasm_jit",
+    "WasmJit",
+    "watch_numeric",
+    "watch_single",
+    "watch_block_policy",
+    "watch_memory_address",
+    "zip_member",
+    "entity_mem",
+    "watch_diagnostics",
+    "Memory::",
+];
+
+/// Returns the code part of each non-comment line, with 1-based line numbers.
+fn code_lines(source: &str) -> Vec<(usize, &str)> {
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//"))
+        .map(|(index, line)| (index + 1, line.split("//").next().unwrap_or("")))
+        .collect()
+}
+
+/// Name of the function declared on this line, if any.
+fn declared_fn_name(code: &str) -> Option<String> {
+    let at = code.find("fn ")?;
+    let before_ok = at == 0 || !code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+    if !before_ok {
+        return None;
+    }
+    let name: String = code[at + 3..]
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
+fn is_comparison_fn(name: &str) -> bool {
+    COMPARISON_FN_PREFIXES
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+        || COMPARISON_FN_NAMES.contains(&name)
+        || PRODUCTION_CONSISTENCY_FNS.contains(&name)
+}
+
+/// Returns one message per violation found in `source`.
+fn audit_source(name: &str, source: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    let mut current_fn = String::new();
+    for (line_no, code) in code_lines(source) {
+        if let Some(fn_name) = declared_fn_name(code) {
+            current_fn = fn_name;
+        }
+        let trimmed = code.trim();
+        let is_allowed_import = ALLOWED_RENDERER_IMPORTS.contains(&trimmed);
+        if code.contains("renderer::") && !is_allowed_import {
+            violations.push(format!(
+                "{name}:{line_no}: production import not on the allowlist: `{trimmed}`"
+            ));
+        }
+        if code.contains("WatchVm") && !is_allowed_import && !is_comparison_fn(&current_fn) {
+            violations.push(format!(
+                "{name}:{line_no}: production execution (WatchVm) outside a comparison harness, in fn `{current_fn}`"
+            ));
+        }
+        for helper in FORBIDDEN_HELPERS {
+            if code.contains(helper) {
+                violations.push(format!(
+                    "{name}:{line_no}: forbidden production helper `{helper}`"
+                ));
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn guard_reference_modules_use_only_allowlisted_production_imports() {
+    let mut violations = Vec::new();
+    for (name, source) in SCANNED_MODULES {
+        violations.extend(
+            audit_source(name, source)
+                .into_iter()
+                .filter(|v| v.contains("allowlist")),
+        );
+    }
+    assert!(
+        violations.is_empty(),
+        "reference modules import production paths outside the allowlist:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn guard_production_execution_only_in_comparison_harnesses() {
+    let mut violations = Vec::new();
+    for (name, source) in SCANNED_MODULES {
+        violations.extend(
+            audit_source(name, source)
+                .into_iter()
+                .filter(|v| v.contains("outside a comparison harness")),
+        );
+    }
+    assert!(
+        violations.is_empty(),
+        "production execution appears in reference code:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn guard_forbidden_production_helpers_absent_from_reference_code() {
+    let mut violations = Vec::new();
+    for (name, source) in SCANNED_MODULES {
+        violations.extend(
+            audit_source(name, source)
+                .into_iter()
+                .filter(|v| v.contains("forbidden production helper")),
+        );
+    }
+    assert!(
+        violations.is_empty(),
+        "forbidden production helpers referenced:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn guard_detects_seeded_violations() {
+    // The guard must flag each class of violation when it is present.
+    let seeded = "\
+fn ref_eval_node() {
+    use renderer::runtime::Memory;
+    let graph = CompiledWatchGraph::new();
+    let vm = WatchVm::new(&nodes);
+}
+fn differential_ok() {
+    let vm = WatchVm::new(&nodes);
+}
+";
+    let violations = audit_source("synthetic", seeded);
+    assert!(violations
+        .iter()
+        .any(|v| v.contains("allowlist") && v.contains(":2:")));
+    assert!(violations
+        .iter()
+        .any(|v| v.contains("forbidden production helper `CompiledWatchGraph`")));
+    assert!(violations
+        .iter()
+        .any(|v| v.contains("outside a comparison harness") && v.contains(":4:")));
+    assert!(
+        !violations.iter().any(|v| v.contains(":7:")),
+        "WatchVm inside a differential_ harness must be allowed: {violations:?}"
+    );
+}
+
+#[test]
+fn guard_accepts_allowlisted_imports_and_comments() {
+    let clean = "\
+//! Mentions CompiledWatchGraph and renderer::runtime::Memory only in docs.
+use renderer::runtime::WatchVm;
+use renderer::watch::EngineNode;
+// fn ref_x() { WatchVm::new(&n); }
+fn ref_value() -> f64 { 1.0 }
+fn literal_add_expectations() { let _ = WatchVm::new(&n); }
+";
+    assert!(audit_source("synthetic", clean).is_empty());
+}
