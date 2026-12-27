@@ -144,3 +144,13 @@ test('renderWatermarkTextOnContext uses Noto Sans JP 800, draws ATTRIBUTION_TEXT
   assert.ok(measureCalls > firstMeasureCalls);
   assert.equal(cache.stats().misses, 2);
 });
+
+test('production browser export path gates loadWatermarkFontFace on settings.watermark', () => {
+  const workerExportPath = resolve(repoRoot, 'web/src/lib/renderer/worker-export.ts');
+  const src = readFileSync(workerExportPath, 'utf8');
+  assert.match(src, /import\s+\{\s*loadWatermarkFontFace\s*\}\s+from\s+'\.\/watermark-typography'/);
+  assert.match(src, /const watermarkEnabled = settings\.watermark \?\? true;/);
+  assert.match(src, /if \(watermarkEnabled\)\s*\{\s*await loadWatermarkFontFace\(\);\s*\}/);
+  assert.match(src, /await client\.setWatermarkEnabled\(watermarkEnabled\);/);
+  assert.doesNotMatch(src, /\b(monospace|bitmap font|pixel font)\b/i);
+});

@@ -156,3 +156,49 @@ test('browser adapter captureFrame inherits replay-touch overlay compositing fro
   const onFrame = await adapter.captureFrame();
   assert.ok(onFrame.bytes[ringIdx] > 100 && onFrame.bytes[ringIdx] < 160);
 });
+
+test('replay-touch overlay handles simultaneous multi-touch rings across 4:3 and 16:9 letterboxing', () => {
+  const track: ReplayTouchTrack = {
+    playArea: { width: 16, height: 9 },
+    touches: [
+      { startTime: 0.0, lifetime: 1.0, x: -4.0, y: 0.0 },
+      { startTime: 0.0, lifetime: 1.0, x: 4.0, y: 0.0 }
+    ]
+  };
+  const disabled = createReplayTouchOverlay(track, defaultReplayTouchOverlayConfig());
+  const enabled = createReplayTouchOverlay(track, {
+    enabled: true,
+    opacity: 0.65,
+    radius: 28,
+    thickness: 4
+  });
+
+  // Check both 1280x720 (16:9, scale = 80) and 1440x1080 (4:3, scale = 90 limited by width).
+  for (const [w, h, scale] of [
+    [1280, 720, 80],
+    [1440, 1080, 90]
+  ] as const) {
+    const base = new Uint8Array(w * h * 3).fill(20);
+    const disabledBuf = base.slice();
+    disabled.applyToRgb24(disabledBuf, w, h, 0.5);
+    assert.deepEqual(disabledBuf, base, `disabled must be strict no-op at ${w}x${h}`);
+
+    const enabledBuf = base.slice();
+    enabled.applyToRgb24(enabledBuf, w, h, 0.5);
+
+    const cy = Math.floor(h * 0.5);
+    const leftCx = Math.round(w * 0.5 - 4.0 * scale);
+    const rightCx = Math.round(w * 0.5 + 4.0 * scale);
+
+    // Both left and right rings are rendered simultaneously with transparent interiors.
+    const leftRingIdx = (cy * w + (leftCx + 28)) * 3;
+    const rightRingIdx = (cy * w + (rightCx - 28)) * 3;
+    const leftCenterIdx = (cy * w + leftCx) * 3;
+    const rightCenterIdx = (cy * w + rightCx) * 3;
+
+    assert.ok(enabledBuf[leftRingIdx] > 100 && enabledBuf[leftRingIdx] < 160, `left ring missing at ${w}x${h}`);
+    assert.ok(enabledBuf[rightRingIdx] > 100 && enabledBuf[rightRingIdx] < 160, `right ring missing at ${w}x${h}`);
+    assert.equal(enabledBuf[leftCenterIdx], 20, `left center must stay transparent at ${w}x${h}`);
+    assert.equal(enabledBuf[rightCenterIdx], 20, `right center must stay transparent at ${w}x${h}`);
+  }
+});

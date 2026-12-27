@@ -1770,6 +1770,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                     config.context("provide a config path or --profile")?,
                 )?
             };
+            renderer::app_service::AppService::open_default()?.validate_export(&config)?;
             config.validate_export_inputs()?;
             print_notification_diagnostics(&config.notifications);
             println!(

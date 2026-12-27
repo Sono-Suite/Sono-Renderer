@@ -8,6 +8,7 @@ import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
 import { mapWithConcurrency } from './concurrency';
 import { probeVideoEncoderConfig } from './video-codec-probe';
+import { loadWatermarkFontFace } from './watermark-typography';
 
 type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
 export async function runWorkerExport(files: ExportFiles, settings: ExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
@@ -80,7 +81,11 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
     await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '');
     await client.setEngineOptionOverrides(settings.options);
-    await client.setWatermarkEnabled(settings.watermark ?? true);
+    const watermarkEnabled = settings.watermark ?? true;
+    if (watermarkEnabled) {
+      await loadWatermarkFontFace();
+    }
+    await client.setWatermarkEnabled(watermarkEnabled);
     if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration, settings.hudRenderMode === 'fast'); }
     if (settings.mvEnabled) {
       const source = files.mv ?? files.mvUrl;

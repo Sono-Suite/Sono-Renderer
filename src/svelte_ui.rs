@@ -66,6 +66,15 @@ impl IpcResponse {
 
     fn err(id: u64, code: &'static str, message: impl Into<String>) -> Self {
         let recoverable = matches!(code, "invalid_argument" | "io_error" | "not_found");
+        Self::err_with_recoverable(id, code, message, recoverable)
+    }
+
+    fn err_with_recoverable(
+        id: u64,
+        code: &'static str,
+        message: impl Into<String>,
+        recoverable: bool,
+    ) -> Self {
         Self {
             kind: "response",
             protocol_version: PROTOCOL_VERSION,
@@ -460,15 +469,24 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
                 Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
             }
         }
+        "captureFrame" => IpcResponse::err_with_recoverable(
+            req.id,
+            "unsupported_capability",
+            "Native child wgpu::Surface captureFrame is not yet attached in desktop IPC",
+            true,
+        ),
         "listProfiles" => match crate::config_profiles::ConfigProfileManager::open_default()
             .and_then(|mgr| mgr.list())
         {
             Ok(profiles) => {
                 let items: Vec<Value> = profiles
                     .into_iter()
-                    .map(|p| json!({ "id": p.id, "name": p.name }))
+                    .map(|p| {
+                        let config = serde_json::to_value(&p.config).unwrap_or_else(|_| json!({}));
+                        json!({ "id": p.id, "name": p.name, "config": config })
+                    })
                     .collect();
-                IpcResponse::success(req.id, json!({ "profiles": items }))
+                IpcResponse::success(req.id, Value::Array(items))
             }
             Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
         },
@@ -486,12 +504,30 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
                     "profile name must not be empty",
                 );
             }
-            let config = guard.config.clone();
+            let config = if let Some(raw_config) = req.params.get("config") {
+                match serde_json::from_value::<crate::render::RenderConfig>(raw_config.clone()) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("invalid profile config: {err}"),
+                        )
+                    }
+                }
+            } else {
+                guard.config.clone()
+            };
             match crate::config_profiles::ConfigProfileManager::open_default()
                 .and_then(|mgr| mgr.create(name, config))
             {
                 Ok(profile) => {
-                    IpcResponse::success(req.id, json!({ "id": profile.id, "name": profile.name }))
+                    let config =
+                        serde_json::to_value(&profile.config).unwrap_or_else(|_| json!({}));
+                    IpcResponse::success(
+                        req.id,
+                        json!({ "id": profile.id, "name": profile.name, "config": config }),
+                    )
                 }
                 Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
             }
@@ -518,14 +554,27 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             }
         }
         "submitExport" => {
-            if let Err(err) = guard.service.validate_export(&guard.config) {
+            let config = if let Some(raw_config) = req.params.get("config") {
+                match serde_json::from_value::<crate::render::RenderConfig>(raw_config.clone()) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("invalid export config: {err}"),
+                        )
+                    }
+                }
+            } else {
+                guard.config.clone()
+            };
+            if let Err(err) = guard.service.validate_export(&config) {
                 return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
             }
             let job_id = format!("export-{}", guard.next_job_id);
             guard.next_job_id = guard.next_job_id.saturating_add(1);
             let control = crate::export_control::ExportControl::default();
             guard.active_exports.insert(job_id.clone(), control.clone());
-            let config = guard.config.clone();
             let cleanup_state = Arc::clone(state);
             let cleanup_job_id = job_id.clone();
             std::thread::spawn(move || {
@@ -601,6 +650,20 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             req.id,
             "unsupported_capability",
             format!("unknown IPC method '{other}'"),
+        ),
+    }
+}
+
+/// Persist fallback to the stable `egui` interface after an experimental
+/// Svelte WebView initialization failure so the next launch never crash-loops.
+pub fn fallback_to_native_on_failure(service: &mut AppService, err: &anyhow::Error) -> String {
+    service.preferences.experimental_svelte_ui = false;
+    match service.save_preferences() {
+        Ok(()) => format!(
+            "Experimental Svelte UI failed to initialize ({err:#}); reverted to native egui interface."
+        ),
+        Err(save_err) => format!(
+            "Experimental Svelte UI failed to initialize ({err:#}); falling back to native egui interface (could not persist reset: {save_err:#})."
         ),
     }
 }
@@ -877,11 +940,7 @@ mod tests {
         );
         assert_eq!(profiles.kind, "response");
         assert!(profiles.ok);
-        assert!(profiles
-            .result
-            .as_ref()
-            .and_then(|v| v["profiles"].as_array())
-            .is_some());
+        assert!(profiles.result.as_ref().and_then(|v| v.as_array()).is_some());
     }
 
     #[test]
@@ -1043,6 +1102,101 @@ mod tests {
         assert!(!acquire_bad.ok);
         assert_eq!(
             acquire_bad.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn request_interface_switch_and_fallback_avoid_crash_loop() {
+        let (dir, state) = test_service();
+        let prefs_path = dir.path().join("workspace-preferences.json");
+
+        // Switch to experimental Svelte UI via IPC and verify persistence.
+        let to_svelte = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":50,"method":"requestInterfaceSwitch","params":{"target":"svelte"}}"#,
+        );
+        assert_eq!(to_svelte.kind, "response");
+        assert!(to_svelte.ok);
+        assert_eq!(
+            to_svelte
+                .result
+                .as_ref()
+                .and_then(|v| v["restartRequired"].as_bool()),
+            Some(true)
+        );
+        let reloaded = crate::workspace::WorkspacePreferences::load(&prefs_path).expect("reload");
+        assert!(reloaded.experimental_svelte_ui);
+
+        // Simulate WebView init failure -> fallback resets and persists native mode.
+        let warning = {
+            let mut guard = state.lock().expect("lock");
+            fallback_to_native_on_failure(
+                &mut guard.service,
+                &anyhow::anyhow!("WebView2 runtime unavailable"),
+            )
+        };
+        assert!(warning.contains("reverted to native egui interface"));
+        let after_fallback =
+            crate::workspace::WorkspacePreferences::load(&prefs_path).expect("reload");
+        assert!(
+            !after_fallback.experimental_svelte_ui,
+            "fallback must clear experimental_svelte_ui to prevent crash loops"
+        );
+
+        // Explicit IPC switch back to native stays clean and idempotent.
+        let to_native = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":51,"method":"requestInterfaceSwitch","params":{"target":"native"}}"#,
+        );
+        assert!(to_native.ok);
+        assert_eq!(
+            to_native.result.as_ref().and_then(|v| v["target"].as_str()),
+            Some("native")
+        );
+        assert!(
+            !state
+                .lock()
+                .expect("lock")
+                .service
+                .preferences
+                .experimental_svelte_ui
+        );
+    }
+
+    #[test]
+    fn dispatch_ipc_capture_frame_and_config_override_validation() {
+        let (_dir, state) = test_service();
+
+        let capture = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":60,"method":"captureFrame"}"#,
+        );
+        assert_eq!(capture.kind, "response");
+        assert!(!capture.ok);
+        assert_eq!(
+            capture.error.as_ref().map(|e| e.code),
+            Some("unsupported_capability")
+        );
+        assert_eq!(capture.error.as_ref().map(|e| e.recoverable), Some(true));
+
+        let bad_profile_cfg = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":61,"method":"saveProfile","params":{"name":"Test","config":"not-an-object"}}"#,
+        );
+        assert!(!bad_profile_cfg.ok);
+        assert_eq!(
+            bad_profile_cfg.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+
+        let bad_export_cfg = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":62,"method":"submitExport","params":{"config":{"width":0}}}"#,
+        );
+        assert!(!bad_export_cfg.ok);
+        assert_eq!(
+            bad_export_cfg.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
     }

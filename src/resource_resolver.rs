@@ -480,4 +480,61 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn cold_and_warm_cache_resolve_identically() {
+        let dir = temp_test_dir("cold-warm-parity");
+        let level_file = dir.join("chcy-99.json");
+        let engine_file = dir.join("engine.scp");
+        let bgm_file = dir.join("music.mp3");
+        let cover_file = dir.join("cover.png");
+        fs::write(&level_file, br#"{"bgmOffset":0,"entities":[]}"#).unwrap();
+        fs::write(&engine_file, b"stub-engine-bytes").unwrap();
+        fs::write(&bgm_file, b"stub-bgm").unwrap();
+        fs::write(&cover_file, b"stub-cover").unwrap();
+
+        let overrides = ChartMetadataOverrides {
+            title: Some("Parity Track".to_owned()),
+            author: Some("Parity Charter".to_owned()),
+            ..Default::default()
+        };
+
+        let mut cache = ResourceCache::new();
+        let cold = resolve_local_chart_resources(
+            &mut cache,
+            &level_file,
+            Some(&engine_file),
+            Some(&bgm_file),
+            Some(&cover_file),
+            &overrides,
+        )
+        .unwrap();
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.misses(), 1);
+        assert_eq!(cache.hits(), 0);
+
+        let warm = resolve_local_chart_resources(
+            &mut cache,
+            &level_file,
+            Some(&engine_file),
+            Some(&bgm_file),
+            Some(&cover_file),
+            &overrides,
+        )
+        .unwrap();
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.misses(), 1);
+        assert_eq!(cache.hits(), 1);
+        assert_eq!(cold, warm);
+        assert_eq!(cold.engine_path, warm.engine_path);
+        assert_eq!(cold.level_path, warm.level_path);
+        assert_eq!(cold.bgm_path, warm.bgm_path);
+        assert_eq!(cold.cover_path, warm.cover_path);
+        assert_eq!(
+            cold.server.as_ref().map(|s| s.id.as_str()),
+            Some("chart_cyanvas")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
