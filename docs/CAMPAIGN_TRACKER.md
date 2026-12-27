@@ -1086,3 +1086,33 @@ performance campaign (see `PERFORMANCE_LEDGER.md`). The worker cap is now 3.
 | VM-V-07 | Every VM optimization is designed, implemented and validated against v1.1.5 semantics, with benchmarks exercising representative v1.1.5-compatible workloads. | Planned |
 | VM-V-08 | The conformance matrix and performance reports record the specification version and reference evidence. | Planned |
 | VM-V-09 | Existing supported backward compatibility is preserved. | Planned |
+
+## Owner amendment 2026-12-27: non-blocking verification and release policy
+
+Supersedes earlier rows and gates that block release solely because
+verification is incomplete, unavailable or needs the owner. Earlier rows and
+decisions stay as historical record.
+
+- Classifications: VERIFIED, PARTIALLY_VERIFIED, OWNER_VERIFICATION_REQUIRED,
+  ENVIRONMENT_UNVERIFIED, KNOWN_LIMITATION, OWNER_DEFERRED, OWNER_WAIVED,
+  OWNER_EXCLUDED. Incomplete verification is never recorded as VERIFIED.
+- No acceptance criterion is a release blocker. Achievable implementation and
+  defect work continues. Failures that stop release artifacts from being built
+  or published must still be fixed. No weakened tests or fabricated results.
+- Owner- and environment-dependent items go to `OWNER_VERIFICATION_GUIDE.md`
+  with criterion, status, evidence, prerequisites, exact commands, numbered
+  steps, pass/fail conditions, logs, limitations and recovery.
+- Experimental interfaces stay restricted until actually ready; publication
+  does not require enabling them.
+- Release workflow: attempt Windows and Linux certification. Never set
+  `local_certification_verified=true` without both real reports. If it cannot
+  be completed, dispatch with `owner_certification_waiver=true`, citing this
+  amendment, and say so in the release notes.
+
+| Svelte desktop item (2026-12-27) | Status |
+| --- | --- |
+| Packaged startup, bundled assets, native IPC, file-picker token round-trip | PARTIALLY_VERIFIED (real packaged app, one level pick) |
+| WebView resize correction | ENVIRONMENT_UNVERIFIED (compiled, not run in a fresh window) |
+| Chart load, preview, playback, audio, settings, export, cancel, replay, recovery, egui fallback, save dialog | OWNER_VERIFICATION_REQUIRED |
+| Replay visualization, presentation, watermark/profiles, preview audio, real-time playback in the shell; `durationSeconds` probe | KNOWN_LIMITATION until implemented |
+

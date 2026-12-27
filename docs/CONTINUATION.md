@@ -47,3 +47,9 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   v1.2.0, then activate the post-v1.2.0 campaign. Stop only for genuine blockers.
 - Queue for free slots: AP ending rendered and audio-sync verification; review
   and integration of browser parity; renderer WASM rebuild after checkpoint.
+- Owner, 2026-12-27, non-blocking verification: see the amendment at the end of
+  CAMPAIGN_TRACKER.md. Next free worker writes docs/OWNER_VERIFICATION_GUIDE.md
+  (include scratchpad QUEUED steps for Svelte) and aligns release instructions
+  (OPERATIONS.md, release notes); a later one implements the Svelte gaps.
+- Pushed through `43240ae` (Svelte IPC, browser parity, Testing VM 182/191).
+  Running: checkpoint seeking, AP ending verification, egui parity.
