@@ -10,6 +10,7 @@ import {
 } from '../src/lib/renderer/api-contract.ts';
 import {
   createDesktopRendererAdapter,
+  decodeCapturedFrameWire,
   isTrustedDesktopOrigin,
   parseDesktopIpcMessage,
   type DesktopIpcRequest,
@@ -163,7 +164,7 @@ test('desktop adapter handles export event ordering, cancellation, interface swi
   const events: RendererApiEvent[] = [];
   adapter.subscribe((e) => events.push(e));
 
-  const submitPromise = adapter.submitExport({ config: sampleConfig() });
+  const submitPromise = adapter.submitExport({ config: sampleConfig(), output: { kind: 'path_token', token: 'path-1' } });
   assert.equal(sent[0].method, 'submitExport');
   adapter.handleIncomingMessage(
     JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[0].id, ok: true, result: { jobId: 'job-7' } })
@@ -214,5 +215,115 @@ test('desktop adapter times out unanswered requests with typed recoverable error
     () => adapter.getDiagnostics(),
     (err: unknown) => isApiError(err) && err.code === 'internal_error' && err.recoverable === true
   );
+  adapter.dispose();
+});
+
+test('desktop captureFrame decodes bounded base64 RGB24 into the shared CapturedFrame contract', async () => {
+  const { transport, sent } = createMockTransport('http://sono.localhost');
+  const adapter = createDesktopRendererAdapter(transport);
+  const pending = adapter.captureFrame();
+  assert.equal(sent[0].method, 'captureFrame');
+  // 2x1 RGB24 image: red then green pixel.
+  const bytes = Buffer.from([255, 0, 0, 0, 255, 0]).toString('base64');
+  adapter.handleIncomingMessage(
+    JSON.stringify({
+      protocolVersion: 1,
+      kind: 'response',
+      id: sent[0].id,
+      ok: true,
+      result: { width: 2, height: 1, timeSeconds: 1.5, stage: 'gameplay', format: 'rgb24', encoding: 'base64', bytes }
+    })
+  );
+  const frame = await pending;
+  assert.equal(frame.format, 'rgb24');
+  assert.equal(frame.width, 2);
+  assert.equal(frame.height, 1);
+  assert.equal(frame.timeSeconds, 1.5);
+  assert.equal(frame.stage, 'gameplay');
+  assert.deepEqual(Array.from(frame.bytes), [255, 0, 0, 0, 255, 0]);
+  adapter.dispose();
+});
+
+test('decodeCapturedFrameWire rejects malformed or size-mismatched captures with typed errors', () => {
+  const base = { width: 1, height: 1, timeSeconds: 0, stage: 'intro', format: 'rgb24', encoding: 'base64' };
+  const bad: unknown[] = [
+    null,
+    { ...base, width: 0 },
+    { ...base, timeSeconds: -1 },
+    { ...base, stage: 'outro' },
+    { ...base, format: 'png' },
+    { ...base, bytes: Buffer.from([1, 2]).toString('base64') },
+    { ...base, bytes: 42 }
+  ];
+  for (const value of bad) {
+    assert.throws(
+      () => decodeCapturedFrameWire(value),
+      (err: unknown) => isApiError(err) && err.code === 'internal_error' && err.recoverable === false,
+      JSON.stringify(value)
+    );
+  }
+  const ok = decodeCapturedFrameWire({ ...base, bytes: Buffer.from([9, 8, 7]).toString('base64') });
+  assert.deepEqual(Array.from(ok.bytes), [9, 8, 7]);
+});
+
+test('desktop adapter sends only path tokens over IPC and rejects browser File handles', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const loadPromise = adapter.loadChartResources({
+    level: { kind: 'path_token', token: 'path-2', label: 'chart.json' },
+    engine: { kind: 'path_token', token: 'path-3' }
+  });
+  assert.equal(sent[0].method, 'loadChartResources');
+  assert.deepEqual(sent[0].params, {
+    level: { kind: 'path_token', token: 'path-2' },
+    engine: { kind: 'path_token', token: 'path-3' }
+  });
+  adapter.handleIncomingMessage(
+    JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[0].id, ok: true, result: { chartId: 'chart.json', durationSeconds: 0, warnings: [] } })
+  );
+  assert.equal((await loadPromise).chartId, 'chart.json');
+
+  const file = new File(['{}'], 'chart.json');
+  await assert.rejects(
+    adapter.loadChartResources({ level: { kind: 'file', file } }),
+    (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
+  );
+  await assert.rejects(
+    adapter.loadChartResources({ level: undefined as unknown as { kind: 'path_token'; token: string } }),
+    (err: unknown) => isApiError(err) && err.code === 'invalid_argument'
+  );
+  await assert.rejects(
+    adapter.submitExport({ config: sampleConfig() }),
+    (err: unknown) => isApiError(err) && err.code === 'invalid_argument'
+  );
+  // Only the one successful load request above was sent over the transport.
+  assert.equal(sent.length, 1);
+  adapter.dispose();
+});
+
+test('desktop pickPath returns an opaque token for a selection and a cancelled marker otherwise', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const picked = adapter.pickPath('output');
+  assert.equal(sent[0].method, 'pickPath');
+  assert.deepEqual(sent[0].params, { purpose: 'output' });
+  adapter.handleIncomingMessage(
+    JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[0].id, ok: true, result: { cancelled: false, token: 'path-9', label: 'out.mp4' } })
+  );
+  assert.deepEqual(await picked, { cancelled: false, handle: { kind: 'path_token', token: 'path-9', label: 'out.mp4' } });
+
+  const cancelled = adapter.pickPath('level');
+  adapter.handleIncomingMessage(
+    JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[1].id, ok: true, result: { cancelled: true } })
+  );
+  assert.deepEqual(await cancelled, { cancelled: true });
+
+  const bad = adapter.pickPath('engine');
+  adapter.handleIncomingMessage(
+    JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[2].id, ok: true, result: { cancelled: false } })
+  );
+  await assert.rejects(bad, (err: unknown) => isApiError(err) && err.code === 'internal_error');
   adapter.dispose();
 });

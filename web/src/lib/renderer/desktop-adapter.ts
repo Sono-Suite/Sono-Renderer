@@ -18,8 +18,8 @@ import {
   type ApiError,
   type CapturedFrame,
   type ChartLoadResult,
-  type ChartResourceBundle,
   type DiagnosticsSnapshot,
+  type ResourceHandle,
   type ExportJobId,
   type ExportSubmitRequest,
   type PreviewInitOptions,
@@ -66,6 +66,59 @@ export type DesktopIpcResponse =
       error: ApiError;
     };
 
+/**
+ * Wire shape of the native `captureFrame` result (see `captureFrame` in
+ * `src/svelte_ui.rs`): raw RGB24 pixels as base64, bounded to 1920x1080.
+ */
+export interface DesktopCapturedFrameWire {
+  width: number;
+  height: number;
+  timeSeconds: number;
+  stage: PreviewStage;
+  format: 'rgb24';
+  encoding: 'base64';
+  bytes: string;
+}
+
+const PREVIEW_STAGES: readonly PreviewStage[] = ['intro', 'gameplay', 'results'];
+
+/** Decode and validate a native `captureFrame` result into the shared `CapturedFrame` contract. */
+export function decodeCapturedFrameWire(value: unknown): CapturedFrame {
+  const malformed = (detail: string) =>
+    createApiError('internal_error', `Malformed captureFrame result: ${detail}`, false);
+  if (typeof value !== 'object' || value === null) throw malformed('not an object');
+  const wire = value as Partial<DesktopCapturedFrameWire>;
+  const { width, height, timeSeconds, stage, format, encoding, bytes } = wire;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || (width ?? 0) <= 0 || (height ?? 0) <= 0) {
+    throw malformed('invalid dimensions');
+  }
+  if (typeof timeSeconds !== 'number' || !Number.isFinite(timeSeconds) || timeSeconds < 0) {
+    throw malformed('invalid timeSeconds');
+  }
+  if (!PREVIEW_STAGES.includes(stage as PreviewStage)) throw malformed('invalid stage');
+  if (format !== 'rgb24' || encoding !== 'base64' || typeof bytes !== 'string') {
+    throw malformed('unsupported format or encoding');
+  }
+  const expected = (width as number) * (height as number) * 3;
+  let decoded: Uint8Array;
+  try {
+    decoded = Uint8Array.from(atob(bytes), (ch) => ch.charCodeAt(0));
+  } catch {
+    throw malformed('bytes are not valid base64');
+  }
+  if (decoded.length !== expected) {
+    throw malformed(`expected ${expected} RGB bytes, received ${decoded.length}`);
+  }
+  return {
+    width: width as number,
+    height: height as number,
+    timeSeconds,
+    stage: stage as PreviewStage,
+    format: 'rgb24',
+    bytes: decoded
+  };
+}
+
 export interface DesktopIpcEventMessage {
   protocolVersion: typeof API_PROTOCOL_VERSION;
   kind: 'event';
@@ -86,7 +139,30 @@ export interface DesktopAdapterOptions {
 
 export type DesktopInterfaceTarget = 'native' | 'svelte';
 
+/** Native file-dialog purposes understood by the `pickPath` IPC method. */
+export type DesktopPickPurpose = 'level' | 'engine' | 'resources' | 'output';
+
+export type DesktopPathHandle = Extract<ResourceHandle, { kind: 'path_token' }>;
+
+/** Result of a native dialog. Only an opaque token crosses IPC; the path stays in Rust. */
+export type DesktopPathPick = { cancelled: true } | { cancelled: false; handle: DesktopPathHandle };
+
+/**
+ * Chart bundle for the desktop adapter. Engine and resources are optional on
+ * desktop (the native resolver falls back to its defaults); only path-token
+ * handles can be sent, because browser `File` objects cannot cross IPC.
+ */
+export interface DesktopChartBundle {
+  level: ResourceHandle;
+  engine?: ResourceHandle;
+  resources?: ResourceHandle;
+  skinName?: string;
+}
+
 export interface DesktopRendererAdapter extends RendererBackendAdapter {
+  loadChartResources(bundle: DesktopChartBundle): Promise<ChartLoadResult>;
+  submitExport(request: ExportSubmitRequest): Promise<{ jobId: ExportJobId }>;
+  pickPath(purpose: DesktopPickPurpose): Promise<DesktopPathPick>;
   requestInterfaceSwitch(target: DesktopInterfaceTarget): Promise<void>;
   restartApplication(): Promise<void>;
   handleIncomingMessage(raw: string): void;
@@ -188,6 +264,35 @@ export function parseDesktopIpcMessage(raw: string): DesktopIpcIncoming {
     };
   }
   throw createApiError('internal_error', `Unknown desktop IPC message kind: ${String(obj.kind)}`, false);
+}
+
+/**
+ * Validate a handle before it crosses IPC. `File` handles are rejected with an
+ * explicit capability error instead of being serialized as `{}`.
+ */
+export function requirePathHandle(
+  handle: ResourceHandle | undefined,
+  field: string,
+  required: boolean
+): DesktopPathHandle | undefined {
+  if (handle === undefined) {
+    if (required) {
+      throw createApiError('invalid_argument', `${field} path handle is required`, true, { field });
+    }
+    return undefined;
+  }
+  if (handle.kind !== 'path_token') {
+    throw createApiError(
+      'unsupported_capability',
+      `${field}: browser File handles cannot cross desktop IPC; choose it with pickPath`,
+      true,
+      { field }
+    );
+  }
+  if (typeof handle.token !== 'string' || handle.token.trim() === '') {
+    throw createApiError('invalid_argument', `${field} path token must be a non-empty string`, true, { field });
+  }
+  return { kind: 'path_token', token: handle.token };
 }
 
 interface PendingCall {
@@ -318,8 +423,23 @@ export function createDesktopRendererAdapter(
     async getCapabilities() {
       return call<RendererCapabilities>('getCapabilities');
     },
-    async loadChartResources(bundle: ChartResourceBundle) {
-      return call<ChartLoadResult>('loadChartResources', bundle);
+    async loadChartResources(bundle: DesktopChartBundle) {
+      const payload = {
+        level: requirePathHandle(bundle.level, 'level', true),
+        engine: requirePathHandle(bundle.engine, 'engine', false),
+        resources: requirePathHandle(bundle.resources, 'resources', false),
+        skinName: bundle.skinName
+      };
+      return call<ChartLoadResult>('loadChartResources', payload);
+    },
+    async pickPath(purpose: DesktopPickPurpose) {
+      const result = await call<{ cancelled?: unknown; token?: unknown; label?: unknown }>('pickPath', { purpose });
+      if (result.cancelled === true) return { cancelled: true } as const;
+      if (typeof result.token !== 'string' || result.token === '') {
+        throw createApiError('internal_error', 'pickPath returned no path token', true);
+      }
+      const label = typeof result.label === 'string' ? result.label : undefined;
+      return { cancelled: false, handle: { kind: 'path_token', token: result.token, label } } as const;
     },
     async previewInit(opts: PreviewInitOptions) {
       return call<PreviewState>('previewInit', opts);
@@ -356,7 +476,7 @@ export function createDesktopRendererAdapter(
       return call<PreviewState>('setPreviewStage', { stage });
     },
     async captureFrame() {
-      return call<CapturedFrame>('captureFrame');
+      return decodeCapturedFrameWire(await call<unknown>('captureFrame'));
     },
     async previewDispose() {
       await call<void>('previewDispose');
@@ -379,7 +499,12 @@ export function createDesktopRendererAdapter(
       if (errors.length > 0) {
         throw createApiError('invalid_config', errors.join('; '), true, { errors });
       }
-      return call<{ jobId: ExportJobId }>('submitExport', request);
+      const output = requirePathHandle(request.output, 'output', true);
+      return call<{ jobId: ExportJobId }>('submitExport', {
+        output,
+        config: request.config,
+        jsonEvents: request.jsonEvents
+      });
     },
     async cancelExport(jobId: ExportJobId) {
       return call<{ cancelled: boolean }>('cancelExport', { jobId });

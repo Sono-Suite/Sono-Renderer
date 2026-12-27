@@ -21,6 +21,12 @@ use wry::WebViewBuilder;
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const CUSTOM_SCHEME: &str = "sono";
 pub const TRUSTED_ORIGIN: &str = "sono://localhost";
+/// Initial route, relative to the bundle root. It is deliberately NOT prefixed
+/// with `/_site`: the hooks reroute (`web/src/lib/routing/site.ts`) adds that
+/// prefix itself, so starting at `/_site/renderer` would be rerouted to
+/// `/_site/_site/renderer` and 404. `resolve_bundled_asset_path` serves
+/// `/renderer` from `_site/renderer.html`.
+pub const RENDERER_ROUTE_PATH: &str = "/renderer";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -239,6 +245,10 @@ pub struct DesktopUiState {
     pub config: crate::render::RenderConfig,
     pub active_exports: std::collections::HashMap<String, crate::export_control::ExportControl>,
     pub next_job_id: u64,
+    /// Opaque tokens issued by `pickPath`. The WebView only ever sees these
+    /// tokens (plus a display label); the native side resolves them to paths.
+    pub path_tokens: std::collections::HashMap<String, PathBuf>,
+    pub next_token_id: u64,
 }
 
 impl DesktopUiState {
@@ -248,12 +258,417 @@ impl DesktopUiState {
             config: crate::render::RenderConfig::default(),
             active_exports: std::collections::HashMap::new(),
             next_job_id: 1,
+            path_tokens: std::collections::HashMap::new(),
+            next_token_id: 1,
+        }
+    }
+
+    fn issue_token(&mut self, path: PathBuf) -> String {
+        let token = format!("path-{}", self.next_token_id);
+        self.next_token_id = self.next_token_id.saturating_add(1);
+        self.path_tokens.insert(token.clone(), path);
+        token
+    }
+
+    fn resolve_token(&self, value: &Value) -> Result<Option<PathBuf>, String> {
+        match value {
+            Value::Null => Ok(None),
+            Value::Object(map) if map.get("kind").and_then(Value::as_str) == Some("path_token") => {
+                let token = map
+                    .get("token")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                self.path_tokens
+                    .get(token)
+                    .cloned()
+                    .map(Some)
+                    .ok_or_else(|| format!("unknown or expired path token '{token}'"))
+            }
+            _ => Err("expected a path_token handle issued by pickPath".to_string()),
         }
     }
 }
 
+/// Sink that queues a serialized IPC envelope for delivery on the WebView
+/// event loop. Used for responses and for pushed export events.
+pub type EventSink = Arc<dyn Fn(String) + Send + Sync>;
+
+/// Build a pushed `kind: "event"` envelope matching `parseDesktopIpcMessage`.
+pub fn event_envelope(event: Value) -> String {
+    let mut event = event;
+    if let Some(obj) = event.as_object_mut() {
+        obj.insert("protocolVersion".into(), json!(PROTOCOL_VERSION));
+    }
+    json!({ "protocolVersion": PROTOCOL_VERSION, "kind": "event", "event": event }).to_string()
+}
+
+/// Upper bound on captured pixels so the base64 IPC payload stays bounded
+/// (1920x1080 RGB24 is about 6.2 MB raw, about 8.3 MB base64).
+pub const MAX_CAPTURE_PIXELS: u64 = 1920 * 1080;
+
+/// Standard RFC 4648 base64 with padding. Local to avoid a new dependency.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[(n >> 18) as usize & 63] as char);
+        out.push(ALPHABET[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Render the current preview time through the native `RenderConfig::render_frame`
+/// pipeline (the same Watch/skin/background/particle/UI path as export) and return
+/// raw RGB24 bytes as base64, matching `CapturedFrame` (`format: 'rgb24'`) in
+/// `web/src/lib/renderer/api-contract.ts`.
+fn capture_frame(state: &mut DesktopUiState, id: u64, params: &Value) -> IpcResponse {
+    if !state.service.preview_state.initialized {
+        return IpcResponse::err(id, "not_loaded", "captureFrame requires previewInit first");
+    }
+    if state.config.level.as_os_str().is_empty() {
+        return IpcResponse::err(id, "not_loaded", "no chart is loaded for captureFrame");
+    }
+    let stage = state.service.preview_state.stage.clone();
+    if stage != "gameplay" {
+        return IpcResponse::err_with_recoverable(
+            id,
+            "unsupported_capability",
+            format!("captureFrame renders the gameplay stage only (current stage '{stage}')"),
+            true,
+        );
+    }
+    let time = match params.get("timeSeconds") {
+        None | Some(Value::Null) => state.service.preview_state.current_time_seconds,
+        Some(value) => match value.as_f64() {
+            Some(t) if t.is_finite() && t >= 0.0 => t,
+            _ => {
+                return IpcResponse::err(
+                    id,
+                    "invalid_argument",
+                    "timeSeconds must be a finite number >= 0",
+                )
+            }
+        },
+    };
+    let (width, height) = (state.config.width, state.config.height);
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 || pixels > MAX_CAPTURE_PIXELS {
+        return IpcResponse::err(
+            id,
+            "invalid_argument",
+            format!("capture size {width}x{height} must be within 1..=1920x1080 pixels"),
+        );
+    }
+    let frame = match state.config.render_frame(time) {
+        Ok(frame) => frame,
+        Err(err) => return IpcResponse::err(id, "render_failed", format!("{err:#}")),
+    };
+    let expected = pixels as usize * 3;
+    if frame.rgb.len() != expected {
+        return IpcResponse::err(
+            id,
+            "internal_error",
+            format!(
+                "renderer returned {} RGB bytes, expected {expected}",
+                frame.rgb.len()
+            ),
+        );
+    }
+    IpcResponse::success(
+        id,
+        json!({
+            "width": width,
+            "height": height,
+            "timeSeconds": time,
+            "stage": stage,
+            "format": "rgb24",
+            "encoding": "base64",
+            "bytes": base64_encode(&frame.rgb),
+        }),
+    )
+}
+
+/// Map the native export phase onto the shared TypeScript `ExportPhase` names.
+fn ui_export_phase(phase: crate::export_progress::ExportPhase) -> &'static str {
+    use crate::export_progress::ExportPhase as P;
+    match phase {
+        P::Preparing | P::Validating | P::Compiling => "preparation",
+        P::AudioMixing | P::AudioEncoding => "audio-encoding",
+        P::Rendering => "rendering",
+        P::Finalizing => "finalization",
+        P::Complete => "completed",
+    }
+}
+
+/// Native file dialog for a chart path, export output, or engine/resource bundle.
+/// The chosen path never leaves Rust: the WebView receives an opaque token.
+fn pick_path(state: &Arc<Mutex<DesktopUiState>>, id: u64, params: &Value) -> IpcResponse {
+    let purpose = params.get("purpose").and_then(Value::as_str).unwrap_or("");
+    // Dialogs run before the state lock is taken so the export thread is never blocked.
+    let picked: Option<PathBuf> = match purpose {
+        "level" => rfd::FileDialog::new()
+            .set_title("Select chart level")
+            .add_filter("All files", &["*"])
+            .pick_file(),
+        "engine" => rfd::FileDialog::new()
+            .set_title("Select Sonolus engine")
+            .add_filter("All files", &["*"])
+            .pick_file(),
+        "resources" => rfd::FileDialog::new()
+            .set_title("Select Sonolus resources")
+            .add_filter("All files", &["*"])
+            .pick_file(),
+        "output" => rfd::FileDialog::new()
+            .set_title("Choose export output")
+            .add_filter("MP4 video", &["mp4"])
+            .add_filter("WebM video", &["webm"])
+            .set_file_name("sono-export.mp4")
+            .save_file(),
+        _ => {
+            return IpcResponse::err(
+                id,
+                "invalid_argument",
+                "purpose must be 'level', 'engine', 'resources', or 'output'",
+            )
+        }
+    };
+    let Some(path) = picked else {
+        return IpcResponse::success(id, json!({ "cancelled": true }));
+    };
+    let label = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    let mut guard = match state.lock() {
+        Ok(g) => g,
+        Err(_) => return IpcResponse::err(id, "internal_error", "DesktopUiState lock poisoned"),
+    };
+    let token = guard.issue_token(path);
+    IpcResponse::success(
+        id,
+        json!({ "cancelled": false, "token": token, "label": label, "kind": "path_token" }),
+    )
+}
+
+/// Load a chart through the native resolver. Paths arrive as `path_token`
+/// handles from `pickPath`; the result matches the shared `ChartLoadResult` shape.
+fn load_chart_resources(state: &mut DesktopUiState, id: u64, params: &Value) -> IpcResponse {
+    let mut candidate = state.config.clone();
+    let level = match state.resolve_token(params.get("level").unwrap_or(&Value::Null)) {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            return IpcResponse::err(
+                id,
+                "invalid_argument",
+                "a level path_token from pickPath is required",
+            )
+        }
+        Err(msg) => return IpcResponse::err(id, "invalid_argument", msg),
+    };
+    candidate.level = level;
+    match state.resolve_token(params.get("engine").unwrap_or(&Value::Null)) {
+        Ok(Some(path)) => candidate.engine = path,
+        Ok(None) => {}
+        Err(msg) => return IpcResponse::err(id, "invalid_argument", msg),
+    }
+    match state.resolve_token(params.get("resources").unwrap_or(&Value::Null)) {
+        Ok(Some(path)) => candidate.resources = path,
+        Ok(None) => {}
+        Err(msg) => return IpcResponse::err(id, "invalid_argument", msg),
+    }
+    let resolved = match state.service.resolve_chart(&candidate) {
+        Ok(r) => r,
+        Err(err) => return IpcResponse::err(id, "invalid_argument", format!("{err:#}")),
+    };
+    state.config.level = resolved.level_path.clone();
+    state.config.engine = resolved.engine_path.clone();
+    state.config.resources = candidate.resources.clone();
+    let chart_id = resolved
+        .level_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "desktop-chart".to_string());
+    let mut warnings = resolved.warnings.clone();
+    // The desktop loader does not probe the chart schedule end, so duration stays 0 (unknown).
+    warnings
+        .push("durationSeconds is not probed on desktop; set the export duration manually".into());
+    let md = &resolved.metadata;
+    IpcResponse::success(
+        id,
+        json!({
+            "chartId": chart_id,
+            "durationSeconds": 0.0,
+            "title": md.title,
+            "artists": md.artists,
+            "author": md.author,
+            "difficulty": md.difficulty,
+            "level": md.level,
+            "warnings": warnings,
+        }),
+    )
+}
+
+/// Start a native export. Progress, completion, cancellation, and errors are
+/// pushed to the WebView as `kind: "event"` envelopes through `sink`.
+fn submit_export(
+    state_ref: &mut DesktopUiState,
+    shared: &Arc<Mutex<DesktopUiState>>,
+    sink: &EventSink,
+    id: u64,
+    params: &Value,
+) -> IpcResponse {
+    if state_ref.config.level.as_os_str().is_empty() {
+        // A malformed config is reported as such even before a chart is loaded.
+        if let Some(raw) = params.get("config").filter(|raw| !raw.is_null()) {
+            let checked = serde_json::from_value::<crate::render::RenderConfig>(raw.clone())
+                .map_err(anyhow::Error::from)
+                .and_then(|config| state_ref.service.validate_export(&config));
+            if let Err(err) = checked {
+                return IpcResponse::err(
+                    id,
+                    "invalid_argument",
+                    format!("invalid export config: {err:#}"),
+                );
+            }
+        }
+        return IpcResponse::err(id, "not_loaded", "load a chart before exporting");
+    }
+    let mut config: crate::render::RenderConfig = match params.get("config") {
+        Some(raw) if !raw.is_null() => match serde_json::from_value(raw.clone()) {
+            Ok(c) => c,
+            Err(err) => {
+                return IpcResponse::err(
+                    id,
+                    "invalid_argument",
+                    format!("invalid export config: {err}"),
+                )
+            }
+        },
+        _ => state_ref.config.clone(),
+    };
+    // Chart paths belong to the native loader; the WebView cannot override them.
+    config.level = state_ref.config.level.clone();
+    config.engine = state_ref.config.engine.clone();
+    config.resources = state_ref.config.resources.clone();
+    match state_ref.resolve_token(params.get("output").unwrap_or(&Value::Null)) {
+        Ok(Some(path)) => config.output = Some(path),
+        Ok(None) => {
+            return IpcResponse::err(
+                id,
+                "invalid_argument",
+                "an output path_token from pickPath is required",
+            )
+        }
+        Err(msg) => return IpcResponse::err(id, "invalid_argument", msg),
+    }
+    if let Err(err) = state_ref.service.validate_export(&config) {
+        return IpcResponse::err(id, "invalid_argument", format!("{err:#}"));
+    }
+
+    let job_id = format!("export-{}", state_ref.next_job_id);
+    state_ref.next_job_id = state_ref.next_job_id.saturating_add(1);
+    let control = crate::export_control::ExportControl::default();
+    state_ref
+        .active_exports
+        .insert(job_id.clone(), control.clone());
+    let fps = f64::from(config.fps.max(1));
+    sink(event_envelope(json!({
+        "event": "started",
+        "jobId": job_id,
+        "width": config.width,
+        "height": config.height,
+        "fps": config.fps,
+    })));
+
+    let completed = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let progress_sink = Arc::clone(sink);
+    let progress_job = job_id.clone();
+    let progress_completed = Arc::clone(&completed);
+    let progress_cb: crate::export_progress::ProgressSink =
+        Box::new(move |p: crate::export_progress::ExportProgress| {
+            progress_completed.store(p.completed_frames, std::sync::atomic::Ordering::Relaxed);
+            progress_sink(event_envelope(json!({
+                "event": "progress",
+                "jobId": progress_job,
+                "phase": ui_export_phase(p.phase),
+                "completedFrames": p.completed_frames,
+                "totalFrames": p.total_frames.unwrap_or(0),
+                "percentage": p.percentage.unwrap_or(0.0),
+                "elapsedSeconds": p.elapsed_seconds,
+                "framesPerSecond": p.frames_per_second.unwrap_or(0.0),
+                "etaSeconds": p.eta_seconds,
+            })));
+        });
+
+    let thread_sink = Arc::clone(sink);
+    let cleanup_state = Arc::clone(shared);
+    let thread_job_id = job_id.clone();
+    let thread_control = control.clone();
+    std::thread::spawn(move || {
+        let result =
+            crate::video_export::export_config_controlled(&config, progress_cb, control.clone());
+        if let Ok(mut g) = cleanup_state.lock() {
+            g.active_exports.remove(&thread_job_id);
+        }
+        let submitted = completed.load(std::sync::atomic::Ordering::Relaxed);
+        let event = if thread_control.is_cancelled() {
+            json!({ "event": "cancelled", "jobId": thread_job_id, "completedFrames": submitted })
+        } else {
+            match result {
+                Ok(_) => json!({
+                    "event": "completed",
+                    "jobId": thread_job_id,
+                    "submittedFrames": submitted,
+                    "durationSeconds": submitted as f64 / fps,
+                }),
+                Err(err) => {
+                    log::warn!("Background export {thread_job_id} failed: {err:#}");
+                    json!({
+                        "event": "error",
+                        "jobId": thread_job_id,
+                        "error": {
+                            "code": "render_failed",
+                            "message": format!("{err:#}"),
+                            "recoverable": false,
+                        },
+                    })
+                }
+            }
+        };
+        thread_sink(event_envelope(event));
+    });
+    IpcResponse::success(id, json!({ "jobId": job_id, "status": "started" }))
+}
+
 /// Dispatch one validated IPC request against the shared `DesktopUiState`.
+/// Responses only; use `dispatch_ipc_with_sink` when export events must be pushed.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcResponse {
+    let sink: EventSink = Arc::new(|_: String| {});
+    dispatch_ipc_with_sink(state, raw, &sink)
+}
+
+/// Dispatch one validated IPC request, pushing export events through `sink`.
+pub fn dispatch_ipc_with_sink(
+    state: &Arc<Mutex<DesktopUiState>>,
+    raw: &str,
+    sink: &EventSink,
+) -> IpcResponse {
     let req: IpcRequest = match serde_json::from_str(raw) {
         Ok(r) => r,
         Err(err) => {
@@ -266,6 +681,9 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             "invalid_argument",
             format!("unsupported protocolVersion {}", req.protocol_version),
         );
+    }
+    if req.method == "pickPath" {
+        return pick_path(state, req.id, &req.params);
     }
     let mut guard = match state.lock() {
         Ok(g) => g,
@@ -293,7 +711,17 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
         },
         "resetSettings" => {
+            let loaded = (
+                guard.config.level.clone(),
+                guard.config.engine.clone(),
+                guard.config.resources.clone(),
+            );
             guard.config = crate::render::RenderConfig::default();
+            (
+                guard.config.level,
+                guard.config.engine,
+                guard.config.resources,
+            ) = loaded;
             guard.service.reset_render_config();
             match serde_json::to_value(&guard.config) {
                 Ok(v) => IpcResponse::success(req.id, v),
@@ -456,7 +884,7 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             }
         }
         "setSettings" => {
-            let candidate: crate::render::RenderConfig =
+            let mut candidate: crate::render::RenderConfig =
                 match serde_json::from_value(req.params.clone()) {
                     Ok(c) => c,
                     Err(err) => {
@@ -470,6 +898,11 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             if let Err(err) = guard.service.validate_export(&candidate) {
                 return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
             }
+            // Chart paths are owned by the native loader; a settings payload must not clear them.
+            candidate.level = guard.config.level.clone();
+            candidate.engine = guard.config.engine.clone();
+            candidate.resources = guard.config.resources.clone();
+            candidate.output = guard.config.output.clone();
             guard.config = candidate;
             IpcResponse::success(req.id, json!({ "updated": true }))
         }
@@ -509,44 +942,8 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             guard.config.presentation = candidate;
             IpcResponse::success(req.id, json!({ "updated": true }))
         }
-        "loadChartResources" => {
-            let mut candidate = guard.config.clone();
-            if let Some(level_str) = req.params.get("levelPath").and_then(|v| v.as_str()) {
-                let trimmed = level_str.trim();
-                if trimmed.is_empty() {
-                    return IpcResponse::err(
-                        req.id,
-                        "invalid_argument",
-                        "levelPath must not be empty",
-                    );
-                }
-                candidate.level = PathBuf::from(trimmed);
-            }
-            if candidate.level.as_os_str().is_empty() {
-                return IpcResponse::err(
-                    req.id,
-                    "invalid_argument",
-                    "no levelPath provided and active config has no level",
-                );
-            }
-            let resolved = match guard.service.resolve_chart(&candidate) {
-                Ok(r) => r,
-                Err(err) => {
-                    return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"))
-                }
-            };
-            guard.config.level = resolved.level_path.clone();
-            match serde_json::to_value(&resolved) {
-                Ok(v) => IpcResponse::success(req.id, v),
-                Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
-            }
-        }
-        "captureFrame" => IpcResponse::err_with_recoverable(
-            req.id,
-            "unsupported_capability",
-            "Native child wgpu::Surface captureFrame is not yet attached in desktop IPC",
-            true,
-        ),
+        "loadChartResources" => load_chart_resources(&mut guard, req.id, &req.params),
+        "captureFrame" => capture_frame(&mut guard, req.id, &req.params),
         "listProfiles" => match crate::config_profiles::ConfigProfileManager::open_default()
             .and_then(|mgr| mgr.list())
         {
@@ -625,45 +1022,7 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
                 Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
             }
         }
-        "submitExport" => {
-            let config = if let Some(raw_config) = req.params.get("config") {
-                match serde_json::from_value::<crate::render::RenderConfig>(raw_config.clone()) {
-                    Ok(c) => c,
-                    Err(err) => {
-                        return IpcResponse::err(
-                            req.id,
-                            "invalid_argument",
-                            format!("invalid export config: {err}"),
-                        )
-                    }
-                }
-            } else {
-                guard.config.clone()
-            };
-            if let Err(err) = guard.service.validate_export(&config) {
-                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
-            }
-            let job_id = format!("export-{}", guard.next_job_id);
-            guard.next_job_id = guard.next_job_id.saturating_add(1);
-            let control = crate::export_control::ExportControl::default();
-            guard.active_exports.insert(job_id.clone(), control.clone());
-            let cleanup_state = Arc::clone(state);
-            let cleanup_job_id = job_id.clone();
-            std::thread::spawn(move || {
-                let result = crate::video_export::export_config_controlled(
-                    &config,
-                    Box::new(|_| {}),
-                    control,
-                );
-                if let Err(err) = result {
-                    log::warn!("Background export {cleanup_job_id} failed: {err:#}");
-                }
-                if let Ok(mut g) = cleanup_state.lock() {
-                    g.active_exports.remove(&cleanup_job_id);
-                }
-            });
-            IpcResponse::success(req.id, json!({ "jobId": job_id, "status": "started" }))
-        }
+        "submitExport" => submit_export(&mut guard, state, sink, req.id, &req.params),
         "cancelExport" => {
             let job_id = req
                 .params
@@ -740,6 +1099,21 @@ pub fn fallback_to_native_on_failure(service: &mut AppService, err: &anyhow::Err
     }
 }
 
+/// Pin the WebView content rectangle to the full host client area (physical px).
+fn sync_webview_bounds(webview: &wry::WebView, size: tao::dpi::PhysicalSize<u32>) {
+    let bounds = wry::Rect {
+        position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(0, 0)),
+        size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(size.width, size.height)),
+    };
+    if let Err(err) = webview.set_bounds(bounds) {
+        log::warn!(
+            "Failed to resize WebView to {}x{}: {err}",
+            size.width,
+            size.height
+        );
+    }
+}
+
 /// Launch the experimental Svelte desktop shell using `tao` + `wry`.
 ///
 /// Any initialization failure returns an `Err` so `launch_preferred_ui()` can
@@ -750,7 +1124,15 @@ pub fn launch() -> Result<()> {
         AppService::open_default().context("initializing shared AppService for Svelte UI")?,
     )));
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
-    let ipc_proxy = event_loop.create_proxy();
+    let ipc_proxy = std::sync::Mutex::new(event_loop.create_proxy());
+    // Responses and pushed export events both travel through the event loop proxy.
+    let sink: EventSink = Arc::new(move |json: String| {
+        if let Ok(proxy) = ipc_proxy.lock() {
+            if proxy.send_event(json).is_err() {
+                log::warn!("Failed to queue IPC message for WebView event loop");
+            }
+        }
+    });
     let window = WindowBuilder::new()
         .with_title("Sono-Renderer (Experimental Svelte UI)")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
@@ -787,25 +1169,34 @@ pub fn launch() -> Result<()> {
                 log::warn!("Rejected IPC from untrusted origin: {uri}");
                 return;
             }
-            let response = dispatch_ipc(&ipc_service, request.body());
+            let response = dispatch_ipc_with_sink(&ipc_service, request.body(), &sink);
             if let Ok(json) = serde_json::to_string(&response) {
-                if ipc_proxy.send_event(json).is_err() {
-                    log::warn!("Failed to queue IPC response for WebView event loop");
-                }
+                sink(json);
             }
         })
-        .with_url(&format!("{TRUSTED_ORIGIN}/_site/renderer"))
+        .with_url(&format!("{TRUSTED_ORIGIN}{RENDERER_ROUTE_PATH}"))
         .build(&window)
         .context("initializing Wry WebView for experimental Svelte UI")?;
+    // WebView2 does not reliably track host-window size on every Windows DPI
+    // configuration, so the content bounds are pinned explicitly on each resize.
+    sync_webview_bounds(&webview, window.inner_size());
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(json) => {
-                let script = format!("window.__sonoIpcReceive?.({json});");
+                // Pass the envelope as a JS string literal; `__sonoIpcReceive` parses it.
+                let literal = serde_json::to_string(&json).unwrap_or_else(|_| "\"\"".to_string());
+                let script = format!("window.__sonoIpcReceive?.({literal});");
                 if let Err(err) = webview.evaluate_script(&script) {
                     log::warn!("Failed to deliver IPC response to WebView: {err}");
                 }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(size),
+                ..
+            } => {
+                sync_webview_bounds(&webview, size);
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -836,12 +1227,60 @@ mod tests {
         assert!(is_trusted_origin("sono://localhost/settings/presentation"));
         assert!(is_trusted_origin("http://sono.localhost"));
         assert!(is_trusted_origin("http://sono.localhost/index.html"));
+        assert!(is_trusted_origin("http://sono.localhost/renderer"));
 
         assert!(!is_trusted_origin("https://evil.example"));
         assert!(!is_trusted_origin("https://evil.example/sono://localhost"));
         assert!(!is_trusted_origin("file:///etc/passwd"));
         assert!(!is_trusted_origin("javascript:alert(1)"));
         assert!(!is_trusted_origin("http://sono.localhost.evil.example/"));
+    }
+
+    #[test]
+    fn base64_encode_matches_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(&[0xff, 0xfe, 0x00]), "//4A");
+    }
+
+    #[test]
+    fn renderer_route_resolves_to_prerendered_html_with_relative_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("_site")).unwrap();
+        std::fs::create_dir_all(root.join("_app/immutable/entry")).unwrap();
+        let renderer = root.join("_site").join("renderer.html");
+        std::fs::write(&renderer, "<html></html>").unwrap();
+        std::fs::write(root.join("200.html"), "<html></html>").unwrap();
+        let start = root.join("_app/immutable/entry/start.js");
+        std::fs::write(&start, "").unwrap();
+
+        // The app URL (`sono://localhost/renderer`, or `http://sono.localhost/renderer`
+        // on Windows) must serve the prerendered renderer page, not the SPA fallback.
+        assert_eq!(
+            resolve_bundled_asset_path(root, RENDERER_ROUTE_PATH),
+            Some(renderer.clone())
+        );
+        assert_eq!(
+            resolve_bundled_asset_path(root, "/renderer/"),
+            Some(renderer.clone())
+        );
+        assert_eq!(
+            resolve_bundled_asset_path(root, "/_site/renderer"),
+            Some(renderer)
+        );
+
+        // The page's relative asset URLs (`../_app/...` emitted by paths.relative)
+        // resolve against the document directory `/`, i.e. `_app/...` under the root.
+        assert_eq!(
+            resolve_bundled_asset_path(root, "/_app/immutable/entry/start.js"),
+            Some(start)
+        );
     }
 
     #[test]
@@ -1289,11 +1728,15 @@ mod tests {
         );
         assert_eq!(capture.kind, "response");
         assert!(!capture.ok);
-        assert_eq!(
-            capture.error.as_ref().map(|e| e.code),
-            Some("unsupported_capability")
+        assert_eq!(capture.error.as_ref().map(|e| e.code), Some("not_loaded"));
+        assert_eq!(capture.error.as_ref().map(|e| e.recoverable), Some(false));
+
+        let bad_time = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":62,"method":"captureFrame","params":{"timeSeconds":-1}}"#,
         );
-        assert_eq!(capture.error.as_ref().map(|e| e.recoverable), Some(true));
+        assert!(!bad_time.ok);
+        assert_eq!(bad_time.error.as_ref().map(|e| e.code), Some("not_loaded"));
 
         let bad_profile_cfg = dispatch_ipc(
             &state,
@@ -1312,6 +1755,72 @@ mod tests {
         assert!(!bad_export_cfg.ok);
         assert_eq!(
             bad_export_cfg.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn path_tokens_are_opaque_and_unknown_tokens_are_rejected() {
+        let (_dir, state) = test_service();
+        let mut guard = state.lock().unwrap();
+        let token = guard.issue_token(PathBuf::from("chart.json"));
+        assert!(token.starts_with("path-"));
+        let handle = json!({ "kind": "path_token", "token": token });
+        assert_eq!(
+            guard.resolve_token(&handle).unwrap(),
+            Some(PathBuf::from("chart.json"))
+        );
+        assert_eq!(guard.resolve_token(&Value::Null).unwrap(), None);
+        assert!(guard
+            .resolve_token(&json!({ "kind": "path_token", "token": "path-999" }))
+            .is_err());
+        // A raw string path from the WebView is never accepted as a handle.
+        assert!(guard.resolve_token(&json!("C:/Users/secret.json")).is_err());
+    }
+
+    #[test]
+    fn event_envelope_matches_desktop_ipc_event_shape() {
+        let raw = event_envelope(
+            json!({ "event": "cancelled", "jobId": "export-1", "completedFrames": 3 }),
+        );
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["kind"], "event");
+        assert_eq!(value["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(value["event"]["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(value["event"]["event"], "cancelled");
+        assert_eq!(value["event"]["jobId"], "export-1");
+    }
+
+    #[test]
+    fn pick_path_and_export_reject_invalid_requests_without_dialogs() {
+        let (_dir, state) = test_service();
+        let bad_purpose = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":80,"method":"pickPath","params":{"purpose":"bogus"}}"#,
+        );
+        assert!(!bad_purpose.ok);
+        assert_eq!(
+            bad_purpose.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+
+        let export_unloaded = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":81,"method":"submitExport","params":{}}"#,
+        );
+        assert!(!export_unloaded.ok);
+        assert_eq!(
+            export_unloaded.error.as_ref().map(|e| e.code),
+            Some("not_loaded")
+        );
+
+        let load_bad_token = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":82,"method":"loadChartResources","params":{"level":"C:/chart.json"}}"#,
+        );
+        assert!(!load_bad_token.ok);
+        assert_eq!(
+            load_bad_token.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
     }

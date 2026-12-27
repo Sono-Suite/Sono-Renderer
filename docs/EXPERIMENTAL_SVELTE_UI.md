@@ -1,6 +1,6 @@
 # Experimental Svelte Desktop UI — Architecture & Feasibility Audit
 
-> **Status:** Design / Feasibility Audit (read-only). Optional experimental desktop UI reusing the existing **SvelteKit 2 / Svelte 5** frontend in `web/` alongside the existing native `eframe`/`egui` UI (`src/gui.rs`). **No React and no new frontend framework** are introduced. The native `egui` UI remains the default, supported, and recommended desktop interface.
+> **Status:** Design / Feasibility Audit (read-only). **Dated note (2026-12-26):** this status line is stale. `src/svelte_ui.rs` (`wry`/`tao` IPC bridge, behind `--features svelte-ui`) and `web/src/lib/renderer/desktop-adapter.ts` exist. The desktop frontend does not yet call `createDesktopAdapter`, so it would run the browser WASM renderer; native `captureFrame` IPC returns unsupported; the `/_site/renderer` route returns 404; and user-facing activation remains disabled in `v1.2.0`. Optional experimental desktop UI reusing the existing **SvelteKit 2 / Svelte 5** frontend in `web/` alongside the existing native `eframe`/`egui` UI (`src/gui.rs`). **No React and no new frontend framework** are introduced. The native `egui` UI remains the default, supported, and recommended desktop interface.
 
 ## 1. Executive Summary
 
