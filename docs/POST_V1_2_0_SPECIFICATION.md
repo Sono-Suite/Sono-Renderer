@@ -60,6 +60,29 @@ groups and acceptance criteria are unchanged.
 - Nothing is silently removed, deferred or weakened; exclusions and
   experimental safeguards stand.
 
+## Owner decisions 2026-12-27 for v1.2.1 activation
+
+- Approved sequence: (1) v1.2.0 baseline and per-requirement audit; (2) job
+  configuration, resource identity, capability detection and media inspection,
+  then 3.5, 3.4, 3.12; (3) 3.11, 3.14, 3.7; (4) 3.1, then 3.6 and 3.3;
+  (5) 3.9, 3.2, 3.8, 3.10; (6) 3.13. Integration and acceptance run throughout.
+- Approved shared infrastructure: one versioned job configuration with resource
+  hashes, capability detection, media inspection, exact-time frame evaluation
+  with a common frame output, separable audio mixing, one cache and temporary
+  file register.
+- Portable projects: hashes and references by default; asset inclusion only when
+  the user explicitly selects it; no claim to determine or grant redistribution
+  rights.
+- FFmpeg profiles: safe validated arguments by default. Unrestricted arguments
+  only as an explicitly enabled experimental capability that imported projects
+  and profiles can never enable. Keep process isolation, argument validation,
+  filesystem safeguards and clear warnings.
+- HDR: no major pipeline rewrite solely for it. Investigate real capabilities,
+  implement supported formats, never present SDR in an HDR container as HDR, and
+  document what is unsupported.
+- `src/video_export.rs`: exclusive single-worker ownership when changes would
+  conflict; extract shared infrastructure into modules where justified.
+
 ## Supplied specification (verbatim)
 
 Everything below this line is the owner's text, unchanged.
