@@ -67,6 +67,7 @@ unrelated renderer maintenance may run alongside. These are not release gates.
   investigation (VM-PRO-02) and backend adapters with composition tests (VM).
 - Finished: browser usability, headless protocol and Ctrl+C audit, comparison
   baseline, Testing VM guard and state comparison, research batch A.
+- Added: B1-B8 finding register (VM-DISP-01, VM slot).
 - Queued: test artifact cleanup audit (ART-01..06, next non-VM slot); Svelte gaps and hidden-window automation; quiet-window benchmarks;
   certification; matrix reclassification, missing official operations, CI wiring
   for the JIT runner.

@@ -1593,7 +1593,7 @@ worker limits are unchanged.
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
 | VM-PRO-01 | Protection applies to individually established, independently verified behaviour only; unverified behaviour may be corrected in Phase 1 on reviewed independent evidence, never to match production. | STANDING_CONSTRAINT |
-| VM-PRO-02 | Investigate the read-only block write difference across all affected functions and execution contexts, establish whether it is protected, and seek owner authorization with old and new evidence if it is. | IN_PROGRESS (not protected per matrix; investigation running) |
+| VM-PRO-02 | Investigate the read-only block write difference across all affected functions and execution contexts, establish whether it is protected, and seek owner authorization with old and new evidence if it is. | PARTIALLY_VERIFIED: not protected; no change yet. Without a lifecycle stage is undocumented (likely harness-only). Candidate production defect on one fast path for Phase 2 |
 
 ## Owner clarification 2026-12-27: conformance inventory audit
 
@@ -1617,6 +1617,30 @@ Permanent policy in AGENTS.md. Not a publication gate.
 | ART-04 | An explicit retain-artifacts option exists, off by default; reports, evidence, benchmark and certification records and retained diagnostics are preserved. | NOT_YET_IMPLEMENTED |
 | ART-05 | Existing test infrastructure is audited and corrected, with regression tests for cleanup after success, failure and cancellation. | NOT_YET_IMPLEMENTED |
 | ART-06 | Disk usage of unusually large test campaigns is recorded and unexpected growth investigated; large caches and fixtures are not duplicated without need. | NOT_YET_IMPLEMENTED |
+
+## Owner clarification 2026-12-27: finding dispositions and phase mapping
+
+Scope confirmation for the existing four phases; no new campaign or gate.
+Completed investigations are not restarted.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-DISP-01 | Every B1 to B8 finding (discrepancy, suspected defect, missing implementation, unverified fallback, open semantic question, compilation coverage gap) is listed once in a register with a disposition and supporting evidence: fixed, confirmed open, refuted, unresolved with the exact uncertainty, accepted limitation, or not applicable. Detail stays local; a public-safe summary is tracked. | NOT_YET_IMPLEMENTED |
+| VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | NOT_YET_IMPLEMENTED |
+| VM-DISP-03 | Phase 2 closes every confirmed production discrepancy on every applicable backend; Phase 3 revisits every coverage gap and fallback, optimizing where profiling justifies it, and records why any remains. | NOT_YET_IMPLEMENTED |
+| VM-DISP-04 | Register entries still open at v1.2.0 publication carry forward under CF-01. | NOT_YET_IMPLEMENTED |
+
+## Owner clarification 2026-12-27: experimental function discretion
+
+Applies to the existing 91 experimental functions. No new instructions and no
+architecture redesign. Protection of independently verified Testing VM
+semantics is unchanged.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| XP-01 | Their semantics may be defined and clarified, ambiguities resolved, implementations corrected and optimized, and mathematical tests written without per-item owner decisions. Significant semantic decisions are documented. | STANDING_CONSTRAINT |
+| XP-02 | Preserve intentional functionality, official-function precedence, Strict-mode isolation and the Additive / FullExperimental distinction. | STANDING_CONSTRAINT |
+| XP-03 | Official compatibility has substantially higher priority. Experimental verification and optimization are reasonable and proportionate, follow the same phase order, skip disproportionate edge cases and do not delay publication. | NOT_YET_IMPLEMENTED |
 
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
