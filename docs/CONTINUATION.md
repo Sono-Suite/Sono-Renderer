@@ -267,5 +267,6 @@ successor about 301 minutes later. It replaced `af2d980e` (08:53 local, too earl
 It is session-only: it needs this Claude Code session and VS Code to stay open and the
 PC to stay on. If the session ends, the owner starts a new one and says "Continue the
 campaign from docs/CONTINUATION.md." Delivery check: probe `6d43f057`, 05:34 local;
-result: pending. Delivery after real quota exhaustion has not been observed.
+result: arrived at 05:34 local,
+resuming the idle session. Delivery after real quota exhaustion has not been observed.
 The Gemini watchdog is independent; do not create, change or cancel it.
