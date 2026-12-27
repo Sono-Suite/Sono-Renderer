@@ -135,9 +135,24 @@ impl TypographyCaches {
     }
 }
 
+#[cfg(not(test))]
 fn caches() -> &'static Mutex<TypographyCaches> {
     static CACHES: OnceLock<Mutex<TypographyCaches>> = OnceLock::new();
     CACHES.get_or_init(|| Mutex::new(TypographyCaches::new()))
+}
+
+/// Test builds give every test thread its own cache. The production cache is
+/// process-global, and other unit tests (render, watermark) render text without
+/// coordinating with this module's tests, so a shared cache lets their inserts
+/// land between `clear_caches()` and the exact `cache_stats()` assertions.
+/// The cache logic under test is identical; only the storage scope differs.
+#[cfg(test)]
+fn caches() -> &'static Mutex<TypographyCaches> {
+    thread_local! {
+        static CACHES: &'static Mutex<TypographyCaches> =
+            Box::leak(Box::new(Mutex::new(TypographyCaches::new())));
+    }
+    CACHES.with(|caches| *caches)
 }
 
 /// Snapshot current typography cache occupancy and hit/miss counters.
