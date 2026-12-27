@@ -656,12 +656,22 @@ fn draw_and_curved_draw_arity_follows_documented_parameter_lists() {
     );
 
     // 14 required: id, 8 corners, z1, a, n, p, q.
-    let b14: Vec<f64> = vec![1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 4.0, 0.5, 0.5];
+    let b14: Vec<f64> = vec![
+        1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 4.0, 0.5, 0.5,
+    ];
     let mut b17 = b14.clone();
     b17.extend_from_slice(&[2.0, 3.0, 4.0]);
     for func in ["DrawCurvedB", "DrawCurvedL", "DrawCurvedR", "DrawCurvedT"] {
-        assert_eq!(doc_eval_call(func, &b14).unwrap(), 0.0, "{func} 14 operands");
-        assert_eq!(doc_eval_call(func, &b17).unwrap(), 0.0, "{func} 17 operands");
+        assert_eq!(
+            doc_eval_call(func, &b14).unwrap(),
+            0.0,
+            "{func} 14 operands"
+        );
+        assert_eq!(
+            doc_eval_call(func, &b17).unwrap(),
+            0.0,
+            "{func} 17 operands"
+        );
         assert!(
             doc_eval_call(func, &b14[..13]).is_err(),
             "{func} needs its 14 required operands"
@@ -674,8 +684,16 @@ fn draw_and_curved_draw_arity_follows_documented_parameter_lists() {
     let mut b19 = b16.clone();
     b19.extend_from_slice(&[2.0, 3.0, 4.0]);
     for func in ["DrawCurvedBT", "DrawCurvedLR"] {
-        assert_eq!(doc_eval_call(func, &b16).unwrap(), 0.0, "{func} 16 operands");
-        assert_eq!(doc_eval_call(func, &b19).unwrap(), 0.0, "{func} 19 operands");
+        assert_eq!(
+            doc_eval_call(func, &b16).unwrap(),
+            0.0,
+            "{func} 16 operands"
+        );
+        assert_eq!(
+            doc_eval_call(func, &b19).unwrap(),
+            0.0,
+            "{func} 19 operands"
+        );
         assert!(
             doc_eval_call(func, &b16[..15]).is_err(),
             "{func} needs its 16 required operands"
@@ -695,7 +713,10 @@ fn effect_and_query_calls_return_documented_values_and_arity() {
         ("PlayScheduled", vec![3.0, 10.0, 0.5]),
         ("StopLooped", vec![1.0]),
         ("StopLoopedScheduled", vec![1.0, 10.0]),
-        ("MoveParticleEffect", vec![1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]),
+        (
+            "MoveParticleEffect",
+            vec![1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0],
+        ),
         ("DestroyParticleEffect", vec![1.0]),
         ("DebugLog", vec![7.0]),
         ("DebugPause", vec![]),
