@@ -1476,3 +1476,20 @@ from conformance evidence.
 | CC-01 | Keep a cumulative per-instruction, per-backend coverage matrix across all investigation batches, distinguishing direct, partial, intentional fallback, unsupported, divergent and unverified. | NOT_YET_IMPLEMENTED — started |
 | CC-02 | After semantics are established, use representative real-engine profiles to find gaps that materially affect performance. | NOT_YET_IMPLEMENTED |
 | CC-03 | Expand coverage only where justified, not to raise a percentage; verify by actual compiled execution, differential tests, representative workloads and VR-01..05, preserving established semantics. | NOT_YET_IMPLEMENTED |
+
+## Owner amendment 2026-12-27: VM execution order
+
+Order of VM engineering work; not a release gate. Non-blocking verification,
+authorization boundaries, worker limits and publication instructions are
+unchanged. Completed work is kept.
+
+| ID | Phase and acceptance criterion | Status |
+| --- | --- | --- |
+| VM-SEQ-01 | Phase 1: finish B0 to B8 research, documentation and inventory reconciliation; resolve independently verifiable Testing VM deficiencies (missing instructions, wrong semantics, weak coverage of edge cases, memory, evaluation order, side effects, lifecycle, numerics); expected values independent of production; unresolved semantics documented, not guessed. The Testing VM is not optimized for speed; protected semantics need authorization. | NOT_YET_IMPLEMENTED — in progress |
+| VM-SEQ-02 | Phase 2: correct the interpreter, compiled graph, Sono-GCC and WASM JIT against established expectations; verify actual execution paths (compiled or fallback) and add regression coverage. Never change the Testing VM to pass production. | NOT_YET_IMPLEMENTED |
+| VM-SEQ-03 | Phase 3: once correctness work is reasonably complete, optimize production (dispatch, memory access, coverage, specialization, fusion, caching), driven by measured bottlenecks and representative workloads, keeping only changes backed by independent regression tests, differential comparison and reproducible measurements. | NOT_YET_IMPLEMENTED |
+| VM-SEQ-04 | Phase 4: run the major visual regression audit (VR-01..05) on native and browser paths and fix confirmed major regressions. | NOT_YET_IMPLEMENTED |
+
+Substantive production VM optimization does not start during Phase 1.
+Reproduction tests, evidence collection, baseline measurements and unrelated
+renderer maintenance may run alongside.

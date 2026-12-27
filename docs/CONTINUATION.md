@@ -43,17 +43,20 @@ only; each needs an independent source before it asserts correctness.
 ## Pending, in order
 
 1. Review and upload the repackaged archives; verify downloads and checksums.
-2. Fix demonstrated backend defects, capturing visual baselines first; then VM
-   batches B5 to B8, then B0 matrix inventory updates and VM-REF-01.
-3. Compilation coverage matrix (CC-01..03) alongside each batch; then Firefox
-   and Chromium export stage measurements, then measured production
-   optimization (quiet host).
-4. Application audit remainder, Svelte gaps (preview audio), parity items.
-5. Post-VM visual regression audit (VR-01..05), only after the production VM
-   fixes and optimization.
-6. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
+2. VM Phase 1 (VM-SEQ-01): finish B0 to B8 and inventory reconciliation; then
+   strengthen the Testing VM from independent evidence (missing instructions,
+   VM-REF-01, edge cases, memory, order, side effects, lifecycle, numerics).
+3. VM Phase 2 (VM-SEQ-02): correct production backends; capture visual
+   baselines before the first change in behaviour.
+4. VM Phase 3 (VM-SEQ-03): measured production optimization, with the
+   compilation coverage matrix (CC-01..03). No substantive VM optimization
+   before this; baseline measurements may run earlier on a quiet host.
+5. VM Phase 4 (VM-SEQ-04): post-VM visual regression audit (VR-01..05).
+6. Alongside the above: application audit remainder, Svelte gaps (preview
+   audio), parity items, other renderer maintenance.
+7. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
    unpublished tag, attempt certification, dispatch release, verify assets.
-7. Activate v1.2.1: baseline audit, then its approved sequence.
+8. Activate v1.2.1: baseline audit, then its approved sequence.
 
 ## Temporary worker exception (owner, 2026-12-27)
 
