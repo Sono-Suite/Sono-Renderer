@@ -161,6 +161,12 @@ jobs:
           set -euo pipefail
           python3 scripts/check_reference_direction.py --self-test
           python3 scripts/check_reference_direction.py
+      - name: Check VM conformance matrix consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_vm_matrix.py --self-test
+          python3 scripts/check_vm_matrix.py
 
   validation-summary:
     if: always()

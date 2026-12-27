@@ -42,6 +42,14 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         "tests/reference_vm/math_literals.rs",
         include_str!("math_literals.rs"),
     ),
+    (
+        "tests/reference_vm/backend_adapters.rs",
+        include_str!("backend_adapters.rs"),
+    ),
+    (
+        "tests/reference_vm/composition.rs",
+        include_str!("composition.rs"),
+    ),
 ];
 
 const ALLOWED_RENDERER_IMPORTS: &[&str] = &[
