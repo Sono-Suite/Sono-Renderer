@@ -110,7 +110,10 @@ the local TestingSuite workspace. Detailed records stay private.
 ## Execution policy
 
 Haiku workers do investigation, implementation, tests, profiling, parity and
-documentation, with at most **three** active at once. The orchestrator reviews
+documentation, with at most **three** active at once, except during the
+four-phase VM campaign: **five** in total, the two extra slots for VM work only
+and never more than three on non-VM work (authorized 2026-12-27). The limit
+returns to three when the VM campaign concludes. The orchestrator reviews
 actual changes, integrates, and owns Git and release; it implements only when a
 worker fails or cannot run, or delegation costs more than the fix. Workers do
 not certify their own results. Do not stop running workers to get under the

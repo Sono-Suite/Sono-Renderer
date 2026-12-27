@@ -1559,3 +1559,14 @@ Detailed evidence stays in the local TestingSuite workspace.
 | NC-07 | Report instruction-level and test-case-level statistics separately, with denominators and overlapping categories stated. Untested never counts as conformant; agreement between backends never counts as verification. | NOT_YET_IMPLEMENTED |
 | NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | NOT_YET_IMPLEMENTED |
 | NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | NOT_YET_IMPLEMENTED |
+
+## Owner amendment 2026-12-27: worker concurrency during the VM campaign
+
+Supersedes the three- and five-worker statements and temporary exceptions above.
+Normally at most 3 active workers. Throughout the four-phase VM campaign at most
+5 in total: the 2 extra slots are for VM work only (research, Testing VM
+verification, conformance testing, production correctness, performance,
+optimization, VM visual regression), non-VM work holds at most 3, and the limit
+returns to 3 when the VM campaign concludes. Haiku-first delegation, Sonnet
+review, phase ordering, approval boundaries and publication policy are
+unchanged.

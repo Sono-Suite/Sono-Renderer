@@ -35,9 +35,11 @@ current policy in every worker brief anyway.
 
 ## Delegation
 
-Haiku-first: at most **three** active workers, non-overlapping file ownership,
-Sonnet reviews, integrates and owns Git and release. The temporary five-worker
-research exception has ended (B0 to B8 research is documented).
+Haiku-first, non-overlapping file ownership, Sonnet reviews, integrates and owns
+Git and release. Standing owner authorization (2026-12-27), replacing earlier
+temporary exceptions: during the VM campaign at most **five** active workers,
+the two extra slots for VM work only and at most three on non-VM work; three
+once the VM campaign concludes. Do not fill slots without productive work.
 
 ## Engineering order
 

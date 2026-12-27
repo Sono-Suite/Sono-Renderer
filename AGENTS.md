@@ -17,7 +17,12 @@ non-authoritative; do not resume their goals.
 Haiku-first: subagents (Haiku) are the primary workers, with **at most 3 active**
 at once and non-overlapping file ownership. The orchestrator reviews actual
 changes, integrates and owns Git and release; it implements only when a worker
-fails or cannot run, or delegation costs more than the fix. Reuse workers for
+fails or cannot run, or delegation costs more than the fix.
+During the four-phase VM campaign the limit is **5 active workers in total**:
+the two extra slots are for VM work only, non-VM work never holds more than 3,
+and the limit returns to 3 when the VM campaign concludes. Fill slots only with
+independent, productive work, with clear file ownership and coordinated builds
+and benchmarks. Extra workers do not change phase ordering. Reuse workers for
 related follow-ups, keep reports concise, and do not stop running workers to get
 under the limit. Avoid CPU-intensive parallel builds during quiet-host
 benchmarks. For Codex, Astra orchestrates and Luna is the primary worker; other
