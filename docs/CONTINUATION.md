@@ -40,11 +40,15 @@ work is done, v1.2.1 and any other release need owner approval.
 
 Active workers (resume with SendMessage, do not duplicate):
 
-- `abcf334fcfc09ad37`, native: AUD-015 export watermark ignored (first), 1:1 AUTO badge
-  clip, MV chroma parity, AP ending transition. Owns `src/video_export*`, `offline.rs`,
-  `gpu_render.rs`, `render.rs`; its edits are uncommitted.
+- `ab7e3ac48c4758f6b`, VM: documentation comparison of the next batch of assumed matrix
+  rows. Owns `tests/reference_vm*`, the matrix and `docs/REFERENCE_VM.md`.
 - `a0e72cb2159af89bc`, browser: 2935 pixel mismatch, validate-video MAE 5.44 against 5,
   layout and backward-seek checks, preview intro/results. Owns `web/`.
+
+Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
+belongs in the v1.2.0 release notes. Open: AUTO badge clip at 1:1 (needs a reference
+frame), NV12 chroma parity (the MV CPU/GPU test still fails at 3 against 2), and
+`results.transition_seconds` ignored by the AP ending path (owner decision).
 
 Outstanding VM findings:
 
