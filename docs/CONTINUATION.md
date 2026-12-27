@@ -65,3 +65,10 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   Windows CI; browser `setPresentation` passes intro duration as legacy duration
   (`browser-adapter.ts:261,:275`); AP ending audio ~6 ms early (cause unknown);
   hung checkpoint test PID 14296 awaits owner.
+- PID 14296 had already exited; lock clear. Still find why
+  `checkpoint_tests::restored_checkpoints` hung before retrying, with timeouts.
+- Queued: investigate the ~6 ms AP audio offset (mixing, sample rounding,
+  encoder priming, mux timestamps or measurement method); no compensation
+  without an established cause.
+- Cleanup pass 2 done; kept web.zip, assets.zip, release-acceptance tar and
+  artifacts/.
