@@ -1531,9 +1531,9 @@ Limits and verification duties are in [GOAL.md](GOAL.md).
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| ARC-01 | Replace affected historical release archives to remove or sanitize restricted material, keeping originals privately and all executables, libraries, resources, licences and unrelated contents byte for byte. | NOT_YET_IMPLEMENTED (in progress: originals backed up, no upload) |
-| ARC-02 | Update affected checksums and manifests consistently and add a neutral packaging revision notice where appropriate. | NOT_YET_IMPLEMENTED |
-| ARC-03 | Verify extraction, inventory, executable hashes, directory structure and published download integrity; keep versions and publication dates; trigger no duplicate workflow. | NOT_YET_IMPLEMENTED |
+| ARC-01 | Replace affected historical release archives to remove or sanitize restricted material, keeping originals privately and all executables, libraries, resources, licences and unrelated contents byte for byte. | VERIFIED for the ten portable archives (2026-12-27). Installers were not opened and are unchanged, so they likely still bundle the original documents; owner decision pending |
+| ARC-02 | Update affected checksums and manifests consistently and add a neutral packaging revision notice where appropriate. | VERIFIED: checksums, asset index and notices updated on all ten releases |
+| ARC-03 | Verify extraction, inventory, executable hashes, directory structure and published download integrity; keep versions and publication dates; trigger no duplicate workflow. | VERIFIED: published digests match, one download re-verified, dates and flags unchanged, no workflow dispatched; revised files carry no build attestation |
 | ARC-04 | Installers, standalone executables and unrelated assets stay unchanged. | STANDING_CONSTRAINT |
 
 ## Status note 2026-12-27: reopened items

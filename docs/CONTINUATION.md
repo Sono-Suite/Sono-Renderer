@@ -84,6 +84,12 @@ cover it under ART-02/03. Open VM items: JIT execution needs a native-testable
 export under `web/`; interpreter and Testing VM differ on 20 operations for
 inputs the documentation does not specify (recorded in the test's known list).
 
+**Release archives: replaced 2026-12-27** on all ten affected releases and
+verified (tracker ARC-01..03); release descriptions carry a packaging revision
+notice and the earlier correction sentence is updated. Do not repeat this. Older
+text below describing it as pending is historical. Open: installers are
+unchanged pending an owner decision.
+
 ## Suspended work and how to resume it
 
 Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.
