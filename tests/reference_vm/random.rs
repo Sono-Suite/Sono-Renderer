@@ -156,7 +156,10 @@ mod tests {
     }
 
     /// Builds `RandomInteger(lo, hi)` with a computed lower bound.
-    fn random_integer_with_lo(lo: impl Fn(&mut Graph) -> usize, hi: f64) -> (Vec<EngineNode>, usize) {
+    fn random_integer_with_lo(
+        lo: impl Fn(&mut Graph) -> usize,
+        hi: f64,
+    ) -> (Vec<EngineNode>, usize) {
         let mut g = Graph::new();
         let a = lo(&mut g);
         let b = g.val(hi);
@@ -231,7 +234,10 @@ mod tests {
         for _ in 0..64 {
             let v = r.execute(entry).unwrap();
             // Single rounding may land exactly on 2^31 + 6, so the bound is inclusive.
-            assert!(v >= 6.0 && v <= 6.0 + 2_147_483_648.0, "reversed bounds: {v}");
+            assert!(
+                v >= 6.0 && v <= 6.0 + 2_147_483_648.0,
+                "reversed bounds: {v}"
+            );
         }
         // NaN bounds are unspecified (the FCMP/CSEL predicate is not fully decoded).
         let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, 0.0, 0.0), 3.0);

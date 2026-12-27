@@ -2219,7 +2219,10 @@ fn ref_vm_draw_optional_z_arity_and_corner_depths() {
         let mut g = Graph::new();
         let vals: Vec<usize> = (0..count).map(|i| g.val(i as f64)).collect();
         let entry = g.call("Draw", &vals);
-        assert!(RefVm::new(&g.nodes).execute(entry).is_err(), "Draw with {count} args");
+        assert!(
+            RefVm::new(&g.nodes).execute(entry).is_err(),
+            "Draw with {count} args"
+        );
     }
     let mut g = Graph::new();
     let vals: Vec<usize> = (0..14).map(|i| g.val(i as f64)).collect();
@@ -2227,7 +2230,12 @@ fn ref_vm_draw_optional_z_arity_and_corner_depths() {
     let mut vm = RefVm::new(&g.nodes);
     assert_eq!(vm.execute(entry).unwrap(), 0.0);
     match &vm.effects[0] {
-        RefEffect::Draw { sprite_id, z, alpha, .. } => {
+        RefEffect::Draw {
+            sprite_id,
+            z,
+            alpha,
+            ..
+        } => {
             assert_eq!(*sprite_id, 0.0);
             assert_eq!(*z, [9.0, 11.0, 12.0, 13.0]);
             assert_eq!(*alpha, 10.0);

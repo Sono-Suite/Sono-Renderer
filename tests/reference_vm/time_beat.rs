@@ -49,7 +49,11 @@ fn active_bpm_index(changes: &[(f64, f64)], beat: f64) -> Result<usize, String> 
 
 /// `BeatToBPM` / `BeatToStartingBeat` lookup. Before the first change the 1.1.5
 /// not-found path returns a zero-filled `BPMChange`, so the result is `0.0`.
-fn bpm_field_or_zero(changes: &[(f64, f64)], beat: f64, field: fn((f64, f64)) -> f64) -> Result<f64, String> {
+fn bpm_field_or_zero(
+    changes: &[(f64, f64)],
+    beat: f64,
+    field: fn((f64, f64)) -> f64,
+) -> Result<f64, String> {
     match active_bpm_index(changes, beat) {
         Ok(i) => Ok(field(changes[i])),
         Err(_) if beat.is_finite() => Ok(0.0),
