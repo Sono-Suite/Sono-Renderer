@@ -145,3 +145,8 @@ same quota refresh schedule.
   `docs/SONO_VM_ARCHITECTURE.md` before integrating Phase 5 experimental work).
   When all authorized work finishes, cancel all remaining schedules, confirm all
   workers have exited, preserve final commits/docs, and report completion.
+
+## VM compatibility maintenance
+
+For a new Sonolus release, follow "Updating compatibility for new Sonolus
+releases" in `docs/REFERENCE_VM.md`.

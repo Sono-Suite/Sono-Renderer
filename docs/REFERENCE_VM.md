@@ -186,3 +186,29 @@ contending with another build's target directory, pass
   operands and the difference to Single (standard mode).
 - **`Judge` (resolved 2026-12-27):** the compatibility research for `Judge` confirms the inclusive
   tier windows, order, Single arithmetic and 0 on NaN. Production and RefVm match.
+
+## Updating compatibility for new Sonolus releases
+
+Standing maintenance procedure; it adds no release gate. For each new release:
+
+1. **Acquire.** Download the official release artifact and verify its version,
+   provenance and cryptographic hash.
+2. **Investigate.** Establish changes to official VM semantics: new, removed or
+   modified instructions and behavioral differences from the previously
+   supported version.
+3. **Update the Testing VM.** Implement established changes independently,
+   update the conformance matrix and add regression tests with independently
+   justified expected results.
+4. **Regression-test production.** Run differential tests against every
+   applicable production backend; investigate divergences and fix compatibility.
+5. **Validate.** Run real-chart integration tests, rendering regressions and
+   relevant performance benchmarks.
+6. **Record.** Update supported-version declarations, evidence classifications
+   and known limitations.
+
+Reuse earlier analysis and unchanged semantic evidence where equivalence has
+been established. The Testing VM is an independent, correctness-first reference:
+never change its expected behavior merely to match production. Preserve
+historical version evidence, keep compatibility research distinct from observed
+official-client runtime behavior, and record provenance accurately. Do not
+publish or bundle official client code or proprietary client contents.

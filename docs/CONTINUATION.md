@@ -145,3 +145,11 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   control flow and stack; B6 random, judge, time, beat, timescale, streams; B7
   draw, particle, audio, spawn, debug and export; B8 the rest and the nine
   missing. Sonnet reviews each batch before its classifications are accepted.
+- Owner documentation policy 2026-12-27: maintenance procedure is in
+  REFERENCE_VM.md. Before writing any VM documentation, commit message or source
+  comment, read docs/investigation-notes/ (local only). Pushing to the public
+  repository is on hold until the owner decides how to handle affected material.
+- mv_pipeline CPU/WGPU test: fails locally on every commit that has it
+  (2026-10-03 onwards); the pixel is the owner-waived 1-step rounding difference
+  recorded in the tracker. Threshold unchanged. Known limitation, not a release
+  blocker.
