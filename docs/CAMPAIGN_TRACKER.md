@@ -1550,15 +1550,15 @@ Detailed evidence stays in the local TestingSuite workspace.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| NC-01 | Compare separately: Testing VM, Watch interpreter, compiled graph, Sono-GCC, Watch-to-WASM JIT, and the browser WASM runtime with its platform differences from native. | NOT_YET_IMPLEMENTED |
-| NC-02 | For every official instruction applicable to Watch mode record documented behavior, established application behavior, their discrepancies, Testing VM and each backend's behavior. | NOT_YET_IMPLEMENTED |
-| NC-03 | Record evaluation order, return values, precision, state and memory effects, lifecycle restrictions and exceptional cases. | NOT_YET_IMPLEMENTED |
-| NC-04 | Record each backend's execution class: direct, partial, intentional fallback, rejected or unsupported. Fallback is never counted as direct coverage. | NOT_YET_IMPLEMENTED |
-| NC-05 | Record evidence strength and a reproducible verification method, distinguishing runtime observation, static evidence, documentation, mathematics, implementation agreement and assumption. | NOT_YET_IMPLEMENTED |
-| NC-06 | Per implementation, counts and percentages for: verified agreement with native; confirmed divergence from native; divergence from documentation; documented agreement unverified against native; suspected divergence; implemented but insufficiently verified; intentional fallback; unsupported or missing; not applicable to Watch. | NOT_YET_IMPLEMENTED |
-| NC-07 | Report instruction-level and test-case-level statistics separately, with denominators and overlapping categories stated. Untested never counts as conformant; agreement between backends never counts as verification. | NOT_YET_IMPLEMENTED |
-| NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | NOT_YET_IMPLEMENTED |
-| NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | NOT_YET_IMPLEMENTED |
+| NC-01 | Compare separately: Testing VM, Watch interpreter, compiled graph, Sono-GCC, Watch-to-WASM JIT, and the browser WASM runtime with its platform differences from native. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-02 | For every official instruction applicable to Watch mode record documented behavior, established application behavior, their discrepancies, Testing VM and each backend's behavior. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-03 | Record evaluation order, return values, precision, state and memory effects, lifecycle restrictions and exceptional cases. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-04 | Record each backend's execution class: direct, partial, intentional fallback, rejected or unsupported. Fallback is never counted as direct coverage. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-05 | Record evidence strength and a reproducible verification method, distinguishing runtime observation, static evidence, documentation, mathematics, implementation agreement and assumption. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-06 | Per implementation, counts and percentages for: verified agreement with native; confirmed divergence from native; divergence from documentation; documented agreement unverified against native; suspected divergence; implemented but insufficiently verified; intentional fallback; unsupported or missing; not applicable to Watch. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-07 | Report instruction-level and test-case-level statistics separately, with denominators and overlapping categories stated. Untested never counts as conformant; agreement between backends never counts as verification. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | PARTIALLY_VERIFIED (baseline, audit section 17) |
 
 ## Owner clarification 2026-12-27: exhaustive VM audit scope
 

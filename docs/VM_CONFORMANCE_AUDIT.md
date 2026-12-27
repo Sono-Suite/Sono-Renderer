@@ -442,3 +442,50 @@ easing expectations exist as formulas; several line references have moved.
 **WASM JIT.** It now executes under `web/scripts/watch-jit-parity-run.mjs`: 30 of
 39 cases match and 9 differ. A difference is not a confirmed defect where the
 Testing VM behaviour is itself unsettled.
+
+## 17. Per-implementation comparison baseline (2026-12-27)
+
+Compiled from existing research records; the orchestrator re-ran the matrix
+validator (191 rows) but did not re-derive individual rows. The per-operation
+matrix is kept in the local TestingSuite workspace. The official inventory was
+reconciled for this list; categories overlap only where stated.
+
+### Per-implementation verdicts (instruction level; denominator = 191 official operations)
+
+| Category | Testing VM | Watch interpreter | Compiled graph | Sono-GCC | Watch-to-WASM JIT | Browser WASM runtime |
+|---|---|---|---|---|---|---|
+| Verified agreement with native | 6 (3.1%) | 6 (3.1%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) |
+| Confirmed semantic divergence from native | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 4 (2.1%) | 0 (0.0%) |
+| Divergence from official documentation (overlaps other rows; counted by flag) | 6 (3.1%) | 6 (3.1%) | 0 (0.0%) | 0 (0.0%) | 22 (11.5%) | 6 (3.1%) |
+| Agreement with documentation, unverified against native | 37 (19.4%) | 36 (18.8%) | 41 (21.5%) | 6 (3.1%) | 13 (6.8%) | 36 (18.8%) |
+| Suspected divergence requiring investigation | 49 (25.7%) | 23 (12.0%) | 1 (0.5%) | 0 (0.0%) | 36 (18.8%) | 23 (12.0%) |
+| Implemented but insufficiently verified | 90 (47.1%) | 124 (64.9%) | 49 (25.7%) | 38 (19.9%) | 29 (15.2%) | 130 (68.1%) |
+| Intentional fallback (not direct coverage) | 0 (0.0%) | 0 (0.0%) | 97 (50.8%) | 122 (63.9%) | 106 (55.5%) | 0 (0.0%) |
+| Unsupported, rejected or missing | 7 (3.7%) | 0 (0.0%) | 1 (0.5%) | 23 (12.0%) | 1 (0.5%) | 0 (0.0%) |
+| Not applicable to Watch mode | 2 (1.0%) | 2 (1.0%) | 2 (1.0%) | 2 (1.0%) | 2 (1.0%) | 2 (1.0%) |
+
+Shares over the applicable denominator (189) for the non-N/A categories:
+
+| Category | Testing VM | Watch interpreter | Compiled graph | Sono-GCC | Watch-to-WASM JIT | Browser WASM runtime |
+|---|---|---|---|---|---|---|
+| Verified agreement with native | 3.2% | 3.2% | 0.0% | 0.0% | 0.0% | 0.0% |
+| Confirmed semantic divergence from native | 0.0% | 0.0% | 0.0% | 0.0% | 2.1% | 0.0% |
+| Divergence from official documentation (overlaps other rows; counted by flag) | 3.2% | 3.2% | 0.0% | 0.0% | 11.6% | 3.2% |
+| Agreement with documentation, unverified against native | 19.6% | 19.0% | 21.7% | 3.2% | 6.9% | 19.0% |
+| Suspected divergence requiring investigation | 25.9% | 12.2% | 0.5% | 0.0% | 19.0% | 12.2% |
+| Implemented but insufficiently verified | 47.6% | 65.6% | 25.9% | 20.1% | 15.3% | 68.8% |
+| Intentional fallback (not direct coverage) | 0.0% | 0.0% | 51.3% | 64.6% | 56.1% | 0.0% |
+| Unsupported, rejected or missing | 3.7% | 0.0% | 0.5% | 12.2% | 0.5% | 0.0% |
+
+Direct or partial execution (fallback never counted):
+
+| Implementation | Direct or partial | Share of 191 |
+|---|---|---|
+| Testing VM | 182 | 95.3% |
+| Watch interpreter | 189 | 99.0% |
+| Compiled graph | 91 | 47.6% |
+| Sono-GCC | 44 | 23.0% |
+| Watch-to-WASM JIT | 82 | 42.9% |
+| Browser WASM runtime | 189 | 99.0% |
+
+'Verified agreement' means agreement with an independently written expectation that follows compatibility research, with an executed check. No runtime observation of the official client is recorded for any operation, so no entry is runtime-verified.
