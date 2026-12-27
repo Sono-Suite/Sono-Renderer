@@ -15,6 +15,9 @@ type RendererWorkerRequest = {
   height?: number;
   name?: string;
   skinName?: string;
+  stage?: string;
+  localSeconds?: number;
+  totalSeconds?: number;
   backend?: 'auto' | 'cpu' | 'webgpu';
   diagnostics?: boolean;
   debugValidation?: boolean;
@@ -45,6 +48,7 @@ type RendererSession = {
   load_presentation(bytes: Uint8Array): void;
   set_presentation_options(enabled: boolean, animate: boolean, duration: number): void;
   set_chart_font(bytes: Uint8Array): void;
+  render_chart_stage_rgb(stage: string, width: number, height: number, local_seconds: number, total_seconds: number, base?: Uint8Array | null): Uint8Array;
   set_chart_presentation_json(json: string): void;
   presentation_state_json(): string;
   gpu_frame_json(): string;
@@ -207,6 +211,14 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         fastHud = request.fastHud === true;
         result = true;
         break;
+      case 'render_chart_stage': {
+        const base = request.bytes ? new Uint8Array(request.bytes) : undefined;
+        const rgb = requireSession().render_chart_stage_rgb(request.stage ?? 'intro', request.width ?? 0, request.height ?? 0, request.localSeconds ?? 0, request.totalSeconds ?? 1, base);
+        const buffer = rgb.slice().buffer;
+        result = buffer;
+        transfer = [buffer];
+        break;
+      }
       case 'set_chart_font':
         requireSession().set_chart_font(new Uint8Array(requireBytes(request)));
         result = true;

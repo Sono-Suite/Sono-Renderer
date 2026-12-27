@@ -47,16 +47,23 @@ async function run() {
     if (!inspectPixels) return frame;
     return frame;
   };
-  const metrics = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+  const metrics = (a: Uint8ClampedArray, b: Uint8ClampedArray, width = 320) => {
     let pixelMismatchCount = 0, maximumChannelError = 0, absoluteError = 0, pixelsOverTwo = 0;
+    // Diagnostic only: bounding box of differing pixels, so a failure can be located. Not a tolerance.
+    let minX = Infinity, minY = Infinity, maxX = -1, maxY = -1;
     for (let pixel = 0; pixel < a.length / 4; pixel++) {
       let maximum = 0;
       for (let channel = 0; channel < 3; channel++) { const error = Math.abs(a[pixel * 4 + channel] - b[pixel * 4 + channel]); maximum = Math.max(maximum, error); absoluteError += error; }
-      if (maximum) pixelMismatchCount++;
+      if (maximum) {
+        pixelMismatchCount++;
+        const x = pixel % width, y = Math.floor(pixel / width);
+        minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      }
       if (maximum > 2) pixelsOverTwo++;
       maximumChannelError = Math.max(maximumChannelError, maximum);
     }
-    return { pixelMismatchCount, maximumChannelError, meanAbsoluteError: absoluteError / (a.length / 4 * 3), pixelsOverTwo };
+    const mismatchBounds = maxX < 0 ? null : { minX, minY, maxX, maxY };
+    return { pixelMismatchCount, maximumChannelError, meanAbsoluteError: absoluteError / (a.length / 4 * 3), pixelsOverTwo, mismatchBounds };
   };
   const referencePixels = async (file: string, hud = false) => {
     const image = await createImageBitmap(await fetch(`/__test__/${hud ? 'hud-reference' : 'reference'}/${file}`).then((response) => response.blob()));

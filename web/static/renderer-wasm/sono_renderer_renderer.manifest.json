@@ -2,8 +2,8 @@
   "formatVersion": 2,
   "crate": "renderer-wasm",
   "bindgenVersion": "0.2.129",
-  "buildSourceDigest": "969ebce6840f65957e5c010c6b2946099b18fe4ea09c4a90318851c73015bb49",
-  "rendererSessionInterfaceDigest": "89d66ebe700c9246aaf2b1791aa55303a68f9c396995e46427caa472ee893aec",
+  "buildSourceDigest": "7a1fcbfcdcc55399aa2905e97b108760e971f8d7c755a83cde64ee37fb7a236a",
+  "rendererSessionInterfaceDigest": "a05f4f7651d6dc50439fd20c611b880993a8a57069a2d0331ad45a817ad4ab95",
   "artifacts": {
     "sono_renderer_renderer.js": "8d879dd9e0708ed82165f84fcc0fd072a6cb6d12219cd0ee4ecefb61fb07e24d",
     "sono_renderer_renderer.d.ts": "a8072db24375ced72fb5162b88a48ace7eabcd7c49370ad5513ace545f9117bb",

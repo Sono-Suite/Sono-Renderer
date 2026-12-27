@@ -7,6 +7,21 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
 import { createFrontendServer } from '../server.js';
+// Probe an exported file with the test-only FFmpeg tools: stream-copy MD5s (identical encoder input gives identical hashes) and durations.
+function probeStageOutput(file) {
+  const ffmpeg = path.resolve(root, '../dependencies/ffmpeg/8.1/ffmpeg.exe');
+  const ffprobe = path.resolve(root, '../dependencies/ffmpeg/8.1/ffprobe.exe');
+  const md5 = (map) => spawnSync(ffmpeg, ['-v', 'error', '-i', file, '-map', map, '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' }).stdout.trim();
+  const meta = JSON.parse(spawnSync(ffprobe, ['-v', 'error', '-count_packets', '-show_streams', '-show_format', '-of', 'json', file], { encoding: 'utf8' }).stdout);
+  const video = meta.streams.find((stream) => stream.codec_type === 'video');
+  const audio = meta.streams.find((stream) => stream.codec_type === 'audio');
+  return {
+    videoPackets: Number(video?.nb_read_packets ?? 0), videoDuration: Number(video?.duration ?? meta.format?.duration ?? 0),
+    audioDuration: Number(audio?.duration ?? meta.format?.duration ?? 0), audioStartTime: Number(audio?.start_time ?? 0),
+    videoMd5: md5('0:v:0'), audioMd5: audio ? md5('0:a:0') : null
+  };
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'artifacts');
 mkdirSync(output, { recursive: true });
 await build({ entryPoints: [path.join(root, 'tests/browser-export.ts')], bundle: true, platform: 'browser', format: 'esm', target: 'es2022', outfile: path.join(output, 'export-verification.js') });
@@ -71,7 +86,17 @@ try {
   for (let i = 0; i < 120; i++) { if (await evaluate('typeof exportTest !== "undefined"')) break; await delay(250); }
   await evaluate('exportTest.then(value=>globalThis.exportTest=value)');
   const selected = process.env.SONO_EXPORT_CASE ?? 'short';
-  const cases = selected === 'rates' ? [{name:'worker-rate59',settings:{fps:59,end:2.01}}] : selected === 'focused-1080' ? [
+  // Intro and results stages: 0.5 s each at 60 fps (30 frames). 'stages-off' carries an explicitly disabled config and must match the default export.
+  const stageConfig = { enabled: true, introEnabled: true, resultsEnabled: true, onlyOnFullChart: false, metadataOverrides: {}, style: { backgroundColor: [12, 14, 22, 255], accentColor: [82, 196, 255, 255], textColor: [245, 247, 250, 255], fontSize: 48, animationPreset: 'fade' }, intro: { durationSeconds: 0.5, transitionSeconds: 0 }, results: { durationSeconds: 0.5, transitionSeconds: 0 }, resultsSource: 'auto', aspectMode: '16:9' };
+  const stageCases = [
+    { name: 'worker-mp4-stages-default', settings: {} },
+    { name: 'worker-mp4-stages-off', settings: { chartPresentationJson: JSON.stringify({ ...stageConfig, enabled: false }) } },
+    { name: 'worker-mp4-stages-on', settings: { chartPresentationJson: JSON.stringify(stageConfig) } },
+    // The WebM muxer and the FFmpeg remux path receive their own frame and sample counts.
+    { name: 'worker-webm-stages-on', settings: { chartPresentationJson: JSON.stringify(stageConfig), container: 'webm', videoCodec: 'vp9' } },
+    { name: 'worker-remux-stages-on', settings: { chartPresentationJson: JSON.stringify(stageConfig), pipeline: 'ffmpeg-remux' } }
+  ];
+  const cases = selected === 'stages' ? stageCases : selected === 'rates' ? [{name:'worker-rate59',settings:{fps:59,end:2.01}}] : selected === 'focused-1080' ? [
     {name:'focused-cpu',settings:{}},{name:'focused-gpu',settings:{backend:'webgpu'}},
     {name:'focused-webm',settings:{container:'webm',videoCodec:'vp9'}},
     {name:'focused-remux',settings:{pipeline:'ffmpeg-remux'}},
@@ -171,10 +196,29 @@ try {
     if(report.remainingSpools.length)throw new Error('Export temporary storage was not cleaned up.');
     if (result) { writeFileSync(path.join(output, `${test.name}.${result.extension}`), Buffer.from(result.encoded, 'base64')); delete result.encoded; }
     if (other) { while(Date.now()-started<(test.returnAfterMs??0)){await delay(1000);} await send('Target.activateTarget', { targetId: page.id }); report.returnAfterMs=Date.now()-started;report.returnedState=await evaluate('exportTest.snapshot()'); await send('Target.closeTarget', { targetId: other.targetId }); }
+    if (selected === 'stages') report.probe = probeStageOutput(path.join(output, `${test.name}.${result.extension}`));
     reports.push(report); writeFileSync(path.join(output, `${selected}-export-verification.json`), JSON.stringify(reports, null, 2));
     if (state.error && !(test.cancel&&state.telemetry?.workerStatus==='cancelled'&&/abort|cancel/i.test(state.error))) throw new Error(`${test.name}: ${state.error}`);
     if(test.cancel&&!state.error)throw new Error('Cancellation did not stop the export.');
     if(test.loseDevice&&(!state.history.some(item=>item.backend==='webgpu')||result?.telemetry.backend!=='cpu'))throw new Error('GPU-loss export did not demonstrate GPU work followed by CPU recovery.');
+  }
+  if (selected === 'stages') {
+    // Disabled stages must reproduce the default export exactly; enabled stages add 30 + 30 frames and shift chart audio by the intro.
+    const probe = Object.fromEntries(reports.map((report) => [report.name, report.probe]));
+    const d = probe['worker-mp4-stages-default'], o = probe['worker-mp4-stages-off'], n = probe['worker-mp4-stages-on'];
+    if (!d || !o || !n) throw new Error('Stage export cases did not all complete.');
+    if (d.videoMd5 !== o.videoMd5 || d.audioMd5 !== o.audioMd5) throw new Error('Disabled chart stages changed the export output.');
+    if (n.videoPackets !== 180) throw new Error(`Enabled stages: expected 180 video packets (30 intro + 120 chart + 30 results), got ${n.videoPackets}`);
+    if (Math.abs(n.videoDuration - 3) > 0.05) throw new Error(`Enabled stages: video duration ${n.videoDuration}s, expected 3s`);
+    if (Math.abs(n.audioDuration - 3) > 0.05) throw new Error(`Enabled stages: audio duration ${n.audioDuration}s, expected 3s`);
+    if (Math.abs(n.audioStartTime) > 0.01) throw new Error(`Enabled stages: audio starts at ${n.audioStartTime}s`);
+    if (n.audioMd5 === d.audioMd5) throw new Error('Enabled intro did not shift chart audio.');
+    for (const name of ['worker-webm-stages-on', 'worker-remux-stages-on']) {
+      const p = probe[name];
+      if (!p) throw new Error(`${name} did not complete.`);
+      if (p.videoPackets !== 180 || Math.abs(p.videoDuration - 3) > 0.05 || Math.abs(p.audioDuration - 3) > 0.05) throw new Error(`${name}: expected 180 packets and 3s of video and audio, got ${JSON.stringify(p)}`);
+    }
+    console.log(JSON.stringify({ stagesVerified: probe }, null, 2));
   }
   await send('Browser.close').catch(() => {});
 } finally {

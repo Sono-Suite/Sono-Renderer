@@ -255,6 +255,14 @@ export class RendererWorkerClient {
     await this.send('set_presentation_options', { enabled, animate, duration, fastHud });
   }
 
+  /** Renders an intro or results stage frame (RGB24). `base` is the frozen frame the stage draws over; omit for black. */
+  async renderChartStage(stage: 'intro' | 'results', width: number, height: number, localSeconds: number, totalSeconds: number, base?: Uint8Array): Promise<Uint8Array> {
+    await this.ready;
+    const bytes = base ? base.slice().buffer : undefined;
+    const buffer = await this.send('render_chart_stage', { stage, width, height, localSeconds, totalSeconds, bytes }, bytes ? [bytes] : []) as ArrayBuffer;
+    return new Uint8Array(buffer);
+  }
+
   /** Forwards the intro/results chart presentation config as JSON. Gameplay output is unchanged; stages render only on request. */
   async setChartPresentationJson(json: string): Promise<void> {
     await this.ready;

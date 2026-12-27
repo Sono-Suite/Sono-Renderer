@@ -1,5 +1,6 @@
 import { RendererWorkerClient, type FrameAudioEvents, type RenderedPixels } from './client';
 import { exportTimeline } from './offline-export';
+import { effectiveIntroFrames, effectiveResultsFrames, type ChartPresentationConfig } from './chart-presentation';
 import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
 import { WebMMuxer, StreamingWebMMuxer } from './webm';
 import { PcmSpool } from './pcm-spool';
@@ -18,6 +19,14 @@ type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
 /** Export settings plus the optional watermark text/size controls from the browser page. */
 export type WorkerExportSettings = ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings };
 
+function chartStageCounts(settings: ExportSettings): { introFrames: number; resultsFrames: number } {
+  if (!settings.chartPresentationJson) return { introFrames: 0, resultsFrames: 0 };
+  const config = JSON.parse(settings.chartPresentationJson) as ChartPresentationConfig;
+  return {
+    introFrames: effectiveIntroFrames(config, settings.fps, settings.entireChart),
+    resultsFrames: effectiveResultsFrames(config, settings.fps, settings.entireChart),
+  };
+}
 export async function runWorkerExport(files: ExportFiles, settings: WorkerExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
   const started = performance.now();
   const stageTimes = createExportStageAccumulator();
@@ -179,8 +188,14 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     const timeline = exportTimeline(settings.entireChart ? 0 : settings.start, end, settings.fps, leadIn);
     const leadFrames = timeline.leadFrames, total = timeline.outputCount;
     const duration = timeline.outputDuration, sampleFrames = Math.ceil(duration * 48000 - 1e-8);
-    if (total > 120000) throw new Error('Lead-in plus export exceeds 120000 frames.');
-    telemetry.totalFrames = total;
+    // Intro and results stages are optional and off by default. Native order: intro frames, chart frames, results frames.
+    const { introFrames, resultsFrames } = chartStageCounts(settings);
+    const outputCount = introFrames + total + resultsFrames;
+    const outputDuration = outputCount / settings.fps, outputSamples = Math.ceil(outputDuration * 48000 - 1e-8);
+    // Chart audio covers only the chart span; it starts after the intro and is followed by silence.
+    const chartSamples = sampleFrames, introSamples = Math.ceil(introFrames * 48000 / settings.fps - 1e-8);
+    if (outputCount > 120000) throw new Error('Lead-in plus export exceeds 120000 frames.');
+    telemetry.totalFrames = outputCount;
     const withAudio = settings.audio && (!!bgm || clips.size > 0);
     const configuredFfmpegInputLimitMiB = settings.ffmpegInputLimitMiB ?? DEFAULT_FFMPEG_INPUT_LIMIT_MIB;
     const hasFfmpeg = settings.pipeline !== 'direct' && !(settings.pipeline === 'ffmpeg-audio' && !withAudio);
@@ -188,7 +203,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     if (!Number.isInteger(settings.width) || !Number.isInteger(settings.height) || settings.width < 2 || settings.height < 2 || settings.width > 4096 || settings.height > 4096 || settings.width * settings.height > 16777216) throw new Error('Output resolution must be 2–4096 per side and at most 16 MP.');
     if (!Number.isFinite(settings.bitrate) || settings.bitrate < 100000 || settings.bitrate > 100000000 || settings.audioBitrate < 32000 || settings.audioBitrate > 320000 || !Number.isInteger(settings.crf) || settings.crf < 0 || settings.crf > 51) throw new Error('Invalid encoding bitrate/CRF settings.');
     if (settings.container === 'mp4' && (settings.width % 2 || settings.height % 2)) throw new Error('H.264 compatibility export requires even dimensions.');
-    const expectedBytes = duration * (settings.bitrate + (withAudio ? settings.audioBitrate : 0)) / 8;
+    const expectedBytes = outputDuration * (settings.bitrate + (withAudio ? settings.audioBitrate : 0)) / 8;
     const budget = settings.pipeline === 'direct' ? 512 * 1024 * 1024 : configuredFfmpegInputLimitMiB * 1024 * 1024;
     if (!fileHandle && expectedBytes > budget) throw new Error(`Estimated compressed output exceeds the ${settings.pipeline === 'direct' ? '512 MiB download' : `${configuredFfmpegInputLimitMiB} MiB configured FFmpeg input`} limit. Lower bitrate/resolution, shorten the interval, or use direct file streaming where available.`);
     if (typeof VideoEncoder === 'undefined') throw new Error('This worker has no WebCodecs VideoEncoder. The existing real-time recording fallback remains available.');
@@ -196,7 +211,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     const aacOnly = settings.pipeline === 'ffmpeg-audio';
     if (aacOnly && settings.container !== 'mp4') throw new Error('AAC compatibility is an MP4 path.');
     if (settings.pipeline !== 'direct') {
-      checkFfmpegInputBudget(Math.ceil(expectedBytes), aacOnly && withAudio ? sampleFrames * 8 : 0, Math.ceil(expectedBytes), configuredFfmpegInputLimitMiB);
+      checkFfmpegInputBudget(Math.ceil(expectedBytes), aacOnly && withAudio ? outputSamples * 8 : 0, Math.ceil(expectedBytes), configuredFfmpegInputLimitMiB);
     }
     const directMp4 = settings.container === 'mp4' && !software;
     if ((!software && directMp4 && settings.videoCodec !== 'avc') || (!directMp4 && settings.videoCodec === 'avc' && !software)) throw new Error('Choose H.264 for MP4 or VP8/VP9 for WebM.');
@@ -237,7 +252,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     let videoSource: import('mediabunny').EncodedVideoPacketSource | undefined, audioSource: import('mediabunny').EncodedAudioPacketSource | undefined;
     let target: import('mediabunny').BufferTarget | undefined;
     let bunny: typeof import('mediabunny') | undefined = preloadedBunny;
-    const muxOptions = { width: settings.width, height: settings.height, fps: settings.fps, durationUs: Math.max(Math.round(duration * 1e6), withAudio ? sampleFrames * 1e6 / 48000 : 0), codec: config.codec === 'vp8' ? 'V_VP8' as const : 'V_VP9' as const, audio: withAudio, audioSampleFrames: sampleFrames, maxBytes: fileHandle ? 2 * 1024 * 1024 * 1024 : budget };
+    const muxOptions = { width: settings.width, height: settings.height, fps: settings.fps, durationUs: Math.max(Math.round(outputDuration * 1e6), withAudio ? outputSamples * 1e6 / 48000 : 0), codec: config.codec === 'vp8' ? 'V_VP8' as const : 'V_VP9' as const, audio: withAudio, audioSampleFrames: outputSamples, maxBytes: fileHandle ? 2 * 1024 * 1024 * 1024 : budget };
     let muxer: WebMMuxer | StreamingWebMMuxer | undefined;
     if (!directMp4) {
       spool = new StreamingWebMMuxer(muxOptions);
@@ -261,7 +276,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     const account = (bytes: number) => { telemetry.outputBytes += bytes; if (!fileHandle && telemetry.outputBytes > budget) throw new Error('Compressed export exceeded its memory budget. Lower bitrate or stream MP4 to a selected file.'); };
     video = new VideoEncoder({ output: (chunk, meta) => { try {
       const index = Math.round(chunk.timestamp * settings.fps / 1e6);
-      if (index < 0 || index >= total || chunk.timestamp !== Math.round(index * 1e6 / settings.fps) || encodedFrames.has(index)) throw new Error('Video encoder returned a duplicate or off-timeline frame. Choose another codec or encoder preference.');
+      if (index < 0 || index >= outputCount || chunk.timestamp !== Math.round(index * 1e6 / settings.fps) || encodedFrames.has(index)) throw new Error('Video encoder returned a duplicate or off-timeline frame. Choose another codec or encoder preference.');
       encodedFrames.add(index);
       if (meta?.decoderConfig) { originalVideoConfig = meta.decoderConfig; muxer?.setVideoConfig(meta.decoderConfig); }
       account(chunk.byteLength); lastPhaseProgress = performance.now(); telemetry.diagnostics.videoQueueSize = video?.encodeQueueSize ?? 0;
@@ -276,7 +291,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         account(chunk.byteLength); lastPhaseProgress = performance.now(); telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0;
         if (audioSource && bunny) {
           const packet = bunny.EncodedPacket.fromEncodedChunk(chunk);
-          const remaining = Math.max(0, sampleFrames / 48000 - packet.timestamp);
+          const remaining = Math.max(0, outputSamples / 48000 - packet.timestamp);
           if (remaining > 0) { pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; audioWrite = audioWrite.then(() => timedMux(() => audioSource!.add(packet.clone({ duration: Math.min(packet.duration, remaining) }), meta))).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); }
           void audioWrite.catch((error) => { failure = error; });
         } else timedMuxSync(() => muxer!.add(2, chunk, meta?.decoderConfig?.description));
@@ -299,6 +314,44 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       void pending.then((value) => { value.bitmap?.close(); }, () => {});
     };
     try {
+    // Writes audio through output sample `outputIndex`: silence during the intro, chart audio, then silence after the chart.
+    const writeAudioThrough = (outputIndex: number) => {
+      const until = Math.min(outputSamples, Math.ceil((outputIndex + 1) * 48000 / settings.fps - 1e-8));
+      while (withAudio && audioSamplesWritten < until) {
+        const chartStart = audioSamplesWritten - introSamples;
+        let count = Math.min(960, until - audioSamplesWritten);
+        if (chartStart < 0) count = Math.min(count, -chartStart);
+        else if (chartStart < chartSamples) count = Math.min(count, chartSamples - chartStart);
+        const pcm = chartStart >= 0 && chartStart < chartSamples
+          ? mixAudioBlock(voices, timeline.watchStart - leadFrames / settings.fps, chartStart, count)
+          : new Float32Array(count * 2);
+        if (pcmSpool) pcmSpool.write(pcm);
+        else {
+          const data = new AudioData({ format: 'f32', numberOfChannels: 2, sampleRate: 48000, numberOfFrames: count, timestamp: Math.round(audioSamplesWritten * 1e6 / 48000), data: pcm });
+          try { audio!.encode(data); } finally { data.close(); }
+        }
+        audioSamplesWritten += count;
+      }
+    };
+    // Encodes one RGB24 stage frame at output index `outputIndex`.
+    const encodeStageFrame = async (rgb: Uint8Array, outputIndex: number) => {
+      const rgba = new Uint8ClampedArray(settings.width * settings.height * 4);
+      for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) { rgba[j] = rgb[i]; rgba[j + 1] = rgb[i + 1]; rgba[j + 2] = rgb[i + 2]; rgba[j + 3] = 255; }
+      stageContext.putImageData(new ImageData(rgba, settings.width, settings.height), 0, 0);
+      const timestamp = Math.round(outputIndex * 1e6 / settings.fps), nextTimestamp = Math.round((outputIndex + 1) * 1e6 / settings.fps);
+      const frame = new VideoFrame(stageCanvas, { timestamp, duration: nextTimestamp - timestamp });
+      try { video!.encode(frame, { keyFrame: outputIndex % (settings.fps * 2) === 0 }); } finally { frame.close(); }
+      while (video!.encodeQueueSize >= 8) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      writeAudioThrough(outputIndex);
+    };
+    const stageCanvas = new OffscreenCanvas(settings.width, settings.height);
+    const stageContext = stageCanvas.getContext('2d')!;
+    for (let i = 0; i < introFrames; i++) {
+      check();
+      const rgb = await client.renderChartStage('intro', settings.width, settings.height, i / settings.fps, introFrames / settings.fps);
+      await encodeStageFrame(rgb, i);
+      telemetry.frames = i + 1; emit('rendering', 'Rendering intro stage frames.');
+    }
     for (let index = 0; index < total; index++) {
       check();
       let directBitmap: ImageBitmap | undefined;
@@ -353,28 +406,18 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       }
       if (index === 0) stageTimes.startupMs = performance.now() - started;
       const encodingStarted = performance.now();
-      const timestamp = Math.round(index * 1e6 / settings.fps), nextTimestamp = Math.round((index + 1) * 1e6 / settings.fps);
+      const timestamp = Math.round((index + introFrames) * 1e6 / settings.fps), nextTimestamp = Math.round((index + introFrames + 1) * 1e6 / settings.fps);
       const videoFrameStarted = performance.now();
       const frame = new VideoFrame(directBitmap ?? canvas, { timestamp, duration: nextTimestamp - timestamp });
       telemetry.diagnostics.videoFrameCreateMs = (telemetry.diagnostics.videoFrameCreateMs ?? 0) + (performance.now() - videoFrameStarted);
       try {
         const videoEncodeStarted = performance.now();
-        video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 });
+        video.encode(frame, { keyFrame: (index + introFrames) % (settings.fps * 2) === 0 });
         telemetry.diagnostics.videoEncodeCallMs = (telemetry.diagnostics.videoEncodeCallMs ?? 0) + (performance.now() - videoEncodeStarted);
       } finally { frame.close(); directBitmap?.close(); }
       const audioStarted = performance.now();
       if (changed) { voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume); changed = false; }
-      const until = Math.min(sampleFrames, Math.ceil((index + 1) * 48000 / settings.fps - 1e-8));
-      while (withAudio && audioSamplesWritten < until) {
-        const count = Math.min(960, until - audioSamplesWritten);
-        const pcm = mixAudioBlock(voices, timeline.watchStart - leadFrames / settings.fps, audioSamplesWritten, count);
-        if (pcmSpool) pcmSpool.write(pcm);
-        else {
-          const data = new AudioData({ format: 'f32', numberOfChannels: 2, sampleRate: 48000, numberOfFrames: count, timestamp: Math.round(audioSamplesWritten * 1e6 / 48000), data: pcm });
-          try { audio!.encode(data); } finally { data.close(); }
-        }
-        audioSamplesWritten += count;
-      }
+      writeAudioThrough(index + introFrames);
       stageTimes.audioMs += performance.now() - audioStarted;
       stageTimes.videoQueueDepthSum += video.encodeQueueSize; stageTimes.videoQueueDepthSamples++; stageTimes.maxVideoQueueDepth = Math.max(stageTimes.maxVideoQueueDepth, video.encodeQueueSize);
       const videoWaitStarted = performance.now(); let videoWaited = false;
@@ -400,7 +443,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       stageTimes.muxWaitMs += performance.now() - muxWaitStarted;
       // Do not await a single track ahead of the other: fragmented muxers interleave tracks.
       telemetry.encodingMs += performance.now() - encodingStarted;
-      telemetry.frames = index + 1; telemetry.chartTime = chartFrame / settings.fps;
+      telemetry.frames = introFrames + index + 1; telemetry.chartTime = chartFrame / settings.fps;
       if (index % settings.fps === 0) {
         telemetry.diagnostics.rendererWasmBytes = (await client.memoryInfo()).wasmBytes;
         telemetry.diagnostics.jsHeapBytes = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
@@ -409,6 +452,15 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       telemetry.diagnostics.maxVideoQueueSize = Math.max(telemetry.diagnostics.maxVideoQueueSize ?? 0, video.encodeQueueSize);
       emit('rendering', 'Rendering Watch frames and feeding bounded WebCodecs queues.');
     }
+    for (let r = 0; r < resultsFrames; r++) {
+      check();
+      // Results draw over black; native draws over the frozen last gameplay frame (known deviation).
+      const rgb = await client.renderChartStage('results', settings.width, settings.height, r / settings.fps, resultsFrames / settings.fps);
+      await encodeStageFrame(rgb, introFrames + total + r);
+      telemetry.frames = introFrames + total + r + 1; emit('rendering', 'Rendering results stage frames.');
+    }
+    // Trailing silence so the audio track spans the full output.
+    writeAudioThrough(outputCount - 1);
     } finally {
       discardPrefetched();
       leadBitmap?.close();
@@ -417,7 +469,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     const flushStarted = performance.now();
     await video.flush();
     stageTimes.flushMs += performance.now() - flushStarted;
-    if (encodedFrames.size !== total) throw new Error(`Video encoder returned ${encodedFrames.size}/${total} frames. Choose another codec or encoder preference.`);
+    if (encodedFrames.size !== outputCount) throw new Error(`Video encoder returned ${encodedFrames.size}/${outputCount} frames. Choose another codec or encoder preference.`);
     videoSource?.close();
     if (audio) { emit('encoder-flush', 'Flushing delayed audio encoder frames.', true); const audioFlushStarted = performance.now(); await audio.flush(); stageTimes.flushMs += performance.now() - audioFlushStarted; } audioSource?.close();
     telemetry.diagnostics.videoQueueSize = video.encodeQueueSize; telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0;
@@ -434,7 +486,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       const ffmpegStarted = performance.now();
       try {
         const { ffmpegExport } = await import('./ffmpeg-export');
-        const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, duration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? sampleFrames : undefined, { frames: total, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
+        const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, outputDuration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? outputSamples : undefined, { frames: outputCount, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
         blob = result.blob; ffmpeg = result.evidence;
       } catch (ffmpegError) {
         if (signal.aborted) throw ffmpegError;
@@ -453,8 +505,8 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     } else emit('finalization', 'The encoded container is finalized.', true);
     emit('file-delivery', fileHandle ? 'Selected file stream is closed and ready.' : 'Final output is ready; transferring it to the page for download.', true);
     telemetry.workerStatus = 'delivering'; telemetry.diagnostics.deliveryStatus = fileHandle ? 'selected file finalized' : 'result transferred to page'; telemetry.diagnostics.deliveredBytes = blob.size;
-    const stageRecord = buildExportStageRecord({ stages: stageTimes, totalMs: performance.now() - started, frames: total, fps: settings.fps, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, extension: outputExtension, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), settings, environment, diagnostics: telemetry.diagnostics, evaluationMs: telemetry.evaluationMs, rasterMs: telemetry.rasterMs, backend: telemetry.backend });
-    return { blob, frames: total, duration, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), extension: outputExtension, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg, stageRecord };
+    const stageRecord = buildExportStageRecord({ stages: stageTimes, totalMs: performance.now() - started, frames: outputCount, fps: settings.fps, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, extension: outputExtension, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), settings, environment, diagnostics: telemetry.diagnostics, evaluationMs: telemetry.evaluationMs, rasterMs: telemetry.rasterMs, backend: telemetry.backend });
+    return { blob, frames: outputCount, duration: outputDuration, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), extension: outputExtension, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg, stageRecord };
   } finally {
     clearInterval(watchdog);
     if (video && video.state !== 'closed') video.close(); if (audio && audio.state !== 'closed') audio.close();

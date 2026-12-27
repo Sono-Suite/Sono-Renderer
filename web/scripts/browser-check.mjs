@@ -346,12 +346,13 @@ try {
   const restoredBundledSelection = await evaluate(`(() => ({resourceFile:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Resource archive (optional override)')?.querySelector('input[type=file]')?.value,skinName:[...document.querySelectorAll('label')].find(label=>label.querySelector('span')?.textContent.trim()==='Skin resource name (optional)')?.querySelector('input')?.value}))()`);
   if (restoredBundledSelection.resourceFile || restoredBundledSelection.skinName) throw new Error(`Custom resource overrides were not cleared: ${JSON.stringify(restoredBundledSelection)}`);
   await renderUiFrame(255, 'bundled renderer after clearing custom overrides');
-  await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);return original.apply(this,args);}; })()`);
+  await evaluate(`(() => { window.__rates=[]; const original=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){window.__rates.push(this.playbackRate.value);(window.__sources??=[]).push(this);return original.apply(this,args);}; })()`);
   await setControl('Speed',2);
   await click('Play');
   await waitFor(async()=>await evaluate('window.__rates.includes(2)'), '2x UI SFX playback');
   await setControl('Speed',0.5);
-  await waitFor(async()=>await evaluate('window.__rates.includes(0.5)'), 'live playback speed change');
+  // A live change adjusts the already-running BGM source (trySetPlaybackRate), so no new start records 0.5.
+  await waitFor(async()=>await evaluate('(window.__sources??[]).some(source=>source.playbackRate.value===0.5)'), 'live playback speed change');
   await click('Pause');
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Render frame"&&!b.disabled)'), 'playback pause cleanup');
   const beforeDownloads = new Set(readdirSync(output));
