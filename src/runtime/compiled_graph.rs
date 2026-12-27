@@ -225,6 +225,15 @@ pub(super) fn watch_op_from_name(name: &str) -> WatchOp {
 }
 
 impl CompiledWatchGraph {
+    /// Test support (VM-TEST-03): whether the root node is executed by a
+    /// compiled op rather than the generic evaluator fallback. Read-only.
+    #[doc(hidden)]
+    pub(crate) fn root_is_direct(&self, root: usize) -> bool {
+        self.nodes
+            .get(root)
+            .is_some_and(|node| node.op != WatchOp::Generic)
+    }
+
     pub(crate) fn compile(raw_nodes: &[crate::watch::EngineNode]) -> Self {
         let mut nodes = Vec::with_capacity(raw_nodes.len());
         let mut args = Vec::with_capacity(raw_nodes.len().saturating_mul(2));

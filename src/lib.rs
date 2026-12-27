@@ -60,6 +60,8 @@ pub mod sono_gcc;
 pub mod sono_overlay_scoring;
 mod store_paths;
 pub mod video_export;
+#[doc(hidden)]
+pub mod vm_test_entry;
 pub mod watch;
 pub(crate) mod watch_block_policy;
 pub mod watch_diagnostics;

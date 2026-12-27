@@ -16,14 +16,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "reference_vm/backend_adapters.rs"]
 mod backend_adapters;
+#[path = "reference_vm/backend_runs.rs"]
+mod backend_runs;
+#[path = "reference_vm/composition.rs"]
+mod composition;
 #[path = "reference_vm/effects.rs"]
 mod effects;
 #[path = "reference_vm/guard.rs"]
 mod guard;
 #[path = "reference_vm/math_literals.rs"]
 mod math_literals;
-#[path = "reference_vm/composition.rs"]
-mod composition;
 #[path = "reference_vm/random.rs"]
 mod random;
 #[path = "reference_vm/streams_loops.rs"]
@@ -3408,7 +3410,9 @@ fn matrix_probe_refvm_execution_status_matches_matrix() {
             .as_array()
             .is_some_and(|gaps| gaps.iter().any(|g| g == "Testing VM missing"));
         if gap_flagged != matrix_missing {
-            mismatches.push(format!("{name}: coverage_gap 'Testing VM missing' disagrees with testing_vm"));
+            mismatches.push(format!(
+                "{name}: coverage_gap 'Testing VM missing' disagrees with testing_vm"
+            ));
         }
         let recorded: Vec<u64> = row["testing_vm_accepted_arities"]
             .as_array()

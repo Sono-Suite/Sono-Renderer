@@ -19,15 +19,15 @@ const BLOCK: i64 = 10000;
 /// omitted, matching `normalize_block`.
 type Expected = &'static [(usize, f64)];
 
-struct Composition {
-    id: &'static str,
-    build: fn(&mut Graph) -> usize,
-    preset: &'static [(usize, f64)],
-    expect: f64,
+pub(super) struct Composition {
+    pub(super) id: &'static str,
+    pub(super) build: fn(&mut Graph) -> usize,
+    pub(super) preset: &'static [(usize, f64)],
+    pub(super) expect: f64,
     /// `None` leaves block state unasserted (for example stack-internal slots,
     /// whose layout the wiki does not specify).
-    expect_block: Option<Expected>,
-    derivation: &'static str,
+    pub(super) expect_block: Option<Expected>,
+    pub(super) derivation: &'static str,
 }
 
 fn preset_of(list: &'static [(usize, f64)]) -> Vec<(i64, usize, f64)> {
@@ -251,7 +251,7 @@ fn c_stack_push_pop_roundtrip(g: &mut Graph) -> usize {
     call(g, "Execute", &[x, pop])
 }
 
-const CASES: &[Composition] = &[
+pub(super) const CASES: &[Composition] = &[
     Composition {
         id: "nesting_arithmetic",
         build: c_nesting,
@@ -522,7 +522,10 @@ fn composition_replay_is_deterministic_for_fixed_state() {
     let mut b = RefVm::new(&g.nodes);
     let ra = a.execute(root);
     let rb = b.execute(root);
-    assert_eq!(ra.as_ref().map(|v| v.to_bits()), rb.as_ref().map(|v| v.to_bits()));
+    assert_eq!(
+        ra.as_ref().map(|v| v.to_bits()),
+        rb.as_ref().map(|v| v.to_bits())
+    );
     assert!(ra.is_ok(), "{ra:?}");
 }
 
@@ -535,5 +538,8 @@ fn differential_composition_experimental_names_are_rejected_in_official_mode() {
     let mut vm = RefVm::new(&g.nodes);
     assert!(vm.execute(root).is_err(), "RefVm executed experimental Fma");
     let mut interp = WatchVm::new(&g.nodes);
-    assert!(interp.execute(root).is_err(), "WatchVm executed experimental Fma in official mode");
+    assert!(
+        interp.execute(root).is_err(),
+        "WatchVm executed experimental Fma in official mode"
+    );
 }

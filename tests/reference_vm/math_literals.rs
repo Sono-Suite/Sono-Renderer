@@ -18,7 +18,7 @@
 use super::*;
 
 /// Finite operands only; each row is (operation, operands, expected result).
-const EQUAL_LITERALS: &[LiteralCase] = &[
+pub(super) const EQUAL_LITERALS: &[LiteralCase] = &[
     ("Equal", &[1.0, 1.0], 1.0),
     ("Equal", &[1.0, 2.0], 0.0),
     ("Equal", &[-1.0, 1.0], 0.0),
@@ -31,7 +31,7 @@ const EQUAL_LITERALS: &[LiteralCase] = &[
     ("Equal", &[LITERAL_F32_MAX, -LITERAL_F32_MAX], 0.0),
 ];
 
-const NOT_EQUAL_LITERALS: &[LiteralCase] = &[
+pub(super) const NOT_EQUAL_LITERALS: &[LiteralCase] = &[
     ("NotEqual", &[1.0, 1.0], 0.0),
     ("NotEqual", &[1.0, 2.0], 1.0),
     ("NotEqual", &[-1.0, 1.0], 1.0),
@@ -42,7 +42,7 @@ const NOT_EQUAL_LITERALS: &[LiteralCase] = &[
     ("NotEqual", &[LITERAL_F32_MAX, -LITERAL_F32_MAX], 1.0),
 ];
 
-const GREATER_LITERALS: &[LiteralCase] = &[
+pub(super) const GREATER_LITERALS: &[LiteralCase] = &[
     ("Greater", &[2.0, 1.0], 1.0),
     ("Greater", &[1.0, 2.0], 0.0),
     ("Greater", &[1.0, 1.0], 0.0),
@@ -54,7 +54,7 @@ const GREATER_LITERALS: &[LiteralCase] = &[
     ("Greater", &[LITERAL_F32_MAX, -LITERAL_F32_MAX], 1.0),
 ];
 
-const GREATER_OR_LITERALS: &[LiteralCase] = &[
+pub(super) const GREATER_OR_LITERALS: &[LiteralCase] = &[
     ("GreaterOr", &[1.0, 1.0], 1.0),
     ("GreaterOr", &[2.0, 1.0], 1.0),
     ("GreaterOr", &[1.0, 2.0], 0.0),
@@ -65,7 +65,7 @@ const GREATER_OR_LITERALS: &[LiteralCase] = &[
     ("GreaterOr", &[0.0, -1.0e-30], 1.0),
 ];
 
-const LESS_LITERALS: &[LiteralCase] = &[
+pub(super) const LESS_LITERALS: &[LiteralCase] = &[
     ("Less", &[1.0, 2.0], 1.0),
     ("Less", &[2.0, 1.0], 0.0),
     ("Less", &[1.0, 1.0], 0.0),
@@ -76,7 +76,7 @@ const LESS_LITERALS: &[LiteralCase] = &[
     ("Less", &[-LITERAL_F32_MAX, LITERAL_F32_MAX], 1.0),
 ];
 
-const LESS_OR_LITERALS: &[LiteralCase] = &[
+pub(super) const LESS_OR_LITERALS: &[LiteralCase] = &[
     ("LessOr", &[1.0, 1.0], 1.0),
     ("LessOr", &[1.0, 2.0], 1.0),
     ("LessOr", &[2.0, 1.0], 0.0),
@@ -89,7 +89,7 @@ const LESS_OR_LITERALS: &[LiteralCase] = &[
 
 // Judge operands: source, destination, then perfect, great and good bounds
 // (lo, hi). Distance is source minus destination. Windows are 1/16, 1/8 and 1/4.
-const JUDGE_LITERALS: &[LiteralCase] = &[
+pub(super) const JUDGE_LITERALS: &[LiteralCase] = &[
     (
         "Judge",
         &[1.0, 1.0, -0.0625, 0.0625, -0.125, 0.125, -0.25, 0.25],
@@ -154,7 +154,7 @@ const JUDGE_LITERALS: &[LiteralCase] = &[
 
 // JudgeSimple operands: source, destination, then the perfect, great and good
 // half-widths. Expected results match JUDGE_LITERALS with symmetric windows.
-const JUDGE_SIMPLE_LITERALS: &[LiteralCase] = &[
+pub(super) const JUDGE_SIMPLE_LITERALS: &[LiteralCase] = &[
     ("JudgeSimple", &[1.0, 1.0, 0.0625, 0.125, 0.25], 1.0),
     ("JudgeSimple", &[0.0, 0.0, 0.0625, 0.125, 0.25], 1.0),
     ("JudgeSimple", &[0.0625, 0.0, 0.0625, 0.125, 0.25], 1.0),
