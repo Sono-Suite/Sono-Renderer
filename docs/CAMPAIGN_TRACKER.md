@@ -1189,3 +1189,14 @@ AP ending audio (2026-12-27): a non-default ending length starts early because
 of ffmpeg `atempo`'s own offset (measured about -7 ms near the start, -20 to
 -30 ms for later sounds); mixing, delay, AAC and mux add none. KNOWN_LIMITATION,
 no compensation applied; a different time stretcher needs an owner decision.
+
+Owner decisions 2026-12-27: authorized (a) a minimal accessor in
+`src/runtime/memory.rs` for accurate checkpoint memory accounting, preserving
+encapsulation and VM semantics, and (b) `src/offline.rs` rejecting checkpoints
+made under incompatible configurations, with invalidation and deterministic
+restore tests, plus a browser/desktop invalidation audit (resource, engine,
+replay, speed and other state-affecting changes). Standing: small supporting
+infrastructure changes needed for correctness, resource accounting, cache
+invalidation or authorized optimization need no separate approval if existing
+architectural and semantic constraints hold. The AP `atempo` discrepancy is
+accepted as a documented known limitation; the stretcher is not replaced.

@@ -78,3 +78,6 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   verification guide, AP audio cause. Open: exact checkpoint byte accounting and
   native offline cache epoch check need owner approval (`src/runtime/memory.rs`,
   `src/offline.rs`). Running: VM evidence labelling, Svelte feature gaps.
+- Owner approved the memory accessor and offline.rs epoch check (worker
+  assigned); small supporting infrastructure changes need no separate approval;
+  AP audio limitation accepted.
