@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
@@ -99,12 +100,15 @@ pub fn is_trusted_origin(uri: &str) -> bool {
 }
 
 /// Resolve a request path strictly inside `root`, rejecting traversal attempts.
+/// Supports SvelteKit `adapter-static` routes (`/_site/renderer`, `/renderer`,
+/// `<path>.html`, `<path>/index.html`, and extension-less SPA fallback to `200.html`).
 pub fn resolve_bundled_asset_path(root: &Path, request_path: &str) -> Option<PathBuf> {
     let trimmed = request_path
-        .split('?')
+        .split(['?', '#'])
         .next()
         .unwrap_or("/")
-        .trim_start_matches('/');
+        .trim_start_matches('/')
+        .trim_end_matches('/');
     let rel = if trimmed.is_empty() {
         "index.html"
     } else {
@@ -123,10 +127,37 @@ pub fn resolve_bundled_asset_path(root: &Path, request_path: &str) -> Option<Pat
     }
     let full = root.join(candidate);
     if full.is_file() {
-        Some(full)
-    } else {
-        None
+        return Some(full);
     }
+    // SvelteKit adapter-static route resolution for extension-less app routes.
+    let lower = rel.to_ascii_lowercase();
+    let is_system_probe = lower.starts_with("etc/")
+        || lower.starts_with("proc/")
+        || lower.starts_with("sys/")
+        || lower.starts_with("windows/");
+    if candidate.extension().is_none() && !is_system_probe {
+        let html = root.join(format!("{rel}.html"));
+        if html.is_file() {
+            return Some(html);
+        }
+        let site_html = root.join("_site").join(format!("{rel}.html"));
+        if site_html.is_file() {
+            return Some(site_html);
+        }
+        let dir_index = full.join("index.html");
+        if dir_index.is_file() {
+            return Some(dir_index);
+        }
+        let spa_fallback = root.join("200.html");
+        if spa_fallback.is_file() {
+            return Some(spa_fallback);
+        }
+        let root_index = root.join("index.html");
+        if root_index.is_file() {
+            return Some(root_index);
+        }
+    }
+    None
 }
 
 fn mime_type_for(path: &Path) -> &'static str {
@@ -151,21 +182,34 @@ fn mime_type_for(path: &Path) -> &'static str {
     }
 }
 
+fn validate_web_build_dir(dir: &Path) -> Result<()> {
+    if !dir.join("index.html").is_file() {
+        bail!("missing frontend entrypoint: {}/index.html", dir.display());
+    }
+    if !dir.join("_site").join("renderer.html").is_file() && !dir.join("200.html").is_file() {
+        bail!(
+            "missing renderer entrypoint: expected `_site/renderer.html` or `200.html` under {}",
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
 fn locate_web_build_dir() -> Result<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("web-build");
-            if bundled.join("index.html").is_file() {
+            if validate_web_build_dir(&bundled).is_ok() {
                 return Ok(bundled);
             }
         }
     }
     let dev_build = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/build");
-    if dev_build.join("index.html").is_file() {
+    if validate_web_build_dir(&dev_build).is_ok() {
         return Ok(dev_build);
     }
     bail!(
-        "bundled Svelte frontend assets not found (expected `web-build/index.html` beside executable or `web/build/index.html`)"
+        "bundled Svelte frontend assets not found or incomplete (expected `web-build/_site/renderer.html` beside executable or `web/build/_site/renderer.html`)"
     )
 }
 
@@ -709,6 +753,8 @@ pub fn launch() -> Result<()> {
     let ipc_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Sono-Renderer (Experimental Svelte UI)")
+        .with_inner_size(LogicalSize::new(1280.0, 820.0))
+        .with_min_inner_size(LogicalSize::new(960.0, 640.0))
         .build(&event_loop)
         .context("creating Tao window for experimental Svelte UI")?;
 
@@ -748,7 +794,7 @@ pub fn launch() -> Result<()> {
                 }
             }
         })
-        .with_url(&format!("{TRUSTED_ORIGIN}/"))
+        .with_url(&format!("{TRUSTED_ORIGIN}/_site/renderer"))
         .build(&window)
         .context("initializing Wry WebView for experimental Svelte UI")?;
 
@@ -802,13 +848,35 @@ mod tests {
     fn resolve_bundled_asset_path_handles_root_and_blocks_traversal() {
         let dir = tempfile::tempdir().expect("tempdir");
         let index = dir.path().join("index.html");
+        let spa = dir.path().join("200.html");
+        let site_dir = dir.path().join("_site");
+        std::fs::create_dir_all(&site_dir).unwrap();
+        let renderer_html = site_dir.join("renderer.html");
         std::fs::write(&index, b"<!doctype html>").unwrap();
+        std::fs::write(&spa, b"<!doctype html>").unwrap();
+        std::fs::write(&renderer_html, b"<!doctype html>").unwrap();
 
         assert_eq!(
             resolve_bundled_asset_path(dir.path(), "/"),
             Some(index.clone())
         );
         assert_eq!(resolve_bundled_asset_path(dir.path(), "/?v=1"), Some(index));
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "/_site/renderer"),
+            Some(renderer_html.clone())
+        );
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "/renderer"),
+            Some(renderer_html)
+        );
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "/settings/presentation"),
+            Some(spa)
+        );
+        assert_eq!(
+            resolve_bundled_asset_path(dir.path(), "/missing.wasm"),
+            None
+        );
         assert_eq!(resolve_bundled_asset_path(dir.path(), "/../secret"), None);
         assert_eq!(
             resolve_bundled_asset_path(dir.path(), "../index.html"),
@@ -819,6 +887,21 @@ mod tests {
             resolve_bundled_asset_path(dir.path(), "C:\\Windows\\System32\\cmd.exe"),
             None
         );
+    }
+
+    #[test]
+    fn validate_web_build_dir_rejects_missing_renderer_entrypoint() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(validate_web_build_dir(dir.path()).is_err());
+        std::fs::write(dir.path().join("index.html"), b"<!doctype html>").unwrap();
+        assert!(validate_web_build_dir(dir.path()).is_err());
+        std::fs::create_dir_all(dir.path().join("_site")).unwrap();
+        std::fs::write(
+            dir.path().join("_site").join("renderer.html"),
+            b"<!doctype html>",
+        )
+        .unwrap();
+        assert!(validate_web_build_dir(dir.path()).is_ok());
     }
 
     #[test]
