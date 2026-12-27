@@ -1,8 +1,24 @@
 # Post-v1.2.0 campaign tracker
 
-**Campaign status: `BLOCKED_PENDING_RELEASE`.** Inactive. No work has started,
+**Campaign status: `OWNER_DEFERRED`** (v1.2.0 published 2026-12-27; waiting for
+an owner instruction). Inactive. No work has started,
 no repository audit has been made, and no baseline has been recorded. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
+
+**Release split (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0 and
+v1.6.0. See the specification's amendment of the same date; it decides which
+release each row belongs to.
+
+| ID | Requirement | Release | Status |
+| --- | --- | --- | --- |
+| FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.2.1 | Planned |
+| NF-01 | Browser drag-and-drop file input | v1.3.0 | Planned |
+| NF-02 | Optional loudness normalisation of exported audio, off by default | v1.5.0 | Planned |
+| NF-03 | Flash-risk report for renders | v1.6.0 | Planned |
+| RM-01 | Remove the unused Intel/AMD D3D12 video encoder | v1.2.1 or v1.3.0 | Approved |
+| RM-02 | Remove the unused NV12 background-video path and its waiver | v1.2.1 or v1.3.0 | Approved |
+| RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.3.0 | Approved |
+| UI-01 | Svelte desktop interface to parity, then default | v1.6.0 (proposed) | Planned |
 
 ## Carried forward from v1.2.0
 

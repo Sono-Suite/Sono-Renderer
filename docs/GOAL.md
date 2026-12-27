@@ -20,6 +20,11 @@ resource support.
 4. **Stop there.** v1.2.1 stays unpublished until the owner authorizes it
    separately.
 
+**Release split (owner, 2026-12-27):** the post-v1.2.0 work ships as v1.2.1,
+v1.3.0, v1.4.0, v1.5.0 and v1.6.0, then maintenance. It replaces steps 2 to 4
+above and any text naming v1.2.1 as the whole campaign. Contents:
+[specification](POST_V1_2_0_SPECIFICATION.md).
+
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the v1.2.1 campaign.
 

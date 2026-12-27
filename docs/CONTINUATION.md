@@ -13,6 +13,29 @@ verification, update the records, mark v1.2.1 deferred, cancel the recovery job
 and stop. If only owner approval or an unavailable outside service remains,
 report it and stop.
 
+**Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
+then maintenance. None starts without a new owner instruction.
+
+## v1.2.0 published (2026-12-27) — read this first
+
+v1.2.0 is released and verified; the campaign to publish it is finished. Sections
+below that describe pending publication, recovery jobs or an automatic v1.2.1 start
+are history.
+
+- Source and tag: `83bae159`; release run `52174272521`, dispatched with
+  `owner_certification_waiver` from branch `release-once/v1.2.0` (`fbc0f6ec`,
+  differs only in `release.yml`; keep the branch, release provenance names it).
+- Certification: Windows 10 of 10 at `1f6dd183`; Linux 9 of 10 there (two
+  llvmpipe GPU differences, identical in `v1.1.2`, and the read-only test under
+  root). `83bae159` changes only the release notes.
+- Verified: 12 assets, release checksum list, provenance of every file, published
+  Windows build renders.
+- Known defect: the Windows and web packages record commit `fbc0f6ec` instead of
+  `83bae159`, because the packaging scripts prefer `GITHUB_SHA` over
+  `SONO_RENDERER_GIT_COMMIT`. Fix in v1.2.1. Published assets are unchanged.
+- **v1.2.1 is deferred.** No work starts without a new owner instruction. The
+  recovery job is cancelled and none is scheduled.
+
 ## Semantic authority (read first)
 
 **The production interpreter is not an authoritative semantic reference.** The

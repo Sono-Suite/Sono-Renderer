@@ -108,6 +108,56 @@ separated out, and the full legacy editors are not reactivated.
 PV-LA-04 is expanded into the `PV-API-*` rows of the tracker, which carry the
 acceptance criteria. It does not authorize a standalone SDK product beyond them.
 
+## Owner amendment 2026-12-27: release split, then maintenance
+
+This replaces the single v1.2.1 feature release. All fourteen feature groups and
+acceptance criteria are unchanged.
+
+| Release | Theme | Contents |
+| --- | --- | --- |
+| v1.2.1 | Stabilise | Unfinished v1.2.0 work: VM verification, known issues, browser visual comparison, unused code |
+| v1.3.0 | Reliable rendering | Legacy subsystem audit, shared job configuration, 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
+| v1.4.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
+| v1.5.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
+| v1.6.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
+
+Added features:
+
+- **Browser drag-and-drop:** drop chart, audio, video, engine and resource files
+  onto the renderer page, as the desktop application already allows.
+- **Loudness normalisation:** optionally bring exported audio to a target
+  loudness. Off by default.
+- **Flash-risk report:** warn about rapid luminance flashes in a render.
+
+Optional, only if convenient and never holding up a release: reduced motion in
+the browser (v1.3.0), video chapter list (v1.5.0), command-line shell completions
+and a translation review round-trip (v1.6.0). The browser Levels page is for the
+owner's own charts: do not change it for any of this.
+
+Removals approved by the owner (v1.2.1 or the v1.3.0 audit; confirm no remaining
+users first, and keep anything another feature needs):
+
+- the unused Intel/AMD D3D12 video encoder (`src/d3d12_video_encode.rs`);
+- the unused NV12 background-video decode and NV12-to-RGBA shader path (not the
+  export encoders' NV12 output), with the NV12 waiver once nothing depends on it;
+- Chart Studio's editing tools, keeping the parts other features reuse.
+
+The Svelte desktop interface is **kept**. The owner intends it to become the
+default desktop interface eventually, for easier configuration and web
+development shared between browser and desktop. Share new interface work between
+them where practical from v1.3.0, and switch the default only after feature parity
+is verified (proposed for v1.6.0; no release is fixed).
+
+Deferred items: make the intro and AP ending, and 4:3 rendering, fully supported
+after the owner's visual check; accept replay touch display after one look at a
+real replay; arbitrary-resolution scaling stays experimental. Hardware waivers
+cover testing only: keep the support and describe it as untested.
+
+Each release is prepared and verified on its own and needs separate owner approval
+to publish. No work starts without a new owner instruction. The owner may stop
+after any release. After the last one the project is in maintenance: upstream
+Sonolus updates, bug fixes and justified performance work.
+
 ## Supplied specification (verbatim)
 
 Everything below this line is the owner's text, unchanged.
