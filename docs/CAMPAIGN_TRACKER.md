@@ -1625,7 +1625,7 @@ Completed investigations are not restarted.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-DISP-01 | Every B1 to B8 finding (discrepancy, suspected defect, missing implementation, unverified fallback, open semantic question, compilation coverage gap) is listed once in a register with a disposition and supporting evidence: fixed, confirmed open, refuted, unresolved with the exact uncertainty, accepted limitation, or not applicable. Detail stays local; a public-safe summary is tracked. | NOT_YET_IMPLEMENTED |
+| VM-DISP-01 | Every B1 to B8 finding (discrepancy, suspected defect, missing implementation, unverified fallback, open semantic question, compilation coverage gap) is listed once in a register with a disposition and supporting evidence: fixed, confirmed open, refuted, unresolved with the exact uncertainty, accepted limitation, or not applicable. Detail stays local; a public-safe summary is tracked. | PARTIALLY_VERIFIED: register of 97 findings built from records (audit section 18); not re-reproduced |
 | VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | NOT_YET_IMPLEMENTED |
 | VM-DISP-03 | Phase 2 closes every confirmed production discrepancy on every applicable backend; Phase 3 revisits every coverage gap and fallback, optimizing where profiling justifies it, and records why any remains. | NOT_YET_IMPLEMENTED |
 | VM-DISP-04 | Register entries still open at v1.2.0 publication carry forward under CF-01. | NOT_YET_IMPLEMENTED |

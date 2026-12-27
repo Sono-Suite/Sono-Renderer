@@ -501,3 +501,75 @@ Direct or partial execution (fallback never counted):
 | Browser WASM runtime | 189 | 99.0% |
 
 'Verified agreement' means agreement with an independently written expectation that follows compatibility research, with an executed check. No runtime observation of the official client is recorded for any operation, so no entry is runtime-verified.
+
+## 18. Finding dispositions (VM-DISP-01, 2026-12-27)
+
+Compiled from existing compatibility research records; findings were not
+re-reproduced. A valid register means its files, test names and commits exist,
+not that each disposition is re-verified. The register stays in the local
+TestingSuite workspace. An operation can appear under several dispositions,
+because it can have several findings. The JIT parity cases marked as known
+divergences do not fail a run and are not regression tests.
+
+Total findings: 97
+
+### By disposition
+
+| Disposition | Count |
+| --- | ---: |
+| accepted-limitation | 0 |
+| confirmed-open | 34 |
+| fixed | 7 |
+| not-applicable | 3 |
+| refuted | 3 |
+| unresolved | 50 |
+
+### By kind
+
+| Kind | Count |
+| --- | ---: |
+| coverage-gap | 8 |
+| discrepancy | 33 |
+| missing-implementation | 2 |
+| open-semantic-question | 38 |
+| suspected-defect | 12 |
+| unverified-fallback | 4 |
+
+### By target phase
+
+| Phase | Count |
+| --- | ---: |
+| Phase 1 | 63 |
+| Phase 2 | 27 |
+| Phase 3 | 6 |
+| Phase 4 | 1 |
+
+### By batch
+
+| Batch | Findings | With executed verification |
+| --- | ---: | ---: |
+| B1 | 6 | 0 |
+| B2 | 11 | 6 |
+| B3 | 6 | 0 |
+| B4 | 13 | 0 |
+| B5 | 18 | 0 |
+| B6 | 13 | 0 |
+| B7 | 12 | 0 |
+| B8 | 5 | 0 |
+| OTHER | 13 | 0 |
+
+### Operations by disposition
+
+- **confirmed-open**: AddLifeScheduled, And, Arctan2, BeatToBPM, BeatToStartingBeat, BeatToTime, Clamp, Copy, Cosh, DecrementPost, DecrementPostShifted, DecrementPre, DecrementPreShifted, Degree, Divide, DrawCurved*, DrawCurvedB, DrawCurvedBT, DrawCurvedL, DrawCurvedLR, DrawCurvedR, DrawCurvedT, Ease* (36 operations), Ease* (36 operations; compiled only for EaseInQuad, EaseOutQuad, EaseInOutQuad, EaseOutInQuad, EaseInCubic, EaseOutCubic, EaseInOutCubic, EaseOutInCubic), ExportValue, Frac, GetShifted, Host-bridged operations, IncrementPost, IncrementPostShifted, IncrementPre, IncrementPreShifted, Judge, JudgeSimple, JumpLoop, Lerp, LerpClamped, Max, Min, Mod, Or, Paint, Print, Radian, Random, RandomInteger, Rem, Remap, Round, Set, SetAdd, SetAddPointed (compound family), SetAddShifted, SetMultiply, SetPointed, SetShifted, SetSubtract, Sign, Sinh, StreamGetNextKey, StreamGetPreviousKey, StreamGetValue, StreamSet, SwitchInteger, Tanh, TimeToScaledTime, Unlerp
+- **fixed**: DecrementPost, Draw, Frac, IncrementPostShifted, IncrementPre, IncrementPrePointed, Judge, JudgeSimple, Random, RandomInteger, Set, SetAdd, SetPointed, SetShifted, Sign
+- **not-applicable**: AddLifeScheduled, Random, RandomInteger
+- **refuted**: Judge, RandomInteger, Unlerp
+- **unresolved**: Add, AddLifeScheduled, And, Arccos, Arcsin, Arctan, Arctan2, BeatToBPM, BeatToStartingBeat, BeatToStartingScaledTime, BeatToStartingTime, BeatToTime, BeatToTimeScale, Break, Copy, Cos, Cosh, DebugLog, DebugPause, Decrement, Destroy, Divide, DoWhile, Draw, DrawCurvedB, DrawCurvedBT, DrawCurvedL, DrawCurvedLR, DrawCurvedR, DrawCurvedT, Ease* (36 operations), EaseInBack, EaseInBounce, EaseInElastic, EaseInOut* (9 families), EaseInOutBack, EaseInOutBounce, EaseInOutElastic, EaseOutBack, EaseOutBounce, EaseOutElastic, EaseOutIn* (9 families), EaseOutInBack, EaseOutInBounce, EaseOutInElastic, Execute0, Frac, Get, HasEffectClip, HasParticleEffect, HasSkinSprite, Host-bridged operations with arguments (e.g. BeatToTime, Play, IncrementPost), If, Increment, JumpLoop, Log, Max, Min, Mod, Move, Multiply, Or, Play, PlayLooped, PlayLoopedScheduled, PlayScheduled, Pointed, Pop, Power, Push, Random, RandomInteger, Rem, Remap, Set, Set (block 4004), SetAdd, Sin, Sinh, Spawn, SpawnParticleEffect, StackGet, StackSet, StackSetFramePointer, StackSetPointer, StopLoopedScheduled, StreamGetValue, Subtract, Tan, Tanh, TimeToScaledTime, TimeToTimeScale, While
+
+### Coverage of the record
+
+- Batches with no recorded findings: none
+- Batches with no executed verification (static records only): B1, B3, B4, B5, B6, B7, B8, OTHER
+
+Fixed entries cite a repository commit and a regression test that exists in the tree.
+Entries marked unresolved list the exact uncertainty in the local register.
