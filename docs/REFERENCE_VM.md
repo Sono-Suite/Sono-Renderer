@@ -8,9 +8,17 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
 ## Purpose & Baseline
 
 - **Baseline revision:** `e19098cb082be4444445ef1024bf2dacca9dd17d5`
-- Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+- **Target behavior:** Sonolus 1.1.5 Watch. compatibility research comes from the local
+  1.1.5 inspection corpus (`TestingSuite/Sonolus Inspection/1.1.5`) and the
+  recorded contracts in `artifacts/conformance/`; no proprietary or compatibility research
+  code is committed.
 - **Zero production overhead:** lives strictly in `tests/` as a Cargo
-  integration test with zero new dependencies and zero changes to `src/`.
+  integration test with zero new dependencies and no changes to `src/`.
+- **Evidence classes:** every implemented instruction is classified in
+  `docs/vm-conformance-matrix.json` (`evidence`: `independent`,
+  `partly-assumed` or `production-derived`) with its sources and assumptions.
+  Agreement with `WatchVm` is not conformance evidence for a
+  `production-derived` or `partly-assumed` expectation.
 - **Strict independence:** does not call `CompiledWatchGraph::eval_compiled`,
   Sono-GCC, WASM JIT, `Memory::entity_mem`, or any internal runtime memory or
   numeric helper.
@@ -38,16 +46,21 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
 - **Side-effect log:** `Vec<RefEffect>` recording `MemoryRead`, `MemoryWrite`,
   `Break`, `DebugLog`, `DebugPause`, `Draw`, `Play`, and `Spawn`.
 - **Stack layout:** block `10000` slots `4094` (frame pointer) and `4095`
-  (stack pointer), growing downward from `4093`.
+  (stack pointer), growing downward from `4093`. Derived from the archived
+  v1.1.4 ABI; only 17 methods were compared for 1.1.5.
+- **Random state:** xorshift32 (shifts 13, 17, 5) with a test-only fixture
+  seed (`random::TEST_FIXTURE_STATE`). The 1.1.5 client seeds each state from
+  `UnityEngine.Random.value`, so no official seed exists to copy.
 - **Fail-closed:** unsupported or unknown opcodes return `Err(...)` rather than
   silently returning `0.0`.
 
 ## Versioned Behavioral Inventory (Sonolus 1.1.5)
 
 Status legend:
-- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm_oracle.rs`.
+- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm_oracle.rs`. This is a comparison with production, not independent evidence unless the matrix also says `independent`.
 - **Documented:** implemented in `RefVm` per official Sonolus 1.1.5 contract and covered by unit tests (not yet differentially compared against `WatchVm::execute` due to public-API surface).
 - **Pending:** not yet implemented in `RefVm`.
+- **Documented (partly-assumed):** implemented with official or static 1.1.5 support for part of the behaviour; the remaining assumptions are listed in the matrix.
 
 | Family | Operations | Status | Notes |
 | --- | --- | --- | --- |
@@ -55,16 +68,21 @@ Status legend:
 | Comparisons & logic (9) | `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Not`, `And`, `Or` | Verified | `And` short-circuits on `== 0.0` (else last operand); `Or` short-circuits on `!= 0.0` (else `0.0`). |
 | Math (19) | `Floor`, `Ceil`, `Round`, `Trunc`, `Frac`, `Sign`, `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Arctan2`, `Sinh`, `Cosh`, `Tanh`, `Log`, `Radian`, `Degree` | Verified | `Round` uses Rust `f64::round` (ties away from zero; spec leaves ties unspecified). |
 | Control flow (11) | `Execute`, `Execute0`, `If`, `While`, `DoWhile`, `Block`, `Break`, `Switch`, `SwitchWithDefault`, `SwitchInteger`, `SwitchIntegerWithDefault` | Verified | Multi-level `Break(count, value)` unwinds `count` enclosing `Block`/`While`/`DoWhile` scopes. |
-| Memory direct/shifted/pointed | `Get`, `Set`, `GetShifted`, `SetShifted`, `GetPointed`, `SetPointed`, `SetAdd*`, `SetSubtract*`, `SetMultiply*`, `SetDivide*`, `SetMod*`, `SetRem*`, `SetPower*`, `IncrementPre*`, `IncrementPost*`, `DecrementPre*`, `DecrementPost*` | Verified | `Set*` returns assigned value; `*Pre*` returns old; `*Post*` returns new. |
+| Memory direct/shifted/pointed | `Get`, `Set`, `GetShifted`, `SetShifted`, `GetPointed`, `SetPointed`, `SetAdd*`, `SetSubtract*`, `SetMultiply*`, `SetDivide*`, `SetMod*`, `SetRem*`, `SetPower*`, `IncrementPre*`, `IncrementPost*`, `DecrementPre*`, `DecrementPost*` | Verified, except denied writes (see Known Limitations) | `Set*` returns assigned value; `*Pre*` returns old; `*Post*` returns new. |
 | Memory copy (1) | `Copy` | Verified | Overlap-safe snapshot copy tested in both forward and backward directions. |
-| Judgment (2) | `Judge`, `JudgeSimple` | Verified | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). |
+| Judgment (2) | `Judge`, `JudgeSimple` | Verified (production-derived) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Argument order and boundaries are shared conventions, not pinned evidence. |
 | Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Verified | Tested at `0.0`, `0.25`, `0.5`, `0.75`, `1.0`. |
 | Stack (14) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
-| Watch no-ops (2) | `StreamSet`, `ExportValue` | Verified | Evaluate all operands for side effects and return `0.0`. |
+| Watch no-ops (2) | `StreamSet`, `ExportValue` | Verified | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Verified | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. |
 | External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | Deterministic `RefEffect` recording in `RefVm`; differential check requires public `WatchVm` context hooks. |
 | Enforced block permissions & checkpoints | `RefStage` write table + `checkpoint()`/`restore()` | Documented | Tested in `ref_vm_enforced_memory_policy_and_checkpoint_restore`; public `WatchVm` does not expose lifecycle-stage setter directly. |
-| Remaining families | `DrawCurved*`, `PlayLooped*`, `StopLooped*`, `SpawnParticleEffect`/`MoveParticleEffect`/`DestroyParticleEffect`, `StreamHas`/`StreamGet*`, `JumpLoop`, `Random*`, `TimeTo*`/`BeatTo*` | Pending | Require either runtime stream/BPM/timescale tables or additional `RefEffect` schemas. |
+| Random (2) | `Random`, `RandomInteger` | Documented (partly-assumed) | `tests/reference_vm/random.rs`. Interval shape is official; the 1.1.5 mantissa and multiply-high mappings are established from compatibility research; the seed is not established. Sequences are not compared. |
+| Time/beat (8) | `BeatToTime`, `BeatToStartingTime`, `BeatToBPM`, `BeatToStartingBeat`, `TimeToScaledTime`, `TimeToStartingScaledTime`, `TimeToStartingTime`, `TimeToTimeScale` | Documented (partly-assumed) | `tests/reference_vm/time_beat.rs`. Not-found defaults follow the 1.1.5 static return paths. Time anchor and change boundary are assumptions. |
+| Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0 (production-derived). |
+| Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `tests/reference_vm/effects.rs`. Instance identifiers start at 1 (assumption; official origin unspecified). |
+| Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | Accepts 11 operands, or 14 with z2-z4. Counts 12 and 13 fail closed. Absent z2-z4 reuse z1 (production policy). |
+| **Still pending** | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Operand layout for `DrawCurved*` is not in repository evidence. The other three are code-only names; their official status is an open owner decision. |
 
 ## Backend Differential Matrix
 
@@ -107,6 +125,24 @@ entry node, and exact value or memory-slot bit divergence.
 - Engine Watch Functions: <https://wiki.sonolus.com/engine-specs/functions/overview>
 - Engine Watch Blocks: <https://wiki.sonolus.com/engine-specs/watch-blocks/overview>
 
+## Evidence Review (2026-12-27)
+
+Resolved on evidence, with the sources in the matrix:
+
+- **`RandomInteger` +Inf:** the 1.1.5 `Functions/RandomInteger.txt` Interpret path
+  selects `0x80000000` around the `saturating conversion` conversion when the bound is `+Inf`.
+  Ordinary `saturating conversion` saturates to `INT32_MAX`, so the minimum comes from the select,
+  not from the conversion. RefVm returns `i32::MIN` for `+Inf`, saturates `-Inf`,
+  and rejects NaN (predicate not fully decoded).
+- **`Draw` arity:** the 1.1.5 `Functions/Draw.txt` Compile path carries operand
+  counts 11 and 14. RefVm accepts 11 or 14. Counts 12 and 13 are rejected.
+- **`Random` mapping and seed:** the 1.1.5 `GetRandom` path maps state to `[0,1)`
+  with `0x3F800000` plus a field and `- 1.0`, not `x / 2^32`. The seed comes from
+  `UnityEngine.Random.value` in `ContextUtils.InitializeRandoms`, so the old fixed
+  seed is a test fixture only.
+- **Time/beat not-found paths:** the 1.1.5 `BPMUtils` and `TimeScaleUtils` not-found
+  returns are zero-BPM and scale-1.0 defaults. RefVm returns those values.
+
 ## How to Run
 
 ```powershell
@@ -122,8 +158,17 @@ contending with another build's target directory, pass
 - `RefVm` tests `WatchVm::execute` through the public API only; it does not
   directly invoke `CompiledWatchGraph`, Sono-GCC, or the browser WASM JIT
   (those remain covered by their existing parity suites).
-- Remaining instruction families (`DrawCurved*`, `PlayLooped*`, `StopLooped*`,
-  particle effects, `StreamHas`/`StreamGet*`, `JumpLoop`, `Random*`,
-  `TimeTo*`/`BeatTo*`) are listed as **Pending** above.
+- Pending: `DrawCurved*` (6), `AddLifeScheduled`, `BeatToStartingScaledTime`
+  and `BeatToTimeScale` (see the inventory table).
 - `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
   integer without specifying tie-breaking).
+- **Denied writes (open):** `set_mem_checked` still returns an error for a
+  Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+  line 42) shows a silent skip that returns the value. Production follows 1.1.5.
+  RefVm is outdated here, and this was not changed in the 2026-12-27 review.
+- **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
+  `UnityEngine.Random.value`, so no fixed reference sequence is established.
+  `artifacts/conformance/watch-random.json` is stale (it describes SplitMix64).
+- **Draw optional depths:** absent z2-z4 reuse z1. The official page does not state this.
+- **Stack layout:** v1.1.4-derived (see Architecture).
+- **Independence:** `Sign`, `Frac`, `Judge`, `JudgeSimple` use conventions shared with production (see the matrix).

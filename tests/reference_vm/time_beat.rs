@@ -17,9 +17,22 @@
 //!   time-scale change (the pinned pages do not define this);
 //! - a query exactly at a change boundary belongs to the new segment.
 //!
+//! Evidence revision (2026-12-27), 1.1.5 compatibility research (maintained in the local TestingSuite workspace):
+//! - `Utils/BPMUtils.txt` `GetBPMChange`: when no change is found the return path
+//!   yields a zero-filled `BPMChange`, so `BeatToBPM` and `BeatToStartingBeat`
+//!   return `0.0` before the first change (previously an error here).
+//! - `Utils/TimeScaleUtils.txt` `GetTimeScaleChange`: the not-found path returns
+//!   `StartingTime = 0`, `TimeScale = 0x3F800000` (1.0f), `StartingScaledTime = 0`,
+//!   so `TimeTo*` functions use scale 1 and anchor 0 before the first change.
+//! - `ContextUtils.txt` `InitializeBPMChanges`: segment times are accumulated in
+//!   double precision with the constant 60.0 (`0x404E0000` high word), supporting
+//!   `60 / BPM` seconds per beat. The initial accumulator is not decoded.
+//! `BeatToTime` and `BeatToStartingTime` before the first change remain errors
+//! (the zero-BPM division path is not established).
+//!
 //! Unspecified cases are errors on the reference side and are not compared:
-//! a beat before the first BPM change, a time before any time-scale change
-//! for the `TimeTo*` starting-value functions, and non-finite arguments.
+//! a beat before the first BPM change for `BeatToTime`/`BeatToStartingTime`, and
+//! non-finite arguments.
 
 use super::*;
 
@@ -32,6 +45,16 @@ fn active_bpm_index(changes: &[(f64, f64)], beat: f64) -> Result<usize, String> 
         .iter()
         .rposition(|&(start, _)| start <= beat)
         .ok_or_else(|| format!("beat {beat} precedes the first BPM change (unspecified)"))
+}
+
+/// `BeatToBPM` / `BeatToStartingBeat` lookup. Before the first change the 1.1.5
+/// not-found path returns a zero-filled `BPMChange`, so the result is `0.0`.
+fn bpm_field_or_zero(changes: &[(f64, f64)], beat: f64, field: fn((f64, f64)) -> f64) -> Result<f64, String> {
+    match active_bpm_index(changes, beat) {
+        Ok(i) => Ok(field(changes[i])),
+        Err(_) if beat.is_finite() => Ok(0.0),
+        Err(e) => Err(e),
+    }
 }
 
 /// Time of `beat`, integrating each constant-BPM segment at `60 / BPM` seconds
@@ -101,28 +124,25 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
             let i = active_bpm_index(&bpm, x)?;
             time_at_beat(&bpm, bpm[i].0)
         }
-        "BeatToBPM" => Ok(bpm[active_bpm_index(&bpm, x)?].1),
-        "BeatToStartingBeat" => Ok(bpm[active_bpm_index(&bpm, x)?].0),
+        "BeatToBPM" => bpm_field_or_zero(&bpm, x, |c| c.1),
+        "BeatToStartingBeat" => bpm_field_or_zero(&bpm, x, |c| c.0),
         "TimeToScaledTime" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
             Ok(scaled_time_at(&times, x))
         }
         "TimeToTimeScale" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
-            active_scale(&times, x)
-                .map(|(_, s)| s)
-                .ok_or_else(|| format!("no time-scale change active at {x} (unspecified)"))
+            // Not-found path of GetTimeScaleChange: scale 1.0 (1.1.5 static).
+            Ok(active_scale(&times, x).map_or(1.0, |(_, s)| s))
         }
         "TimeToStartingTime" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
-            active_scale(&times, x)
-                .map(|(t, _)| t)
-                .ok_or_else(|| format!("no time-scale change active at {x} (unspecified)"))
+            // Not-found path of GetTimeScaleChange: StartingTime 0 (1.1.5 static).
+            Ok(active_scale(&times, x).map_or(0.0, |(t, _)| t))
         }
         "TimeToStartingScaledTime" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
-            let (start, _) = active_scale(&times, x)
-                .ok_or_else(|| format!("no time-scale change active at {x} (unspecified)"))?;
+            let start = active_scale(&times, x).map_or(0.0, |(t, _)| t);
             Ok(scaled_time_at(&times, start))
         }
         other => Err(format!("time_beat dispatch received {other}")),
@@ -206,7 +226,10 @@ mod tests {
         );
         // ASSUMPTION (boundary convention): beat 4 belongs to the 60 BPM segment.
         assert_eq!(ref_unary("BeatToBPM", 4.0).unwrap(), 60.0);
-        // Beats before the first change are unspecified and rejected.
+        // Before the first change: BPM and starting beat fall back to 0.0 (1.1.5
+        // not-found path); BeatToTime stays unspecified and is rejected.
+        assert_eq!(ref_unary("BeatToBPM", -1.0).unwrap(), 0.0);
+        assert_eq!(ref_unary("BeatToStartingBeat", -1.0).unwrap(), 0.0);
         assert!(ref_unary("BeatToTime", -1.0).is_err());
     }
 
@@ -238,8 +261,10 @@ mod tests {
             2.5,
             "scaled start of x2",
         );
-        // No time-scale change active before time 0 is unspecified.
-        assert!(ref_unary("TimeToTimeScale", -1.0).is_err());
+        // No time-scale change active before time 0: 1.1.5 not-found default.
+        assert_eq!(ref_unary("TimeToTimeScale", -1.0).unwrap(), 1.0);
+        assert_eq!(ref_unary("TimeToStartingTime", -1.0).unwrap(), 0.0);
+        assert_eq!(ref_unary("TimeToStartingScaledTime", -1.0).unwrap(), 0.0);
     }
 
     #[test]

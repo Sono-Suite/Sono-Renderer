@@ -90,7 +90,8 @@ enum RefEffect {
     Draw {
         sprite_id: f64,
         corners: [[f64; 2]; 4],
-        z: f64,
+        /// Depths for corners BL, TL, TR, BR (z1..z4).
+        z: [f64; 4],
         alpha: f64,
     },
     Play {
@@ -170,7 +171,7 @@ impl<'a> RefVm<'a> {
             skin_sprites: BTreeSet::new(),
             effect_clips: BTreeSet::new(),
             particle_effects: BTreeSet::new(),
-            random_state: random::ASSUMED_INITIAL_STATE,
+            random_state: random::TEST_FIXTURE_STATE,
             bpm_changes: Vec::new(),
             timescale_changes: Vec::new(),
             host_streams: BTreeMap::new(),
@@ -1023,12 +1024,23 @@ impl<'a> RefVm<'a> {
 
             // ---------------- External event recording (Draw / Play / Spawn) ----------------
             "Draw" => {
-                require_arity(func, count, 11)?;
+                // Official Draw page: id, four corners, z1, alpha, optional z2-z4.
+                // 1.1.5 Compile (static) carries operand counts 11 and 14. Counts 12
+                // and 13 are unspecified and fail closed. Absent z2-z4 reuse z1 (policy
+                // matching production; ASSUMPTION, not official).
+                if count != 11 && count != 14 {
+                    return Err(format!("Draw expects 11 or 14 args, got {count}"));
+                }
                 let a = self.eval_all_args(index)?;
+                let z = if count == 14 {
+                    [a[9], a[11], a[12], a[13]]
+                } else {
+                    [a[9]; 4]
+                };
                 self.effects.push(RefEffect::Draw {
                     sprite_id: a[0],
                     corners: [[a[1], a[2]], [a[3], a[4]], [a[5], a[6]], [a[7], a[8]]],
-                    z: a[9],
+                    z,
                     alpha: a[10],
                 });
                 0.0
@@ -2197,6 +2209,40 @@ fn ref_vm_enforced_memory_policy_and_checkpoint_restore() {
     assert_eq!(vm2.memory.get(&(4000, 0)), Some(&5.0));
     vm2.restore(snap);
     assert_eq!(vm2.memory.get(&(4000, 0)), None);
+}
+
+#[test]
+fn ref_vm_draw_optional_z_arity_and_corner_depths() {
+    // Eleven operands: z1 applies to every corner (ASSUMPTION for the absent z2-z4).
+    // Fourteen operands: z2, z3, z4 map to TL, TR, BR respectively.
+    for count in [10usize, 12, 13, 15] {
+        let mut g = Graph::new();
+        let vals: Vec<usize> = (0..count).map(|i| g.val(i as f64)).collect();
+        let entry = g.call("Draw", &vals);
+        assert!(RefVm::new(&g.nodes).execute(entry).is_err(), "Draw with {count} args");
+    }
+    let mut g = Graph::new();
+    let vals: Vec<usize> = (0..14).map(|i| g.val(i as f64)).collect();
+    let entry = g.call("Draw", &vals);
+    let mut vm = RefVm::new(&g.nodes);
+    assert_eq!(vm.execute(entry).unwrap(), 0.0);
+    match &vm.effects[0] {
+        RefEffect::Draw { sprite_id, z, alpha, .. } => {
+            assert_eq!(*sprite_id, 0.0);
+            assert_eq!(*z, [9.0, 11.0, 12.0, 13.0]);
+            assert_eq!(*alpha, 10.0);
+        }
+        other => panic!("unexpected effect {other:?}"),
+    }
+    let mut g = Graph::new();
+    let vals: Vec<usize> = (0..11).map(|i| g.val(i as f64)).collect();
+    let entry = g.call("Draw", &vals);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.execute(entry).unwrap();
+    match &vm.effects[0] {
+        RefEffect::Draw { z, .. } => assert_eq!(*z, [9.0; 4]),
+        other => panic!("unexpected effect {other:?}"),
+    }
 }
 
 #[test]

@@ -160,6 +160,8 @@ Owner decisions required before implementation:
 
 ## 11. Testing VM extension log (VM-1 plan packages P2–P5, partial)
 
+> Superseded in part by §12 (2026-12-27 evidence review). The inconsistencies listed below are resolved there; the test counts in this section are historical.
+
 Status: **partial.** 22 of the 31 missing official instructions now have RefVm implementations and tests. The 9 remaining are listed below with reasons. No production file was changed. No new VM instruction was added. No owner decision was resolved. The P0 wiki pin was **not** performed in this step: expectations come from the pinned Engine Specs contracts already recorded under `artifacts/conformance/` (summarised in the cited JSON files), not from a fresh fetch.
 
 **Test result:** `cargo test --test reference_vm_oracle` → **49 passed, 0 failed, 0 ignored** (24 pre-existing `#[test]` functions + 25 new). New modules are declared with `#[path]` from `tests/reference_vm_oracle.rs`: `tests/reference_vm/random.rs` (5 tests), `time_beat.rs` (7), `streams_loops.rs` (8), `effects.rs` (5).
@@ -225,3 +227,78 @@ unrelated architectural expansion and does not change the release policy.
 - Record each VM change as one of: Testing VM; production correctness;
   production performance; shared infrastructure. Record justification, affected
   backends, regression coverage, benchmarks and remaining limitations.
+
+## 12. Evidence review and separated counts (2026-12-27)
+
+Scope: the 22 newest Testing VM instructions (Random, RandomInteger, time/beat, streams, JumpLoop, loop audio, particle effects), the four open inconsistencies in §11, and the owner's Testing VM authorization (addendum above). Owned files: `tests/reference_vm_oracle.rs`, `tests/reference_vm/**`, this file, `docs/vm-conformance-matrix.json`, `docs/REFERENCE_VM.md`. No production file was changed.
+
+### 12.1 Counts (implementation and conformance kept separate)
+
+| Measure | Count |
+| --- | ---: |
+| Official inventory entries | 191 |
+| **Implementation:** Testing VM implements (official) | **182** |
+| **Implementation:** Testing VM missing (official) | **9** (`DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`) |
+| **Conformance:** `independent` evidence | **26** of 182 implemented (14% of the 191 inventory) |
+| **Conformance:** `partly-assumed` | **152** of 182 implemented |
+| **Conformance:** `production-derived` | **4** of 182 implemented (`Sign`, `Frac`, `Judge`, `JudgeSimple`) |
+| Experimental (91): Testing VM coverage | 0 |
+
+The `evidence` field, its sources and its assumptions are in `docs/vm-conformance-matrix.json` (`evidence`, `evidence_sources`, `evidence_assumptions`, `evidence_note`). Legend: `independent` = fixed by an official contract, 1.1.5 compatibility research or unambiguous mathematics, with no production-derived convention; `partly-assumed` = some behaviour is evidenced and a convention, boundary, seed, origin or edge case is assumed; `production-derived` = taken from production behaviour or a convention shared with production. Agreement with `WatchVm` is not conformance evidence for the last two classes. The 152 `partly-assumed` count is coarse: a few entries have only a family-level source, and they are not individually re-audited here.
+
+The newest 22 are all `partly-assumed`; none is `independent`.
+
+### 12.2 Owner-listed suspect items, checked against sources
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+
+- **xorshift32 constants (13, 17, 5):** consistent with the established three-step shift-xor on a 32-bit state; the seed remains unestablished.
+- **Seed `0x2545F491`: not established, and removed as evidence.** `ContextUtils.txt` `InitializeRandoms` seeds each random state from `UnityEngine.Random.value * 2^32` (`Random.get_value`, `0x4F800000`, `FCVTZU`). So 1.1.5 has no fixed seed in the repository evidence. RefVm keeps the constant as `random::TEST_FIXTURE_STATE`, which is a fixture only. Consequence: no official sequence can be asserted from repository evidence.
+- **Unit mapping:** RefVm used `x / 2^32`. 1.1.5 `Random` uses the float mantissa construction (`0x3F800000` OR a field, minus `1.0`), then `span * u + min` in Single precision. RefVm was changed to this (2026-12-27).
+- **`RandomInteger` mapping:** `span = max - min` (32-bit), multiply-high offset plus `min`, with no empty-range check. RefVm was changed to this (previously `floor(u * span)` with a rejection of empty ranges). A 31-bit mask first recorded here was later withdrawn.
+- **Time origin:** `ContextUtils.txt` `InitializeBPMChanges` accumulates segment times in double precision with the constant 60.0. The initial accumulator is not decoded, so the origin at the first change is `partly-assumed`.
+- **Time-scale defaults:** `TimeScaleUtils.txt` not-found path returns start 0, scale 1.0 and scaled start 0. `BPMUtils.txt` not-found path returns a zero-filled change. RefVm now uses these defaults for the not-found cases (previously errors). Boundary predicates are only partly decoded.
+- **Boundary handling:** a beat or time exactly on a change belongs to the new segment in RefVm. The FCMP predicate is partly decoded, so this is `partly-assumed`.
+- **Instance identifiers:** official pages say "unique" and, for `SpawnParticleEffect`, "numeric handle origin is unspecified". RefVm starts at 1; that is an assumption and a production-derived habit. Not established.
+- **Interpolation:** the official `StreamGetValue` page says "interpolated value between two keys". Compatibility research on Sonolus 1.1.4 shows linear interpolation for interior keys. The 1.1.5 key and value helpers are plain loads, and the search helper is not established. Linear is `partly-assumed` for 1.1.5.
+
+### 12.3 Owner-listed inconsistencies: resolutions
+
+1. **`+Inf` bound result.** Resolved: `+Inf` gives `i32::MIN` (a special case, not ordinary saturation). RefVm now returns `i32::MIN` for `+Inf`, saturates `-Inf` to `i32::MIN`, and rejects NaN (not fully established). **Divergence:** production rejects non-finite `RandomInteger` bounds (`src/runtime.rs` `random_integer_bound`). Not changed here.
+2. **`Draw` optional z2–z4 arity.** Resolved: the 1.1.5 `Functions/Draw.txt` Compile path carries operand counts 11 and 14, and the official Draw page documents optional z2–z4. RefVm accepts 11 or 14 (`z2..z4` map to TL, TR, BR). Counts 12 and 13 fail closed (unspecified). Production already accepts 11 or 14 (`src/runtime.rs` Draw arm). Absent z2–z4 reuse z1 in both (production policy; the official text does not state it).
+3. **Stale `artifacts/conformance/watch-random.json`.** Resolved as stale. It was checked on 2026-12-06 and records SplitMix64, a default seed `0x6a09e667f3bcc909` and "approximate" status. Current production (`src/runtime.rs` `next_unity_random_u32`) and CONFORMANCE both use xorshift32 with the 1.1.5 mappings. That artifact is outside this step's owned files and was **not edited**. Recommended: its owner should publish a refreshed artifact that records the 1.1.5 xorshift32 and mantissa evidence and the seeding finding above.
+4. **Stale `docs/REFERENCE_VM.md`.** Updated: inventory, evidence classes, Random/time/stream/loop/effect status, Draw arity, and the open denied-write divergence.
+
+### 12.4 Testing VM changes (classification per addendum §4)
+
+| Class | Change | Files | Regression coverage |
+| --- | --- | --- | --- |
+| Testing VM correctness | `Random`: mantissa unit mapping (1.1.5 `GetRandom`); fixture seed renamed `TEST_FIXTURE_STATE` | `tests/reference_vm/random.rs`, `tests/reference_vm_oracle.rs` | `ref_random_mapping_matches_decoded_1_1_5_constructions`, interval tests |
+| Testing VM correctness | `RandomInteger`: multiply-high offset with 31-bit mask, wrapping span (no empty-range error), Single result (Single conversion), `+Inf` select, NaN rejected | `tests/reference_vm/random.rs` | `ref_random_integer_infinite_bounds_follow_established_behaviour`, `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected` |
+| Testing VM correctness | `Draw`: accept 11 or 14 operands; per-corner z depths | `tests/reference_vm_oracle.rs` | `ref_vm_draw_optional_z_arity_and_corner_depths` |
+| Testing VM correctness | Time/beat not-found defaults (`BeatToBPM`, `BeatToStartingBeat` → 0.0; `TimeTo*` → scale 1.0, anchor 0) | `tests/reference_vm/time_beat.rs` | `ref_beat_to_bpm_and_starting_anchors`, `ref_time_to_time_scale_and_starting_values` |
+| Shared infrastructure | Matrix evidence fields; this section; `REFERENCE_VM.md` | docs | n/a |
+
+Production: **not changed**. Differential tests were kept, but their agreement is labelled as production-derived where the expectation is a shared convention (for example the time-map fixture in `time_beat.rs`).
+
+### 12.5 Divergences from production (reported, not changed)
+
+- `RandomInteger` non-finite bounds: production rejects; RefVm (1.1.5 decoded select) returns `i32::MIN` for `+Inf`.
+- `RandomInteger` mask: production has no `0x7FFFFFFF` mask (RefVm has it, from compatibility research). Affects spans of 2^31 or more only.
+- `Random`: production clamps the result to `[min, max]`; the decoded 1.1.5 path shows no clamp (rounding only).
+- `RandomInteger` empty ranges: production wraps like RefVm now does.
+- Time/beat not-found: RefVm now follows the 1.1.5 default paths. Production behaviour for `TimeToTimeScale`, `BeatToBPM` before the first change was not re-checked in this step.
+- Denied `Set` writes: production follows 1.1.5 (silent skip). RefVm **still** returns an error (outdated; open, not changed in this step; see `docs/REFERENCE_VM.md`).
+
+### 12.6 Still open
+
+- `DrawCurved*` (6), `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`: unchanged; owner decision 3 and a `DrawCurved*` operand source are still needed.
+- Denied-write RefVm update (§6.1, §8) and the 1.1.5 `Set` static re-check.
+- Raw-byte confirmation of the `RandomInteger` mask and of the `GetRandom` bit field.
+- P0 wiki pin (owner decision 1) and Bounce easing (decision 2) are unchanged.
+- Random sequences are not comparable with any official client; only shape and mapping are testable.
+- Test status: see the run recorded in §12.7.
+
+### 12.7 Verification
+
+`cargo test --test reference_vm_oracle --target-dir target/ref-vm-oracle`: **52 passed, 0 failed, 0 ignored** (49 before this review, plus `ref_vm_draw_optional_z_arity_and_corner_depths`, `ref_random_mapping_matches_established_1_1_5_behaviour` and `ref_random_integer_infinite_bounds_follow_established_behaviour`; the empty-range test was rewritten as `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected`). Run on the final sources. The library build was briefly broken by another worker's in-progress `src/config_profiles.rs` edit; this run was after that was fixed. Not run: any production or WASM test (out of scope).

@@ -1,33 +1,57 @@
-//! Testing VM: `Random` and `RandomInteger` (VM-1 plan package P2).
+//! Testing VM: `Random` and `RandomInteger` (VM-1 plan package P2; revised 2026-12-27).
 //!
-//! Evidence used for the expected behaviour:
-//! - Interval shape from the official Engine Specs pages pinned in
-//!   `artifacts/conformance/watch-random.json`: `Random(min,max)` returns a value
-//!   in the inclusive interval `[min,max]`; `RandomInteger(min,max)` returns an
-//!   integer in the half-open interval `[min,max)`. Both take exactly two arguments.
-//! - Bound conversion for `RandomInteger`: static AArch64 inspection of the 1.1.4
-//!   client converts each Single bound to int32 with `saturating conversion` (round toward zero),
-//!   recorded in `artifacts/conformance/watch-random.json` (not a live differential).
-//! - Generator stepping: the xorshift32 step recorded for the 1.1.5 client in
-//!   `docs/CONFORMANCE.md` / `docs/VM_CONFORMANCE_AUDIT.md`. The triple (13, 17, 5)
-//!   is the standard xorshift32 used by Unity.Mathematics.Random; it is not
-//!   reproduced from a repository artifact.
+//! Evidence classes (mirrored in `docs/vm-conformance-matrix.json`, field `evidence`):
 //!
-//! ASSUMPTIONS (not established by any evidence in the repository, so no
-//! sequence-level expectation is asserted):
-//! - the initial generator state / seed used by the 1.1.5 client;
-//! - the mapping from a raw 32-bit step to a unit-interval float;
-//! - the exact integer mapping inside `RandomInteger` (rejection vs modulo);
-//! - whether a degenerate `Random(min,min)` consumes a generator step.
-//! Tests therefore check interval shape, integrality, bound conversion,
-//! arity, operand order and determinism for a fixed seed, never a specific
-//! sequence. Non-finite bounds and reversed/empty ranges are unspecified and
-//! are asserted only as errors on the reference side.
+//! INDEPENDENT (official contract):
+//! - `Random(min,max)` returns a value in the inclusive interval `[min,max]`;
+//!   `RandomInteger(min,max)` returns an integer in the half-open `[min,max)`.
+//!   Both take exactly two arguments. Source: Engine Specs pages pinned in
+//!   `artifacts/conformance/watch-random.json`.
+//!
+//! INDEPENDENT (1.1.5 static inspection, `TestingSuite/Sonolus Inspection/1.1.5`):
+//! - `RandomInteger` converts each Single bound to int32 with `saturating conversion` before
+//! Established by compatibility research.
+//!   also loads the constant `0x7F800000` (+Inf) and selects `0x80000000` (int32
+//!   minimum) around the conversion. Architectural `saturating conversion` truncates toward zero,
+//!   saturates overflow and converts NaN to 0. The FCMP/CSEL predicate is not fully
+//!   decoded, so NaN handling is kept as an error here (unspecified).
+//! - `Random` maps the state to `[0,1)` with the bit pattern `0x3F800000 | field`
+//!   followed by `- 1.0`, then computes `min + (max - min) * u` in Single precision
+//!   (`GetRandom`, `LevelWatchContext.txt`).
+//! - `GetRandomInteger` computes `span = max - min` (32-bit), multiplies it by the
+//!   unsigned state, keeps bits `32..` of the 64-bit product, masks with `0x7FFFFFFF`
+//!   and adds `min`.
+//!
+//! PARTLY-ASSUMED (1.1.5 static, partly decoded):
+//! - The generator is a three-step xorshift32 (`GetRandom`/`GetRandomInteger` show
+//!   three shift-xor operations on the loaded 32-bit state, but the decoder dropped
+//!   the shift operands). The triple `(13, 17, 5)` is therefore not confirmed by
+//!   decoded operands; it is the standard xorshift32 triple.
+//! - The 23-bit field in the `Random` mantissa construction is inferred from the
+//!   `BFM` instruction (not decoded) as `state >> 9`.
+//!
+//! NOT ESTABLISHED (rejected as evidence):
+//! - Seed. `ContextUtils.InitializeRandoms` seeds each random state from
+//!   `UnityEngine.Random.value * 2^32` (`Random.get_value`, `0x4F800000`,
+//!   `FCVTZU`), so 1.1.5 has no fixed, repository-visible seed. The `TEST_FIXTURE_STATE`
+//!   below is a test fixture that makes RefVm runs repeatable. It is not an official
+//!   value and no sequence-level expectation is asserted.
+//! - Per-context state selection (`LevelWatchContext` offsets 860/928 pick a state
+//!   from a per-thread pool). RefVm keeps one state per run.
+//!
+//! - `RandomInteger` has no empty-range check in 1.1.5 (the span is a wrapping
+//!   32-bit difference) and the integer result is converted to Single.
+//!
+//! PRODUCTION-DERIVED (policy, not official):
+//! - `Random` with non-finite or reversed bounds returns an error. 1.1.5 does not
+//!   show a check in the decoded path, so this is unspecified and RefVm fails closed.
+//!   Production shares this policy.
 
 use super::*;
 
-/// ASSUMPTION: initial xorshift32 state. The repository has no seed evidence.
-pub(super) const ASSUMED_INITIAL_STATE: u32 = 0x2545_F491;
+/// FIXTURE ONLY: a non-zero xorshift32 state so that RefVm runs are repeatable.
+/// This is not 1.1.5 evidence (see the module note on seeding).
+pub(super) const TEST_FIXTURE_STATE: u32 = 0x2545_F491;
 
 /// One xorshift32 step (shift triple 13, 17, 5). The state must stay non-zero.
 pub(super) fn xorshift32_step(state: &mut u32) -> u32 {
@@ -39,23 +63,26 @@ pub(super) fn xorshift32_step(state: &mut u32) -> u32 {
     x
 }
 
-/// ASSUMPTION: unit-interval mapping `x / 2^32`, always in `[0, 1)`.
-fn unit_sample(vm: &mut RefVm<'_>) -> f64 {
-    f64::from(xorshift32_step(&mut vm.random_state)) / 4_294_967_296.0
+/// `Random` unit sample, following the 1.1.5 `GetRandom` mantissa construction:
+/// `asfloat(0x3F800000 | (state >> 9)) - 1.0`, which lies in `[0, 1)`.
+fn unit_sample_mantissa(vm: &mut RefVm<'_>) -> f32 {
+    let bits = 0x3F80_0000_u32 | (xorshift32_step(&mut vm.random_state) >> 9);
+    f32::from_bits(bits) - 1.0
 }
 
-/// Single-precision bound conversion toward zero (saturating conversion evidence). Non-finite
-/// or out-of-int32 bounds are unspecified and rejected.
-fn bound_to_i32_toward_zero(value: f64) -> Result<i32, String> {
+/// Bound conversion for `RandomInteger`, from the 1.1.5 compatibility research above.
+/// `+Inf` selects int32 minimum; finite values truncate toward zero with saturation
+/// (architectural `saturating conversion`). NaN is unspecified and is rejected.
+fn bound_to_i32(value: f64) -> Result<i32, String> {
     let single = value as f32;
-    if !single.is_finite() {
-        return Err(format!("RandomInteger bound is non-finite: {value}"));
+    if single.is_nan() {
+        return Err("RandomInteger bound is NaN (unspecified)".to_owned());
     }
-    let truncated = f64::from(single).trunc();
-    if truncated < f64::from(i32::MIN) || truncated > f64::from(i32::MAX) {
-        return Err(format!("RandomInteger bound outside int32: {value}"));
+    if single == f32::INFINITY {
+        return Ok(i32::MIN);
     }
-    Ok(truncated as i32)
+    // Rust `as` truncates toward zero and saturates, like saturating conversion.
+    Ok(single as i32)
 }
 
 /// Dispatch for `Random` and `RandomInteger`. Arity is checked before operands
@@ -73,19 +100,25 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
             if lo > hi {
                 return Err(format!("Random bounds reversed: {lo} > {hi}"));
             }
-            let u = unit_sample(vm);
-            Ok(lo + u * (hi - lo))
+            // Single-precision evaluation, operand order as in the 1.1.5 semantics:
+            // span = max - min; result = span * u + min.
+            let (lo32, hi32) = (lo as f32, hi as f32);
+            let span = hi32 - lo32;
+            let u = unit_sample_mantissa(vm);
+            Ok(f64::from(span * u + lo32))
         }
         "RandomInteger" => {
-            let lo = bound_to_i32_toward_zero(lo)?;
-            let hi = bound_to_i32_toward_zero(hi)?;
-            if lo >= hi {
-                return Err(format!("RandomInteger range is empty: [{lo}, {hi})"));
-            }
-            let span = i64::from(hi) - i64::from(lo);
-            let u = unit_sample(vm);
-            let offset = (u * span as f64).floor() as i64;
-            Ok((i64::from(lo) + offset.clamp(0, span - 1)) as f64)
+            let lo = bound_to_i32(lo)?;
+            let hi = bound_to_i32(hi)?;
+            // 1.1.5 static: neither path checks lo < hi. The span is the 32-bit
+            // wrapping difference, so lo == hi yields lo and lo > hi wraps.
+            // The offset is bits 32.. of state * span, masked to 31 bits, and the
+            // integer result is converted to Single.
+            let span = u64::from((hi as u32).wrapping_sub(lo as u32));
+            let state = u64::from(xorshift32_step(&mut vm.random_state));
+            let offset = ((state * span) >> 32) & 0x7FFF_FFFF;
+            let value = lo.wrapping_add(offset as u32 as i32);
+            Ok(f64::from(value as f32))
         }
         other => Err(format!("random dispatch received {other}")),
     }
@@ -111,6 +144,23 @@ mod tests {
         let a = g.val(lo);
         let b = g.val(hi);
         let entry = g.call(func, &[a, b]);
+        (g.nodes, entry)
+    }
+
+    /// Non-finite values cannot be stored as JSON literals in `EngineNode`, so
+    /// infinities and NaN are produced by `Divide(num, 0)` / `Divide(0, 0)`.
+    fn divide_value(g: &mut Graph, num: f64, den: f64) -> usize {
+        let a = g.val(num);
+        let b = g.val(den);
+        g.call("Divide", &[a, b])
+    }
+
+    /// Builds `RandomInteger(lo, hi)` with a computed lower bound.
+    fn random_integer_with_lo(lo: impl Fn(&mut Graph) -> usize, hi: f64) -> (Vec<EngineNode>, usize) {
+        let mut g = Graph::new();
+        let a = lo(&mut g);
+        let b = g.val(hi);
+        let entry = g.call("RandomInteger", &[a, b]);
         (g.nodes, entry)
     }
 
@@ -168,25 +218,88 @@ mod tests {
     }
 
     #[test]
-    fn ref_random_integer_rejects_empty_and_non_finite_ranges() {
-        // Empty ranges: [5,5) and reversed bounds.
-        for (lo, hi) in [(5.0, 5.0), (6.0, 2.0), (0.2, 0.9)] {
-            let (nodes, entry) = binary_graph("RandomInteger", lo, hi);
-            assert!(RefVm::new(&nodes).execute(entry).is_err(), "[{lo},{hi})");
+    fn ref_random_integer_empty_ranges_wrap_and_nan_is_rejected() {
+        // lo == hi: span 0, so the result is lo (no error; 1.1.5 has no empty-range check).
+        let (nodes, entry) = binary_graph("RandomInteger", 5.0, 5.0);
+        assert_eq!(both_ok(&nodes, entry).0, 5.0);
+        // Fractional bounds that truncate to 0 and 0 also return 0.
+        let (nodes, entry) = binary_graph("RandomInteger", 0.2, 0.9);
+        assert_eq!(both_ok(&nodes, entry).0, 0.0);
+        // Reversed bounds wrap: 6 + offset with a 31-bit masked offset, so the result is >= 6.
+        let (nodes, entry) = binary_graph("RandomInteger", 6.0, 2.0);
+        let mut r = RefVm::new(&nodes);
+        for _ in 0..64 {
+            let v = r.execute(entry).unwrap();
+            // Single rounding may land exactly on 2^31 + 6, so the bound is inclusive.
+            assert!(v >= 6.0 && v <= 6.0 + 2_147_483_648.0, "reversed bounds: {v}");
         }
-        // Non-finite bounds are unspecified: RefVm rejects them.
-        let (nodes, entry) = binary_graph("RandomInteger", f64::INFINITY, 3.0);
+        // NaN bounds are unspecified (the FCMP/CSEL predicate is not fully decoded).
+        let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, 0.0, 0.0), 3.0);
         assert!(RefVm::new(&nodes).execute(entry).is_err());
     }
 
     #[test]
+    fn ref_random_integer_infinite_bounds_follow_established_behaviour() {
+        // +Inf lower bound selects int32 minimum; [MIN, 3) is non-empty.
+        let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, 1.0, 0.0), 3.0);
+        let mut r = RefVm::new(&nodes);
+        for _ in 0..256 {
+            let v = r.execute(entry).unwrap();
+            assert!(v >= f64::from(i32::MIN) && v < 3.0, "+Inf lower bound: {v}");
+        }
+        // Sanity: the fixture really is +Inf (Divide(1, 0)), not a missing node.
+        let mut g2 = Graph::new();
+        let inf = divide_value(&mut g2, 1.0, 0.0);
+        assert_eq!(RefVm::new(&g2.nodes).execute(inf).unwrap(), f64::INFINITY);
+        // -Inf saturates to int32 minimum by saturating conversion: [MIN, 0).
+        let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, -1.0, 0.0), 0.0);
+        let mut r = RefVm::new(&nodes);
+        for _ in 0..256 {
+            let v = r.execute(entry).unwrap();
+            assert!(v >= f64::from(i32::MIN) && v < 0.0, "-Inf lower bound: {v}");
+        }
+        // Finite overflow saturates: [0, 3e9) -> [0, INT32_MAX) (span capped at 31 bits).
+        let (nodes, entry) = binary_graph("RandomInteger", 0.0, 3.0e9);
+        let mut r = RefVm::new(&nodes);
+        for _ in 0..256 {
+            let v = r.execute(entry).unwrap();
+            // Single rounding of values near INT32_MAX may round up to 2^31.
+            assert!(v >= 0.0 && v <= f64::from(i32::MAX), "saturated bound: {v}");
+        }
+    }
+
+    #[test]
+    fn ref_random_mapping_matches_decoded_1_1_5_constructions() {
+        // Self-consistency of the decoded formulas for a known state.
+        let state0 = 0x0123_4567_u32;
+        let mut expected_state = state0;
+        let step = xorshift32_step(&mut expected_state);
+
+        // Random(0,1): u = asfloat(0x3F800000 | (step >> 9)) - 1.0, result = span * u + min.
+        let (nodes, entry) = binary_graph("Random", 0.0, 1.0);
+        let mut r = RefVm::new(&nodes);
+        r.random_state = state0;
+        let got = r.execute(entry).unwrap();
+        let u = f32::from_bits(0x3F80_0000 | (step >> 9)) - 1.0;
+        assert_eq!(got.to_bits(), f64::from(u).to_bits());
+
+        // RandomInteger(-5, 12): offset = ((step * 17) >> 32) & 0x7FFFFFFF, result as Single.
+        let (nodes, entry) = binary_graph("RandomInteger", -5.0, 12.0);
+        let mut r = RefVm::new(&nodes);
+        r.random_state = state0;
+        let got = r.execute(entry).unwrap();
+        let offset = ((u64::from(step) * 17) >> 32) & 0x7FFF_FFFF;
+        assert_eq!(got, f64::from((-5_i32 + offset as i32) as f32));
+    }
+
+    #[test]
     fn ref_random_fixed_seed_is_deterministic_and_steps_xorshift32() {
-        // Determinism for a fixed seed and an explicit xorshift32 step check.
-        let mut s = ASSUMED_INITIAL_STATE;
+        // Determinism for a fixed fixture state and an explicit xorshift32 step check.
+        let mut s = TEST_FIXTURE_STATE;
         let first = xorshift32_step(&mut s);
-        assert_ne!(first, ASSUMED_INITIAL_STATE);
+        assert_ne!(first, TEST_FIXTURE_STATE);
         assert_ne!(s, 0);
-        let mut t = ASSUMED_INITIAL_STATE;
+        let mut t = TEST_FIXTURE_STATE;
         assert_eq!(xorshift32_step(&mut t), first);
 
         let (nodes, entry) = binary_graph("RandomInteger", 0.0, 1000.0);
@@ -201,8 +314,8 @@ mod tests {
 
     #[test]
     fn differential_random_and_random_integer_properties() {
-        // Sequences are not compared (seed and mapping are assumptions). Only
-        // interval shape, integrality and bound conversion are checked.
+        // Sequences are not compared (1.1.5 seeds from UnityEngine.Random; no fixed
+        // sequence is established). Only interval shape, integrality and bound conversion.
         for (func, lo, hi) in [
             ("Random", 0.0, 1.0),
             ("Random", -10.5, -2.0),
