@@ -1216,3 +1216,9 @@ accepted as a documented known limitation; the stretcher is not replaced.
 | WM-09 | Export metadata audited for undisclosed branding. | Planned | — | — | — |
 | WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | Planned | — | — | — |
 | WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | Planned | — | — | — |
+
+Owner clarification (WM-02): custom only is a backend, CLI and programmatic
+capability. egui, browser and Svelte expose exactly three modes and no
+independent default-watermark toggle. A loaded custom-only configuration is kept
+unmodified and shown accurately without becoming a selectable option;
+explicitly choosing a supported mode replaces it.
