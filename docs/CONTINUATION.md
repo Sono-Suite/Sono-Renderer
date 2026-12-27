@@ -81,3 +81,6 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
 - Owner approved the memory accessor and offline.rs epoch check (worker
   assigned); small supporting infrastructure changes need no separate approval;
   AP audio limitation accepted.
+- Svelte gaps committed. Queued: desktop durationSeconds via a pub(crate)
+  probe helper in video_export.rs (covered by standing authorization), preview
+  audio and real-time playback in the shell. Application audit assigned.
