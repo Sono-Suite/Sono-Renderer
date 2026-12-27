@@ -2450,3 +2450,396 @@ mod watch_judge_single_precision_tests {
         assert_eq!(WatchVm::new(&nodes).execute(8).unwrap(), 1.0);
     }
 }
+
+#[cfg(test)]
+mod literal_expectation_tests {
+    use super::WatchVm;
+    use crate::runtime::CompiledWatchGraph;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    type LiteralCase = (&'static str, &'static [f64], f64);
+    type Outcome = Result<f64, String>;
+
+    const RAW_BLOCK: i64 = 10000;
+
+    // Hand-written expectations. Each value is derived from the Sonolus 1.1.5
+    // semantics recorded in docs/VM_CONFORMANCE_AUDIT.md sections 15-16 (single
+    // precision per operation, left-to-right variadic fold, zero/NaN/infinity
+    // rules of the underlying IEEE operation), not from any VM's output.
+    // Expected NaN means "any NaN". Subnormal inputs and zero-argument calls are
+    // deliberately excluded: their behaviour is not established.
+    const F32_MAX: f64 = f32::MAX as f64;
+    const TWO_POW_MINUS_24: f64 = 5.9604644775390625e-8;
+    const TWO_POW_MINUS_23: f64 = 1.1920928955078125e-7;
+    const TWO_POW_24: f64 = 16777216.0;
+
+    const ADD_CASES: &[LiteralCase] = &[
+        ("Add", &[1.0, 2.0], 3.0),
+        ("Add", &[-1.5, 0.25], -1.25),
+        ("Add", &[-0.0, -0.0], -0.0),
+        ("Add", &[-0.0, 0.0], 0.0),
+        ("Add", &[0.0, -0.0], 0.0),
+        ("Add", &[-0.0], -0.0),
+        ("Add", &[0.0], 0.0),
+        ("Add", &[TWO_POW_24, 1.0], TWO_POW_24),
+        ("Add", &[16777218.0, 1.0], 16777220.0),
+        ("Add", &[1.0, TWO_POW_MINUS_24], 1.0),
+        ("Add", &[1.0, TWO_POW_MINUS_23], 1.00000011920928955078125),
+        ("Add", &[F32_MAX, F32_MAX], f64::INFINITY),
+        ("Add", &[-F32_MAX, -F32_MAX], f64::NEG_INFINITY),
+        ("Add", &[f64::INFINITY, 1.0], f64::INFINITY),
+        ("Add", &[f64::INFINITY, f64::NEG_INFINITY], f64::NAN),
+        ("Add", &[f64::NAN, 1.0], f64::NAN),
+        ("Add", &[1.0, 1.0, TWO_POW_24], 16777218.0),
+        ("Add", &[TWO_POW_24, 1.0, 1.0], TWO_POW_24),
+        ("Add", &[1.0, 2.0, 3.0, 4.0], 10.0),
+        ("Add", &[-0.0, 0.0, -0.0], 0.0),
+    ];
+
+    const SUBTRACT_CASES: &[LiteralCase] = &[
+        ("Subtract", &[5.0, 3.0], 2.0),
+        ("Subtract", &[3.0, 5.0], -2.0),
+        ("Subtract", &[0.0, 0.0], 0.0),
+        ("Subtract", &[-0.0, 0.0], -0.0),
+        ("Subtract", &[-0.0, -0.0], 0.0),
+        ("Subtract", &[0.0, -0.0], 0.0),
+        ("Subtract", &[16777218.0, 1.0], TWO_POW_24),
+        ("Subtract", &[f64::INFINITY, 1.0], f64::INFINITY),
+        ("Subtract", &[1.0, f64::INFINITY], f64::NEG_INFINITY),
+        ("Subtract", &[f64::INFINITY, f64::INFINITY], f64::NAN),
+        ("Subtract", &[F32_MAX, -F32_MAX], f64::INFINITY),
+        ("Subtract", &[f64::NAN, 1.0], f64::NAN),
+    ];
+
+    const MULTIPLY_CASES: &[LiteralCase] = &[
+        ("Multiply", &[2.0, 3.0], 6.0),
+        ("Multiply", &[-2.0, 3.0], -6.0),
+        ("Multiply", &[-0.0, 5.0], -0.0),
+        ("Multiply", &[-0.0, -5.0], 0.0),
+        ("Multiply", &[0.0, -5.0], -0.0),
+        ("Multiply", &[f64::INFINITY, 0.0], f64::NAN),
+        ("Multiply", &[f64::INFINITY, -2.0], f64::NEG_INFINITY),
+        ("Multiply", &[F32_MAX, 2.0], f64::INFINITY),
+        ("Multiply", &[f64::NAN, 0.0], f64::NAN),
+        (
+            "Multiply",
+            &[1.00000011920928955078125, 1.00000011920928955078125],
+            1.0000002384185791015625,
+        ),
+        ("Multiply", &[2.0, 3.0, 4.0], 24.0),
+    ];
+
+    const NEGATE_CASES: &[LiteralCase] = &[
+        ("Negate", &[2.5], -2.5),
+        ("Negate", &[-2.5], 2.5),
+        ("Negate", &[0.0], -0.0),
+        ("Negate", &[-0.0], 0.0),
+        ("Negate", &[f64::INFINITY], f64::NEG_INFINITY),
+        ("Negate", &[f64::NEG_INFINITY], f64::INFINITY),
+        ("Negate", &[F32_MAX], -F32_MAX),
+        ("Negate", &[f64::NAN], f64::NAN),
+    ];
+
+    const ABS_CASES: &[LiteralCase] = &[
+        ("Abs", &[-3.5], 3.5),
+        ("Abs", &[3.5], 3.5),
+        ("Abs", &[-0.0], 0.0),
+        ("Abs", &[0.0], 0.0),
+        ("Abs", &[f64::NEG_INFINITY], f64::INFINITY),
+        ("Abs", &[f64::INFINITY], f64::INFINITY),
+        ("Abs", &[-F32_MAX], F32_MAX),
+        ("Abs", &[f64::NAN], f64::NAN),
+    ];
+
+    const NOT_CASES: &[LiteralCase] = &[
+        ("Not", &[0.0], 1.0),
+        ("Not", &[-0.0], 1.0),
+        ("Not", &[1.0], 0.0),
+        ("Not", &[-3.0], 0.0),
+        ("Not", &[1.0e-30], 0.0),
+        ("Not", &[F32_MAX], 0.0),
+        ("Not", &[f64::INFINITY], 0.0),
+        ("Not", &[f64::NEG_INFINITY], 0.0),
+        ("Not", &[f64::NAN], 0.0),
+    ];
+
+    const FLOOR_CASES: &[LiteralCase] = &[
+        ("Floor", &[3.75], 3.0),
+        ("Floor", &[-3.75], -4.0),
+        ("Floor", &[-2.5], -3.0),
+        ("Floor", &[-0.5], -1.0),
+        ("Floor", &[0.5], 0.0),
+        ("Floor", &[-0.0], -0.0),
+        ("Floor", &[TWO_POW_24], TWO_POW_24),
+        ("Floor", &[F32_MAX], F32_MAX),
+        ("Floor", &[f64::INFINITY], f64::INFINITY),
+        ("Floor", &[f64::NEG_INFINITY], f64::NEG_INFINITY),
+        ("Floor", &[f64::NAN], f64::NAN),
+    ];
+
+    const CEIL_CASES: &[LiteralCase] = &[
+        ("Ceil", &[3.25], 4.0),
+        ("Ceil", &[-3.25], -3.0),
+        ("Ceil", &[2.5], 3.0),
+        ("Ceil", &[0.5], 1.0),
+        ("Ceil", &[-0.5], -0.0),
+        ("Ceil", &[-0.0], -0.0),
+        ("Ceil", &[0.0], 0.0),
+        ("Ceil", &[-F32_MAX], -F32_MAX),
+        ("Ceil", &[f64::INFINITY], f64::INFINITY),
+        ("Ceil", &[f64::NEG_INFINITY], f64::NEG_INFINITY),
+        ("Ceil", &[f64::NAN], f64::NAN),
+    ];
+
+    const TRUNC_CASES: &[LiteralCase] = &[
+        ("Trunc", &[3.75], 3.0),
+        ("Trunc", &[-3.75], -3.0),
+        ("Trunc", &[2.5], 2.0),
+        ("Trunc", &[-2.5], -2.0),
+        ("Trunc", &[0.5], 0.0),
+        ("Trunc", &[-0.5], -0.0),
+        ("Trunc", &[-0.0], -0.0),
+        ("Trunc", &[TWO_POW_24], TWO_POW_24),
+        ("Trunc", &[F32_MAX], F32_MAX),
+        ("Trunc", &[f64::INFINITY], f64::INFINITY),
+        ("Trunc", &[f64::NEG_INFINITY], f64::NEG_INFINITY),
+        ("Trunc", &[f64::NAN], f64::NAN),
+    ];
+
+    const FRAC_CASES: &[LiteralCase] = &[
+        ("Frac", &[3.75], 0.75),
+        ("Frac", &[-3.75], 0.25),
+        ("Frac", &[4.0], 0.0),
+        ("Frac", &[0.5], 0.5),
+        ("Frac", &[-0.5], 0.5),
+        ("Frac", &[-0.0], 0.0),
+        ("Frac", &[-TWO_POW_MINUS_24], 0.999999940395355224609375),
+        ("Frac", &[F32_MAX], 0.0),
+        ("Frac", &[f64::INFINITY], f64::NAN),
+        ("Frac", &[f64::NEG_INFINITY], f64::NAN),
+        ("Frac", &[f64::NAN], f64::NAN),
+    ];
+
+    const SIGN_CASES: &[LiteralCase] = &[
+        ("Sign", &[2.0], 1.0),
+        ("Sign", &[-2.0], -1.0),
+        ("Sign", &[1.0e-30], 1.0),
+        ("Sign", &[-1.0e-30], -1.0),
+        ("Sign", &[0.0], 0.0),
+        ("Sign", &[-0.0], 0.0),
+        ("Sign", &[F32_MAX], 1.0),
+        ("Sign", &[-F32_MAX], -1.0),
+        ("Sign", &[f64::INFINITY], 1.0),
+        ("Sign", &[f64::NEG_INFINITY], -1.0),
+        ("Sign", &[f64::NAN], 0.0),
+    ];
+
+    #[derive(Default)]
+    struct Batch {
+        nodes: Vec<serde_json::Value>,
+        raw: Vec<(usize, f64)>,
+        roots: Vec<usize>,
+    }
+
+    impl Batch {
+        /// Non-finite operands cannot be written as JSON numbers, so they are
+        /// preset in temporary memory and read back with `Get`.
+        fn push_value(&mut self, value: f64) -> usize {
+            if value.is_finite() {
+                self.nodes.push(json!({"value": value}));
+            } else {
+                let slot = self.raw.len();
+                self.raw.push((slot, value));
+                self.nodes.push(json!({"value": RAW_BLOCK as f64}));
+                let block = self.nodes.len() - 1;
+                self.nodes.push(json!({"value": slot as f64}));
+                let index = self.nodes.len() - 1;
+                self.nodes
+                    .push(json!({"func": "Get", "args": [block, index]}));
+            }
+            self.nodes.len() - 1
+        }
+
+        fn push_case(&mut self, case: &LiteralCase) {
+            let args: Vec<usize> = case.1.iter().map(|&v| self.push_value(v)).collect();
+            self.nodes.push(json!({"func": case.0, "args": args}));
+            self.roots.push(self.nodes.len() - 1);
+        }
+
+        fn engine_nodes(&self) -> Vec<EngineNode> {
+            serde_json::from_value(serde_json::Value::Array(self.nodes.clone())).unwrap()
+        }
+
+        fn prepare(&self, vm: &mut WatchVm) {
+            for &(slot, value) in &self.raw {
+                vm.memory.set(RAW_BLOCK, slot, value);
+            }
+        }
+    }
+
+    fn interpreter_outcomes(batch: &Batch, nodes: &[EngineNode]) -> Vec<Outcome> {
+        batch
+            .roots
+            .iter()
+            .map(|&root| {
+                let mut vm = WatchVm::new(nodes);
+                vm.compiled_graph = None;
+                batch.prepare(&mut vm);
+                vm.execute(root).map_err(|e| format!("{e:#}"))
+            })
+            .collect()
+    }
+
+    fn compiled_outcomes(batch: &Batch, nodes: &[EngineNode]) -> Vec<Outcome> {
+        let compiled = CompiledWatchGraph::compile(nodes);
+        batch
+            .roots
+            .iter()
+            .map(|&root| {
+                let mut vm = WatchVm::new(nodes);
+                vm.compiled_graph = Some(&compiled);
+                batch.prepare(&mut vm);
+                vm.execute(root).map_err(|e| format!("{e:#}"))
+            })
+            .collect()
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    fn sono_gcc_outcomes(batch: &Batch, nodes: &[EngineNode]) -> Option<Vec<Outcome>> {
+        let program = match crate::sono_gcc::SonoGccProgram::compile(nodes) {
+            Ok((program, _, _, _)) => Arc::new(program),
+            Err(err) => {
+                let msg = format!("{err:#}");
+                if cfg!(not(windows))
+                    || msg.contains("only on Windows")
+                    || msg.contains("not found")
+                    || msg.contains("No such file")
+                    || msg.contains("cannot find")
+                    || msg.contains("no compilable Watch regions")
+                {
+                    eprintln!("literal expectations: sono_gcc unsupported on this host ({msg})");
+                    return None;
+                }
+                panic!("SonoGccProgram::compile failed unexpectedly: {msg}");
+            }
+        };
+        Some(
+            batch
+                .roots
+                .iter()
+                .map(|&root| {
+                    let mut vm = WatchVm::new(nodes);
+                    vm.compiled_graph = None;
+                    vm.set_sono_gcc_program(Some(Arc::clone(&program)));
+                    batch.prepare(&mut vm);
+                    vm.execute(root).map_err(|e| format!("{e:#}"))
+                })
+                .collect(),
+        )
+    }
+
+    #[cfg(any(target_arch = "wasm32", feature = "browser-core"))]
+    fn sono_gcc_outcomes(_batch: &Batch, _nodes: &[EngineNode]) -> Option<Vec<Outcome>> {
+        None
+    }
+
+    fn matches_literal(actual: &Outcome, expected: f64) -> bool {
+        match actual {
+            Ok(value) if expected.is_nan() => value.is_nan(),
+            Ok(value) => value.to_bits() == expected.to_bits(),
+            Err(_) => false,
+        }
+    }
+
+    fn check_literal_cases(op: &str, cases: &[LiteralCase]) {
+        let mut batch = Batch::default();
+        for case in cases {
+            assert_eq!(case.0, op, "table entry under the wrong operation");
+            batch.push_case(case);
+        }
+        let nodes = batch.engine_nodes();
+
+        let mut backends: Vec<(&str, Vec<Outcome>)> = vec![
+            ("interpreter", interpreter_outcomes(&batch, &nodes)),
+            ("compiled graph", compiled_outcomes(&batch, &nodes)),
+        ];
+        if let Some(outcomes) = sono_gcc_outcomes(&batch, &nodes) {
+            backends.push(("sono_gcc", outcomes));
+        }
+
+        let mut failures = Vec::new();
+        for (backend, outcomes) in &backends {
+            assert_eq!(outcomes.len(), cases.len(), "{backend}: outcome count");
+            for (case, outcome) in cases.iter().zip(outcomes) {
+                if !matches_literal(outcome, case.2) {
+                    failures.push(format!(
+                        "{backend}: {op}{:?} expected {:?}, got {outcome:?}",
+                        case.1, case.2
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "literal expectation mismatches:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn add_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Add", ADD_CASES);
+    }
+
+    #[test]
+    fn subtract_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Subtract", SUBTRACT_CASES);
+    }
+
+    #[test]
+    fn multiply_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Multiply", MULTIPLY_CASES);
+    }
+
+    #[test]
+    fn negate_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Negate", NEGATE_CASES);
+    }
+
+    #[test]
+    fn abs_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Abs", ABS_CASES);
+    }
+
+    #[test]
+    fn not_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Not", NOT_CASES);
+    }
+
+    #[test]
+    fn floor_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Floor", FLOOR_CASES);
+    }
+
+    #[test]
+    fn ceil_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Ceil", CEIL_CASES);
+    }
+
+    #[test]
+    fn trunc_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Trunc", TRUNC_CASES);
+    }
+
+    #[test]
+    fn frac_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Frac", FRAC_CASES);
+    }
+
+    #[test]
+    fn sign_literal_expectations_hold_on_every_backend() {
+        check_literal_cases("Sign", SIGN_CASES);
+    }
+}
