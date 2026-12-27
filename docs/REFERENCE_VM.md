@@ -111,7 +111,7 @@ Status legend:
   folds left-to-right with a binary32 rounding step after each operation;
   single-argument `Add(-0.0)` preserves `-0.0`.
 - `Mod` implements the Sonolus 1.1.5 mathematical modulus in `f32`:
-  `((lhs % rhs) + rhs) % rhs`. `Rem` implements IEEE remainder (`lhs % rhs`).
+  `((lhs % rhs) + rhs) % rhs`. `Rem` is the truncating remainder `lhs % rhs` (the sign follows `lhs`), not IEEE 754 remainder.
 - `Set*` returns the newly assigned value.
 - `IncrementPre*` / `DecrementPre*` return the old value; `*Post*` return the
   new value.
@@ -264,6 +264,20 @@ contending with another build's target directory, pass
   operands and the difference to Single (standard mode).
 - **`Judge` (resolved 2026-12-27):** the compatibility research for `Judge` confirms the inclusive
   tier windows, order, Single arithmetic and 0 on NaN. Production and RefVm match.
+
+### Documentation review, final batch (2026-12-27)
+
+Scope: 103 `partly-assumed` official rows: trigonometric and hyperbolic functions, `Radian`, `Degree`, the 18 `Set*` compounds (Subtract, Multiply, Divide, Mod, Rem and Power, each direct, Shifted and Pointed), `Draw` and the six `DrawCurved*` operations, the play, spawn, particle, scheduled, debug and query operations, the stream and export operations, the time and beat conversions, and the 36 easings. The brief counted 94 remaining rows; the 18 compounds without a literal expectation were added, so the count here is 103.
+
+Sources: official wiki pages (`https://wiki.sonolus.com/engine-specs/functions/<slug>`, accessed 2026-12-27) and the second official source, `sonolus.js-compiler` at commit `cecea6d2f0`. Each row records its classification in `official_documentation_check_2026_12_27` in `docs/vm-conformance-matrix.json`. The `evidence` field is unchanged.
+
+- **documented-and-matches (60):** the official text states the operation and RefVm implements it. Where no literal expectation existed, one was added in `tests/reference_vm/documented_operations.rs`: `trigonometric_and_angle_conversions_follow_documented_definitions`, `set_compound_variants_follow_documented_equivalences`, `draw_and_curved_draw_arity_follows_documented_parameter_lists`, `effect_and_query_calls_return_documented_values_and_arity` and `looped_and_particle_instance_identifiers_are_unique_per_kind`. Rows already covered by literal tests elsewhere name them in the matrix.
+- **documented-and-differs (1): `Arctan2`.** The wiki page reads "Arctan of `y` / `x`". The second official source and RefVm use two-argument `atan2(y, x)`. The official sources conflict, so RefVm is unchanged and the conflict is recorded here. The private research records state that the quadrant and zero cases are not established, so no application observation settles it.
+- **not documented (42):** the 36 easings (the official page gives no curve formulas and points to an external site); `StreamGetValue` (no interpolation formula; linear interpolation is an assumption); and `BeatToTime`, `BeatToStartingTime`, `TimeToScaledTime`, `TimeToStartingScaledTime` and `TimeToStartingTime` (one-line definitions with no time anchor or integration rule).
+
+Corrections: none in this batch, so there is no Phase 2 production note. Three matrix source URLs returned HTTP 404 and were replaced (`draw-curved-bt`, `draw-curved-lr`, `beat-to-bpm`).
+
+Limits: all rows are documentation-supported, not independently verified. The trigonometric angle unit is inferred from the `Radian` and `Degree` pages, not stated on the trigonometric pages. The compiler source for the easing curves was not located, so the easing rows have no second official numeric source.
 
 ## Updating compatibility for new Sonolus releases
 

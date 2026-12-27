@@ -478,3 +478,285 @@ fn stack_setters_return_the_assigned_value() {
         assert_eq!(vm.execute(entry), Ok(7.0), "{name}");
     }
 }
+
+// ---------------- Phase 1 documentation review, final batch (2026-12-27) ----------------
+//
+// Expectations below come only from the official Sonolus engine-spec pages
+// (<https://wiki.sonolus.com/engine-specs/functions/<slug>>, accessed 2026-12-27) and from
+// mathematical identities at the stated arguments. Official pages carry no version statement,
+// so 1.1.5 applicability is the repository target. Passing these tests is documentation-supported
+// agreement, not independent verification.
+
+/// Evaluates one call node with literal operands and returns the RefVm result.
+fn doc_eval_call(func: &str, vals: &[f64]) -> Result<f64, String> {
+    let mut g = Graph::new();
+    let ids: Vec<usize> = vals.iter().map(|&v| g.val(v)).collect();
+    let entry = g.call(func, &ids);
+    let mut vm = RefVm::new(&g.nodes);
+    vm.execute(entry)
+}
+
+#[test]
+fn trig_and_angle_conversions_follow_documented_definitions() {
+    // Official: "Sin of `value`.", "Cos of `value`.", and so on for Tan, Arcsin, Arccos, Arctan,
+    // Sinh, Cosh and Tanh. Radian: "Convert value from degree to radian." Degree: "Convert value
+    // from radian to degree." The pages do not state the angle unit of the trigonometric
+    // functions. The radian convention is an inference from the Radian and Degree pages, not a
+    // statement on the trigonometric pages.
+    let pi = std::f64::consts::PI;
+    let cases: &[(&str, f64, f64)] = &[
+        ("Sin", 0.0, 0.0),
+        ("Sin", pi / 2.0, 1.0),
+        ("Cos", 0.0, 1.0),
+        ("Cos", pi, -1.0),
+        ("Tan", 0.0, 0.0),
+        ("Arcsin", 1.0, pi / 2.0),
+        ("Arccos", 1.0, 0.0),
+        ("Arctan", 1.0, pi / 4.0),
+        ("Sinh", 0.0, 0.0),
+        ("Cosh", 0.0, 1.0),
+        ("Tanh", 0.0, 0.0),
+        ("Radian", 180.0, pi),
+        ("Radian", 90.0, pi / 2.0),
+        ("Degree", pi, 180.0),
+        ("Degree", pi / 2.0, 90.0),
+    ];
+    for &(func, arg, expected) in cases {
+        let got = doc_eval_call(func, &[arg]).unwrap();
+        assert!(
+            (got - expected).abs() < 1e-6,
+            "{func}({arg}) = {got}, expected {expected}"
+        );
+    }
+    assert!(
+        doc_eval_call("Sin", &[0.0, 0.0]).is_err(),
+        "Sin takes exactly one argument"
+    );
+    assert!(
+        doc_eval_call("Radian", &[]).is_err(),
+        "Radian takes exactly one argument"
+    );
+}
+
+#[test]
+fn set_compound_variants_follow_documented_equivalences() {
+    // Official (accessed 2026-12-27): Set(id, index, Op(Get(id, index), value)) for the direct form;
+    // Set(id, x + y * s, Op(Get(id, x + y * s), value)) for the shifted form; and, for the
+    // pointed form, Set(Get(id, index), Get(id, index + 1) + offset, Op(...)). Each form
+    // returns its value. Subtract, Multiply, Divide, Mod, Rem and Power are covered here.
+    // Expected values are ordinary arithmetic on the stated operands.
+    let cases: &[(&str, f64, f64, f64)] = &[
+        // (operation, starting value, right-hand value, expected result)
+        ("Subtract", 10.0, 4.0, 6.0),
+        ("Multiply", 10.0, 4.0, 40.0),
+        ("Divide", 10.0, 4.0, 2.5),
+        ("Mod", 10.0, 4.0, 2.0),
+        ("Rem", 10.0, 4.0, 2.0),
+        ("Power", 10.0, 2.0, 100.0),
+    ];
+    for &(op, start, rhs, expected) in cases {
+        // Direct form: slot 3 of block TEMP.
+        {
+            let mut g = Graph::new();
+            let blk = g.val(TEMP);
+            let s3 = g.val(3.0);
+            let v_start = g.val(start);
+            let v_rhs = g.val(rhs);
+            let seed = g.call("Set", &[blk, s3, v_start]);
+            let op_node = g.call(&format!("Set{op}"), &[blk, s3, v_rhs]);
+            let read = g.call("Get", &[blk, s3]);
+            let mut vm = RefVm::new(&g.nodes);
+            vm.execute(seed).unwrap();
+            assert_eq!(
+                vm.execute(op_node).unwrap(),
+                expected,
+                "Set{op} returns the assigned value"
+            );
+            assert_eq!(
+                vm.execute(read).unwrap(),
+                expected,
+                "Set{op} stores Op(Get, value)"
+            );
+        }
+        // Shifted form: index 1 + 2 * 3 = 7.
+        {
+            let mut g = Graph::new();
+            let blk = g.val(TEMP);
+            let s7 = g.val(7.0);
+            let x = g.val(1.0);
+            let y = g.val(2.0);
+            let s = g.val(3.0);
+            let v_start = g.val(start);
+            let v_rhs = g.val(rhs);
+            let seed = g.call("Set", &[blk, s7, v_start]);
+            let op_node = g.call(&format!("Set{op}Shifted"), &[blk, x, y, s, v_rhs]);
+            let read = g.call("Get", &[blk, s7]);
+            let mut vm = RefVm::new(&g.nodes);
+            vm.execute(seed).unwrap();
+            assert_eq!(
+                vm.execute(op_node).unwrap(),
+                expected,
+                "Set{op}Shifted returns the assigned value"
+            );
+            assert_eq!(
+                vm.execute(read).unwrap(),
+                expected,
+                "Set{op}Shifted writes Op(Get(id, x + y*s), value)"
+            );
+        }
+        // Pointed form: block 4000 from slot 5 of TEMP; index 3 (slot 6 of TEMP) + offset 6 = 9.
+        {
+            let mut g = Graph::new();
+            let p_blk = g.val(TEMP);
+            let p5 = g.val(5.0);
+            let p6 = g.val(6.0);
+            let target = g.val(4000.0);
+            let three = g.val(3.0);
+            let nine = g.val(9.0);
+            let offset = g.val(6.0);
+            let v_start = g.val(start);
+            let v_rhs = g.val(rhs);
+            let ptr_block = g.call("Set", &[p_blk, p5, target]);
+            let ptr_index = g.call("Set", &[p_blk, p6, three]);
+            let seed = g.call("Set", &[target, nine, v_start]);
+            let op_node = g.call(&format!("Set{op}Pointed"), &[p_blk, p5, offset, v_rhs]);
+            let read = g.call("Get", &[target, nine]);
+            let mut vm = RefVm::new(&g.nodes);
+            vm.execute(ptr_block).unwrap();
+            vm.execute(ptr_index).unwrap();
+            vm.execute(seed).unwrap();
+            assert_eq!(
+                vm.execute(op_node).unwrap(),
+                expected,
+                "Set{op}Pointed returns the assigned value"
+            );
+            assert_eq!(
+                vm.execute(read).unwrap(),
+                expected,
+                "Set{op}Pointed writes Op(Get(target, index + offset), value)"
+            );
+        }
+    }
+}
+
+#[test]
+fn draw_and_curved_draw_arity_follows_documented_parameter_lists() {
+    // Official (accessed 2026-12-27): Draw takes id, x1..y4, z1, a, and optional z2, z3, z4 and
+    // returns 0. DrawCurvedB, L, R and T take 14 required operands and 3 optional ones.
+    // DrawCurvedBT and LR take 16 required and 3 optional. Curve geometry is not evaluated by
+    // the reference, so only arity and the returned value are asserted here.
+    let eleven: [f64; 11] = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0];
+    let mut fourteen = eleven.to_vec();
+    fourteen.extend_from_slice(&[2.0, 3.0, 4.0]);
+    assert_eq!(doc_eval_call("Draw", &eleven).unwrap(), 0.0);
+    assert_eq!(doc_eval_call("Draw", &fourteen).unwrap(), 0.0);
+    assert!(
+        doc_eval_call("Draw", &eleven[..10]).is_err(),
+        "Draw needs its 11 required operands"
+    );
+
+    // 14 required: id, 8 corners, z1, a, n, p, q.
+    let b14: Vec<f64> = vec![1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 4.0, 0.5, 0.5];
+    let mut b17 = b14.clone();
+    b17.extend_from_slice(&[2.0, 3.0, 4.0]);
+    for func in ["DrawCurvedB", "DrawCurvedL", "DrawCurvedR", "DrawCurvedT"] {
+        assert_eq!(doc_eval_call(func, &b14).unwrap(), 0.0, "{func} 14 operands");
+        assert_eq!(doc_eval_call(func, &b17).unwrap(), 0.0, "{func} 17 operands");
+        assert!(
+            doc_eval_call(func, &b14[..13]).is_err(),
+            "{func} needs its 14 required operands"
+        );
+    }
+
+    // 16 required: the 14 above with a second p/q pair.
+    let mut b16 = b14.clone();
+    b16.extend_from_slice(&[0.25, 0.75]);
+    let mut b19 = b16.clone();
+    b19.extend_from_slice(&[2.0, 3.0, 4.0]);
+    for func in ["DrawCurvedBT", "DrawCurvedLR"] {
+        assert_eq!(doc_eval_call(func, &b16).unwrap(), 0.0, "{func} 16 operands");
+        assert_eq!(doc_eval_call(func, &b19).unwrap(), 0.0, "{func} 19 operands");
+        assert!(
+            doc_eval_call(func, &b16[..15]).is_err(),
+            "{func} needs its 16 required operands"
+        );
+    }
+}
+
+#[test]
+fn effect_and_query_calls_return_documented_values_and_arity() {
+    // Official (accessed 2026-12-27): Play, PlayScheduled, StopLooped, StopLoopedScheduled,
+    // MoveParticleEffect, DestroyParticleEffect, DebugLog, DebugPause, StreamSet, ExportValue and
+    // Spawn each return 0. HasSkinSprite, HasEffectClip and HasParticleEffect return 1 when the
+    // resource is available and 0 otherwise. The reference holds no resources by default, so
+    // those return 0 here.
+    let cases: Vec<(&str, Vec<f64>)> = vec![
+        ("Play", vec![3.0, 0.5]),
+        ("PlayScheduled", vec![3.0, 10.0, 0.5]),
+        ("StopLooped", vec![1.0]),
+        ("StopLoopedScheduled", vec![1.0, 10.0]),
+        ("MoveParticleEffect", vec![1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]),
+        ("DestroyParticleEffect", vec![1.0]),
+        ("DebugLog", vec![7.0]),
+        ("DebugPause", vec![]),
+        ("StreamSet", vec![1.0, 2.0, 3.0]),
+        ("ExportValue", vec![0.0, 5.0]),
+        ("Spawn", vec![1.0, 2.0, 3.0]),
+        ("HasSkinSprite", vec![1.0]),
+        ("HasEffectClip", vec![1.0]),
+        ("HasParticleEffect", vec![1.0]),
+    ];
+    for (func, vals) in &cases {
+        assert_eq!(
+            doc_eval_call(func, vals).unwrap(),
+            0.0,
+            "{func} returns 0 (or 0 for an unavailable resource)"
+        );
+    }
+    let short: Vec<(&str, Vec<f64>)> = vec![
+        ("Play", vec![1.0]),
+        ("PlayScheduled", vec![1.0, 2.0]),
+        ("StopLooped", vec![]),
+        ("MoveParticleEffect", vec![1.0; 8]),
+        ("DestroyParticleEffect", vec![]),
+        ("DebugLog", vec![]),
+        ("HasSkinSprite", vec![]),
+    ];
+    for (func, vals) in &short {
+        assert!(
+            doc_eval_call(func, vals).is_err(),
+            "{func} rejects {} operands",
+            vals.len()
+        );
+    }
+}
+
+#[test]
+fn looped_and_particle_instance_identifiers_are_unique_per_kind() {
+    // Official (accessed 2026-12-27): PlayLooped, PlayLoopedScheduled and SpawnParticleEffect
+    // return "a unique identifier" of the instance. Uniqueness is stated per call kind; the
+    // official pages say nothing about identifiers shared between kinds, so only distinctness
+    // within each kind is asserted. The origin of the values is not specified.
+    let mut g = Graph::new();
+    let a3 = g.val(3.0);
+    let p1 = g.call("PlayLooped", &[a3]);
+    let a4 = g.val(4.0);
+    let t10 = g.val(10.0);
+    let p2 = g.call("PlayLoopedScheduled", &[a4, t10]);
+    let p3 = g.call("PlayLooped", &[a3]);
+    let sp_vals: [f64; 11] = [5.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0];
+    let sp_ids: Vec<usize> = sp_vals.iter().map(|&v| g.val(v)).collect();
+    let s1 = g.call("SpawnParticleEffect", &sp_ids);
+    let s2 = g.call("SpawnParticleEffect", &sp_ids);
+    let mut vm = RefVm::new(&g.nodes);
+    let looped_a = vm.execute(p1).unwrap();
+    let looped_b = vm.execute(p2).unwrap();
+    let looped_c = vm.execute(p3).unwrap();
+    assert!(
+        looped_a != looped_b && looped_b != looped_c && looped_a != looped_c,
+        "looped ids {looped_a}, {looped_b}, {looped_c} must differ"
+    );
+    let particle_a = vm.execute(s1).unwrap();
+    let particle_b = vm.execute(s2).unwrap();
+    assert_ne!(particle_a, particle_b, "particle ids must differ");
+}

@@ -49,8 +49,10 @@ Active workers (resume with SendMessage, do not duplicate):
   trace. Owns `src/` video, GPU, offline and presentation files and the application audit.
 - `a0e72cb2159af89bc`, browser: local golden drift, HUD and blur GPU gaps, preview
   intro/results, layout overlaps. Owns `web/`.
-- `a4f69abf394b2db71`, VM: final 94 assumed matrix rows against official sources.
-  Owns `tests/reference_vm*`, the matrix and `docs/REFERENCE_VM.md`.
+
+No VM worker is active. The documentation comparison batches are committed; they
+overlap, so row-by-row coverage of the partly-assumed rows still needs a count from
+the matrix.
 
 Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
 belongs in the v1.2.0 release notes. Open: AUTO badge clip at 1:1 (needs a reference

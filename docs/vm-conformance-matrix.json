@@ -353,7 +353,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:203",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/arccos",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/arccos"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Arcsin",
@@ -446,7 +454,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:202",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/arcsin",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/arcsin"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Arctan",
@@ -539,7 +555,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:204",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/arctan",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/arctan"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Arctan2",
@@ -605,7 +629,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:205",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/arctan2",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-differs",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/arctan2"
+        ],
+        "literal_test": null,
+        "notes": "CONFLICT, no change: the wiki page says \"Arctan of y / x\" (a quotient form), whereas the second official source (sonolus.js-compiler, commit cecea6d2f0, Math.atan2(y, x) mapping, as recorded in REFERENCE_VM.md from an earlier review and not re-verified in this pass) and RefVm give two-argument atan2(y, x). No application observation exists in the private research records; the quadrant case is recorded there as not established."
+      }
     },
     {
       "name": "BeatToBPM",
@@ -671,8 +703,16 @@
       "wasm_jit_source_ref": "web/crates/renderer-core/src/watch_wasm_jit.rs:510",
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:219",
-      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/beat-to-b-p-m",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/beat-to-bpm",
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/beat-to-bpm"
+        ],
+        "literal_test": "ref_beat_to_bpm_and_starting_anchors / ref_time_to_time_scale_and_starting_values (time_beat.rs)",
+        "notes": "Page defines the value as the BPM (or starting beat, or time scale) of the change active at the argument. Not-found defaults and change-boundary handling are not stated and are assumptions. Source slug correction (2026-12-27): the earlier matrix URL 'beat-to-b-p-m' returned HTTP 404; the page at 'beat-to-bpm' was read instead."
+      }
     },
     {
       "name": "BeatToStartingBeat",
@@ -739,7 +779,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/beat-to-starting-beat",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/beat-to-starting-beat"
+        ],
+        "literal_test": "ref_beat_to_bpm_and_starting_anchors / ref_time_to_time_scale_and_starting_values (time_beat.rs)",
+        "notes": "Page defines the value as the BPM (or starting beat, or time scale) of the change active at the argument. Not-found defaults and change-boundary handling are not stated and are assumptions."
+      }
     },
     {
       "name": "BeatToStartingTime",
@@ -803,7 +851,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/beat-to-starting-time",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/beat-to-starting-time"
+        ],
+        "literal_test": null,
+        "notes": "Pages give one-line definitions (\"Time at beat\", \"Scaled time at time\") with no formula, time anchor, or integration rule. Those are assumptions in RefVm."
+      }
     },
     {
       "name": "BeatToTime",
@@ -871,7 +927,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:218",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/beat-to-time",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/beat-to-time"
+        ],
+        "literal_test": null,
+        "notes": "Pages give one-line definitions (\"Time at beat\", \"Scaled time at time\") with no formula, time anchor, or integration rule. Those are assumptions in RefVm."
+      }
     },
     {
       "name": "Block",
@@ -1318,7 +1382,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:200",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/cos",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/cos"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Cosh",
@@ -1410,7 +1482,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/cosh",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/cosh"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "DebugLog",
@@ -1479,7 +1559,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/debug-log",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/debug-log"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "DebugPause",
@@ -1544,7 +1632,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/debug-pause",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/debug-pause"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "Degree",
@@ -1623,7 +1719,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/degree",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/degree"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page states conversion direction (degree to radian; radian to degree). Scale constant is the mathematical one; no constant stated on the page."
+      }
     },
     {
       "name": "DecrementPost",
@@ -2076,7 +2180,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/destroy-particle-effect",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/destroy-particle-effect"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "Divide",
@@ -2289,7 +2401,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:222",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand list (id, corners, z1, a, optional z2-z4) and return 0 match. Counts 12 and 13 and the reuse of z1 for absent z2-z4 are not stated on the page."
+      }
     },
     {
       "name": "DrawCurvedB",
@@ -2359,7 +2479,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-b",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-b"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only."
+      }
     },
     {
       "name": "DrawCurvedBT",
@@ -2427,8 +2555,16 @@
       "wasm_jit_source_ref": "absent",
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
-      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-b-t",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-bt",
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-bt"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only. Source slug correction (2026-12-27): the earlier matrix URL 'draw-curved-b-t' returned HTTP 404; the page at 'draw-curved-bt' was read instead."
+      }
     },
     {
       "name": "DrawCurvedL",
@@ -2497,7 +2633,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-l",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-l"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only."
+      }
     },
     {
       "name": "DrawCurvedLR",
@@ -2565,8 +2709,16 @@
       "wasm_jit_source_ref": "absent",
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
-      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-l-r",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-lr",
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-lr"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only. Source slug correction (2026-12-27): the earlier matrix URL 'draw-curved-l-r' returned HTTP 404; the page at 'draw-curved-lr' was read instead."
+      }
     },
     {
       "name": "DrawCurvedR",
@@ -2634,7 +2786,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-r",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-r"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only."
+      }
     },
     {
       "name": "DrawCurvedT",
@@ -2703,7 +2863,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/draw-curved-t",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/draw-curved-t"
+        ],
+        "literal_test": "draw_and_curved_draw_arity_follows_documented_parameter_lists",
+        "notes": "Operand order and required/optional arity match the page; return 0 matches. Curve geometry (bilinear control points, Bezier edges, segment subdivision) is documented but not evaluated by RefVm, which records operands only."
+      }
     },
     {
       "name": "Equal",
@@ -3003,7 +3171,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/export-value",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/export-value"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "Floor",
@@ -3639,7 +3815,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:216",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/has-effect-clip",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/has-effect-clip"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Page: returns 1 if available, 0 otherwise; one argument. Default RefVm resource sets are empty."
+      }
     },
     {
       "name": "HasParticleEffect",
@@ -3705,7 +3889,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:217",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/has-particle-effect",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/has-particle-effect"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Page: returns 1 if available, 0 otherwise; one argument. Default RefVm resource sets are empty."
+      }
     },
     {
       "name": "HasSkinSprite",
@@ -3771,7 +3963,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:215",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/has-skin-sprite",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/has-skin-sprite"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Page: returns 1 if available, 0 otherwise; one argument. Default RefVm resource sets are empty."
+      }
     },
     {
       "name": "If",
@@ -5131,7 +5331,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/move-particle-effect",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/move-particle-effect"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "Multiply",
@@ -5633,7 +5841,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/play",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/play"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "PlayLooped",
@@ -5699,7 +5915,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/play-looped",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/play-looped"
+        ],
+        "literal_test": "looped_and_particle_instance_identifiers_are_unique_per_kind",
+        "notes": "Return \"a unique identifier\" per the page; uniqueness per kind is asserted. The identifier origin is not stated (RefVm counters start at 1, an assumption)."
+      }
     },
     {
       "name": "PlayLoopedScheduled",
@@ -5766,7 +5990,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/play-looped-scheduled",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/play-looped-scheduled"
+        ],
+        "literal_test": "looped_and_particle_instance_identifiers_are_unique_per_kind",
+        "notes": "Return \"a unique identifier\" per the page; uniqueness per kind is asserted. The identifier origin is not stated (RefVm counters start at 1, an assumption)."
+      }
     },
     {
       "name": "PlayScheduled",
@@ -5831,7 +6063,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/play-scheduled",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/play-scheduled"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "Power",
@@ -5991,7 +6231,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/radian",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/radian"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page states conversion direction (degree to radian; radian to degree). Scale constant is the mathematical one; no constant stated on the page."
+      }
     },
     {
       "name": "Rem",
@@ -6624,7 +6872,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:150",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-divide",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-divide"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetDividePointed",
@@ -6690,7 +6946,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-divide-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-divide-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetDivideShifted",
@@ -6757,7 +7021,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:158",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-divide-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-divide-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetMod",
@@ -6824,7 +7096,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:151",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-mod",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-mod"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetModPointed",
@@ -6891,7 +7171,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-mod-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-mod-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetModShifted",
@@ -6959,7 +7247,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:159",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-mod-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-mod-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetMultiply",
@@ -7027,7 +7323,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:149",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-multiply",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-multiply"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetMultiplyPointed",
@@ -7094,7 +7398,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-multiply-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-multiply-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetMultiplyShifted",
@@ -7161,7 +7473,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:157",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-multiply-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-multiply-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetPointed",
@@ -7293,7 +7613,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:153",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-power",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-power"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetPowerPointed",
@@ -7359,7 +7687,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-power-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-power-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetPowerShifted",
@@ -7426,7 +7762,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:161",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-power-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-power-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetRem",
@@ -7494,7 +7838,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:152",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-rem",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-rem"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetRemPointed",
@@ -7561,7 +7913,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-rem-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-rem-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetRemShifted",
@@ -7629,7 +7989,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:160",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-rem-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-rem-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetShifted",
@@ -7764,7 +8132,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:148",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-subtract",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-subtract"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetSubtractPointed",
@@ -7831,7 +8207,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-subtract-pointed",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-subtract-pointed"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "SetSubtractShifted",
@@ -7899,7 +8283,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:156",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/set-subtract-shifted",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/set-subtract-shifted"
+        ],
+        "literal_test": "set_compound_variants_follow_documented_equivalences",
+        "notes": "Page gives the equivalence Set(...Op(Get(...), value)) and returns the value. The underlying operation is classified on its own row; this row inherits it."
+      }
     },
     {
       "name": "Sign",
@@ -8080,7 +8472,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:199",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/sin",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/sin"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Sinh",
@@ -8172,7 +8572,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/sinh",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/sinh"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Spawn",
@@ -8237,7 +8645,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/spawn",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/spawn"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "SpawnParticleEffect",
@@ -8304,7 +8720,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/spawn-particle-effect",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/spawn-particle-effect"
+        ],
+        "literal_test": "looped_and_particle_instance_identifiers_are_unique_per_kind",
+        "notes": "Return \"a unique identifier\" per the page; uniqueness per kind is asserted. The identifier origin is not stated (RefVm counters start at 1, an assumption)."
+      }
     },
     {
       "name": "StopLooped",
@@ -8368,7 +8792,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stop-looped",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stop-looped"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "StopLoopedScheduled",
@@ -8433,7 +8865,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stop-looped-scheduled",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stop-looped-scheduled"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "StreamGetNextKey",
@@ -8498,7 +8938,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stream-get-next-key",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stream-get-next-key"
+        ],
+        "literal_test": "ref_stream_has_exact_key_membership / ref_stream_neighbour_keys_return_query_when_absent (streams_loops.rs); stream_get_previous_key_follows_documented_return_rule (documented_operations.rs)",
+        "notes": "Page defines return values (1 if key exists; neighbour key if it exists, else the query key). Float-equality and NaN handling not stated."
+      }
     },
     {
       "name": "StreamGetPreviousKey",
@@ -8563,7 +9011,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stream-get-previous-key",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stream-get-previous-key"
+        ],
+        "literal_test": "ref_stream_has_exact_key_membership / ref_stream_neighbour_keys_return_query_when_absent (streams_loops.rs); stream_get_previous_key_follows_documented_return_rule (documented_operations.rs)",
+        "notes": "Page defines return values (1 if key exists; neighbour key if it exists, else the query key). Float-equality and NaN handling not stated."
+      }
     },
     {
       "name": "StreamGetValue",
@@ -8631,7 +9087,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stream-get-value",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stream-get-value"
+        ],
+        "literal_test": null,
+        "notes": "Page gives endpoint rules (first/last value) and \"interpolated value\" between keys, but no interpolation formula. Linear interpolation is an assumption (1.1.5 helper shape not established)."
+      }
     },
     {
       "name": "StreamHas",
@@ -8697,7 +9161,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stream-has",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stream-has"
+        ],
+        "literal_test": "ref_stream_has_exact_key_membership / ref_stream_neighbour_keys_return_query_when_absent (streams_loops.rs); stream_get_previous_key_follows_documented_return_rule (documented_operations.rs)",
+        "notes": "Page defines return values (1 if key exists; neighbour key if it exists, else the query key). Float-equality and NaN handling not stated."
+      }
     },
     {
       "name": "Subtract",
@@ -9001,7 +9473,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/stream-set",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/stream-set"
+        ],
+        "literal_test": "effect_and_query_calls_return_documented_values_and_arity",
+        "notes": "Operand list and return 0 match the page. Timing, latency, queueing and debug-mode gating are documented elsewhere on the page and are recorded as effects only."
+      }
     },
     {
       "name": "SwitchIntegerWithDefault",
@@ -9227,7 +9707,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:201",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/tan",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/tan"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "Tanh",
@@ -9319,7 +9807,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/tanh",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/tanh"
+        ],
+        "literal_test": "trigonometric_and_angle_conversions_follow_documented_definitions",
+        "notes": "Page defines the operation (\"<f> of value\"). Angle unit is not stated on the trig pages; radians are inferred from the Radian and Degree conversion pages. Edge cases and precision not documented."
+      }
     },
     {
       "name": "TimeToScaledTime",
@@ -9387,7 +9883,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:220",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/time-to-scaled-time",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/time-to-scaled-time"
+        ],
+        "literal_test": null,
+        "notes": "Pages give one-line definitions (\"Time at beat\", \"Scaled time at time\") with no formula, time anchor, or integration rule. Those are assumptions in RefVm."
+      }
     },
     {
       "name": "TimeToStartingScaledTime",
@@ -9453,7 +9957,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/time-to-starting-scaled-time",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/time-to-starting-scaled-time"
+        ],
+        "literal_test": null,
+        "notes": "Pages give one-line definitions (\"Time at beat\", \"Scaled time at time\") with no formula, time anchor, or integration rule. Those are assumptions in RefVm."
+      }
     },
     {
       "name": "TimeToStartingTime",
@@ -9518,7 +10030,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/time-to-starting-time",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/time-to-starting-time"
+        ],
+        "literal_test": null,
+        "notes": "Pages give one-line definitions (\"Time at beat\", \"Scaled time at time\") with no formula, time anchor, or integration rule. Those are assumptions in RefVm."
+      }
     },
     {
       "name": "TimeToTimeScale",
@@ -9584,7 +10104,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:221",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/time-to-time-scale",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/time-to-time-scale"
+        ],
+        "literal_test": "ref_beat_to_bpm_and_starting_anchors / ref_time_to_time_scale_and_starting_values (time_beat.rs)",
+        "notes": "Page defines the value as the BPM (or starting beat, or time scale) of the change active at the argument. Not-found defaults and change-boundary handling are not stated and are assumptions."
+      }
     },
     {
       "name": "Trunc",
@@ -10940,7 +11468,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInQuad",
@@ -11000,7 +11536,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:207",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInCubic",
@@ -11060,7 +11604,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:211",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInQuart",
@@ -11120,7 +11672,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInQuint",
@@ -11180,7 +11740,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInExpo",
@@ -11240,7 +11808,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInCirc",
@@ -11300,7 +11876,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInBack",
@@ -11360,7 +11944,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInElastic",
@@ -11420,7 +12012,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutSine",
@@ -11480,7 +12080,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutQuad",
@@ -11540,7 +12148,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:208",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutCubic",
@@ -11600,7 +12216,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:212",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutQuart",
@@ -11660,7 +12284,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutQuint",
@@ -11720,7 +12352,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutExpo",
@@ -11780,7 +12420,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutCirc",
@@ -11840,7 +12488,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutBack",
@@ -11900,7 +12556,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutElastic",
@@ -11960,7 +12624,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutSine",
@@ -12020,7 +12692,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutQuad",
@@ -12080,7 +12760,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:209",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutCubic",
@@ -12140,7 +12828,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:213",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutQuart",
@@ -12200,7 +12896,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutQuint",
@@ -12260,7 +12964,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutExpo",
@@ -12320,7 +13032,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutCirc",
@@ -12380,7 +13100,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutBack",
@@ -12440,7 +13168,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseInOutElastic",
@@ -12500,7 +13236,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInSine",
@@ -12560,7 +13304,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInQuad",
@@ -12620,7 +13372,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:210",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInCubic",
@@ -12680,7 +13440,15 @@
       "compiled_graph_route": "direct",
       "compiled_graph_source_ref": "src/runtime/compiled_graph.rs:214",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInQuart",
@@ -12740,7 +13508,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInQuint",
@@ -12800,7 +13576,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInExpo",
@@ -12860,7 +13644,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInCirc",
@@ -12920,7 +13712,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInBack",
@@ -12980,7 +13780,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "EaseOutInElastic",
@@ -13040,7 +13848,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/easing-functions",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "not documented",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/easing-functions"
+        ],
+        "literal_test": null,
+        "notes": "The official easing page gives the function family and an argument, and points to an external site for the curves; no formula is stated on the official pages. Numeric comparison not possible from official sources."
+      }
     },
     {
       "name": "AddLifeScheduled",
@@ -13102,7 +13918,15 @@
       "compiled_graph_route": "generic-fallback",
       "compiled_graph_source_ref": "not explicit (falls to WatchOp::Generic)",
       "spec_source_url": "https://wiki.sonolus.com/engine-specs/functions/add-life-scheduled",
-      "spec_source_accessed": "2026-12-27"
+      "spec_source_accessed": "2026-12-27",
+      "official_documentation_check_2026_12_27": {
+        "classification": "documented-and-matches",
+        "sources": [
+          "https://wiki.sonolus.com/engine-specs/functions/add-life-scheduled"
+        ],
+        "literal_test": "ref_vm_add_life_scheduled_arity_stage_and_recording (curved_and_scheduled.rs)",
+        "notes": "Page: returns 0 and is callable only in preprocess (play and watch mode). The no-stage case is an assumption not stated on the page."
+      }
     },
     {
       "name": "BeatToStartingScaledTime",
