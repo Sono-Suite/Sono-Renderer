@@ -71,3 +71,11 @@ audio, resource management, memory, startup, frontend responsiveness and the
 export pipeline. VM benchmarks are coordinated with these and recorded here;
 VM acceptance alone does not complete the performance campaign. Correctness,
 output quality, feature parity and existing performance must be preserved.
+
+## Firefox export measurement (owner, 2026-12-27)
+
+Existing campaign order; not a release blocker. Measure on an otherwise idle
+machine. Record Firefox version, hardware, codec, export settings, stage timings
+and comparable Chromium results. Investigate encoder queue behavior from
+measurements without assuming it is the bottleneck. No Firefox-specific
+optimization before a baseline exists.
