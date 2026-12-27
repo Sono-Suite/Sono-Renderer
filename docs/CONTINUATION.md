@@ -121,3 +121,6 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   procedural and verification items; identify the critical path to publication;
   implementation alone is not verification; no new gates. 3) build information,
   Svelte remainder, performance.
+- Checkpoint invalidation and accounting committed. Renderer WASM rebuild is
+  pending until the watermark and VM work is committed. CI trigger worker is
+  running; reconciliation takes the next free slot.
