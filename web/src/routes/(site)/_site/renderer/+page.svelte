@@ -95,7 +95,7 @@
   let configuredMv = false;
   let configuredMvOptions = '';
   let loadedPresentation: File | null = null;
-  let hudEnabled = $state(true);
+  let hudEnabled = $state(defaultSettingValue<boolean>('hudEnabled'));
   let hudRenderMode = $state<'faithful' | 'fast'>('faithful');
   let aspectMode = $state<AspectMode>(defaultSettingValue<AspectMode>('aspectMode'));
   let experimentalHalfResolutionBlur = $state(defaultSettingValue<boolean>('experimentalHalfResolutionBlur'));
@@ -796,7 +796,7 @@
     height = defaultSettingValue<number>('height');
     fps = defaultSettingValue<number>('fps');
     backendMode = defaultSettingValue<'auto' | 'cpu' | 'webgpu'>('backend');
-    hudEnabled = true;
+    hudEnabled = defaultSettingValue<boolean>('hudEnabled');
     hudRenderMode = defaultSettingValue<boolean>('fastHud') ? 'fast' : 'faithful';
     animateScore = true;
     presentationDuration = 180;

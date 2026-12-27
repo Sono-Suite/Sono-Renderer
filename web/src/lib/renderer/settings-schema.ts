@@ -262,6 +262,18 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
 
   // Presentation
   {
+    id: 'hudEnabled',
+    label: 'Show gameplay HUD overlay',
+    description: 'Draws the score, combo and life HUD overlay. Separate from the intro and ending presentation.',
+    category: 'Presentation',
+    scope: 'Project',
+    stability: 'stable',
+    applyMode: 'live',
+    valueType: 'boolean',
+    defaultValue: true,
+    browserStatus: 'wired'
+  },
+  {
     id: 'presentationEnabled',
     label: 'Unified chart presentation',
     description: 'Master toggle for pre-chart intro and post-chart AP/ending screens.',

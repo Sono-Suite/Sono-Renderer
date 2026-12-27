@@ -41,3 +41,14 @@ test('DesktopRenderer playback config reads shared defaults where the desktop sh
   assert.match(src, /width: 1920,/);
   assert.match(src, /hwVideoEncode: false,/);
 });
+
+test('the gameplay HUD default comes from the schema and stays on, separate from intro/ending', async () => {
+  const { defaultSettingValue } = await import('../src/lib/renderer/settings-schema.ts');
+  assert.equal(defaultSettingValue('hudEnabled'), true);
+  assert.equal(defaultSettingValue('presentationEnabled'), false);
+  const page = readFileSync(new URL('../src/routes/(site)/_site/renderer/+page.svelte', import.meta.url), 'utf8');
+  assert.equal(page.match(/hudEnabled = \$state\(defaultSettingValue<boolean>\('hudEnabled'\)\)/g)?.length, 1);
+  assert.doesNotMatch(page, /hudEnabled = (true|false)\b/);
+  // A saved explicit choice still wins over the default.
+  assert.match(page, /if \(typeof p\.hudEnabled === 'boolean'\) hudEnabled = p\.hudEnabled;/);
+});
