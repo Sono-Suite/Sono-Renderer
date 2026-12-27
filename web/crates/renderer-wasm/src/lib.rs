@@ -114,6 +114,41 @@ impl RendererSession {
             .map_err(js_error)
     }
 
+    /// Install the Noto Sans JP font used by chart intro/results text (wasm builds only).
+    pub fn set_chart_font(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer
+            .set_chart_font(bytes.to_vec())
+            .map_err(js_error)
+    }
+
+    pub fn set_chart_presentation_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.renderer
+            .set_chart_presentation_json(json)
+            .map_err(js_error)
+    }
+
+    /// Render an intro or results stage frame; `stage` is `intro` or `results`.
+    pub fn render_chart_stage_rgb(
+        &self,
+        stage: &str,
+        width: u32,
+        height: u32,
+        local_seconds: f64,
+        total_seconds: f64,
+        base: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.renderer
+            .render_chart_stage_rgb(
+                stage,
+                width,
+                height,
+                local_seconds,
+                total_seconds,
+                base.as_deref(),
+            )
+            .map_err(js_error)
+    }
+
     pub fn set_watermark_config_json(&mut self, json: &str) -> Result<(), JsValue> {
         self.renderer
             .set_watermark_config_json(json)

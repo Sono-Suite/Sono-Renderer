@@ -44,6 +44,8 @@ type RendererSession = {
   rasterize_last_frame(): Uint8Array;
   load_presentation(bytes: Uint8Array): void;
   set_presentation_options(enabled: boolean, animate: boolean, duration: number): void;
+  set_chart_font(bytes: Uint8Array): void;
+  set_chart_presentation_json(json: string): void;
   presentation_state_json(): string;
   gpu_frame_json(): string;
   gpu_frame_binary_json(): string;
@@ -203,6 +205,14 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         requireSession().set_presentation_options(request.enabled ?? false, request.animate ?? false, request.duration ?? 180);
         presentationEnabled = request.enabled ?? false;
         fastHud = request.fastHud === true;
+        result = true;
+        break;
+      case 'set_chart_font':
+        requireSession().set_chart_font(new Uint8Array(requireBytes(request)));
+        result = true;
+        break;
+      case 'set_chart_presentation_json':
+        requireSession().set_chart_presentation_json(request.json ?? '{}');
         result = true;
         break;
       case 'set_watermark_enabled':

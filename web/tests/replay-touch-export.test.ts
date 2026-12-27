@@ -91,6 +91,7 @@ test('browser adapter captureFrame inherits replay-touch overlay compositing fro
     async loadMv() {},
     async clearMv() {},
     async setMvOptions() {},
+    async setChartPresentationJson() {},
     async setPresentationOptions() {},
     async watermarkConfigSupported() { return false; },
     async setWatermarkConfigJson() {},

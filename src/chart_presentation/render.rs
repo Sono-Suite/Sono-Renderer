@@ -7,7 +7,7 @@
 //!
 //! Reuses `crate::render_ui::{render_watermark_image, UiBitmap}` and
 //! `super::typography` (variable-weight `Noto Sans JP` via `skrifa`) and caches
-//! decoded embedded PNGs with `OnceLock` so zero repeated PNG decoding happens
+//! decoded embedded PNGs in per-member slots so zero repeated PNG decoding happens
 //! per frame.
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
     ResolvedChartMetadata,
 };
 use crate::render_ui::{render_watermark_image, UiBitmap};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 
 fn smoothstep(t: f64) -> f64 {
     let x = t.clamp(0.0, 1.0);
@@ -233,7 +233,6 @@ fn dim_rgb24(rgb: &mut [u8], tint: [u8; 3], opacity: f64) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn decode_embedded_png(member: &str) -> Option<UiBitmap> {
     let bytes = crate::presentation_assets::read_embedded_pack_member(member)?;
     let img = image::load_from_memory(&bytes).ok()?;
@@ -245,49 +244,60 @@ fn decode_embedded_png(member: &str) -> Option<UiBitmap> {
     })
 }
 
-#[cfg(target_arch = "wasm32")]
-fn decode_embedded_png(_member: &str) -> Option<UiBitmap> {
-    None
+/// One decoded-PNG cache slot. It records the chart asset generation it was
+/// decoded from, so a different presentation package replaces it. Desktop
+/// assets are embedded and never change, so the generation there is constant.
+struct BitmapSlot(Mutex<Option<(u64, Option<&'static UiBitmap>)>>);
+
+fn chart_asset_generation() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::presentation_assets::chart_members_generation()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0
+    }
+}
+
+/// Return the cached bitmap for `member`, decoding it when the slot is empty or
+/// was decoded from an earlier package. Each refresh leaks one decoded bitmap,
+/// bounded by the eight chart members times the number of package loads.
+fn cached_bitmap(slot: &BitmapSlot, member: &str) -> Option<&'static UiBitmap> {
+    let generation = chart_asset_generation();
+    let mut guard = slot.0.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((cached_generation, bitmap)) = *guard {
+        if cached_generation == generation {
+            return bitmap;
+        }
+    }
+    let bitmap = decode_embedded_png(member).map(|decoded| &*Box::leak(Box::new(decoded)));
+    *guard = Some((generation, bitmap));
+    bitmap
 }
 
 fn cached_start_grad() -> Option<&'static UiBitmap> {
-    static CACHE: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    CACHE
-        .get_or_init(|| decode_embedded_png("assets/start_grad.png"))
-        .as_ref()
+    static SLOT: BitmapSlot = BitmapSlot(Mutex::new(None));
+    cached_bitmap(&SLOT, "assets/start_grad.png")
 }
 
 fn cached_difficulty_bg(difficulty: Option<&str>) -> Option<&'static UiBitmap> {
-    static EASY: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static NORMAL: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static HARD: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static EXPERT: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static MASTER: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static APPEND: OnceLock<Option<UiBitmap>> = OnceLock::new();
-    static ETERNAL: OnceLock<Option<UiBitmap>> = OnceLock::new();
+    static EASY: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static NORMAL: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static HARD: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static EXPERT: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static MASTER: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static APPEND: BitmapSlot = BitmapSlot(Mutex::new(None));
+    static ETERNAL: BitmapSlot = BitmapSlot(Mutex::new(None));
 
     match difficulty.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-        Some("easy") => EASY
-            .get_or_init(|| decode_embedded_png("assets/easy_bg.png"))
-            .as_ref(),
-        Some("normal") => NORMAL
-            .get_or_init(|| decode_embedded_png("assets/normal_bg.png"))
-            .as_ref(),
-        Some("hard") => HARD
-            .get_or_init(|| decode_embedded_png("assets/hard_bg.png"))
-            .as_ref(),
-        Some("expert") => EXPERT
-            .get_or_init(|| decode_embedded_png("assets/expert_bg.png"))
-            .as_ref(),
-        Some("master") => MASTER
-            .get_or_init(|| decode_embedded_png("assets/master_bg.png"))
-            .as_ref(),
-        Some("append") => APPEND
-            .get_or_init(|| decode_embedded_png("assets/append_bg.png"))
-            .as_ref(),
-        Some("eternal") => ETERNAL
-            .get_or_init(|| decode_embedded_png("assets/eternal_bg.png"))
-            .as_ref(),
+        Some("easy") => cached_bitmap(&EASY, "assets/easy_bg.png"),
+        Some("normal") => cached_bitmap(&NORMAL, "assets/normal_bg.png"),
+        Some("hard") => cached_bitmap(&HARD, "assets/hard_bg.png"),
+        Some("expert") => cached_bitmap(&EXPERT, "assets/expert_bg.png"),
+        Some("master") => cached_bitmap(&MASTER, "assets/master_bg.png"),
+        Some("append") => cached_bitmap(&APPEND, "assets/append_bg.png"),
+        Some("eternal") => cached_bitmap(&ETERNAL, "assets/eternal_bg.png"),
         _ => None,
     }
 }

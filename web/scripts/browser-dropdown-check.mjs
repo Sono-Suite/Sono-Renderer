@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { removeTempDirectory } from './browser-cleanup.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -200,9 +201,6 @@ try {
   socket?.close();
   browser?.kill();
   if (profile) {
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try { rmSync(profile, { recursive: true, force: true }); break; }
-      catch (error) { if (attempt === 29) throw error; await delay(250); }
-    }
+    await removeTempDirectory(profile, 'browser profile');
   }
 }

@@ -101,6 +101,7 @@ pub struct BrowserRenderer {
     last_audio_events: Vec<FrameAudioEvents>,
     presentation: Option<crate::browser_presentation::BrowserPresentation>,
     presentation_revision: u64,
+    chart_presentation: crate::chart_presentation::ChartPresentationConfig,
     mv_background: Option<BackgroundAssets>,
     mv_background_revision: u64,
     mv_enabled: bool,
@@ -214,6 +215,7 @@ impl BrowserRenderer {
             last_audio_events: Vec::new(),
             presentation: None,
             presentation_revision: 0,
+            chart_presentation: Default::default(),
             mv_background: None,
             mv_background_revision: 0,
             mv_enabled: false,
@@ -497,6 +499,9 @@ impl BrowserRenderer {
         let mut presentation =
             crate::browser_presentation::BrowserPresentation::load(bytes, level)?;
         presentation.prepare(1920, 1080)?;
+        crate::presentation_assets::set_chart_members(
+            crate::browser_chart_stage::chart_members_from_package(bytes)?,
+        );
         self.presentation = Some(presentation);
         self.presentation_revision = self.presentation_revision.wrapping_add(1);
         Ok(())
@@ -520,6 +525,58 @@ impl BrowserRenderer {
             ensure!(!enabled, "load a local presentation package first");
         }
         Ok(())
+    }
+
+    /// Install the chart presentation font. `wasm32` builds need it before any
+    /// stage renders; desktop builds embed the font, so the call is a no-op there.
+    pub fn set_chart_font(&mut self, bytes: Vec<u8>) -> Result<()> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::chart_presentation::typography::install_runtime_font(bytes)
+                .map_err(anyhow::Error::msg)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = bytes;
+            Ok(())
+        }
+    }
+
+    /// Replace the chart intro/results configuration. Defaults are disabled, so
+    /// gameplay output is unchanged until a caller opts in and renders a stage.
+    pub fn set_chart_presentation_json(&mut self, json: &str) -> Result<()> {
+        let config: crate::chart_presentation::ChartPresentationConfig =
+            serde_json::from_str(json).context("parsing chart presentation config JSON")?;
+        config.validate()?;
+        self.chart_presentation = config;
+        Ok(())
+    }
+
+    pub fn chart_presentation(&self) -> &crate::chart_presentation::ChartPresentationConfig {
+        &self.chart_presentation
+    }
+
+    /// Render an intro or results stage frame (RGB24). `base` is the frozen
+    /// gameplay frame the stage is drawn over; `None` draws over black.
+    pub fn render_chart_stage_rgb(
+        &self,
+        stage: &str,
+        width: u32,
+        height: u32,
+        local_seconds: f64,
+        total_seconds: f64,
+        base: Option<&[u8]>,
+    ) -> Result<Vec<u8>> {
+        crate::browser_chart_stage::render_stage_rgb(
+            &self.chart_presentation,
+            self.level.as_ref(),
+            crate::browser_chart_stage::ChartStage::parse(stage)?,
+            width,
+            height,
+            local_seconds,
+            total_seconds,
+            base,
+        )
     }
 
     pub fn last_audio_events(&self) -> &[FrameAudioEvents] {

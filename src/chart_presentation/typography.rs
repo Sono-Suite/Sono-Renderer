@@ -16,7 +16,12 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+/// Desktop builds embed the font. `wasm32` builds cannot afford the 9.6 MB
+/// embed, so they receive the same bytes at runtime via `install_runtime_font`.
+#[cfg(not(target_arch = "wasm32"))]
 const NOTO_SANS_JP_VF: &[u8] = include_bytes!("../../assets/fonts/NotoSansJP-VF.ttf");
+#[cfg(target_arch = "wasm32")]
+static RUNTIME_FONT: OnceLock<&'static [u8]> = OnceLock::new();
 const SUPERSAMPLE_Y: usize = 4;
 
 pub const MAX_GLYPH_CACHE_ENTRIES: usize = 4096;
@@ -175,8 +180,36 @@ pub fn clear_caches() {
     guard.measures.clear();
 }
 
-fn parsed_font() -> FontRef<'static> {
-    FontRef::new(NOTO_SANS_JP_VF).expect("embedded NotoSansJP-VF.ttf must be valid")
+fn font_bytes() -> Option<&'static [u8]> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(NOTO_SANS_JP_VF)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        RUNTIME_FONT.get().copied()
+    }
+}
+
+/// True when glyphs can be shaped: always on desktop, and on `wasm32` only after
+/// `install_runtime_font` has accepted a font.
+pub fn font_available() -> bool {
+    font_bytes().is_some()
+}
+
+/// Install the Noto Sans JP variable font on `wasm32` builds. The bytes are
+/// validated as a font; the first accepted font is kept for the process.
+#[cfg(target_arch = "wasm32")]
+pub fn install_runtime_font(bytes: Vec<u8>) -> Result<(), String> {
+    FontRef::new(&bytes).map_err(|error| format!("invalid chart presentation font: {error:?}"))?;
+    if RUNTIME_FONT.get().is_none() {
+        let _ = RUNTIME_FONT.set(Box::leak(bytes.into_boxed_slice()));
+    }
+    Ok(())
+}
+
+fn parsed_font() -> Option<FontRef<'static>> {
+    FontRef::new(font_bytes()?).ok()
 }
 
 #[derive(Default)]
@@ -384,7 +417,17 @@ fn glyph_for(ch: char, size_tenths: u32, weight: FontWeight) -> CachedGlyph {
         return entry;
     }
 
-    let font = parsed_font();
+    // Without a font nothing is shaped. Return uncached so a later font install is honored.
+    let Some(font) = parsed_font() else {
+        return CachedGlyph {
+            min_x: 0,
+            min_y: 0,
+            width: 0,
+            height: 0,
+            advance: f64::from(size_tenths as f32 * 0.1) * 0.5,
+            alpha: Vec::new(),
+        };
+    };
     let size_px = (size_tenths as f32) * 0.1;
     let size = Size::new(size_px);
     let location = font.axes().location([(Tag::new(b"wght"), weight.wght())]);
@@ -421,7 +464,9 @@ fn glyph_for(ch: char, size_tenths: u32, weight: FontWeight) -> CachedGlyph {
 }
 
 fn vertical_center_to_baseline(y_center: f64, font_size: f64, weight: FontWeight) -> f64 {
-    let font = parsed_font();
+    let Some(font) = parsed_font() else {
+        return y_center;
+    };
     let size = Size::new(font_size as f32);
     let location = font.axes().location([(Tag::new(b"wght"), weight.wght())]);
     let loc_ref = LocationRef::from(&location);
@@ -434,7 +479,7 @@ fn vertical_center_to_baseline(y_center: f64, font_size: f64, weight: FontWeight
 /// Measure horizontal advance width of `text` in pixels at `font_size` / `weight`.
 pub fn measure_text(text: &str, font_size: f64, weight: FontWeight) -> f64 {
     let trimmed = text.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || !font_available() {
         return 0.0;
     }
     let size_tenths = (font_size.max(6.0) * 10.0).round() as u32;

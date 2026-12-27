@@ -24,6 +24,7 @@ function createPresentationStub() {
     async loadMv() {},
     async clearMv() {},
     async setMvOptions() {},
+    async setChartPresentationJson() {},
     async setPresentationOptions(enabled, animate, duration, fastHud = false) {
       // Mirror renderer-core: the legacy timeline duration must be positive and finite.
       if (!(Number.isFinite(duration) && duration > 0)) {

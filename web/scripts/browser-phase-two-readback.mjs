@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { removeTempDirectory } from './browser-cleanup.mjs';
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -56,5 +57,5 @@ try {
   socket?.close();
   if (browser && browser.exitCode === null) { browser.kill(); await Promise.race([new Promise((resolve) => browser.once('exit', resolve)), delay(5000)]); }
   server.close();
-  rmSync(profile, { recursive: true, force: true });
+  await removeTempDirectory(profile, 'browser profile');
 }

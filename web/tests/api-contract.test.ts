@@ -537,6 +537,7 @@ test('real BrowserRendererAdapter satisfies full contract, capability gating, or
     async loadMv() { calls.push('loadMv'); },
     async clearMv() { calls.push('clearMv'); },
     async setMvOptions() { calls.push('setMvOptions'); },
+    async setChartPresentationJson() {},
     async setPresentationOptions() { calls.push('setPresentationOptions'); },
     async watermarkConfigSupported() { return false; },
     async setWatermarkConfigJson() {},

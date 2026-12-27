@@ -91,7 +91,7 @@ try {
   server.closeAllConnections(); server.close();
   const absoluteTarget = path.resolve(target) + path.sep, absoluteProfile = path.resolve(profile);
   if (!absoluteProfile.startsWith(absoluteTarget)) throw new Error(`Refusing to remove Edge profile outside /web/target: ${absoluteProfile}`);
-  try { rmSync(absoluteProfile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* keep profile if Edge still holds it */ }
+  try { rmSync(absoluteProfile, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }); } catch (error) { console.warn(`[cleanup] warning: could not remove ${absoluteProfile} (${error.code ?? error.message}); the check result is unchanged.`); }
 }
 
 console.log(JSON.stringify(report, null, 2));

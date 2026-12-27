@@ -63,6 +63,7 @@ export interface BrowserWorkerClientLike {
     duration: number,
     fastHud?: boolean
   ): Promise<void>;
+  setChartPresentationJson(json: string): Promise<void>;
   setWatermarkEnabled(enabled: boolean): Promise<void>;
   watermarkConfigSupported(): Promise<boolean>;
   setWatermarkConfigJson(json: string): Promise<void>;
@@ -386,6 +387,7 @@ export function createBrowserRendererAdapter(
         PRESENTATION_TIMELINE_SECONDS,
         hudMode === 'fast'
       );
+      await client.setChartPresentationJson(JSON.stringify(presentation));
     },
 
     async setPreviewStage(nextStage: PreviewStage) {

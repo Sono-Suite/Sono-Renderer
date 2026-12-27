@@ -27,8 +27,11 @@ export const renderersession_load_resources_with_skin_name: (a: number, b: numbe
 export const renderersession_new: () => number;
 export const renderersession_presentation_state_json: (a: number) => [number, number, number, number];
 export const renderersession_rasterize_last_frame: (a: number) => [number, number, number, number];
+export const renderersession_render_chart_stage_rgb: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
 export const renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const renderersession_reset: (a: number) => void;
+export const renderersession_set_chart_font: (a: number, b: number, c: number) => [number, number];
+export const renderersession_set_chart_presentation_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_diagnostics_enabled: (a: number, b: number) => void;
 export const renderersession_set_engine_option_overrides_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];

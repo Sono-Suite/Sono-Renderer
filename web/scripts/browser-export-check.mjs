@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { removeTempDirectory } from './browser-cleanup.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -179,5 +180,5 @@ try {
 } finally {
   socket?.close(); browserSocket?.close(); browser.kill(); server.closeAllConnections(); server.close();
   if (!profile.startsWith(path.join(root, 'target') + path.sep)) throw new Error('Profile outside web/target.');
-  for (let i = 0; i < 30; i++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch (error) { if (i === 29) throw error; await delay(250); } }
+  await removeTempDirectory(profile, 'browser profile');
 }

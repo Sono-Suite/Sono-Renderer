@@ -28,6 +28,8 @@ export type ExportSettings = {
   mvEnabled: boolean; mvBrightness: number; mvFollowRuntimeBackground: boolean;
   /** Composites the decoded replay touch track from `ExportFiles.replayTouches` into exported frames. Absent/false leaves output unchanged. */
   replayTouchOverlay?: boolean;
+  /** JSON of the chart intro/results config forwarded to the renderer. Absent leaves the renderer default (disabled) in place. */
+  chartPresentationJson?: string;
   ffmpegInputLimitMiB?: number;
   renderPrefetch?: boolean;
   compiledFastPath?: boolean;

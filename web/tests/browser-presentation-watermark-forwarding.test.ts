@@ -26,6 +26,7 @@ function createStub() {
     async loadMv() {},
     async clearMv() {},
     async setMvOptions() {},
+    async setChartPresentationJson() {},
     async setPresentationOptions(enabled, animate, duration, fastHud = false) {
       presentationCalls.push({ enabled, animate, duration, fastHud });
     },

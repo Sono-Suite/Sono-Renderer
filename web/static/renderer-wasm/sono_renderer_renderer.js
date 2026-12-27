@@ -368,6 +368,29 @@ export class RendererSession {
         return v1;
     }
     /**
+     * Render an intro or results stage frame; `stage` is `intro` or `results`.
+     * @param {string} stage
+     * @param {number} width
+     * @param {number} height
+     * @param {number} local_seconds
+     * @param {number} total_seconds
+     * @param {Uint8Array | null} [base]
+     * @returns {Uint8Array}
+     */
+    render_chart_stage_rgb(stage, width, height, local_seconds, total_seconds, base) {
+        const ptr0 = passStringToWasm0(stage, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(base) ? 0 : passArray8ToWasm0(base, wasm.__wbindgen_malloc);
+        var len1 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_render_chart_stage_rgb(this.__wbg_ptr, ptr0, len0, width, height, local_seconds, total_seconds, ptr1, len1);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v3;
+    }
+    /**
      * @param {number} frame_index
      * @param {number} fps
      * @param {number} width
@@ -385,6 +408,29 @@ export class RendererSession {
     }
     reset() {
         wasm.renderersession_reset(this.__wbg_ptr);
+    }
+    /**
+     * Install the Noto Sans JP font used by chart intro/results text (wasm builds only).
+     * @param {Uint8Array} bytes
+     */
+    set_chart_font(bytes) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_set_chart_font(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {string} json
+     */
+    set_chart_presentation_json(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_set_chart_presentation_json(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * @param {boolean} enabled
@@ -558,6 +604,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray8ToWasm0(arg, malloc) {

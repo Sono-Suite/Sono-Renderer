@@ -2,8 +2,10 @@
 pub mod formats;
 #[path = "upstream/particles.rs"]
 pub mod particles;
-#[path = "upstream/presentation_assets.rs"]
+#[path = "browser_presentation_assets.rs"]
 pub mod presentation_assets;
+#[path = "../../../../src/chart_presentation.rs"]
+pub mod chart_presentation;
 #[path = "upstream/render_ui.rs"]
 pub mod render_ui;
 #[path = "../../../../src/experimental_vm.rs"]
@@ -39,6 +41,7 @@ mod runtime_browser_tests;
 mod sono_gcc;
 pub mod watch_wasm_jit;
 
+mod browser_chart_stage;
 mod browser_export_end;
 mod browser_formats;
 mod browser_gpu;

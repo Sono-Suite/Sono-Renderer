@@ -144,7 +144,7 @@ async function createFirefox(origin, mode) {
       const absoluteTarget = path.resolve(target) + path.sep;
       const absoluteProfile = path.resolve(profile);
       if (!absoluteProfile.startsWith(absoluteTarget)) throw new Error(`Refusing to remove Firefox profile outside web/target: ${absoluteProfile}`);
-      try { rmSync(absoluteProfile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* preserve locked diagnostic profiles */ }
+      try { rmSync(absoluteProfile, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 }); } catch (error) { console.warn(`[cleanup] warning: could not remove ${absoluteProfile} (${error.code ?? error.message}); the check result is unchanged.`); }
     }
   };
 }

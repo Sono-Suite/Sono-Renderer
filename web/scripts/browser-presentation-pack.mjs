@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { removeTempDirectory, stopBrowser } from './browser-cleanup.mjs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -90,13 +91,12 @@ try {
   await send('Browser.close').catch(() => undefined);
 } finally {
   socket?.close();
-  browser.kill();
-  await Promise.race([browserExited, delay(5000)]);
+  await stopBrowser(browser, browserExited);
   server.closeAllConnections();
   server.close();
   for (const path of [profile, output]) {
     const absolute = resolve(path);
     assert.ok(absolute.startsWith(`${root}${sep}`), `test temp path remains under web/: ${absolute}`);
-    rmSync(absolute, { recursive: true, force: true });
+    await removeTempDirectory(absolute, path === profile ? 'browser profile' : 'presentation output');
   }
 }

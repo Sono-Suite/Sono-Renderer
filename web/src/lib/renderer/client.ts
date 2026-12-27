@@ -1,4 +1,5 @@
 import type { RenderPath } from './webgpu-lifecycle';
+import { PRESENTATION_FONT_URL } from './chart-presentation';
 import type { RendererBackendAdapter } from './api-contract';
 import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
 import {
@@ -135,6 +136,7 @@ type PendingRequest = {
 
 /** Owns the worker that runs the renderer and its synchronous WASM calls. */
 export class RendererWorkerClient {
+  private chartFontSent = false;
   private readonly worker: Worker;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
@@ -251,6 +253,20 @@ export class RendererWorkerClient {
   async setPresentationOptions(enabled: boolean, animate: boolean, duration: number, fastHud = false): Promise<void> {
     await this.ready;
     await this.send('set_presentation_options', { enabled, animate, duration, fastHud });
+  }
+
+  /** Forwards the intro/results chart presentation config as JSON. Gameplay output is unchanged; stages render only on request. */
+  async setChartPresentationJson(json: string): Promise<void> {
+    await this.ready;
+    if (!this.chartFontSent) {
+      // Native builds embed the font; wasm32 builds need it before any intro or results stage renders.
+      const response = await fetch(PRESENTATION_FONT_URL);
+      if (!response.ok) throw new Error('Chart presentation font could not be loaded: HTTP ' + response.status);
+      const bytes = await response.arrayBuffer();
+      await this.send('set_chart_font', { bytes }, [bytes]).then(() => undefined);
+      this.chartFontSent = true;
+    }
+    await this.send('set_chart_presentation_json', { json });
   }
 
   async setWatermarkEnabled(enabled: boolean): Promise<void> {

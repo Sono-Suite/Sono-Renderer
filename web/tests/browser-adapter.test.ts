@@ -39,6 +39,7 @@ function createStubClient() {
         args: [enabled, brightnessPercent, followRuntimeBackground]
       });
     },
+    async setChartPresentationJson() {},
     async setPresentationOptions(enabled, animate, duration, fastHud = false) {
       calls.push({
         method: 'setPresentationOptions',

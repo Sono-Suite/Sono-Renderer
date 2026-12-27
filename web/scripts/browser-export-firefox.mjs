@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { removeTempDirectory } from './browser-cleanup.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -38,4 +39,4 @@ try{
  if(!received)throw new Error('Firefox did not return an export report.');
  for(const test of received.reports??[]){if(test.result){writeFileSync(path.join(output,`${test.name}.${test.result.extension}`),Buffer.from(test.result.encoded,'base64'));delete test.result.encoded;}if(test.state.error&&!(test.name==='firefox-worker-mp4'&&/unavailable|supported/i.test(test.state.error)))process.exitCode=1;if(test.remainingSpools?.length)process.exitCode=1;}
  writeFileSync(path.join(output,'firefox-export-verification.json'),JSON.stringify(received,null,2));console.log(JSON.stringify(received,null,2));if(received.error)process.exitCode=1;
-}finally{browser.kill();server.closeAllConnections();server.close();if(!profile.startsWith(path.join(root,'target')+path.sep))throw new Error('Firefox profile escaped web/target.');for(let i=0;i<40;i++){try{rmSync(profile,{recursive:true,force:true});break;}catch(error){if(i===39)throw error;await delay(250);}}}
+}finally{browser.kill();server.closeAllConnections();server.close();if(!profile.startsWith(path.join(root,'target')+path.sep))throw new Error('Firefox profile escaped web/target.');await removeTempDirectory(profile, 'browser profile');}

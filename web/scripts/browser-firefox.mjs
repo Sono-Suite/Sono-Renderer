@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { removeTempDirectory } from './browser-cleanup.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -50,5 +51,5 @@ try{
 }finally{
   browser.kill();server.closeAllConnections();server.close();
   if(!profile.startsWith(path.join(root,'target')+path.sep))throw new Error('Firefox profile escaped /web/target.');
-  for(let attempt=0;attempt<40;attempt++){try{rmSync(profile,{recursive:true,force:true});break;}catch(error){if(attempt===39)throw error;await delay(250);}}
+  await removeTempDirectory(profile, 'browser profile');
 }
