@@ -1,3 +1,5 @@
+import type { ExportStageRecord } from './export-stage-record';
+
 export const MIN_PLAYBACK_SPEED = 1 / 128;
 export const MAX_PLAYBACK_SPEED = 128;
 export const DEFAULT_PLAYBACK_SPEED = 1;
@@ -75,6 +77,8 @@ export type ExportTelemetry = {
 export type ExportResult = {
   blob: Blob; frames: number; duration: number; codec: string; audio: boolean;
   extension: 'mp4' | 'webm'; warnings: string[]; telemetry: ExportTelemetry;
+  /** Per-stage timings and environment facts for this export (instrumentation only). */
+  stageRecord?: ExportStageRecord;
   range: { start: number; end: number; leadIn: number; policy: string };
   ffmpeg?: { encoders: string; version: string; elapsedMs: number; videoColorSpace?: VideoColorSpaceInit; arguments?: string[]; processingLog?: string; videoCopied?: boolean };
   deliveryMs?: number;

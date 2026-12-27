@@ -12,6 +12,7 @@ import { mapWithConcurrency } from './concurrency';
 import { probeVideoEncoderConfig } from './video-codec-probe';
 import { loadWatermarkFontFace } from './watermark-typography';
 import { watermarkRuntimeConfigJson, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from './components/watermark-runtime';
+import { buildExportStageRecord, createExportStageAccumulator } from './export-stage-record';
 
 type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
 /** Export settings plus the optional watermark text/size controls from the browser page. */
@@ -19,6 +20,8 @@ export type WorkerExportSettings = ExportSettings & { watermarkConfig?: Watermar
 
 export async function runWorkerExport(files: ExportFiles, settings: WorkerExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
   const started = performance.now();
+  const stageTimes = createExportStageAccumulator();
+  const environment = { userAgent: globalThis.navigator?.userAgent, hardwareConcurrency: globalThis.navigator?.hardwareConcurrency, deviceMemoryGiB: (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory };
   const telemetry: ExportTelemetry = { phase: 'preparation', frames: 0, totalFrames: 0, chartTime: 0, frameProgress: 0, workflowStep: 1, workflowSteps: 7, phaseProgress: null, phaseElapsedMs: 0, lastProgressElapsedMs: 0, phaseTimingsMs: {}, elapsedMs: 0, throughput: 0, etaSeconds: null, workerStatus: 'running', outputBytes: 0, diagnostics: { watchdogWarnings: 0 }, evaluationMs: 0, rasterMs: 0, encodingMs: 0 };
   let lastProgress = 0;
   let phaseStarted = started, lastPhaseProgress = started, renderStarted = started, lastFrameCount = 0, lastTimingAt = started, lastPhaseRevision = 0, sentPhaseRevision = -1, phaseTransitions = 0;
@@ -65,6 +68,9 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
   client.backend = settings.backend;
   client.diagnostics = settings.compiledFastPath === false;
   expose(client);
+  // Timing wrappers: performance.now() deltas only; they never change ordering or values written.
+  const timedMux = async (write: () => Promise<void>) => { const begun = performance.now(); try { await write(); } finally { stageTimes.muxMs += performance.now() - begun; } };
+  const timedMuxSync = (write: () => void) => { const begun = performance.now(); try { write(); } finally { stageTimes.muxMs += performance.now() - begun; } };
   const cancel = () => client.cancelPending(); signal.addEventListener('abort', cancel);
   const warnings: string[] = [];
   let video: VideoEncoder | undefined, audio: AudioEncoder | undefined;
@@ -258,8 +264,8 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       encodedFrames.add(index);
       if (meta?.decoderConfig) { originalVideoConfig = meta.decoderConfig; muxer?.setVideoConfig(meta.decoderConfig); }
       account(chunk.byteLength); lastPhaseProgress = performance.now(); telemetry.diagnostics.videoQueueSize = video?.encodeQueueSize ?? 0;
-      if (videoSource && bunny) { const packet = bunny.EncodedPacket.fromEncodedChunk(chunk); pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; videoWrite = videoWrite.then(() => videoSource!.add(packet, meta)).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); void videoWrite.catch((error) => { failure = error; }); }
-      else muxer!.add(1, chunk);
+      if (videoSource && bunny) { const packet = bunny.EncodedPacket.fromEncodedChunk(chunk); pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; videoWrite = videoWrite.then(() => timedMux(() => videoSource!.add(packet, meta))).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); void videoWrite.catch((error) => { failure = error; }); }
+      else timedMuxSync(() => muxer!.add(1, chunk));
       emit(telemetry.phase, 'Video encoder output is being muxed.');
     } catch (error) { failure = error; } }, error: (error) => { failure = error; } });
     video.configure(config);
@@ -270,9 +276,9 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         if (audioSource && bunny) {
           const packet = bunny.EncodedPacket.fromEncodedChunk(chunk);
           const remaining = Math.max(0, sampleFrames / 48000 - packet.timestamp);
-          if (remaining > 0) { pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; audioWrite = audioWrite.then(() => audioSource!.add(packet.clone({ duration: Math.min(packet.duration, remaining) }), meta)).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); }
+          if (remaining > 0) { pendingWrites++; telemetry.diagnostics.pendingMuxWrites=pendingWrites; audioWrite = audioWrite.then(() => timedMux(() => audioSource!.add(packet.clone({ duration: Math.min(packet.duration, remaining) }), meta))).finally(() => { pendingWrites--; telemetry.diagnostics.pendingMuxWrites=pendingWrites; }); }
           void audioWrite.catch((error) => { failure = error; });
-        } else muxer!.add(2, chunk, meta?.decoderConfig?.description);
+        } else timedMuxSync(() => muxer!.add(2, chunk, meta?.decoderConfig?.description));
         emit(telemetry.phase, 'Audio encoder output is being muxed.');
       } catch (error) { failure = error; } }, error: (error) => { failure = error; } }); audio.configure(audioConfig);
     }
@@ -301,6 +307,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         else if (index === leadFrames && leadBitmap) { context.drawImage(leadBitmap, 0, 0); leadBitmap.close(); leadBitmap = undefined; }
         else {
           let rendered: RenderedPixels;
+          const renderWaitStarted = performance.now();
           if (prefetched && prefetched.chartFrame === chartFrame) {
             const pending = prefetched.promise;
             prefetched = undefined;
@@ -309,6 +316,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
             discardPrefetched();
             rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height);
           }
+          stageTimes.renderWaitMs += performance.now() - renderWaitStarted; stageTimes.renderCount++;
           if ((settings.renderPrefetch ?? true) && leadFrames === 0 && index + 1 < total) {
             const nextChartFrame = timeline.firstFrame + index + 1;
             const promise = client.renderFrame(nextChartFrame, settings.fps, settings.width, settings.height);
@@ -342,6 +350,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
           if (index === 0 && leadFrames > 0) { leadBitmap = await createImageBitmap(canvas); directBitmap.close(); directBitmap = undefined; }
         }
       }
+      if (index === 0) stageTimes.startupMs = performance.now() - started;
       const encodingStarted = performance.now();
       const timestamp = Math.round(index * 1e6 / settings.fps), nextTimestamp = Math.round((index + 1) * 1e6 / settings.fps);
       const videoFrameStarted = performance.now();
@@ -352,6 +361,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         video.encode(frame, { keyFrame: index % (settings.fps * 2) === 0 });
         telemetry.diagnostics.videoEncodeCallMs = (telemetry.diagnostics.videoEncodeCallMs ?? 0) + (performance.now() - videoEncodeStarted);
       } finally { frame.close(); directBitmap?.close(); }
+      const audioStarted = performance.now();
       if (changed) { voices = buildAudioPlan(events, clips, settings.sfxVolume, bgm, bgmOffset, settings.bgmVolume); changed = false; }
       const until = Math.min(sampleFrames, Math.ceil((index + 1) * 48000 / settings.fps - 1e-8));
       while (withAudio && audioSamplesWritten < until) {
@@ -364,7 +374,11 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         }
         audioSamplesWritten += count;
       }
+      stageTimes.audioMs += performance.now() - audioStarted;
+      stageTimes.videoQueueDepthSum += video.encodeQueueSize; stageTimes.videoQueueDepthSamples++; stageTimes.maxVideoQueueDepth = Math.max(stageTimes.maxVideoQueueDepth, video.encodeQueueSize);
+      const videoWaitStarted = performance.now(); let videoWaited = false;
       while (video.encodeQueueSize >= 8) {
+        videoWaited = true;
         await new Promise<void>((resolve) => {
           const encoder = video!;
           let timer: ReturnType<typeof setTimeout>;
@@ -376,8 +390,13 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         });
         check();
       }
+      if (videoWaited) { stageTimes.videoQueueWaitMs += performance.now() - videoWaitStarted; stageTimes.videoQueueWaits++; }
+      const audioWaitStarted = performance.now();
       while (audio && audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      stageTimes.audioQueueWaitMs += performance.now() - audioWaitStarted;
+      const muxWaitStarted = performance.now();
       while (pendingWrites > 32) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      stageTimes.muxWaitMs += performance.now() - muxWaitStarted;
       // Do not await a single track ahead of the other: fragmented muxers interleave tracks.
       telemetry.encodingMs += performance.now() - encodingStarted;
       telemetry.frames = index + 1; telemetry.chartTime = chartFrame / settings.fps;
@@ -394,19 +413,24 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       leadBitmap?.close();
     }
     emit('encoder-flush', 'Flushing delayed video encoder frames.', true);
+    const flushStarted = performance.now();
     await video.flush();
+    stageTimes.flushMs += performance.now() - flushStarted;
     if (encodedFrames.size !== total) throw new Error(`Video encoder returned ${encodedFrames.size}/${total} frames. Choose another codec or encoder preference.`);
     videoSource?.close();
-    if (audio) { emit('encoder-flush', 'Flushing delayed audio encoder frames.', true); await audio.flush(); } audioSource?.close();
+    if (audio) { emit('encoder-flush', 'Flushing delayed audio encoder frames.', true); const audioFlushStarted = performance.now(); await audio.flush(); stageTimes.flushMs += performance.now() - audioFlushStarted; } audioSource?.close();
     telemetry.diagnostics.videoQueueSize = video.encodeQueueSize; telemetry.diagnostics.audioQueueSize = audio?.encodeQueueSize ?? 0;
     await Promise.all([videoWrite, audioWrite]); check(); emit('muxing', undefined, true);
     let blob: Blob;
+    const finalizeStarted = performance.now();
     if (output) { await output.finalize(); blob = target ? new Blob([target.buffer!], { type: 'video/mp4' }) : new Blob([], { type: 'video/mp4' }); }
     else blob = spool ? await spool.finish(fileHandle) : (muxer as WebMMuxer).finish();
+    stageTimes.muxFinalizeMs += performance.now() - finalizeStarted;
     let ffmpeg: ExportResult['ffmpeg'];
     let outputExtension: 'mp4' | 'webm' = settings.container;
     if (settings.pipeline !== 'direct' && !(aacOnly && !withAudio)) {
       emit('preparation', 'Preparing the bounded FFmpeg input and PCM spool.', true);
+      const ffmpegStarted = performance.now();
       try {
         const { ffmpegExport } = await import('./ffmpeg-export');
         const result = await ffmpegExport(blob, base, settings.pipeline, settings.container, duration, settings.crf, settings.audioBitrate, signal, (update) => emit(update.phase, update.message, false, update), originalVideoConfig, pcmSpool ? await pcmSpool.file() : undefined, withAudio ? sampleFrames : undefined, { frames: total, fps: settings.fps }, configuredFfmpegInputLimitMiB, Math.ceil(expectedBytes));
@@ -424,10 +448,12 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         }
         emit('finalization', `FFmpeg post-processing failed; preserving the encoded ${outputExtension.toUpperCase()} output.`, true);
       }
+      stageTimes.ffmpegMs += performance.now() - ffmpegStarted;
     } else emit('finalization', 'The encoded container is finalized.', true);
     emit('file-delivery', fileHandle ? 'Selected file stream is closed and ready.' : 'Final output is ready; transferring it to the page for download.', true);
     telemetry.workerStatus = 'delivering'; telemetry.diagnostics.deliveryStatus = fileHandle ? 'selected file finalized' : 'result transferred to page'; telemetry.diagnostics.deliveredBytes = blob.size;
-    return { blob, frames: total, duration, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), extension: outputExtension, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg };
+    const stageRecord = buildExportStageRecord({ stages: stageTimes, totalMs: performance.now() - started, frames: total, fps: settings.fps, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, extension: outputExtension, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), settings, environment, diagnostics: telemetry.diagnostics, evaluationMs: telemetry.evaluationMs, rasterMs: telemetry.rasterMs, backend: telemetry.backend });
+    return { blob, frames: total, duration, codec: ffmpeg ? (software ? 'libx264' : config.codec) : config.codec, audio: ffmpeg ? withAudio : (withAudio && !aacOnly), extension: outputExtension, warnings, telemetry: { ...telemetry }, range: { start: timeline.watchStart, end: timeline.endFrame / settings.fps, leadIn: leadFrames / settings.fps, policy }, ffmpeg, stageRecord };
   } finally {
     clearInterval(watchdog);
     if (video && video.state !== 'closed') video.close(); if (audio && audio.state !== 'closed') audio.close();
