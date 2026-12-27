@@ -45,10 +45,12 @@ work is done, v1.2.1 and any other release need owner approval.
 
 Active workers (resume with SendMessage, do not duplicate):
 
-- `ab7e3ac48c4758f6b`, VM: documentation comparison of the next batch of assumed matrix
-  rows. Owns `tests/reference_vm*`, the matrix and `docs/REFERENCE_VM.md`.
-- `a0e72cb2159af89bc`, browser: 2935 pixel mismatch, validate-video MAE 5.44 against 5,
-  layout and backward-seek checks, preview intro/results. Owns `web/`.
+- `abcf334fcfc09ad37`, native: NV12 chroma parity, AP results transition, AUTO badge
+  trace. Owns `src/` video, GPU, offline and presentation files and the application audit.
+- `a0e72cb2159af89bc`, browser: local golden drift, HUD and blur GPU gaps, preview
+  intro/results, layout overlaps. Owns `web/`.
+- `a4f69abf394b2db71`, VM: final 94 assumed matrix rows against official sources.
+  Owns `tests/reference_vm*`, the matrix and `docs/REFERENCE_VM.md`.
 
 Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
 belongs in the v1.2.0 release notes. Open: AUTO badge clip at 1:1 (needs a reference
@@ -60,9 +62,10 @@ Outstanding VM findings:
 - Entity Input writes: wiki (followed by the Testing VM, documentation-supported) against
   the official compiler (preprocess only). Needs an application observation.
 - Reads of 4000-4006 at `updateSpawn`: official pages disagree; the Testing VM rejects them.
-- Phase 2: production write policy lacks 1006 and 4106; 4004 differs from the wiki.
+- Phase 2: production write policy lacks 1006 and 4106; 4004 differs from the wiki;
+  `StackSet` and `StackSetFrame` return 0 instead of the assigned value.
 - Also open: B4-DV6 (no-stage writes), Arctan2 wording, unofficial IDs 1007 and 4104,
-  144 assumed matrix rows not yet compared with documentation, JIT finding execution.
+  pointer stack setter return values, JIT finding execution.
 
 Next: review and commit the two workers' results; continue the documentation comparison
 of assumed rows; check CI; then the remaining v1.2.0 list below.
