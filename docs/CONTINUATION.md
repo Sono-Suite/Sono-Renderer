@@ -42,9 +42,10 @@ tolerance and waiver scope.
 
 Phase: VM Phase 2 corrections integrated; Phase 1 items below remain open. v1.2.0
 only; publication of v1.2.0 is authorized once achievable work is done, v1.2.1 and
-any other release need owner approval. Active workers, both Haiku: `a87bb2f45fde1bed0`
-(three native command-line defects) and `a0bf0f041a12314d9` (browser exploratory
-testing, report only). Native exploratory testing found no visual defects. The v1.1.2 export and memory comparison,
+any other release need owner approval. Active worker: `a6d78a1c4ddb40f58` (Haiku), browser
+defects from exploratory testing (custom-only watermark unreachable, silent load
+errors, negative inputs, two layout clips, stale dropdown check). Exploratory testing
+is done; the native fixes are in `3b5ce970`. The v1.1.2 export and memory comparison,
 the updated release notes and the parallel-gate optimization are done.
 
 Integrated in Phase 2: the recorded WASM JIT discrepancies (finding runners have no
