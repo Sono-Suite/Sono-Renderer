@@ -5,6 +5,11 @@
 //! `web/crates/renderer-core`.
 
 use crate::{
+    chart_acquisition::{
+        detect_chart_source, download_chart_bundle, fetch_level_info, level_info_url,
+        to_metadata_overrides, AcquiredChartPaths, ChartSource,
+    },
+    chart_presentation::ChartMetadataOverrides,
     export_control::ExportControl,
     export_progress::ProgressSink,
     render::RenderConfig,
@@ -14,7 +19,21 @@ use crate::{
 };
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Result returned by [`AppService::acquire_chart`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartAcquisitionOutcome {
+    pub chart_id: String,
+    pub source: ChartSource,
+    pub level_info_url: String,
+    pub fetched: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paths: Option<AcquiredChartPaths>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_overrides: Option<ChartMetadataOverrides>,
+}
 
 /// Serializable desktop preview state snapshot matching `api-contract.ts::PreviewState`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -181,6 +200,47 @@ impl AppService {
         Ok(())
     }
 
+    /// Resolve a chart source URL and optionally fetch/download its bundle
+    /// into `dest_dir` when `fetch == true`.
+    pub fn acquire_chart(
+        &self,
+        chart_id: &str,
+        instance_override: Option<&str>,
+        dest_dir: &Path,
+        fetch: bool,
+    ) -> Result<ChartAcquisitionOutcome> {
+        let trimmed = chart_id.trim();
+        if trimmed.is_empty() {
+            bail!("chartId must be a non-empty string");
+        }
+        let Some(source) = detect_chart_source(trimmed, instance_override) else {
+            bail!("unrecognized chart source prefix for '{trimmed}'");
+        };
+        let info_url = level_info_url(&source, trimmed);
+        if !fetch {
+            return Ok(ChartAcquisitionOutcome {
+                chart_id: trimmed.to_owned(),
+                source,
+                level_info_url: info_url,
+                fetched: false,
+                paths: None,
+                metadata_overrides: None,
+            });
+        }
+        let info = fetch_level_info(&source, trimmed, 60)?;
+        let paths = download_chart_bundle(&source, &info, dest_dir, 120)?;
+        let mut metadata_overrides = to_metadata_overrides(&info);
+        metadata_overrides.cover_path = paths.cover_path.clone();
+        Ok(ChartAcquisitionOutcome {
+            chart_id: trimmed.to_owned(),
+            source,
+            level_info_url: info_url,
+            fetched: true,
+            paths: Some(paths),
+            metadata_overrides: Some(metadata_overrides),
+        })
+    }
+
     /// Execute a controlled video export with progress reporting and
     /// cancellation support.
     pub fn export(
@@ -254,5 +314,26 @@ mod tests {
             "results"
         );
         assert!(!service.preview_dispose().initialized);
+    }
+
+    #[test]
+    fn acquire_chart_url_resolution_mode_and_validation() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service =
+            AppService::open(dir.path().join("workspace-preferences.json")).expect("open");
+        assert!(service
+            .acquire_chart("   ", None, dir.path(), false)
+            .is_err());
+        assert!(service
+            .acquire_chart("unknown-123", None, dir.path(), false)
+            .is_err());
+
+        let outcome = service
+            .acquire_chart("sekai-best-123", None, dir.path(), false)
+            .expect("resolve");
+        assert_eq!(outcome.source.id, "sekai_best");
+        assert!(!outcome.fetched);
+        assert!(outcome.paths.is_none());
+        assert!(outcome.level_info_url.contains("sekai-best-123"));
     }
 }

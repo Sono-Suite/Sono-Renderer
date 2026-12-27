@@ -2708,3 +2708,108 @@ fn real_chart_presentation_full_ap_ending_audio_fade_hold() {
         "tail-early frame did not approach black: {tail_early_luma:.2}"
     );
 }
+
+#[test]
+#[ignore = "real arbitrary-resolution AspectMode::Auto exports (1:1, 16:10, 21:9, 9:16); requires local TestingSuite fixtures"]
+fn real_arbitrary_resolution_auto_scaling_exports() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+    let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+    let level = repo.join(
+        "TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz",
+    );
+    if !engine.is_file() || !resources.is_file() || !level.is_file() {
+        eprintln!(
+            "skipping real_arbitrary_resolution_auto_scaling_exports: local TestingSuite fixtures unavailable"
+        );
+        return;
+    }
+    let tools = crate::export_mv::tests::tools()
+        .expect("managed FFmpeg 8.1 pair for auto-scaling export validation");
+    let out_dir = repo.join("target/acceptance-output/auto-scaling");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    for (w, h, label) in [
+        (1080u32, 1080u32, "square-1x1"),
+        (1920u32, 1200u32, "16x10"),
+        (2560u32, 1080u32, "ultrawide-21x9"),
+        (720u32, 1280u32, "portrait-9x16"),
+    ] {
+        let mp4_path = out_dir.join(format!("{w}x{h}.mp4"));
+        let png_path = out_dir.join(format!("{w}x{h}.png"));
+        let config: crate::render::RenderConfig = serde_json::from_value(serde_json::json!({
+            "engine": engine,
+            "resources": resources,
+            "level": level,
+            "output": mp4_path,
+            "start_time": 0.0,
+            "duration": 0.5,
+            "fps": 30,
+            "width": w,
+            "height": h,
+            "layers": { "particles": false, "sfx": false, "bgm": false },
+            "backend": "wgpu",
+            "presentation": {
+                "enabled": true,
+                "intro_enabled": true,
+                "results_enabled": false,
+                "only_on_full_chart": false,
+                "aspect_mode": "auto",
+                "intro": { "duration_seconds": 0.5, "transition_seconds": 0.1 },
+                "metadata_overrides": {
+                    "title": "Baumkuchen x Retry Now",
+                    "artists": "Various Artists",
+                    "author": "Chart Author",
+                    "difficulty": "MASTER",
+                    "level": "31"
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            config.presentation.aspect_mode,
+            crate::chart_presentation::AspectMode::Auto
+        );
+        let report = export_config_with_progress(&config, Box::new(|_| {})).unwrap();
+        let vstream = report.probe["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["codec_type"] == "video")
+            .expect("video stream missing");
+        let got_w = vstream["width"].as_u64().unwrap() as u32;
+        let got_h = vstream["height"].as_u64().unwrap() as u32;
+        let nb_frames: u64 = vstream["nb_frames"].as_str().unwrap().parse().unwrap();
+        let duration: f64 = report.probe["format"]["duration"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        println!(
+            "AUTO_SCALE[{label}]: {got_w}x{got_h} nb_frames={nb_frames} duration={duration:.4}s"
+        );
+        assert_eq!((got_w, got_h), (w, h));
+        assert_eq!(
+            nb_frames, 30,
+            "{label}: expected 15 intro + 15 chart frames"
+        );
+        assert!(
+            (duration - 1.0).abs() <= 0.1,
+            "{label}: expected ~1.0s duration, got {duration:.4}s"
+        );
+        let status = std::process::Command::new(&tools.ffmpeg)
+            .args(["-v", "error", "-y", "-ss", "0.45", "-i"])
+            .arg(&mp4_path)
+            .args(["-frames:v", "1"])
+            .arg(&png_path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{label}: ffmpeg frame extract failed");
+        assert!(
+            png_path.is_file(),
+            "{label}: expected PNG at {}",
+            png_path.display()
+        );
+        println!("AUTO_SCALE_PNG[{label}]: {}", png_path.display());
+    }
+}

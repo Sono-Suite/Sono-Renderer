@@ -365,23 +365,51 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
                 );
             }
             let instance = req.params.get("instance").and_then(|v| v.as_str());
-            let Some(source) = crate::chart_acquisition::detect_chart_source(chart_id, instance)
-            else {
-                return IpcResponse::err(
+            let fetch = req
+                .params
+                .get("fetch")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let sanitized_id: String = chart_id
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let dest_dir = req
+                .params
+                .get("destDir")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    crate::store_paths::user_data_root()
+                        .join("acquired-charts")
+                        .join(sanitized_id)
+                });
+            match guard
+                .service
+                .acquire_chart(chart_id, instance, &dest_dir, fetch)
+            {
+                Ok(outcome) => match serde_json::to_value(outcome) {
+                    Ok(v) => IpcResponse::success(req.id, v),
+                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                },
+                Err(err) => IpcResponse::err(
                     req.id,
-                    "invalid_argument",
-                    format!("unrecognized chart source prefix for '{chart_id}'"),
-                );
-            };
-            let info_url = crate::chart_acquisition::level_info_url(&source, chart_id);
-            IpcResponse::success(
-                req.id,
-                json!({
-                    "chartId": chart_id,
-                    "source": source,
-                    "levelInfoUrl": info_url,
-                }),
-            )
+                    if fetch {
+                        "io_error"
+                    } else {
+                        "invalid_argument"
+                    },
+                    format!("{err:#}"),
+                ),
+            }
         }
         "setSettings" => {
             let candidate: crate::render::RenderConfig =

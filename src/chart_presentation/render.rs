@@ -468,8 +468,16 @@ fn draw_overlay_song_block(
     let diff_color = difficulty_pill_color(metadata.difficulty.as_deref(), accent);
 
     // Difficulty backing PNG at Sono-Overlay (-661.5, +288.0).
+    let aspect = f64::from(width.max(1)) / f64::from(height.max(1));
+    let narrow_auto = mode == crate::chart_presentation::AspectMode::Auto && aspect < 4.0 / 3.0;
     let diff_center = overlay_to_px_for_mode(-661.5, 288.0, width, height, mode);
-    let cover_size = (0.26 * f64::from(height)).max(48.0);
+    let cover_size = if narrow_auto {
+        // Keep cover scaled to the horizontal overlay fit so narrow/square/portrait
+        // canvases never clip the left edge or collide with the text column.
+        (0.26 * 1080.0 * (layout.scale / 0.75)).max(48.0)
+    } else {
+        (0.26 * f64::from(height)).max(48.0)
+    };
     if let Some(bg_bmp) = cached_difficulty_bg(metadata.difficulty.as_deref()) {
         let scale = (cover_size * 1.18) / f64::from(bg_bmp.height.max(1));
         let draw_w = f64::from(bg_bmp.width) * scale;
@@ -672,22 +680,31 @@ fn draw_overlay_song_block(
     );
 
     // Artists / composer (`description-1`) at (-380.0, +364.5).
-    if let Some(artists) = metadata.artists.as_deref() {
+    let artists_size = (32.0 * sy).max(10.0);
+    let artists_y = if let Some(artists) = metadata.artists.as_deref() {
         let pos = overlay_to_px_for_mode(-380.0, 364.5, width, height, mode);
+        let y = if narrow_auto {
+            pos[1].max(title_pos[1] + title_size * 1.25)
+        } else {
+            pos[1]
+        };
         draw_text_left(
             rgb,
             width,
             height,
             artists,
             [text_color[0], text_color[1], text_color[2], 220],
-            (32.0 * sy).max(10.0),
+            artists_size,
             FontWeight::Bold,
             pos[0],
-            pos[1],
+            y,
             text_max_w,
             opacity,
         );
-    }
+        y
+    } else {
+        title_pos[1]
+    };
 
     // Chart author (`description-2`) at (-380.0, +413.0) on 16:9 or (-380.0, +413.5) on 4:3.
     if include_author {
@@ -699,6 +716,11 @@ fn draw_overlay_song_block(
                 height,
                 mode,
             );
+            let y = if narrow_auto {
+                pos[1].max(artists_y + artists_size * 1.25)
+            } else {
+                pos[1]
+            };
             let label = format!("CHART: {author}");
             draw_text_left(
                 rgb,
@@ -709,7 +731,7 @@ fn draw_overlay_song_block(
                 (26.0 * sy).max(9.0),
                 FontWeight::SemiBold,
                 pos[0],
-                pos[1],
+                y,
                 text_max_w,
                 opacity,
             );

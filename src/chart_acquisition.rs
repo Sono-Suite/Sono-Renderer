@@ -7,6 +7,8 @@
 
 use crate::chart_presentation::ChartMetadataOverrides;
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
 
 /// Operational status of a known Sonolus chart server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -248,6 +250,197 @@ pub fn to_metadata_overrides(info: &LevelInfo) -> ChartMetadataOverrides {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_INFO_JSON_BYTES: u64 = 4 * 1024 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_LEVEL_DATA_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_AUDIO_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_COVER_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Local paths produced by [`download_chart_bundle`].
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcquiredChartPaths {
+    pub level_data_path: PathBuf,
+    pub bgm_path: Option<PathBuf>,
+    pub cover_path: Option<PathBuf>,
+    pub info_json_path: PathBuf,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn validate_http_url(url: &str) -> anyhow::Result<()> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("chart acquisition URL must not be empty");
+    }
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        anyhow::bail!("chart acquisition only supports http:// or https:// URLs: {trimmed}");
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn verify_sha1_if_present(bytes: &[u8], expected_hash: &str, label: &str) -> anyhow::Result<()> {
+    use sha1::{Digest, Sha1};
+    let expected = expected_hash.trim();
+    if expected.is_empty() {
+        return Ok(());
+    }
+    let mut hasher = Sha1::new();
+    hasher.update(bytes);
+    let actual = hex::encode(hasher.finalize());
+    if !actual.eq_ignore_ascii_case(expected) {
+        anyhow::bail!("{label} SHA-1 mismatch: expected {expected}, got {actual}");
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn download_bytes_curl(url: &str, max_bytes: u64, timeout_secs: u64) -> anyhow::Result<Vec<u8>> {
+    use anyhow::Context;
+    validate_http_url(url)?;
+    let timeout = timeout_secs.max(1).to_string();
+    let output = std::process::Command::new("curl")
+        .args([
+            "--disable",
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--proto",
+            "=http,https",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+        ])
+        .arg(&timeout)
+        .args(["--max-filesize"])
+        .arg(max_bytes.to_string())
+        .arg(url.trim())
+        .output()
+        .with_context(|| format!("running system curl for {url}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("HTTP request to {url} failed: {}", stderr.trim());
+    }
+    if output.stdout.len() as u64 > max_bytes {
+        anyhow::bail!("HTTP response from {url} exceeded {max_bytes} bytes");
+    }
+    Ok(output.stdout)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::io::Write;
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)
+        .with_context(|| format!("creating directory {}", parent.display()))?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("creating temporary file in {}", parent.display()))?;
+    temp.write_all(bytes)
+        .with_context(|| format!("writing temporary file for {}", dest.display()))?;
+    temp.as_file()
+        .sync_all()
+        .with_context(|| format!("flushing temporary file for {}", dest.display()))?;
+    temp.persist(dest)
+        .map_err(|err| anyhow::anyhow!("persisting {}: {}", dest.display(), err.error))?;
+    Ok(())
+}
+
+/// Fetch and parse a Sonolus [`LevelInfo`] document from an explicit HTTP(S) URL.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn fetch_level_info_from_url(url: &str, timeout_secs: u64) -> anyhow::Result<LevelInfo> {
+    use anyhow::Context;
+    let bytes = download_bytes_curl(url, MAX_INFO_JSON_BYTES, timeout_secs)?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("decoding JSON from {url}"))?;
+    if value.get("item").is_some() {
+        let envelope: InfoResponse<LevelInfo> = serde_json::from_value(value)
+            .with_context(|| format!("decoding InfoResponse<LevelInfo> from {url}"))?;
+        Ok(envelope.item)
+    } else {
+        serde_json::from_value(value).with_context(|| format!("decoding LevelInfo from {url}"))
+    }
+}
+
+/// Fetch a Sonolus [`LevelInfo`] document from a resolved [`ChartSource`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn fetch_level_info(
+    source: &ChartSource,
+    chart_id: &str,
+    timeout_secs: u64,
+) -> anyhow::Result<LevelInfo> {
+    let url = level_info_url(source, chart_id);
+    fetch_level_info_from_url(&url, timeout_secs)
+}
+
+/// Download a chart's level data, optional BGM preview, optional cover image,
+/// and serialized `info.json` into `dest_dir` with atomic temp-file writes and
+/// SHA-1 verification when `Srl.hash` is provided.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn download_chart_bundle(
+    source: &ChartSource,
+    info: &LevelInfo,
+    dest_dir: &Path,
+    timeout_secs: u64,
+) -> anyhow::Result<AcquiredChartPaths> {
+    let scheme = if source.id == "local_server" {
+        "http"
+    } else {
+        "https"
+    };
+    let base = format!("{scheme}://{}", source.host.trim_end_matches('/'));
+
+    let data_url = join_sonolus_url(&base, &info.data.url);
+    validate_http_url(&data_url)?;
+    let data_bytes = download_bytes_curl(&data_url, MAX_LEVEL_DATA_BYTES, timeout_secs)?;
+    verify_sha1_if_present(&data_bytes, &info.data.hash, "level data")?;
+    let level_data_path = dest_dir.join("level.data");
+    write_atomic(&level_data_path, &data_bytes)?;
+
+    let bgm_path = if !info.preview.url.trim().is_empty() {
+        let url = join_sonolus_url(&base, &info.preview.url);
+        validate_http_url(&url)?;
+        let bytes = download_bytes_curl(&url, MAX_AUDIO_BYTES, timeout_secs)?;
+        verify_sha1_if_present(&bytes, &info.preview.hash, "level preview audio")?;
+        let path = dest_dir.join("bgm.mp3");
+        write_atomic(&path, &bytes)?;
+        Some(path)
+    } else {
+        None
+    };
+
+    let cover_path = if !info.cover.url.trim().is_empty() {
+        let url = join_sonolus_url(&base, &info.cover.url);
+        validate_http_url(&url)?;
+        let bytes = download_bytes_curl(&url, MAX_COVER_BYTES, timeout_secs)?;
+        verify_sha1_if_present(&bytes, &info.cover.hash, "level cover")?;
+        let path = dest_dir.join("cover.png");
+        write_atomic(&path, &bytes)?;
+        Some(path)
+    } else {
+        None
+    };
+
+    let info_json_path = dest_dir.join("info.json");
+    let info_bytes = serde_json::to_vec_pretty(info)?;
+    write_atomic(&info_json_path, &info_bytes)?;
+
+    Ok(AcquiredChartPaths {
+        level_data_path,
+        bgm_path,
+        cover_path,
+        info_json_path,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +663,46 @@ mod tests {
         // Empty / default LevelInfo yields all-None overrides.
         let empty = to_metadata_overrides(&LevelInfo::default());
         assert_eq!(empty, ChartMetadataOverrides::default());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn validate_http_url_and_sha1_verification_enforce_bounds() {
+        assert!(validate_http_url("https://example.com/chart").is_ok());
+        assert!(validate_http_url("http://localhost:39039/sonolus/levels/local-1").is_ok());
+        assert!(validate_http_url("").is_err());
+        assert!(validate_http_url("file:///etc/passwd").is_err());
+        assert!(validate_http_url("ftp://example.com/data").is_err());
+
+        let payload = b"sono-chart-bytes";
+        assert!(verify_sha1_if_present(payload, "", "test").is_ok());
+        use sha1::{Digest, Sha1};
+        let mut hasher = Sha1::new();
+        hasher.update(payload);
+        let expected = hex::encode(hasher.finalize());
+        assert!(verify_sha1_if_present(payload, &expected.to_uppercase(), "test").is_ok());
+        assert!(verify_sha1_if_present(
+            payload,
+            "0000000000000000000000000000000000000000",
+            "test"
+        )
+        .is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn fetch_and_bundle_reject_non_http_urls_without_network() {
+        assert!(fetch_level_info_from_url("file:///tmp/info.json", 5).is_err());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source = detect_chart_source("sekai-best-1", None).expect("source");
+        let info = LevelInfo {
+            data: Srl {
+                url: "file:///tmp/level.data".to_owned(),
+                hash: String::new(),
+            },
+            ..Default::default()
+        };
+        assert!(download_chart_bundle(&source, &info, dir.path(), 5).is_err());
+        assert!(!dir.path().join("level.data").exists());
     }
 }
