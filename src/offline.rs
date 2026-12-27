@@ -1486,7 +1486,9 @@ impl<'a> FrameSession<'a> {
             self.render.width,
             self.render.height,
             configuration,
-            self.render.gpu.is_some(),
+            // Both backends take the same RGBA frames, so MV colours match the CPU
+            // reference exactly. Converting NV12 on the GPU could not reproduce it.
+            false,
         )?;
         self.mv = Some(decoder);
         Ok(())

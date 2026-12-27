@@ -42,8 +42,7 @@ tolerance and waiver scope.
 
 Phase: VM Phase 2 corrections integrated; Phase 1 items below remain open. v1.2.0
 only; publication of v1.2.0 is authorized once achievable work is done, v1.2.1 and
-any other release need owner approval. Active worker: `a9c2c76a8be3fe340` (Haiku),
-MV CPU/GPU NV12 parity; it owns `src/export_mv.rs` and `src/gpu_render.rs`.
+any other release need owner approval. No workers are active.
 
 Integrated in Phase 2: the recorded WASM JIT discrepancies (finding runners have no
 known-divergence entries left), `StackSet`/`StackSetFrame` return values, and the
@@ -57,11 +56,14 @@ new feature and is not implemented. The Baumkuchen evaluation-count pin moved fr
 
 Open:
 
-- MV CPU/GPU parity test `mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition`
-  fails locally at 3 against a limit of 2 (ffmpeg's fixed-point RGBA conversion
-  against the shader's arithmetic; scaled path gap unexplained; export speed
-  unmeasured). It skips where the local fixtures are absent. One run also reported a
-  frame changing between deterministic passes; not reproduced since.
+- MV parity is resolved: both backends now take the same RGBA frames from ffmpeg,
+  so the CPU output is unchanged and the parity test passes. GPU export time was
+  level at 720p and slightly lower at 1080p (5 runs each, unscaled/scaled software
+  decode). The opt-in CUDA NV12 download is not reached on this path any more, and
+  the NV12 decoder and shader code is now unused outside tests (cleanup candidate).
+  A rejected alternative (NV12 conversion on the CPU) slowed CPU MV decode and
+  needed two tests rewritten. Unverified observation from it: a file tagged full
+  range with limited-range samples may decode differently by tag and by frame.
 - Entity Input (4004) writes: wiki (followed by the Testing VM,
   documentation-supported) against the compiler (preprocess only, followed by
   production). Needs an application observation.
@@ -74,7 +76,7 @@ Open:
   shifted for the intro, Firefox check not rerun since the config fix.
 
 Release notes for v1.2.0 must mention: AUD-015 (watermark ignored by video export),
-GPU MV colour, AP ending transition, safe-area values, replay flag, and the UI
+GPU MV colour now identical to CPU, AP ending transition, safe-area values, replay flag, and the UI
 configuration block.
 
 ## Delegation
