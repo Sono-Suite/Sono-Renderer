@@ -101,3 +101,79 @@ Peak working set of the renderer process (child processes excluded), larp 64x,
 1080p60, 3 s, three runs each, sampled every 100 ms, MiB, median (min to max):
 wgpu v1.1.2 716 (712 to 754), dev 716 (711 to 751); cpu v1.1.2 461 (459 to 462),
 dev 460 (457 to 460). No change.
+
+## Production Watch VM: baseline and rejected parallel-threshold candidate (2026-12-27)
+
+Source `9a79cdfb` (dev, clean tree), rustc 1.98.1, cargo 1.98.1, release build.
+Baseline binary `renderer.exe`: 108,506,112 bytes, SHA-256
+`75fd3a2f8cfc5320f4ba9a98596c11eb74195a9676dc6a83b11d0f8215323aeb`.
+Host: i7-12700KF (8 P-cores, 16 threads, 3.6 GHz nominal), 64 GiB RAM,
+Windows 11. The host was not quiet: other desktop applications were running and
+were left alone.
+
+Measurement: `run-watch` on the Next Sekai Engine engine (`Next Sekai Engine.zip`)
+with the `ProSeka Faithful 0.8.3.scp` skin, `--time 10.0 --advance-from-zero-fps 60`
+(601 frames from zero, so preprocess and every frame are included),
+`--no-ui --no-particles --no-sfx --no-bgm`. The metric is "Watch frame execution
+elapsed", which covers VM callbacks and display-list construction. Raster, encode
+and GPU time are excluded. One warmup, then five measured runs; median (min to
+max) in ms.
+
+Execution paths. Offline export sets `--no-vm-accounting` (`src/offline.rs`).
+The compiled graph runs only with accounting off, because `execute` falls through
+to `eval` otherwise, so the `no accounting` rows are the production path and the
+`accounting on` row is the diagnostic default. The Sono-GCC rows ran through the
+compiled Sono-GCC region path, and their logs contain no fallback messages. The
+Sono-GCC cache was warm; the first cold compile (11.9 s on larp) is excluded.
+
+| Chart (identity) | Mode | Median (min to max) |
+| --- | --- | ---: |
+| larp 64x (`larp 64x.json.gz`) | interpreter, accounting on (default) | 3365 (3278 to 3402) |
+| larp 64x | interpreter, no accounting (compiled graph) | 495 (490 to 514) |
+| larp 64x | sono-gcc, no accounting | 515 (501 to 544) |
+| Baumkuchen x Retry Now (`Baumkuchen x Retry Now.json.gz`) | interpreter, accounting on | 3737 (3715 to 3769) |
+| Baumkuchen | interpreter, no accounting (compiled graph) | 625 (612 to 647) |
+| Baumkuchen | sono-gcc, no accounting | 615 (600 to 636) |
+
+Spread ((max - min) / median) is 1.4% to 8.3%. The draw SHA-1 is identical across
+modes for each chart (larp `0dcbe069...`, Baumkuchen `de5665c1...`).
+
+Profile (single-frame `--profile`, compiled graph, Baumkuchen): a steady-state
+frame takes about 0.8 to 1.1 ms, of which UpdateParallel is about 0.75 to 1.05 ms
+for about 43k dispatches over 92 callbacks. `parallelCallbacks=0` and
+`workerSlots=0`, so the stage ran sequentially under the parallel gates
+(`MIN_PARALLEL_STAGE_ENTITIES` 192, `MIN_PARALLEL_BATCH_CALLBACKS` 128). The
+one-time Preprocess pass takes about 61 ms on Baumkuchen (1,097 ordered callbacks)
+and about 10 ms on larp. Sono-GCC gave no gain over the compiled graph (regions
+average 2 to 4 nodes).
+
+Candidate (implemented, measured, removed): lower the gates to
+`MIN_PARALLEL_STAGE_ENTITIES = 64` and `MIN_PARALLEL_BATCH_CALLBACKS = 32` in
+`src/watch_runtime/parallel.rs`. Interleaved baseline and candidate binaries,
+compiled graph, one warmup and five measured runs, median (min to max) in ms:
+
+| Chart | Baseline | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| larp 64x | 513 (501 to 524) | 439 (431 to 450) | -14.4% |
+| Baumkuchen | 622 (607 to 636) | 645 (617 to 660) | +3.7% |
+| Paparazzi (Dubstep) (Slowed) | 1494 (1452 to 1518) | 1130 (1126 to 1214) | -24.4% |
+| DisplayHolic full | 2803 (2788 to 2822) | 2389 (2377 to 2534) | -14.8% |
+| Caseoh Ussewa | 966 (961 to 989) | 912 (902 to 919) | -5.6% |
+| Sleeping City | 99 (95 to 114) | 98 (94 to 103) | -1.0% |
+
+Output parity: `display-list.json` and the skin-textured `frame.ppm` are
+byte-identical (SHA-256) between baseline and candidate on all six charts. Run
+stdout differs only in callback-count diagnostics: with `--no-vm-accounting`, the
+baseline logs `callbacks: 1` where the candidate logs the parallel callbacks (41
+on larp), so the callback log is not equivalent between the two.
+
+Result: not kept. Baumkuchen regressed by 3.7% at the median (ranges overlap),
+which is above the 2 to 5% band that requires investigation under
+`docs/SONO_VM_PERFORMANCE_REPORT.md`, and the callback-count diagnostic changed.
+The gains are real on larp, Paparazzi and DisplayHolic. The next candidate is a
+per-stage gate (for example keyed on the chart's active UpdateParallel count or
+callback mix), with its own baseline and an investigation of the Baumkuchen loss.
+
+Not measured: the browser Watch-to-WASM JIT (no timing runner exists; the
+`web/scripts/watch-jit-*` runners are parity checks only). No GPU, raster or
+encode time is included above.
