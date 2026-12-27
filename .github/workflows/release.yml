@@ -98,20 +98,10 @@ jobs:
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "commit=$source_commit" >> "$GITHUB_OUTPUT"
 
-  release-qualification:
-    # Always full CI for release sources. actions: read lets the called ci.yml
-    # classifier query its own run history; it cannot change release behavior.
-    needs: release-metadata
-    uses: ./.github/workflows/ci.yml
-    with:
-      comprehensive: true
-      skip_macos: true
-    permissions:
-      contents: read
-      actions: read
-
+  # Owner, 2026-12-27, v1.2.0 only: the exact source was certified locally, so
+  # the repeat CI run and the Windows test and lint step are left out.
   pinned-resources:
-    needs: [release-metadata, release-qualification]
+    needs: [release-metadata]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -157,7 +147,7 @@ jobs:
           compression-level: 0
 
   renderer-wasm:
-    needs: [release-metadata, pinned-resources, release-qualification]
+    needs: [release-metadata, pinned-resources]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -192,7 +182,7 @@ jobs:
           compression-level: 0
 
   linux-x86_64:
-    needs: [release-metadata, pinned-resources, release-qualification]
+    needs: [release-metadata, pinned-resources]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -260,7 +250,7 @@ jobs:
           compression-level: 0
 
   windows-x86_64:
-    needs: [release-metadata, pinned-resources, release-qualification]
+    needs: [release-metadata, pinned-resources]
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -278,11 +268,6 @@ jobs:
         with:
           python-version: '3.13'
       - uses: Swatinem/rust-cache@v2
-      - name: Formatting, lint, and full generic compatibility suite
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --all-targets
-          cargo test --locked --no-fail-fast
       - name: Validate localization resources
         shell: pwsh
         run: ./scripts/validate-locales.ps1
@@ -336,7 +321,7 @@ jobs:
           compression-level: 0
 
   web-node:
-    needs: [release-metadata, pinned-resources, renderer-wasm, release-qualification]
+    needs: [release-metadata, pinned-resources, renderer-wasm]
     runs-on: windows-2022
     timeout-minutes: 100
     steps:
@@ -392,7 +377,7 @@ jobs:
           compression-level: 0
 
   macos-build:
-    needs: [release-metadata, pinned-resources, release-qualification]
+    needs: [release-metadata, pinned-resources]
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
