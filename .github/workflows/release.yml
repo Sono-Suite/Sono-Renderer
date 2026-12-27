@@ -391,8 +391,61 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  macos-build:
+    needs: [release-metadata, pinned-resources, release-qualification]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-metadata.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-pinned-resources
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Check native macOS build
+        run: cargo check --locked
+      - name: Check native macOS build with svelte-ui feature
+        run: cargo check --locked --features svelte-ui
+      - name: Run chart presentation smoke test on Apple Silicon
+        run: 'cargo test --locked --lib chart_presentation::'
+
+  # Owner, 2026-12-27: a release may proceed when GitHub never assigned a macOS
+  # runner (no runner and no steps). A check that actually ran must pass.
+  macos-gate:
+    needs: [macos-build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Accept success or a runner that was never assigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          job="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "macos-build") | "\(.conclusion) \(.runner_id // 0) \(.steps | length)"')"
+          echo "macos-build: conclusion, runner id, steps = $job"
+          case "$job" in
+            "success "*) ;;
+            "cancelled 0 0" | "failure 0 0")
+              echo "::warning::No macOS runner was assigned; the macOS check did not run." ;;
+            *) echo "The macOS check did not pass." >&2; exit 1 ;;
+          esac
+
   publish:
-    needs: [release-metadata, linux-x86_64, windows-x86_64, web-node]
+    needs: [release-metadata, linux-x86_64, windows-x86_64, web-node, macos-gate]
+    # A cancelled macos-build ancestor would otherwise skip publication, so
+    # every required result is named here.
+    if: >-
+      ${{ !cancelled() && needs.release-metadata.result == 'success' &&
+      needs.linux-x86_64.result == 'success' && needs.windows-x86_64.result == 'success' &&
+      needs.web-node.result == 'success' && needs.macos-gate.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

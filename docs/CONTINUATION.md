@@ -108,7 +108,8 @@ the failures:
   The tolerance is unchanged; if certification cannot use a hardware adapter,
   disclose this with the certification waiver.
 
-Owner decisions (2026-12-27): the macOS runner is non-blocking, and the Linux
+Owner decisions (2026-12-27): a macOS runner that GitHub never assigns does not
+block the release (`macos-gate`; a check that runs must pass), and the Linux
 llvmpipe HUD difference is accepted as long as Windows passes. Dispatch with
 `owner_certification_waiver` for that one Linux failure and disclose it. Any
 other certification failure is a defect to fix.
