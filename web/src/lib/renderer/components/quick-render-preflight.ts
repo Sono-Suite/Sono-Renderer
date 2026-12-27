@@ -12,6 +12,7 @@ import {
   recommendEncoderPreference,
   type EncoderPreference
 } from '../export-recommendation.ts';
+import { watermarkModeLabel } from './watermark-runtime.ts';
 
 export type PreflightStatus = 'ok' | 'warn' | 'error';
 
@@ -62,7 +63,11 @@ export interface QuickRenderInput {
   audioFileName: string | null;
   audioSpeedMode: 'preserve-pitch' | 'pitch-shift' | 'mute';
   playbackSpeed: number;
+  /** Whether any watermark layer is on (the renderer master switch). */
   watermarkEnabled: boolean;
+  /** Attribution switch; with `watermarkMovingEnabled` it names the watermark mode in the summary. */
+  watermarkAttributionEnabled?: boolean;
+  watermarkMovingEnabled?: boolean;
   backendMode: 'auto' | 'cpu' | 'webgpu';
   busy: boolean;
   exporting: boolean;
@@ -261,7 +266,12 @@ export function buildRenderSummary(input: QuickRenderInput): RenderSummaryRow[] 
         : `${seconds.toFixed(2)} s · about ${Math.max(1, Math.ceil(seconds * (Number.isFinite(fps) ? fps : 0)))} frames`
     },
     { label: 'Audio', value: input.exportMode === 'offline' ? (input.audioSpeedMode === 'mute' ? 'Muted' : 'Included') : 'Recorded from the preview' },
-    { label: 'Watermark', value: input.watermarkEnabled ? 'Attribution on' : 'Off' },
+    {
+      label: 'Watermark',
+      value: input.watermarkAttributionEnabled !== undefined && input.watermarkMovingEnabled !== undefined
+        ? watermarkModeLabel(input.watermarkAttributionEnabled, input.watermarkMovingEnabled)
+        : (input.watermarkEnabled ? 'Attribution on' : 'Off')
+    },
     { label: 'Playback speed', value: `${Number(input.playbackSpeed).toFixed(2)}×` }
   ];
   return rows;

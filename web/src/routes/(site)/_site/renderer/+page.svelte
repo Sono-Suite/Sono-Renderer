@@ -34,7 +34,8 @@
   import { isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import type { AspectMode } from '$lib/renderer/aspect-mode';
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
-  import { watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
+  import { checkFrameNumber, checkPlaybackSpeed } from '$lib/renderer/components/playback-input-checks';
+  import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
@@ -155,8 +156,11 @@
   let watermarkOpacity = $state(defaultSettingValue<number>('watermarkOpacity'));
   // null until the worker reports whether this renderer bundle exports the watermark config setter.
   let watermarkRuntimeSupported = $state<boolean | null>(null);
+  // `watermarkEnabled` is the attribution switch; the renderer's master switch is on whenever either layer is.
+  const watermarkMasterOn = $derived(watermarkMasterEnabled(watermarkEnabled, watermarkMovingEnabled));
   const watermarkSettings = $derived<WatermarkRuntimeSettings>({
-    enabled: watermarkEnabled,
+    enabled: watermarkMasterOn,
+    attributionEnabled: watermarkEnabled,
     attributionFontSize: Number(watermarkFontSize),
     attributionOpacity: Number(watermarkOpacity),
     movingEnabled: watermarkMovingEnabled,
@@ -297,7 +301,9 @@
     audioFileName: audioFile?.name ?? null,
     audioSpeedMode,
     playbackSpeed: currentPlaybackRate(),
-    watermarkEnabled,
+    watermarkEnabled: watermarkMasterOn,
+    watermarkAttributionEnabled: watermarkEnabled,
+    watermarkMovingEnabled,
     backendMode,
     busy,
     exporting,
@@ -369,6 +375,7 @@
           hudEnabled,
           hudRenderMode,
           watermarkEnabled,
+          watermarkAttributionEnabled: watermarkEnabled,
           watermarkMovingEnabled,
           watermarkText,
           watermarkFontSize: Number(watermarkFontSize),
@@ -429,8 +436,9 @@
         if (validateSettingValue('backend', p.backendMode) === null) backendMode = p.backendMode as typeof backendMode;
         if (typeof p.hudEnabled === 'boolean') hudEnabled = p.hudEnabled;
         if (p.hudRenderMode === 'faithful' || p.hudRenderMode === 'fast') hudRenderMode = p.hudRenderMode;
-        if (typeof p.watermarkEnabled === 'boolean') watermarkEnabled = p.watermarkEnabled;
-        if (typeof p.watermarkMovingEnabled === 'boolean') watermarkMovingEnabled = p.watermarkMovingEnabled;
+        const watermarkSwitches = watermarkSwitchesFromSavedPrefs(p, { attributionEnabled: watermarkEnabled, movingEnabled: watermarkMovingEnabled });
+        watermarkEnabled = watermarkSwitches.attributionEnabled;
+        watermarkMovingEnabled = watermarkSwitches.movingEnabled;
         if (validateSettingValue('watermarkText', p.watermarkText) === null) watermarkText = p.watermarkText as string;
         if (validateSettingValue('watermarkFontSize', p.watermarkFontSize) === null) watermarkFontSize = p.watermarkFontSize as number;
         if (validateSettingValue('watermarkOpacity', p.watermarkOpacity) === null) watermarkOpacity = p.watermarkOpacity as number;
@@ -929,7 +937,12 @@
         }
       }
       if (levelChanged) {
-        await client.loadLevel(levelFile);
+        try {
+          await client.loadLevel(levelFile);
+        } catch (reason) {
+          // Name the file as the cause; loadedFiles stays on the previous level so the next attempt retries.
+          throw new Error(`The level file "${levelFile.name}" is not valid LevelData: ${messageOf(reason)}`);
+        }
       }
       if (resourcesChanged) {
         await client.loadResources(activeResources, normalizedSkinName);
@@ -953,9 +966,9 @@
     }
     if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration), hudRenderMode === 'fast');
     await client.asAdapter().setWatermark({
-      enabled: watermarkEnabled,
-      mode: watermarkModeFromSwitches(watermarkEnabled, watermarkMovingEnabled),
-      showAttribution: true
+      enabled: watermarkMasterOn,
+      mode: watermarkModeFromSwitches(watermarkMasterOn, watermarkMovingEnabled, watermarkEnabled),
+      showAttribution: watermarkEnabled
     });
     const watermarkProblem = watermarkRuntimeError(watermarkSettings);
     if (watermarkProblem) throw new Error(watermarkProblem);
@@ -1111,8 +1124,10 @@
     try {
       await drawFrame(validFrame(frameIndex), undefined, undefined, 1, true);
     } catch (reason) {
-      error = messageOf(reason);
-      status = 'Rendering stopped.';
+      // The status line carries the reason too, so a stop is never silent.
+      const message = messageOf(reason);
+      error = message;
+      status = `Rendering stopped: ${message}`;
     } finally {
       busy = false;
     }
@@ -1120,6 +1135,13 @@
 
   async function seekToFrame() {
     if (playing || busy) return;
+    const check = checkFrameNumber(frameIndex);
+    frameIndex = check.value;
+    if (check.problem) {
+      error = check.problem;
+      status = check.problem;
+      return;
+    }
     await renderFrame();
   }
 
@@ -1380,7 +1402,7 @@
       const exportSettings: ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings } = {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
-        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, hudRenderMode, watermark: watermarkEnabled, animateScore, presentationDuration,
+        hardwareAcceleration: exportHardware, audio: exportAudio, hud: hudEnabled, hudRenderMode, watermark: watermarkMasterOn, animateScore, presentationDuration,
         entireChart, leadIn: Number(leadIn), tail: Number(endingTail), bgmVolume, sfxVolume, crf: Number(exportCrf),
         playbackSpeed: currentPlaybackRate(),
         audioSpeedMode,
@@ -1769,7 +1791,7 @@
                 <option value="">Custom</option>
                 {#each PLAYBACK_SPEED_PRESETS as preset}<option value={preset}>{preset}×</option>{/each}
               </select>
-              <input class="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-400 px-2 text-xs dark:border-slate-600 dark:bg-slate-950" type="number" min={MIN_PLAYBACK_SPEED} max={MAX_PLAYBACK_SPEED} step="any" bind:value={playbackSpeed} onchange={() => { playbackSpeed = Math.max(MIN_PLAYBACK_SPEED, Math.min(MAX_PLAYBACK_SPEED, Number(playbackSpeed) || 1)); changePlaybackSpeed(); persistRenderSettings(); }} aria-label="Custom playback speed" disabled={busy && !playing} />
+              <input class="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-400 px-2 text-xs dark:border-slate-600 dark:bg-slate-950" type="number" min={MIN_PLAYBACK_SPEED} max={MAX_PLAYBACK_SPEED} step="any" bind:value={playbackSpeed} onchange={() => { const check = checkPlaybackSpeed(playbackSpeed); playbackSpeed = check.value; if (check.problem) { error = check.problem; status = check.problem; } changePlaybackSpeed(); persistRenderSettings(); }} aria-label="Custom playback speed" disabled={busy && !playing} />
             </div>
             {#if previewAudioMuted}
               <span class="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Audio muted ({previewAudioRateRange.min}–{previewAudioRateRange.max}×)</span>
@@ -2213,8 +2235,9 @@
         </details>
       </aside>
     </div>
+    <!-- Inside the card, not beside it: <main> is a row flex container, so a sibling footer squeezed the card. -->
+    <BuildInfoFooter surface="web" />
   </section>
-  <BuildInfoFooter surface="web" />
 </main>
 {/if}
 

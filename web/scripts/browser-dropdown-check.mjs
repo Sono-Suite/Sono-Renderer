@@ -90,15 +90,15 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: modifier, code: modifierCode, windowsVirtualKeyCode: modifierVk });
   };
   const insertText = (text) => send('Input.insertText', { text });
-  const detailsState = () => evaluate(`(() => { const detail = [...document.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent.trim() === 'Export options'); const input = [...document.querySelectorAll('label')].find((item) => item.textContent.includes('End (seconds)'))?.querySelector('input'); return detail && input ? { open: detail.open, focused: document.activeElement === input, value: input.value, trustedInput: window.__dropdownTrustedInput ?? false } : null; })()`);
+  const detailsState = () => evaluate(`(() => { const detail = document.querySelector('details[data-settings-section="output"]'); const input = [...document.querySelectorAll('label')].find((item) => item.textContent.includes('End (seconds)'))?.querySelector('input'); return detail && input ? { open: detail.open, focused: document.activeElement === input, value: input.value, trustedInput: window.__dropdownTrustedInput ?? false } : null; })()`);
   await send('Page.navigate', { url: targetUrl });
 
-  await waitFor(`Boolean(document.body?.innerText.includes('Export options'))`, 'Renderer UI loaded its export options panel');
+  await waitFor(`Boolean(document.querySelector('details[data-settings-section="output"] > summary'))`, 'Renderer UI loaded its export options panel');
   console.log('Renderer panel loaded');
   assert.ok(await evaluate(`document.querySelectorAll('details > summary').length >= 5`), 'Renderer presents the native disclosure panels; no shared dropdown component is required');
 
   await evaluate(`(() => { const input = [...document.querySelectorAll('label')].find((item) => item.textContent.includes('End (seconds)'))?.querySelector('input'); if (!input) return false; input.addEventListener('input', (event) => { window.__dropdownTrustedInput = event.isTrusted; }); return true; })()`);
-  const exportSummary = `(() => [...document.querySelectorAll('details > summary')].find((item) => item.textContent.trim() === 'Export options'))()`;
+  const exportSummary = `(() => document.querySelector('details[data-settings-section="output"] > summary'))()`;
   const exportInput = `(() => [...document.querySelectorAll('label')].find((item) => item.textContent.includes('End (seconds)'))?.querySelector('input'))()`;
   const exportSummaryRect = `(() => { const e=${exportSummary}; const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`;
   const exportInputRect = `(() => { const e=${exportInput}; const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`;
@@ -115,19 +115,19 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await scrollTo(exportSummary);
   await clickExpression(exportSummaryRect);
-  assert.equal((await detailsState()).open, true, 'Mouse opens Export options');
+  assert.equal((await detailsState()).open, true, 'Mouse opens the Output panel');
   await scrollTo(exportInput);
   await clickExpression(exportInputRect);
   await chord('Control', 'ControlLeft', 17, 'a', 'KeyA', 65);
   await key('Backspace', 'Backspace', 8);
   let state = await detailsState();
-  assert.equal(state.open, true, 'Clearing End does not close Export options');
+  assert.equal(state.open, true, 'Clearing End does not close the Output panel');
   assert.equal(state.focused, true, 'End retains focus while being cleared');
   await insertText('6');
   console.log('Desktop clear-and-retype completed');
   state = await detailsState();
   assert.equal(state.value, '6', 'End accepts the replacement text');
-  assert.equal(state.open, true, 'Typing End does not close Export options');
+  assert.equal(state.open, true, 'Typing End does not close the Output panel');
   assert.equal(state.focused, true, 'End retains focus after typing');
   assert.equal(state.trustedInput, true, 'The browser dispatched trusted input events');
 
@@ -145,7 +145,7 @@ try {
   assert.equal((await detailsState()).open, true, 'Selecting an option keeps the detail panel open');
   await evaluate(`${exportInput}.focus()`);
   await key('Tab', 'Tab', 9);
-  assert.equal(await evaluate(`document.activeElement.closest('details')?.querySelector('summary')?.textContent.trim()`), 'Export options', 'Tab moves focus through controls inside the open panel');
+  assert.equal(await evaluate(`document.activeElement.closest('details')?.dataset.settingsSection`), 'output', 'Tab moves focus through controls inside the open panel');
   assert.equal((await detailsState()).open, true, 'Tab focus transition preserves the panel');
 
   // Keyboard disclosure behavior and explicit dismissal remain available.
@@ -166,8 +166,10 @@ try {
   // Touch emulation: summary and numeric editing use browser input dispatch, not DOM click()/value assignment.
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  // Mark the current document so the wait below only passes once the reloaded document has rendered its panels.
+  await evaluate(`window.__touchReloadMarker = true`);
   await send('Page.reload', { ignoreCache: true });
-  await waitFor(`Boolean(${exportSummary} && ${exportInput})`, 'Renderer UI reloaded in touch emulation');
+  await waitFor(`window.__touchReloadMarker !== true && Boolean(${exportSummary} && ${exportInput})`, 'Renderer UI reloaded in touch emulation');
   console.log('Touch emulation route loaded');
   const touch = async (expression) => {
     const point = await evaluate(expression);
@@ -176,7 +178,7 @@ try {
   };
   await scrollTo(exportSummary);
   await touch(exportSummaryRect);
-  assert.equal((await detailsState()).open, true, 'Touch opens Export options');
+  assert.equal((await detailsState()).open, true, 'Touch opens the Output panel');
   await scrollTo(exportInput);
   await touch(exportInputRect);
   await chord('Control', 'ControlLeft', 17, 'a', 'KeyA', 65);
@@ -184,13 +186,13 @@ try {
   await insertText('6');
   state = await detailsState();
   assert.equal(state.value, '6', 'Touch-focused End accepts replacement text');
-  assert.equal(state.open, true, 'Touch editing keeps Export options open');
+  assert.equal(state.open, true, 'Touch editing keeps the Output panel open');
   assert.equal(state.focused, true, 'Touch-focused End retains focus after typing');
   await scrollTo(exportSummary);
   await clickExpression(exportSummaryRect);
   assert.equal((await detailsState()).open, false, 'Intentional pointer dismissal remains available after touch editing');
   await touch(exportSummaryRect);
-  assert.equal((await detailsState()).open, true, 'Touch reopens a manually dismissed Export options panel');
+  assert.equal((await detailsState()).open, true, 'Touch reopens a manually dismissed Output panel');
 
   console.log('PASS browser dropdown checks: desktop and touch input, clear-and-retype, selection, focus, keyboard, intentional dismissal.');
 } finally {

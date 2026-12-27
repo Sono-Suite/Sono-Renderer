@@ -40,6 +40,45 @@ export function watermarkModeFromSwitches(enabled: boolean, movingEnabled: boole
   return 'none';
 }
 
+/**
+ * Master switch sent to the renderer: the watermark layer is on unless both visibility switches are off
+ * (`WatermarkConfig::mode` shows no layer only for `none`).
+ */
+export function watermarkMasterEnabled(attributionEnabled: boolean, movingEnabled: boolean): boolean {
+  return attributionEnabled || movingEnabled;
+}
+
+/**
+ * Restores the two visibility switches from saved browser preferences.
+ *
+ * Profiles saved before `watermarkAttributionEnabled` existed stored only `watermarkEnabled`, which then
+ * meant "no watermark at all" whatever the moving switch said. That result is kept by clearing the moving
+ * switch on such a profile, so it renders exactly as it did; the moving text itself is preserved.
+ */
+export function watermarkSwitchesFromSavedPrefs(
+  saved: { watermarkEnabled?: unknown; watermarkAttributionEnabled?: unknown; watermarkMovingEnabled?: unknown },
+  fallback: { attributionEnabled: boolean; movingEnabled: boolean }
+): { attributionEnabled: boolean; movingEnabled: boolean } {
+  const hasAttributionSwitch = typeof saved.watermarkAttributionEnabled === 'boolean';
+  const attributionEnabled = hasAttributionSwitch
+    ? saved.watermarkAttributionEnabled as boolean
+    : typeof saved.watermarkEnabled === 'boolean' ? saved.watermarkEnabled : fallback.attributionEnabled;
+  let movingEnabled = typeof saved.watermarkMovingEnabled === 'boolean' ? saved.watermarkMovingEnabled : fallback.movingEnabled;
+  if (!hasAttributionSwitch && saved.watermarkEnabled === false) movingEnabled = false;
+  return { attributionEnabled, movingEnabled };
+}
+
+/** Plain-language name of the watermark mode the two switches select, for the render summary. */
+export function watermarkModeLabel(attributionEnabled: boolean, movingEnabled: boolean): string {
+  const mode = watermarkModeFromSwitches(watermarkMasterEnabled(attributionEnabled, movingEnabled), movingEnabled, attributionEnabled);
+  switch (mode) {
+    case 'default': return 'Attribution on';
+    case 'custom_with_default': return 'Attribution and moving text';
+    case 'custom_only': return 'Moving text only (attribution off)';
+    case 'none': return 'Off';
+  }
+}
+
 export const WATERMARK_FONT_SIZE_LIMITS = { min: 6, max: 96 } as const;
 export const WATERMARK_OPACITY_LIMITS = { min: 0, max: 1 } as const;
 export const WATERMARK_MOVING_TEXT_MAX_LENGTH = 64;
