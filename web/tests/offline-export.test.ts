@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exportTimeline } from '../src/lib/renderer/offline-export.ts';
+import { exportTimeline, waitForEncodeQueue } from '../src/lib/renderer/offline-export.ts';
 import { buildAudioPlan, mixAudioBlock, type PcmClip } from '../src/lib/renderer/offline-audio.ts';
 import { WebMMuxer, StreamingWebMMuxer, opusPacketSamples } from '../src/lib/renderer/webm.ts';
 import type { FrameAudioEvents } from '../src/lib/renderer/client.ts';
@@ -114,4 +114,47 @@ test('Firefox priming-adjusted Opus chunks mux on a continuous packet timeline',
     return bytes.subarray(time.begin,time.end).reduce((value,byte)=>value*256+byte,0);
   });
   assert.deepEqual(timestamps,[0,0,20000,40000]);
+});
+
+test('offline video backpressure waits for dequeue events instead of flushing the encoder', async () => {
+  class FakeEncoder extends EventTarget {
+    encodeQueueSize = 4;
+    flushCalls = 0;
+    flush() { this.flushCalls++; return Promise.resolve(); }
+    drainOne() {
+      this.encodeQueueSize--;
+      this.dispatchEvent(new Event('dequeue'));
+    }
+  }
+  const encoder = new FakeEncoder();
+  let checks = 0;
+  const pending = waitForEncodeQueue(encoder, 4, () => { checks++; });
+  encoder.drainOne();
+  await pending;
+  assert.equal(encoder.encodeQueueSize, 3);
+  assert.equal(encoder.flushCalls, 0, 'backpressure must not drain the encoder with flush()');
+  assert.ok(checks >= 1);
+});
+
+test('offline video backpressure surfaces cancellation or encoder failure while waiting', async () => {
+  class StalledEncoder extends EventTarget {
+    encodeQueueSize = 9;
+  }
+  const encoder = new StalledEncoder();
+  let rechecks = 0;
+  await assert.rejects(
+    waitForEncodeQueue(encoder, 4, () => {
+      rechecks++;
+      if (rechecks === 3) throw new Error('Export cancelled.');
+    }),
+    /Export cancelled/,
+  );
+  assert.equal(rechecks, 3);
+});
+
+test('offline video backpressure returns immediately below the queue limit', async () => {
+  const encoder = Object.assign(new EventTarget(), { encodeQueueSize: 3 });
+  let checks = 0;
+  await waitForEncodeQueue(encoder, 4, () => { checks++; });
+  assert.equal(checks, 0);
 });

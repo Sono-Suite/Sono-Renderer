@@ -74,6 +74,32 @@ type ExportOptions = {
   progress: (message: string) => void;
 };
 
+/**
+ * Bounds the video encode queue by waiting for `dequeue` events. flush() is
+ * reserved for end-of-stream: it drains the whole queue and stalls frame
+ * rendering each time it is used as backpressure. The bounded timer rechecks
+ * cancellation and encoder errors when the browser does not emit a dequeue.
+ */
+export async function waitForEncodeQueue(
+  encoder: { readonly encodeQueueSize: number } & EventTarget,
+  limit: number,
+  check: () => void,
+): Promise<void> {
+  while (encoder.encodeQueueSize >= limit) {
+    await new Promise<void>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        encoder.removeEventListener('dequeue', done);
+        resolve();
+      };
+      encoder.addEventListener('dequeue', done, { once: true });
+      timer = setTimeout(done, 10);
+    });
+    check();
+  }
+}
+
 export async function exportOffline(o: ExportOptions): Promise<{ blob: Blob; warnings: string[]; frames: number; duration: number; codec: string; audio: boolean }> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') throw new Error('Offline export requires WebCodecs. Choose the explicitly labeled real-time recording fallback in this browser.');
   const speed = o.playbackSpeed ?? DEFAULT_PLAYBACK_SPEED;
@@ -132,7 +158,7 @@ export async function exportOffline(o: ExportOptions): Promise<{ blob: Blob; war
       collect(rendered.audioEvents);
       const frame = new VideoFrame(o.canvas, { timestamp: timeline.timestamp(index), duration: timeline.timestamp(index + 1) - timeline.timestamp(index) });
       try { video.encode(frame, { keyFrame: index % Math.max(1, o.fps * 2) === 0 }); } finally { frame.close(); }
-      if (video.encodeQueueSize >= 4) { await video.flush(); check(); }
+      await waitForEncodeQueue(video, 4, check);
       o.progress(`Encoding offline video: frame ${index + 1} of ${timeline.count}…`);
     }
     await video.flush();
