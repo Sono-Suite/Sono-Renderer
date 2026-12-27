@@ -1,6 +1,13 @@
 import type { RenderPath } from './webgpu-lifecycle';
 import type { RendererBackendAdapter } from './api-contract';
 import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
+import {
+  createReplayTouchOverlay,
+  defaultReplayTouchOverlayConfig,
+  type ReplayTouchOverlayConfig,
+  type ReplayTouchOverlayHandle,
+  type ReplayTouchTrack
+} from './replay-touch';
 
 export type RendererSummary = {
   frame_index: number;
@@ -134,6 +141,8 @@ export class RendererWorkerClient {
   onProgress?: (progress: { frameIndex: number; target: number }) => void;
   backend: 'auto' | 'cpu' | 'webgpu' = 'auto';
   diagnostics = false;
+  private replayTouchOverlay: ReplayTouchOverlayHandle | null = null;
+  private replayTouchConfig: ReplayTouchOverlayConfig = defaultReplayTouchOverlayConfig();
 
   constructor(basePath: string) {
     this.worker = new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
@@ -171,7 +180,29 @@ export class RendererWorkerClient {
 
   async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
     await this.ready;
-    return this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics }) as Promise<RenderedPixels>;
+    const result = (await this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
+    if (this.replayTouchOverlay && this.replayTouchConfig.enabled && result.rgb) {
+      const rgb = new Uint8Array(result.rgb);
+      const timeSeconds = frameIndex / Math.max(1, fps);
+      this.replayTouchOverlay.applyToRgb24(rgb, result.width, result.height, timeSeconds);
+      result.rgb = rgb.buffer;
+    }
+    return result;
+  }
+
+  /** Attach or clear the authentic Sonolus 1.1.5 replay touch track for preview & export compositing. */
+  setReplayTouchTrack(track: ReplayTouchTrack | null): void {
+    this.replayTouchOverlay = track ? createReplayTouchOverlay(track, this.replayTouchConfig) : null;
+  }
+
+  /** Update replay touch overlay settings (strict no-op when `config.enabled` is `false`). */
+  setReplayTouchConfig(config: ReplayTouchOverlayConfig): void {
+    this.replayTouchConfig = { ...config };
+    this.replayTouchOverlay?.setConfig(this.replayTouchConfig);
+  }
+
+  getReplayTouchConfig(): ReplayTouchOverlayConfig {
+    return { ...this.replayTouchConfig };
   }
 
   async attachPreviewCanvas(canvas: OffscreenCanvas): Promise<{ attached: boolean; reason?: string }> {

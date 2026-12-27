@@ -1,0 +1,43 @@
+{
+  "sample_rate_hz": 48000,
+  "intro_seconds": 5,
+  "chart_seconds": 1,
+  "rates": [
+    {
+      "name": "30",
+      "num": 30,
+      "den": 1,
+      "intro_frames": 150,
+      "chart_frames": 30,
+      "sample_at_intro_end": 240000,
+      "sample_at_chart_end": 288000
+    },
+    {
+      "name": "60",
+      "num": 60,
+      "den": 1,
+      "intro_frames": 300,
+      "chart_frames": 60,
+      "sample_at_intro_end": 240000,
+      "sample_at_chart_end": 288000
+    },
+    {
+      "name": "29.97",
+      "num": 30000,
+      "den": 1001,
+      "intro_frames": 150,
+      "chart_frames": 30,
+      "sample_at_intro_end": 240240,
+      "sample_at_chart_end": 288288
+    },
+    {
+      "name": "59.94",
+      "num": 60000,
+      "den": 1001,
+      "intro_frames": 300,
+      "chart_frames": 60,
+      "sample_at_intro_end": 240240,
+      "sample_at_chart_end": 288288
+    }
+  ]
+}

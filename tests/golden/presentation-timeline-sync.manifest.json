@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "provenance": {
+    "revision": "597b6cf",
+    "source": "exact rational sample_at_frame(frame, 48000, num, den) for integer and NTSC fractional frame rates"
+  },
+  "artifact": "presentation-timeline-sync.json",
+  "sha256": "0c5a15e7df4bb88897c7eb14e7621b4bc0cff17d61a5340757eeb51a0664d7a5",
+  "tolerances": {}
+}

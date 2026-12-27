@@ -732,7 +732,17 @@
       loadedPresentation = activePresentation;
     }
     if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration), hudRenderMode === 'fast');
-    await client.setWatermarkEnabled(watermarkEnabled);
+    await client.asAdapter().setWatermark({
+      enabled: watermarkEnabled,
+      mode: 'stationary_bottom_left',
+      showAttribution: true
+    });
+    client.setReplayTouchConfig({
+      enabled: replayTouchEnabled,
+      opacity: 0.65,
+      radius: 28,
+      thickness: 4
+    });
   }
 
   async function drawFrame(

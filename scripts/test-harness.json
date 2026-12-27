@@ -65,5 +65,7 @@
       ]
     }
   ],
-  "golden_manifests": []
+  "golden_manifests": [
+    "tests/golden/presentation-timeline-sync.manifest.json"
+  ]
 }

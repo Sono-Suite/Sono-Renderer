@@ -1834,7 +1834,19 @@ fn export_using_tools_controlled_once(
         p.record("Post-render audio preparation", audio_start.elapsed());
     }
     progress.phase(ExportPhase::AudioEncoding, None);
-    let has_audio = bgm_active || sfx_file.is_some();
+    let results_start_samples = crate::export_timeline::sample_at_frame(
+        intro_frames + output_range.frame_count,
+        u64::from(output_range.fps),
+        1,
+    );
+    let ap_ending_audio_file = if results_frames > 0
+        && resolve_presentation_results(request.presentation, &level).is_all_perfect
+    {
+        write_ap_ending_temp_file(request.width, request.height)
+    } else {
+        None
+    };
+    let has_audio = bgm_active || sfx_file.is_some() || ap_ending_audio_file.is_some();
     let preferred_aac_encoder = if has_audio && cfg!(windows) {
         match std::env::var("SONO_AUDIO_ENCODER") {
             Ok(v) if v.trim().eq_ignore_ascii_case("aac") => "aac",
@@ -1860,11 +1872,16 @@ fn export_using_tools_controlled_once(
         if let Some(file) = &sfx_file {
             mux.arg("-i").arg(file.path());
         }
-        mux.args(audio_map_args_with_volume_and_padding(
+        if let Some(file) = &ap_ending_audio_file {
+            mux.arg("-i").arg(file.path());
+        }
+        mux.args(audio_map_args_with_ending_audio(
             bgm_active,
             sfx_file.is_some(),
+            ap_ending_audio_file.is_some(),
             request.bgm_volume,
             intro_samples,
+            results_start_samples,
             total_audio_samples,
         ));
         mux.args([
@@ -3053,6 +3070,87 @@ fn audio_map_args(has_bgm: bool, has_sfx: bool) -> Vec<String> {
     audio_map_args_with_volume(has_bgm, has_sfx, 1.0)
 }
 
+fn audio_map_args_with_ending_audio(
+    has_bgm: bool,
+    has_sfx: bool,
+    has_ending_audio: bool,
+    bgm_volume: f64,
+    intro_samples: u64,
+    results_start_samples: u64,
+    total_samples: u64,
+) -> Vec<String> {
+    if !has_ending_audio {
+        return audio_map_args_with_volume_and_padding(
+            has_bgm,
+            has_sfx,
+            bgm_volume,
+            intro_samples,
+            total_samples,
+        );
+    }
+    let pad = format!(
+        "adelay={intro_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
+    );
+    let ap_pad = format!(
+        "aresample=44100,aformat=channel_layouts=stereo,adelay={results_start_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
+    );
+    let apply_volume = has_bgm && (bgm_volume - 1.0).abs() > 1e-6;
+    let mut chains = Vec::new();
+    let mut labels = Vec::new();
+    let mut next_input = 1usize;
+    if has_bgm {
+        if apply_volume {
+            chains.push(format!("[{next_input}:a]volume={bgm_volume:.6},{pad}[bgm]"));
+        } else {
+            chains.push(format!("[{next_input}:a]{pad}[bgm]"));
+        }
+        labels.push("[bgm]");
+        next_input += 1;
+    }
+    if has_sfx {
+        chains.push(format!("[{next_input}:a]{pad}[sfx]"));
+        labels.push("[sfx]");
+        next_input += 1;
+    }
+    chains.push(format!("[{next_input}:a]{ap_pad}[ap]"));
+    labels.push("[ap]");
+    let (out_label, filter) = if labels.len() == 1 {
+        ("[ap]", chains.join(";"))
+    } else {
+        let mix_in = labels.concat();
+        let count = labels.len();
+        chains.push(format!(
+            "{mix_in}amix=inputs={count}:duration=first:normalize=0[aout]"
+        ));
+        ("[aout]", chains.join(";"))
+    };
+    vec![
+        "-map".into(),
+        "0:v:0".into(),
+        "-map".into(),
+        out_label.into(),
+        "-filter_complex".into(),
+        filter,
+    ]
+}
+
+fn write_ap_ending_temp_file(width: u32, height: u32) -> Option<tempfile::NamedTempFile> {
+    let ap_member = if u64::from(width) * 3 <= u64::from(height) * 4 {
+        "assets/ap_43.mp4"
+    } else {
+        "assets/ap.mp4"
+    };
+    let bytes = crate::presentation_assets::read_embedded_pack_member(ap_member)?;
+    let mut file = tempfile::Builder::new()
+        .prefix("sono-ap-")
+        .suffix(".mp4")
+        .tempfile()
+        .ok()?;
+    std::io::Write::write_all(&mut file, &bytes).ok()?;
+    file.flush().ok()?;
+    Some(file)
+}
+
 fn audio_map_args_with_volume_and_padding(
     has_bgm: bool,
     has_sfx: bool,
@@ -3231,27 +3329,10 @@ fn write_results_presentation_frames(
     // For ALL PERFECT results, decode the embedded Sono-Overlay `ap.mp4`
     // (`ap_43.mp4` for 4:3) via FFmpeg and screen-blend it over the dimmed
     // frozen final gameplay frame, preserving the original animated AP ending.
-    let ap_member = if results.is_all_perfect {
-        if u64::from(width) * 3 <= u64::from(height) * 4 {
-            Some("assets/ap_43.mp4")
-        } else {
-            Some("assets/ap.mp4")
-        }
-    } else {
-        None
-    };
-    let ap_temp = ap_member
-        .and_then(crate::presentation_assets::read_embedded_pack_member)
-        .and_then(|bytes| {
-            let mut file = tempfile::Builder::new()
-                .prefix("sono-ap-")
-                .suffix(".mp4")
-                .tempfile()
-                .ok()?;
-            std::io::Write::write_all(&mut file, &bytes).ok()?;
-            file.flush().ok()?;
-            Some(file)
-        });
+    let ap_temp = results
+        .is_all_perfect
+        .then(|| write_ap_ending_temp_file(width, height))
+        .flatten();
     let mut ap_child = ap_temp.as_ref().and_then(|file| {
         let mut cmd = Command::new(ffmpeg_path);
         crate::export_control::hide_child_window(&mut cmd);
@@ -5975,6 +6056,256 @@ mod tests {
             png_out.is_file(),
             "expected captured frame at {}",
             png_out.display()
+        );
+    }
+
+    #[test]
+    #[ignore = "full-duration AP ending audio, fade-to-black, and hold verification; requires local TestingSuite fixtures"]
+    fn real_chart_presentation_full_ap_ending_audio_fade_hold() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+        let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+        let level_dir = repo
+            .join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now");
+        let level = level_dir.join("Baumkuchen x Retry Now.json.gz");
+        let music = level_dir.join(
+            "ANIMATION_VIDIO_Baumkuchen_and_Credits_X_Retry_Now_Sub_English_and_jangan_NAKISO_amaamala_1789700599.mp3",
+        );
+        if !engine.is_file() || !resources.is_file() || !level.is_file() || !music.is_file() {
+            eprintln!("skipping real_chart_presentation_full_ap_ending_audio_fade_hold: fixtures unavailable");
+            return;
+        }
+        let tools = crate::export_mv::tests::tools()
+            .expect("managed FFmpeg 8.1 pair for full AP ending acceptance test");
+        let out_dir = repo.join("target/acceptance-output");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let output_path = out_dir.join("chart-presentation-full-ap-ending.mp4");
+        let mid_png = out_dir.join("ap-ending-mid.png");
+        let tail_png = out_dir.join("ap-ending-final-black.png");
+
+        let fps = 30u32;
+        let chart_duration = 1.0_f64;
+        let results_duration = crate::chart_presentation::DEFAULT_AP_VIDEO_DURATION_SECONDS;
+        let expected_chart_frames = (chart_duration * f64::from(fps)).round() as u64;
+        let expected_results_frames = (results_duration * f64::from(fps)).round() as u64;
+        let expected_total_frames = expected_chart_frames + expected_results_frames;
+        let expected_total_duration = expected_total_frames as f64 / f64::from(fps);
+
+        let mut config = RenderConfig::default();
+        config.engine = engine;
+        config.resources = resources;
+        config.level = level;
+        config.music = Some(music.clone());
+        config.output = Some(output_path.clone());
+        config.start_time = 0.0;
+        config.duration = chart_duration;
+        config.fps = fps;
+        config.width = 640;
+        config.height = 360;
+        config.backend = crate::render::RenderBackend::Cpu;
+        config.layers.particles = false;
+        config.layers.sfx = false;
+        config.layers.bgm = true;
+        config.presentation.enabled = true;
+        config.presentation.intro_enabled = false;
+        config.presentation.results_enabled = true;
+        config.presentation.only_on_full_chart = false;
+        config.presentation.results.duration_seconds = results_duration;
+        config.presentation.results.transition_seconds = 0.3;
+        config.presentation.results_source = crate::chart_presentation::ResultDataMode::Manual;
+        config.presentation.manual_results = Some(crate::chart_presentation::ChartResultsSummary {
+            source: crate::chart_presentation::ResultDataSource::ManualOverride,
+            score: 1_000_000,
+            perfect: 1200,
+            great: 0,
+            good: 0,
+            bad: 0,
+            miss: 0,
+            max_combo: 1200,
+            is_all_perfect: true,
+            is_full_combo: true,
+            potentially_incomplete: false,
+        });
+
+        let tools_for_export = tools.clone();
+        let report = export_using_tools(
+            ExportRequest {
+                engine: &config.engine,
+                resources: &config.resources,
+                level: &config.level,
+                music: &music,
+                mv: None,
+                mv_background: 0.0,
+                apply_engine_background_rotation: false,
+                resource_overrides: &config.resource_overrides,
+                output: &output_path,
+                start_time: config.start_time,
+                duration: config.duration,
+                whole_chart: false,
+                fps: config.fps,
+                width: config.width,
+                height: config.height,
+                video_crf: config.video_crf,
+                video_preset: config.video_preset,
+                trace_entity_id: None,
+                level_option_overrides: &[],
+                skin_name: None,
+                particles_enabled: false,
+                sfx_enabled: false,
+                sfx_volume: 0.0,
+                bgm_enabled: true,
+                bgm_volume: 1.0,
+                playback_speed: 1.0,
+                audio_speed_mode: crate::export_timeline::AudioSpeedMode::default(),
+                direct_gpu_encode: false,
+                hw_mv_decode: false,
+                hw_video_encode: false,
+                ffmpeg_filter_threads: false,
+                ui: &config.ui,
+                presentation: &config.presentation,
+                backend: crate::render::RenderBackend::Cpu,
+                execution_mode: crate::sono_gcc::WatchExecutionMode::Interpreter,
+                watch_compatibility_policy: config.watch_compatibility_policy,
+                watch_random_seed: config.watch_random_seed,
+                parallel_watch_updates: false,
+                watch_workers: None,
+                compile_sono_gcc_on_demand: false,
+                profile: false,
+                profile_frames: false,
+                validate_determinism: false,
+                concurrent_sfx_prepass: false,
+                frame_pipeline: false,
+            },
+            Box::new(|_| {}),
+            move || Ok(tools_for_export),
+        )
+        .unwrap();
+
+        let streams = report.probe["streams"].as_array().expect("streams array");
+        let video = streams
+            .iter()
+            .find(|s| s["codec_type"] == "video")
+            .expect("video stream missing");
+        let audio = streams
+            .iter()
+            .find(|s| s["codec_type"] == "audio")
+            .expect("audio stream missing");
+
+        let nb_frames: u64 = video["nb_frames"].as_str().unwrap().parse().unwrap();
+        let video_duration: f64 = video["duration"].as_str().unwrap().parse().unwrap();
+        let audio_duration: f64 = audio["duration"].as_str().unwrap().parse().unwrap();
+        let format_duration: f64 = report.probe["format"]["duration"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+
+        println!(
+            "VIDEO: {}x{} nb_frames={} (expected {}) video_dur={:.4}s audio_dur={:.4}s format_dur={:.4}s",
+            video["width"], video["height"], nb_frames, expected_total_frames, video_duration, audio_duration, format_duration
+        );
+        assert_eq!(nb_frames, expected_total_frames);
+        assert!(
+            (video_duration - expected_total_duration).abs() <= 0.1,
+            "video duration {video_duration:.4}s vs expected {expected_total_duration:.4}s"
+        );
+        assert!(
+            audio_duration + 0.1 >= expected_total_duration,
+            "audio truncated early: audio_dur={audio_duration:.4}s < expected {expected_total_duration:.4}s"
+        );
+
+        // Decode AP ending audio segment (t >= 1.5s) as s16le PCM and measure RMS/peak.
+        let pcm_out = std::process::Command::new(&tools.ffmpeg)
+            .args(["-v", "error", "-ss", "1.5", "-i"])
+            .arg(&output_path)
+            .args(["-vn", "-f", "s16le", "-ac", "2", "-ar", "48000", "pipe:1"])
+            .output()
+            .unwrap();
+        assert!(pcm_out.status.success(), "ffmpeg PCM decode failed");
+        assert!(!pcm_out.stdout.is_empty(), "decoded AP ending PCM is empty");
+        let mut sum_sq = 0.0_f64;
+        let mut peak = 0.0_f64;
+        let mut sample_count = 0_u64;
+        for chunk in pcm_out.stdout.chunks_exact(2) {
+            let sample = f64::from(i16::from_le_bytes([chunk[0], chunk[1]])) / 32768.0;
+            sum_sq += sample * sample;
+            peak = peak.max(sample.abs());
+            sample_count += 1;
+        }
+        let rms = (sum_sq / sample_count as f64).sqrt();
+        println!("AP_AUDIO: samples={sample_count} rms={rms:.6} peak={peak:.6}");
+        assert!(
+            rms > 0.001 && peak > 0.01,
+            "AP ending audio appears silent (rms={rms:.6}, peak={peak:.6})"
+        );
+
+        // Extract representative PNGs (mid-AP animation & final tail).
+        let mid_time = format!("{:.3}", chart_duration + 3.0);
+        let tail_time = format!("{:.3}", (video_duration - 0.15).max(0.0));
+        for (time, path) in [(&mid_time, &mid_png), (&tail_time, &tail_png)] {
+            let status = std::process::Command::new(&tools.ffmpeg)
+                .args(["-v", "error", "-y", "-ss", time, "-i"])
+                .arg(&output_path)
+                .args(["-frames:v", "1"])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(status.success(), "ffmpeg extract failed at {time}s");
+            assert!(path.is_file(), "missing PNG at {}", path.display());
+        }
+
+        // Measure average luma of mid-AP frame and final tail frames (fade-to-black + hold).
+        let avg_luma_at = |t_sec: f64| -> f64 {
+            let t_str = format!("{t_sec:.3}");
+            let out = std::process::Command::new(&tools.ffmpeg)
+                .args(["-v", "error", "-ss", &t_str, "-i"])
+                .arg(&output_path)
+                .args([
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb24",
+                    "pipe:1",
+                ])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "ffmpeg raw decode failed at {t_str}s");
+            assert!(!out.stdout.is_empty(), "empty frame at {t_str}s");
+            let total_luma: f64 = out
+                .stdout
+                .chunks_exact(3)
+                .map(|px| {
+                    0.2126 * f64::from(px[0])
+                        + 0.7152 * f64::from(px[1])
+                        + 0.0722 * f64::from(px[2])
+                })
+                .sum();
+            total_luma / (out.stdout.len() / 3) as f64
+        };
+        let mid_luma = avg_luma_at(chart_duration + 3.0);
+        let tail_early_luma = avg_luma_at((video_duration - 0.35).max(0.0));
+        let tail_final_luma = avg_luma_at((video_duration - 0.08).max(0.0));
+        println!(
+            "LUMA: mid={mid_luma:.2} tail_early={tail_early_luma:.2} tail_final={tail_final_luma:.2}"
+        );
+        println!(
+            "PNGS: mid={} tail={}",
+            mid_png.display(),
+            tail_png.display()
+        );
+        assert!(
+            mid_luma > 5.0,
+            "mid-AP frame unexpectedly dark: {mid_luma:.2}"
+        );
+        assert!(
+            tail_final_luma < 5.0,
+            "final tail frame did not fade/hold to black: {tail_final_luma:.2}"
+        );
+        assert!(
+            tail_early_luma < 15.0,
+            "tail-early frame did not approach black: {tail_early_luma:.2}"
         );
     }
 }

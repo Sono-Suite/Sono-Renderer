@@ -235,6 +235,145 @@ pub fn dispatch_ipc(state: &Arc<Mutex<DesktopUiState>>, raw: &str) -> IpcRespons
             Ok(v) => IpcResponse::success(req.id, v),
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
         },
+        "getSettings" => match serde_json::to_value(&guard.config) {
+            Ok(v) => IpcResponse::success(req.id, v),
+            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        },
+        "resetSettings" => {
+            guard.config = crate::render::RenderConfig::default();
+            guard.service.reset_render_config();
+            match serde_json::to_value(&guard.config) {
+                Ok(v) => IpcResponse::success(req.id, v),
+                Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+            }
+        }
+        "getPreviewState" => match serde_json::to_value(&guard.service.preview_state) {
+            Ok(v) => IpcResponse::success(req.id, v),
+            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        },
+        "previewInit" => {
+            let width = req
+                .params
+                .get("width")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let height = req
+                .params
+                .get("height")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let stage = req.params.get("stage").and_then(|v| v.as_str());
+            let initial_time = req
+                .params
+                .get("initialTimeSeconds")
+                .and_then(|v| v.as_f64());
+            match guard
+                .service
+                .preview_init(width, height, stage, initial_time)
+            {
+                Ok(state) => match serde_json::to_value(state) {
+                    Ok(v) => IpcResponse::success(req.id, v),
+                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                },
+                Err(err) => IpcResponse::err(req.id, "invalid_argument", format!("{err:#}")),
+            }
+        }
+        "previewPlay" => match serde_json::to_value(guard.service.preview_set_playing(true)) {
+            Ok(v) => IpcResponse::success(req.id, v),
+            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        },
+        "previewPause" => match serde_json::to_value(guard.service.preview_set_playing(false)) {
+            Ok(v) => IpcResponse::success(req.id, v),
+            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        },
+        "previewSeek" => {
+            let Some(t) = req.params.get("timeSeconds").and_then(|v| v.as_f64()) else {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "timeSeconds must be a finite number",
+                );
+            };
+            match guard.service.preview_seek(t) {
+                Ok(state) => match serde_json::to_value(state) {
+                    Ok(v) => IpcResponse::success(req.id, v),
+                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                },
+                Err(err) => IpcResponse::err(req.id, "invalid_argument", format!("{err:#}")),
+            }
+        }
+        "previewResize" => {
+            let width = req
+                .params
+                .get("width")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let height = req
+                .params
+                .get("height")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            match guard.service.preview_resize(width, height) {
+                Ok(state) => match serde_json::to_value(state) {
+                    Ok(v) => IpcResponse::success(req.id, v),
+                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                },
+                Err(err) => IpcResponse::err(req.id, "invalid_argument", format!("{err:#}")),
+            }
+        }
+        "setPreviewStage" => {
+            let Some(stage) = req.params.get("stage").and_then(|v| v.as_str()) else {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "stage must be 'intro', 'gameplay', or 'results'",
+                );
+            };
+            match guard.service.preview_set_stage(stage) {
+                Ok(state) => match serde_json::to_value(state) {
+                    Ok(v) => IpcResponse::success(req.id, v),
+                    Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+                },
+                Err(err) => IpcResponse::err(req.id, "invalid_argument", format!("{err:#}")),
+            }
+        }
+        "previewDispose" => match serde_json::to_value(guard.service.preview_dispose()) {
+            Ok(v) => IpcResponse::success(req.id, v),
+            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        },
+        "acquireChart" => {
+            let chart_id = req
+                .params
+                .get("chartId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
+            if chart_id.is_empty() {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "chartId must be a non-empty string",
+                );
+            }
+            let instance = req.params.get("instance").and_then(|v| v.as_str());
+            let Some(source) = crate::chart_acquisition::detect_chart_source(chart_id, instance)
+            else {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    format!("unrecognized chart source prefix for '{chart_id}'"),
+                );
+            };
+            let info_url = crate::chart_acquisition::level_info_url(&source, chart_id);
+            IpcResponse::success(
+                req.id,
+                json!({
+                    "chartId": chart_id,
+                    "source": source,
+                    "levelInfoUrl": info_url,
+                }),
+            )
+        }
         "setSettings" => {
             let candidate: crate::render::RenderConfig =
                 match serde_json::from_value(req.params.clone()) {
@@ -789,6 +928,122 @@ mod tests {
         assert_eq!(
             cancel_missing.error.as_ref().map(|e| e.recoverable),
             Some(true)
+        );
+    }
+
+    #[test]
+    fn dispatch_ipc_handles_preview_settings_and_acquire_chart() {
+        let (_dir, state) = test_service();
+
+        let settings = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":30,"method":"getSettings"}"#,
+        );
+        assert_eq!(settings.kind, "response");
+        assert!(settings.ok);
+
+        let reset = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":31,"method":"resetSettings"}"#,
+        );
+        assert!(reset.ok);
+
+        let init = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":32,"method":"previewInit","params":{"width":1280,"height":720,"stage":"intro","initialTimeSeconds":0.5}}"#,
+        );
+        assert!(init.ok);
+        assert_eq!(
+            init.result
+                .as_ref()
+                .and_then(|v| v["initialized"].as_bool()),
+            Some(true)
+        );
+
+        let play = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":33,"method":"previewPlay"}"#,
+        );
+        assert_eq!(
+            play.result.as_ref().and_then(|v| v["playing"].as_bool()),
+            Some(true)
+        );
+
+        let seek = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":34,"method":"previewSeek","params":{"timeSeconds":2.5}}"#,
+        );
+        assert_eq!(
+            seek.result
+                .as_ref()
+                .and_then(|v| v["currentTimeSeconds"].as_f64()),
+            Some(2.5)
+        );
+
+        let bad_seek = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":35,"method":"previewSeek","params":{"timeSeconds":-1}}"#,
+        );
+        assert!(!bad_seek.ok);
+        assert_eq!(bad_seek.error.as_ref().map(|e| e.recoverable), Some(true));
+
+        let resize = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":36,"method":"previewResize","params":{"width":1920,"height":1080}}"#,
+        );
+        assert_eq!(
+            resize.result.as_ref().and_then(|v| v["width"].as_u64()),
+            Some(1920)
+        );
+
+        let stage = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":37,"method":"setPreviewStage","params":{"stage":"results"}}"#,
+        );
+        assert_eq!(
+            stage.result.as_ref().and_then(|v| v["stage"].as_str()),
+            Some("results")
+        );
+
+        let preview_state = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":38,"method":"getPreviewState"}"#,
+        );
+        assert!(preview_state.ok);
+
+        let dispose = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":39,"method":"previewDispose"}"#,
+        );
+        assert_eq!(
+            dispose
+                .result
+                .as_ref()
+                .and_then(|v| v["initialized"].as_bool()),
+            Some(false)
+        );
+
+        let acquire_ok = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":40,"method":"acquireChart","params":{"chartId":"sekai-best-123"}}"#,
+        );
+        assert!(acquire_ok.ok);
+        assert_eq!(
+            acquire_ok
+                .result
+                .as_ref()
+                .and_then(|v| v["source"]["id"].as_str()),
+            Some("sekai_best")
+        );
+
+        let acquire_bad = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":41,"method":"acquireChart","params":{"chartId":"unknown-123"}}"#,
+        );
+        assert!(!acquire_bad.ok);
+        assert_eq!(
+            acquire_bad.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
         );
     }
 }

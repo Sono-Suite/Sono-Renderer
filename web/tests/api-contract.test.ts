@@ -29,6 +29,10 @@ import {
   defaultChartPresentationConfig,
   type ChartPresentationConfig
 } from '../src/lib/renderer/chart-presentation.ts';
+import {
+  createBrowserRendererAdapter,
+  type BrowserWorkerClientLike
+} from '../src/lib/renderer/browser-adapter.ts';
 
 function sampleConfig(overrides: Partial<RenderConfigPayload> = {}): RenderConfigPayload {
   return {
@@ -520,4 +524,83 @@ test('invalid config is rejected with typed invalid_config error', async () => {
     () => adapter.submitExport({ config: invalid }),
     (err: unknown) => isApiError(err) && err.code === 'invalid_config'
   );
+});
+
+test('real BrowserRendererAdapter satisfies full contract, capability gating, ordering, and errors', async () => {
+  const calls: string[] = [];
+  const mockClient: BrowserWorkerClientLike = {
+    ready: Promise.resolve(),
+    backend: 'cpu',
+    async loadEngine() { calls.push('loadEngine'); },
+    async loadLevel() { calls.push('loadLevel'); },
+    async loadResources() { calls.push('loadResources'); },
+    async loadMv() { calls.push('loadMv'); },
+    async clearMv() { calls.push('clearMv'); },
+    async setMvOptions() { calls.push('setMvOptions'); },
+    async setPresentationOptions() { calls.push('setPresentationOptions'); },
+    async setWatermarkEnabled() { calls.push('setWatermarkEnabled'); },
+    async renderFrame(_frameIndex, _fps, width, height) {
+      calls.push('renderFrame');
+      return {
+        width,
+        height,
+        rgb: new Uint8Array(width * height * 3).buffer,
+        summary: {} as import('../src/lib/renderer/client.ts').RendererSummary,
+        audioEvents: [],
+        scheduledLifeChanges: [],
+        backend: 'cpu'
+      };
+    },
+    async chartEndEvidence() {
+      calls.push('chartEndEvidence');
+      return { scheduleEnd: 10 };
+    },
+    cancelPending() { calls.push('cancelPending'); },
+    dispose() { calls.push('dispose'); }
+  };
+
+  const adapter = createBrowserRendererAdapter(mockClient, { rendererVersion: '1.2.0' });
+  assertCompleteAdapter(adapter);
+
+  const caps = await adapter.getCapabilities();
+  assert.equal(caps.platform, 'browser');
+  assert.equal(caps.protocolVersion, API_PROTOCOL_VERSION);
+  assert.equal(caps.directNvenc, false);
+  assert.equal(caps.filesystemAccess, false);
+  assert.equal(caps.experimentalVm, false);
+
+  // Rejects native path tokens with typed unsupported_capability error.
+  await assert.rejects(
+    () => adapter.loadChartResources(sampleBundle()),
+    (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
+  );
+
+  // Accepts File handles and enforces preview lifecycle ordering.
+  const file = new File([new Uint8Array([1, 2, 3])], 'sample.bin');
+  await adapter.loadChartResources({
+    engine: { kind: 'file', file },
+    resources: { kind: 'file', file },
+    level: { kind: 'file', file }
+  });
+  await adapter.previewInit({ width: 320, height: 180, initialTimeSeconds: 0 });
+  const sought = await adapter.previewSeek(1.5);
+  assert.equal(sought.currentTimeSeconds, 1.5);
+  const frame = await adapter.captureFrame();
+  assert.equal(frame.width, 320);
+  assert.equal(frame.height, 180);
+
+  // Rejects invalid seek time and unsupported execution mode.
+  await assert.rejects(
+    () => adapter.previewSeek(-1),
+    (err: unknown) => isApiError(err) && err.code === 'invalid_argument'
+  );
+  await assert.rejects(
+    () => adapter.setSettings(sampleConfig({ executionMode: 'sono-gcc' })),
+    (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
+  );
+
+  // Round-trips valid browser settings cleanly.
+  await adapter.setSettings(sampleConfig({ backend: 'cpu', executionMode: 'interpreter' }));
+  await adapter.previewDispose();
+  assert.ok(calls.includes('dispose'));
 });

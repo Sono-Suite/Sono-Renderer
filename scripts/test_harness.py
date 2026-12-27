@@ -388,6 +388,19 @@ def self_test() -> None:
     missing_artifact_manifest = scratch / "missing-artifact-manifest.json"
     missing_artifact_manifest.write_text(json.dumps({"schema":1,"provenance":{"revision":"test-rev","source":"self-test"},"artifact":"missing.json","sha256":"0"*64}), encoding="utf-8")
     assert any("missing" in e for e in validate_golden(missing_artifact_manifest, actual))
+    # Enrolled golden manifests must exist, have valid provenance, and match their immutable SHA-256.
+    cfg = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert cfg.get("golden_manifests"), "expected at least one enrolled golden manifest"
+    for rel in cfg["golden_manifests"]:
+        gm = ROOT / rel
+        assert gm.is_file(), f"enrolled golden manifest missing: {gm}"
+        gm_data = json.loads(gm.read_text(encoding="utf-8"))
+        artifact = gm.parent / gm_data["artifact"]
+        assert validate_golden(gm, artifact) == [], f"enrolled golden manifest failed: {rel}"
+    # Fault-injection: unexecuted or ignored cases must surface in test_case_summary.
+    mutated_summary = summarize_test_cases([{"name": "renderer-core", "status": "passed", "test_counts": {"passed": 0, "failed": 0, "ignored": 2, "skipped": 0, "filtered": 0, "unexecuted": 1}}])
+    assert mutated_summary["ignored"] == 2 and mutated_summary["unexecuted"] == 1
+    assert not successful([{"name": "renderer-core", "status": "failed"}])
 
 def benchmark_summary_from_data(data):
     # Shared validator for filesystem and self-test callers.
