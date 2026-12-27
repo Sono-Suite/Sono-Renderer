@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, existsSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { createFrontendServer } from '../server.js';
+import { describeCleanupWarning, removeTemporaryDirectory, stopBrowserProcess } from './browser-session-cleanup.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const artifactRoot = path.join(root, 'artifacts');
@@ -112,6 +113,7 @@ const binary = process.env.SONO_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\
 const verificationUrl = `http://127.0.0.1:${port}/__test__/index.html`;
 const browser = spawn(binary, ['--headless=new', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, verificationUrl], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
 let websocket;
+let verificationCompleted = false;
 try {
   const activePort = path.join(profile, 'DevToolsActivePort');
   for (let attempt = 0; attempt < 120 && !existsSync(activePort); attempt++) await delay(250);
@@ -385,13 +387,16 @@ try {
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);
   }
+  verificationCompleted = true;
 } finally {
   websocket?.close();
-  browser.kill();
+  // Wait for the browser to release the profile before removing it.
+  const browserExited = await stopBrowserProcess(browser);
   server.closeAllConnections();
   server.close();
   if (!profile.startsWith(path.join(root, 'target') + path.sep)) throw new Error('Profile escaped /web/target.');
-  for (let attempt = 0; attempt < 20; attempt++) {
-    try { rmSync(profile, { recursive: true, force: true }); break; } catch (error) { if (attempt === 19) { console.warn(`Could not remove Edge profile ${profile}: ${error instanceof Error ? error.message : String(error)}`); break; } await delay(250); }
-  }
+  if (!browserExited) console.warn('WARNING: Edge did not exit before profile cleanup; removal may fail.');
+  // Cleanup never changes process.exitCode: only verification assertions decide the exit status.
+  const cleanup = await removeTemporaryDirectory(profile);
+  if (!cleanup.removed) console.warn(describeCleanupWarning({ directory: profile, cleanup, verificationPassed: verificationCompleted && !process.exitCode, githubActions: process.env.GITHUB_ACTIONS === 'true' }));
 }
