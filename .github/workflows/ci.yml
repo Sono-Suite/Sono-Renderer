@@ -16,6 +16,11 @@ on:
       comprehensive:
         required: true
         type: boolean
+      skip_macos:
+        description: Leave out the macOS compile check (releases ship no macOS files).
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -364,8 +369,11 @@ jobs:
           compression-level: 0
 
   macos-build:
+    # Informational only: hosted macOS runners are often unavailable (owner,
+    # 2026-12-27). It never blocks a release.
     needs: [classify-change, nse-engine-bundle]
-    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.native == 'true'
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.native == 'true' && inputs.skip_macos != true
+    continue-on-error: true
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

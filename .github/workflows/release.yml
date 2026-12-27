@@ -105,6 +105,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       comprehensive: true
+      skip_macos: true
     permissions:
       contents: read
       actions: read
