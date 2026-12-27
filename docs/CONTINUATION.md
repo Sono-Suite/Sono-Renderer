@@ -53,3 +53,9 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   (OPERATIONS.md, release notes); a later one implements the Svelte gaps.
 - Pushed through `43240ae` (Svelte IPC, browser parity, Testing VM 182/191).
   Running: checkpoint seeking, AP ending verification, egui parity.
+- Owner confirmed 2026-12-27: waiver authorized for v1.2.0 if certification
+  cannot be completed; disclose it in release notes (tracker has the detail).
+- Queued VM task: label each of the 22 new Testing VM instructions as
+  independent evidence or production-derived assumption in the audit and matrix,
+  and report conformance counts separately (random generator constants, time
+  origin, boundary, instance ids, interpolation are suspect).

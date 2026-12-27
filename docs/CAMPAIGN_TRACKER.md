@@ -1116,3 +1116,14 @@ decisions stay as historical record.
 | Chart load, preview, playback, audio, settings, export, cancel, replay, recovery, egui fallback, save dialog | OWNER_VERIFICATION_REQUIRED |
 | Replay visualization, presentation, watermark/profiles, preview audio, real-time playback in the shell; `durationSeconds` probe | KNOWN_LIMITATION until implemented |
 
+Owner confirmation 2026-12-27: attempt Windows and Linux certification wherever
+reasonably possible. If it cannot be completed, `owner_certification_waiver` is
+explicitly authorized for v1.2.0 without further approval. Document the exact
+missing evidence, reasons, alternative evidence and manual verification steps,
+and disclose the waiver in the release notes. Waived is never reported as
+certified. Detected regressions are still investigated and corrected.
+
+Testing VM evidence rule (owner, 2026-12-27): keep independently established
+semantics separate from assumptions derived from production behavior. Agreement
+with a production-derived assumption is not independent conformance evidence and
+is not counted as such.
