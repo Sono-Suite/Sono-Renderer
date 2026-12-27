@@ -79,7 +79,7 @@ Status legend:
 | Memory copy (1) | `Copy` | Verified | Overlap-safe snapshot copy tested in both forward and backward directions. |
 | Judgment (2) | `Judge`, `JudgeSimple` | Verified (independent, compatibility research) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Windows are inclusive; see the matrix for evidence and limits. |
 | Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Verified | Tested at `0.0`, `0.25`, `0.5`, `0.75`, `1.0`. |
-| Stack (14; setter return values differ from the official pages, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
+| Stack (14; pointer setter return values are unresolved, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
 | Watch no-ops (2) | `StreamSet`, `ExportValue` | Verified | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Verified | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. |
 | External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | Deterministic `RefEffect` recording in `RefVm`; differential check requires public `WatchVm` context hooks. |
@@ -212,12 +212,12 @@ contending with another build's target directory, pass
   block pages nor the compiler. Their preprocess-only entries are unverified and unchanged.
 - **Phase 2 production findings (`src/watch_block_policy.rs`):** 1006 and 4106 are not
   listed; 4004 is preprocess-only, against the documentation (see the conflict above).
-- **Stack setter return values (documented-and-differs, not changed):** the official pages for `StackSet`
-  and `StackSetFrame` say they return `value` (<https://wiki.sonolus.com/engine-specs/functions/stack-set>,
-  <https://wiki.sonolus.com/engine-specs/functions/stack-set-frame>), and `StackSetPointer` and
-  `StackSetFramePointer` return the stack or frame pointer (`stack-set-pointer`, `stack-set-frame-pointer`).
-  RefVm returns `0` for all four. The stack rows are partly-assumed, so they are unprotected, but no
-  change is made pending coordinator decision. No other official stack return statement differs.
+- **Stack setter return values:** `StackSet` and `StackSetFrame` return the assigned value
+  (official pages, accessed 2026-12-27; compatibility research agrees for `StackSet` and records
+  nothing contrary for `StackSetFrame`). RefVm was corrected from `0` on 2026-12-27; this is a
+  Phase 2 finding for the interpreter and Sono-GCC, which return `0`. **Open:** the pages for
+  `StackSetPointer` and `StackSetFramePointer` say they return the pointer, while compatibility
+  research conflicts with that. RefVm still returns `0` and no test asserts either value.
 - **Second official source disagreements (compiler constant folding, `sonolus.js-compiler` 1.1.5 support
   commit `cecea6d2f0`; not changed, wiki silent unless stated):** `Round` (compiler `Math.round` breaks ties
   toward +Inf; RefVm rounds ties away from zero, so `Round(-2.5)` is -2 in the compiler and -3 in RefVm);

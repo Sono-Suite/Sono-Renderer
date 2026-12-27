@@ -45,15 +45,51 @@ fn shifted_memory_variants_follow_documented_index_and_return_rules() {
     let read_after_set = g.call("Get", &[blk, slot14]);
 
     let mut vm = RefVm::new(&g.nodes);
-    assert_eq!(vm.execute(seed).unwrap(), 7.0, "Set returns the assigned value");
-    assert_eq!(vm.execute(get_shifted).unwrap(), 7.0, "GetShifted = Get(id, x+y*s)");
-    assert_eq!(vm.execute(inc_pre).unwrap(), 7.0, "IncrementPreShifted returns the old value");
-    assert_eq!(vm.execute(read_after_inc).unwrap(), 8.0, "IncrementPreShifted stores old+1");
-    assert_eq!(vm.execute(inc_post).unwrap(), 9.0, "IncrementPostShifted returns the new value");
-    assert_eq!(vm.execute(dec_pre).unwrap(), 9.0, "DecrementPreShifted returns the old value");
-    assert_eq!(vm.execute(dec_post).unwrap(), 7.0, "DecrementPostShifted returns the new value");
-    assert_eq!(vm.execute(set_shifted).unwrap(), 9.0, "SetShifted returns value");
-    assert_eq!(vm.execute(read_after_set).unwrap(), 9.0, "SetShifted writes Get(id, x+y*s)");
+    assert_eq!(
+        vm.execute(seed).unwrap(),
+        7.0,
+        "Set returns the assigned value"
+    );
+    assert_eq!(
+        vm.execute(get_shifted).unwrap(),
+        7.0,
+        "GetShifted = Get(id, x+y*s)"
+    );
+    assert_eq!(
+        vm.execute(inc_pre).unwrap(),
+        7.0,
+        "IncrementPreShifted returns the old value"
+    );
+    assert_eq!(
+        vm.execute(read_after_inc).unwrap(),
+        8.0,
+        "IncrementPreShifted stores old+1"
+    );
+    assert_eq!(
+        vm.execute(inc_post).unwrap(),
+        9.0,
+        "IncrementPostShifted returns the new value"
+    );
+    assert_eq!(
+        vm.execute(dec_pre).unwrap(),
+        9.0,
+        "DecrementPreShifted returns the old value"
+    );
+    assert_eq!(
+        vm.execute(dec_post).unwrap(),
+        7.0,
+        "DecrementPostShifted returns the new value"
+    );
+    assert_eq!(
+        vm.execute(set_shifted).unwrap(),
+        9.0,
+        "SetShifted returns value"
+    );
+    assert_eq!(
+        vm.execute(read_after_set).unwrap(),
+        9.0,
+        "SetShifted writes Get(id, x+y*s)"
+    );
 }
 
 #[test]
@@ -91,16 +127,56 @@ fn pointed_memory_variants_follow_documented_equivalences() {
     for seed in [seed_ptr_block, seed_ptr_index, seed_target] {
         vm.execute(seed).unwrap();
     }
-    assert_eq!(vm.execute(get_pointed).unwrap(), 42.0, "GetPointed reads the pointed slot");
-    assert_eq!(vm.execute(inc_pre).unwrap(), 42.0, "IncrementPrePointed returns old");
-    assert_eq!(vm.execute(read_target).unwrap(), 43.0, "IncrementPrePointed stores old+1");
-    assert_eq!(vm.execute(inc_post).unwrap(), 44.0, "IncrementPostPointed returns new");
-    assert_eq!(vm.execute(dec_pre).unwrap(), 44.0, "DecrementPrePointed returns old");
-    assert_eq!(vm.execute(dec_post).unwrap(), 42.0, "DecrementPostPointed returns new");
-    assert_eq!(vm.execute(setadd).unwrap(), 50.0, "SetAdd = Set(id, i, Add(Get, v)) returns value");
-    assert_eq!(vm.execute(read_after_setadd).unwrap(), 50.0, "SetAdd stores the sum");
-    assert_eq!(vm.execute(setpointed).unwrap(), 77.0, "SetPointed returns value");
-    assert_eq!(vm.execute(read_after_setpointed).unwrap(), 77.0, "SetPointed writes the target");
+    assert_eq!(
+        vm.execute(get_pointed).unwrap(),
+        42.0,
+        "GetPointed reads the pointed slot"
+    );
+    assert_eq!(
+        vm.execute(inc_pre).unwrap(),
+        42.0,
+        "IncrementPrePointed returns old"
+    );
+    assert_eq!(
+        vm.execute(read_target).unwrap(),
+        43.0,
+        "IncrementPrePointed stores old+1"
+    );
+    assert_eq!(
+        vm.execute(inc_post).unwrap(),
+        44.0,
+        "IncrementPostPointed returns new"
+    );
+    assert_eq!(
+        vm.execute(dec_pre).unwrap(),
+        44.0,
+        "DecrementPrePointed returns old"
+    );
+    assert_eq!(
+        vm.execute(dec_post).unwrap(),
+        42.0,
+        "DecrementPostPointed returns new"
+    );
+    assert_eq!(
+        vm.execute(setadd).unwrap(),
+        50.0,
+        "SetAdd = Set(id, i, Add(Get, v)) returns value"
+    );
+    assert_eq!(
+        vm.execute(read_after_setadd).unwrap(),
+        50.0,
+        "SetAdd stores the sum"
+    );
+    assert_eq!(
+        vm.execute(setpointed).unwrap(),
+        77.0,
+        "SetPointed returns value"
+    );
+    assert_eq!(
+        vm.execute(read_after_setpointed).unwrap(),
+        77.0,
+        "SetPointed writes the target"
+    );
 }
 
 #[test]
@@ -118,10 +194,22 @@ fn execute_family_and_block_break_follow_documented_return_values() {
     let block_body = g.call("Block", &[body_sum]);
 
     let mut vm = RefVm::new(&g.nodes);
-    assert_eq!(vm.execute(exec_last).unwrap(), 3.0, "Execute returns the last value");
+    assert_eq!(
+        vm.execute(exec_last).unwrap(),
+        3.0,
+        "Execute returns the last value"
+    );
     assert_eq!(vm.execute(exec0).unwrap(), 0.0, "Execute0 returns 0");
-    assert_eq!(vm.execute(block_break).unwrap(), 8.0, "Block returns the value of Break(1, 8)");
-    assert_eq!(vm.execute(block_body).unwrap(), 3.0, "Block returns the body result");
+    assert_eq!(
+        vm.execute(block_break).unwrap(),
+        8.0,
+        "Block returns the value of Break(1, 8)"
+    );
+    assert_eq!(
+        vm.execute(block_body).unwrap(),
+        3.0,
+        "Block returns the body result"
+    );
 }
 
 #[test]
@@ -142,12 +230,32 @@ fn logic_operations_follow_documented_return_values() {
     let not_three = g.call("Not", &[c]);
 
     let mut vm = RefVm::new(&g.nodes);
-    assert_eq!(vm.execute(and_all).unwrap(), 3.0, "And returns the last value when all are nonzero");
-    assert_eq!(vm.execute(and_zero).unwrap(), 0.0, "And returns 0 when any value is 0");
-    assert_eq!(vm.execute(or_first).unwrap(), 5.0, "Or returns the first nonzero value");
-    assert_eq!(vm.execute(or_none).unwrap(), 0.0, "Or returns 0 when all values are 0");
+    assert_eq!(
+        vm.execute(and_all).unwrap(),
+        3.0,
+        "And returns the last value when all are nonzero"
+    );
+    assert_eq!(
+        vm.execute(and_zero).unwrap(),
+        0.0,
+        "And returns 0 when any value is 0"
+    );
+    assert_eq!(
+        vm.execute(or_first).unwrap(),
+        5.0,
+        "Or returns the first nonzero value"
+    );
+    assert_eq!(
+        vm.execute(or_none).unwrap(),
+        0.0,
+        "Or returns 0 when all values are 0"
+    );
     assert_eq!(vm.execute(not_zero).unwrap(), 1.0, "Not returns 1 for 0");
-    assert_eq!(vm.execute(not_three).unwrap(), 0.0, "Not returns 0 otherwise");
+    assert_eq!(
+        vm.execute(not_three).unwrap(),
+        0.0,
+        "Not returns 0 otherwise"
+    );
 }
 
 #[test]
@@ -204,16 +312,44 @@ fn clamp_lerp_and_remap_follow_documented_return_values() {
     let remapc_over = g.call("RemapClamped", &[a0, b10, c0, d100, x15]);
 
     let mut vm = RefVm::new(&g.nodes);
-    assert_eq!(vm.execute(clamp_low).unwrap(), 1.0, "Clamp below a returns a");
-    assert_eq!(vm.execute(clamp_high).unwrap(), 2.0, "Clamp above b returns b");
-    assert_eq!(vm.execute(clamp_mid).unwrap(), 1.5, "Clamp inside returns x");
+    assert_eq!(
+        vm.execute(clamp_low).unwrap(),
+        1.0,
+        "Clamp below a returns a"
+    );
+    assert_eq!(
+        vm.execute(clamp_high).unwrap(),
+        2.0,
+        "Clamp above b returns b"
+    );
+    assert_eq!(
+        vm.execute(clamp_mid).unwrap(),
+        1.5,
+        "Clamp inside returns x"
+    );
     assert_eq!(vm.execute(lerp_half).unwrap(), 4.0, "Lerp at s = 0.5");
     assert_eq!(vm.execute(lerp_zero).unwrap(), 2.0, "Lerp at s = 0 gives x");
     assert_eq!(vm.execute(lerp_one).unwrap(), 6.0, "Lerp at s = 1 gives y");
-    assert_eq!(vm.execute(lerpc_over).unwrap(), 6.0, "LerpClamped above 1 gives y");
-    assert_eq!(vm.execute(lerpc_under).unwrap(), 2.0, "LerpClamped below 0 gives x");
-    assert_eq!(vm.execute(remap_mid).unwrap(), 50.0, "Remap maps 5 in [0,10] to [0,100]");
-    assert_eq!(vm.execute(remapc_over).unwrap(), 100.0, "RemapClamped maps 15 to the top");
+    assert_eq!(
+        vm.execute(lerpc_over).unwrap(),
+        6.0,
+        "LerpClamped above 1 gives y"
+    );
+    assert_eq!(
+        vm.execute(lerpc_under).unwrap(),
+        2.0,
+        "LerpClamped below 0 gives x"
+    );
+    assert_eq!(
+        vm.execute(remap_mid).unwrap(),
+        50.0,
+        "Remap maps 5 in [0,10] to [0,100]"
+    );
+    assert_eq!(
+        vm.execute(remapc_over).unwrap(),
+        100.0,
+        "RemapClamped maps 15 to the top"
+    );
 }
 
 #[test]
@@ -244,9 +380,21 @@ fn variadic_folds_and_two_argument_functions_follow_documented_order() {
     let mut vm = RefVm::new(&g.nodes);
     assert_eq!(vm.execute(add).unwrap(), 6.0, "Add(1,2,3)");
     assert_eq!(vm.execute(multiply).unwrap(), 24.0, "Multiply(2,3,4)");
-    assert_eq!(vm.execute(subtract).unwrap(), 5.0, "Subtract(10,3,2) from first to last");
-    assert_eq!(vm.execute(divide).unwrap(), 2.0, "Divide(8,2,2) from first to last");
-    assert_eq!(vm.execute(power).unwrap(), 64.0, "Power(2,3,2) = (2^3)^2 under the left fold");
+    assert_eq!(
+        vm.execute(subtract).unwrap(),
+        5.0,
+        "Subtract(10,3,2) from first to last"
+    );
+    assert_eq!(
+        vm.execute(divide).unwrap(),
+        2.0,
+        "Divide(8,2,2) from first to last"
+    );
+    assert_eq!(
+        vm.execute(power).unwrap(),
+        64.0,
+        "Power(2,3,2) = (2^3)^2 under the left fold"
+    );
     assert_eq!(vm.execute(min).unwrap(), -1.0, "Min(3,-1)");
     assert_eq!(vm.execute(max).unwrap(), 3.0, "Max(3,-1)");
     assert_eq!(vm.execute(negate).unwrap(), -4.0, "Negate(4)");
@@ -274,9 +422,21 @@ fn stack_pop_returns_the_last_pushed_value_and_get_missing_block_is_zero() {
     assert_eq!(vm.execute(init).unwrap(), 0.0, "StackInit returns 0");
     vm.execute(push7).unwrap();
     vm.execute(push9).unwrap();
-    assert_eq!(vm.execute(pop_a).unwrap(), 9.0, "StackPop returns the last pushed value");
-    assert_eq!(vm.execute(pop_b).unwrap(), 7.0, "StackPop returns the next value");
-    assert_eq!(vm.execute(get_missing).unwrap(), 0.0, "Get on a missing block returns 0");
+    assert_eq!(
+        vm.execute(pop_a).unwrap(),
+        9.0,
+        "StackPop returns the last pushed value"
+    );
+    assert_eq!(
+        vm.execute(pop_b).unwrap(),
+        7.0,
+        "StackPop returns the next value"
+    );
+    assert_eq!(
+        vm.execute(get_missing).unwrap(),
+        0.0,
+        "Get on a missing block returns 0"
+    );
 }
 
 #[test]
@@ -297,5 +457,24 @@ fn stream_get_previous_key_follows_documented_return_rule() {
         .insert(7, vec![(2.0, 10.0), (5.0, 20.0), (8.0, 30.0)]);
     assert_eq!(vm.execute(prev4).unwrap(), 2.0, "previous key of 4 is 2");
     assert_eq!(vm.execute(prev9).unwrap(), 8.0, "previous key of 9 is 8");
-    assert_eq!(vm.execute(prev2).unwrap(), 2.0, "no previous key: the key itself");
+    assert_eq!(
+        vm.execute(prev2).unwrap(),
+        2.0,
+        "no previous key: the key itself"
+    );
+}
+
+/// <https://wiki.sonolus.com/engine-specs/functions/stack-set> and `.../stack-set-frame`:
+/// both return the assigned value (accessed 2026-12-27). Compatibility research agrees
+/// for `StackSet` and records nothing contrary for `StackSetFrame`.
+#[test]
+fn stack_setters_return_the_assigned_value() {
+    for name in ["StackSet", "StackSetFrame"] {
+        let mut g = Graph::new();
+        let offset = g.val(0.0);
+        let value = g.val(7.0);
+        let entry = g.call(name, &[offset, value]);
+        let mut vm = RefVm::new(&g.nodes);
+        assert_eq!(vm.execute(entry), Ok(7.0), "{name}");
+    }
 }

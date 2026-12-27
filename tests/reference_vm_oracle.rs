@@ -22,12 +22,12 @@ mod backend_adapters;
 mod backend_runs;
 #[path = "reference_vm/block_write_permissions.rs"]
 mod block_write_permissions;
-#[path = "reference_vm/documented_operations.rs"]
-mod documented_operations;
 #[path = "reference_vm/composition.rs"]
 mod composition;
 #[path = "reference_vm/curved_and_scheduled.rs"]
 mod curved_and_scheduled;
+#[path = "reference_vm/documented_operations.rs"]
+mod documented_operations;
 #[path = "reference_vm/effects.rs"]
 mod effects;
 #[path = "reference_vm/findings_dispositions.rs"]
@@ -1244,7 +1244,8 @@ impl<'a> RefVm<'a> {
                     self.stack_frame_pointer()
                 };
                 self.stack_write_raw(base, offset, value)?;
-                0.0
+                // Official pages: returns the assigned value.
+                f32_boundary(value)
             }
             "StackGetPointer" => {
                 require_arity(func, count, 0)?;
