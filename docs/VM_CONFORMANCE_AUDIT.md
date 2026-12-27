@@ -420,3 +420,8 @@ Additional compatibility research, detailed investigation records and supporting
 - Catalog entries with no dump: BeatToStartingScaledTime, BeatToTimeScale.
 
 Matrix field: `binary_inventory_b0`. Helper findings table: to be added in B2.
+
+### 16.1 B0 and B2 follow-up (2026-12-27)
+
+- Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+- Not done: variadic order and arity for Add/Subtract/Multiply (Functions/Add.txt Compile); the compiled-graph, Sono-GCC and WASM JIT comparisons for B1; any B2 scalar entry.
