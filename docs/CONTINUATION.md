@@ -62,11 +62,14 @@ unrelated renderer maintenance may run alongside. These are not release gates.
 - CI now runs the Testing VM oracle and reports skipped fixture tests; the WASM
   JIT executes under `web/scripts/watch-jit-parity-run.mjs` (30 of 39 match).
 - Testing VM baseline: `VM_CONFORMANCE_AUDIT.md` section 16.
-- Running (five): release archive preparation, browser usability (`web/`) and
-  application audit (non-VM Rust, `ci.yml`, audit ledger); native comparison
-  baseline (NC rows) and research on unsettled semantics (both local only).
-- Next test-infrastructure stages: independence guard test, full state
-  comparison, backend adapters, CI wiring for the JIT runner.
+- Running (five): release archive preparation and application audit (non-VM;
+  the latter owns non-VM Rust, `ci.yml` and the audit ledger); native comparison
+  baseline (NC rows), research on unsettled semantics (both local only), and
+  the Testing VM independence guard and full state comparison.
+- Browser usability is finished (`d470e93`, `65701d6`). Next non-VM slot:
+  browser settings and presentation forwarding (parity matrix packages P0/B).
+- Next test-infrastructure stages: backend adapters, matrix reclassification,
+  missing official operations, CI wiring for the JIT runner.
 
 ## Suspended work and how to resume it
 

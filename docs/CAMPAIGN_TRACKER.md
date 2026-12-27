@@ -1560,6 +1560,22 @@ Detailed evidence stays in the local TestingSuite workspace.
 | NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | NOT_YET_IMPLEMENTED |
 | NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | NOT_YET_IMPLEMENTED |
 
+## Owner clarification 2026-12-27: exhaustive VM audit scope
+
+Clarifies the VM campaign and NC-01..09. No new instructions, features,
+architecture changes or publication gate; phase order, protection, disclosure and
+worker limits are unchanged.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-EX-01 | The audit covers the entire VM, not only known discrepancies, contested instructions or previously selected cases. The complete version-specific official function inventory is established from sources beyond this repository's registry and reconciled with it. Functions absent from implementations, and functions not applicable to Watch (with the reason), stay listed. | NOT_YET_IMPLEMENTED |
+| VM-EX-02 | Every function is audited individually, variants included: one memory operation, easing or compound assignment never establishes another. | NOT_YET_IMPLEMENTED |
+| VM-EX-03 | Evidence first: documented semantics that are unambiguous serve as the reference; undocumented, ambiguous, contradictory or insufficient behavior is investigated by independent compatibility research. Documented behavior, established application behavior and runtime observation stay distinct; completed research is reused. | NOT_YET_IMPLEMENTED |
+| VM-EX-04 | Each applicable function is compared across the Testing VM, interpreter, compiled graph, Sono-GCC, WASM JIT and browser WASM runtime, tracing shared helpers, compiler transformations, host bridges, fallbacks and context differences: arity, evaluation order, returns, precision, exceptional inputs, memory and state effects, side effects, lifecycle restrictions. | NOT_YET_IMPLEMENTED |
+| VM-EX-05 | Composition is verified with independently derived expectations (differential, property-based, seeded adversarial, integration): nesting, control flow, state, initialization, callbacks, memory lifetimes, checkpoint restore, replay determinism, execution-mode isolation. | NOT_YET_IMPLEMENTED |
+| VM-EX-06 | The experimental registry and execution modes are audited separately against their own definitions and never presented as official functionality. | NOT_YET_IMPLEMENTED |
+| VM-EX-07 | An exhaustive per-function matrix records applicability, evidence, Testing VM status, each backend's behavior and execution class, confirmed and suspected discrepancies, exceptional-case coverage and remaining work. No function is dropped for rarity, difficulty or lack of support; unobtainable verification is recorded as the exact remaining uncertainty. | NOT_YET_IMPLEMENTED |
+
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
 Supersedes the three- and five-worker statements and temporary exceptions above.

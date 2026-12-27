@@ -396,7 +396,7 @@ Batches: B0 inventory; B1 the 30 entries; B2 scalar and math; B3 easing; B4 memo
 
 | Batch | Done | Total | Status |
 | --- | --- | --- | --- |
-| B0 inventory | closed | 192 client enum members; 191 matrix entries | Proposed authoritative set: 191 operations (enum minus `Constant`, minus `BeatToStartingScaledTime` and `BeatToTimeScale`, plus `Paint` and `Print`). Pending review. |
+| B0 inventory | closed | 192 inventory names; 191 matrix entries | Proposed authoritative set: 191 operations (enum minus `Constant`, minus `BeatToStartingScaledTime` and `BeatToTimeScale`, plus `Paint` and `Print`). Pending review. |
 | B1 the 30 | 30 | 30 | Classified in section 15. Per-backend comparison partly done (interpreter checked; compiled graph, Sono-GCC and WASM JIT pending). |
 | B2 scalar and math | 0 | remaining | Not started. |
 | B3-B8 | 0 | remaining | Not started. |
