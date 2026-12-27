@@ -4,6 +4,23 @@
 no repository audit has been made, and no baseline has been recorded. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
 
+## Owner amendment 2026-12-27: designated v1.2.1
+
+The campaign tracked here is the **v1.2.1 development campaign**. All fourteen feature
+groups and acceptance criteria are unchanged.
+
+- No implementation, prototyping or feature-specific benchmarking before v1.2.0
+  is published and its assets verified. That verification activates this
+  campaign automatically; released v1.2.0 is the baseline.
+- Sonnet coordinates, reviews and integrates; Haiku workers implement; at most
+  three concurrent workers (this replaces five). Existing correctness,
+  optimization, testing, cleanup, process ownership, non-blocking verification,
+  incremental commit, CI and continuation policies apply.
+- Preparing a v1.2.1 release candidate is authorized. **Publishing v1.2.1 needs
+  separate owner authorization.** The automatic authorization covers v1.2.0 only.
+- Nothing is silently removed, deferred or weakened; exclusions and
+  experimental safeguards stand.
+
 ## Activation gate
 
 | Gate | Condition | State |

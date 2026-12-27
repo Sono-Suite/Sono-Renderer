@@ -84,3 +84,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
 - Svelte gaps committed. Queued: desktop durationSeconds via a pub(crate)
   probe helper in video_export.rs (covered by standing authorization), preview
   audio and real-time playback in the shell. Application audit assigned.
+- Post-v1.2.0 campaign is now the v1.2.1 campaign (amendment in its spec and
+  tracker); publishing v1.2.1 needs separate authorization.
