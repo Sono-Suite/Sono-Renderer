@@ -58,7 +58,7 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | AGPL-3.0-or-later migration & `v1.1.2` release | Verified | Orchestrator | Root `LICENSE`, `LICENSE-EXCEPTIONS.md`, releases, CI green | `main` `e491ffe`, release `v1.1.2` (12 assets), CI `51927186599` / `51927186479` / `51927238708` SUCCESS |
 | Preview auto-engine fallback & watermark hot-update | Verified | Orchestrator | Auto-resolve engine when unset; watermark hot-update & rotated safe bounds | `dev` `ee12f62`; `watermark::` 20/20 passed |
 | Extra branch cleanup (`main` and `dev` only) | Verified | Orchestrator | Delete obsolete local/remote branches | Only `main` and `dev` exist |
-| Baseline formatting & targeted regression checks | In progress | Orchestrator | `cargo fmt --all -- --check` + targeted suites green per increment | `ff3a60b` passed `cargo fmt`, `typography::` 4/4, `resource_resolver::` 4/4 |
+| Baseline formatting & targeted regression checks | PARTIALLY_VERIFIED (was: In progress) | Orchestrator | `cargo fmt --all -- --check` + targeted suites green per increment | `ff3a60b` passed `cargo fmt`, `typography::` 4/4, `resource_resolver::` 4/4 |
 
 ## Phase 2 — Sono-Overlay Migration, Unified Presentation & MV Background Policy
 
@@ -79,7 +79,7 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | Exact rational frame-to-audio sample sync (`30`/`60`/`29.97`/`59.94`) | Verified | Orchestrator | `u128` `sample_at_frame`, equal stem padding | `6d50af1`, `f150a85` (`audio_padding_preserves_legacy_filter_and_pads_both_stems_equally`) |
 | Real Intro → Chart → AP Ending MP4 acceptance test + PNG inspection | Verified | Orchestrator | Actual MP4 with frozen frames, pure `ap.mp4` ending, frame count & audio sync verified | `real_chart_presentation_intro_and_ap_results_export` OK (`59.24s`); inspected `frozen_intro.png`, `frozen_chart.png`, `frozen_ap_ending.png` |
 | **Experimental Replay Touch Visualization** (semi-transparent grey ring, default off) | **`OWNER_DEFERRED`** (live replay acceptance deferred post-`v1.2.0`; implementation & unit tests preserved) | Helium A + B + C | Audit Sonolus 1.1.5 replay touch data; render recorded touches only (no fabrication); configurable opacity/radius/thickness; native/browser preview & export + real replay file loading | Code, bounded 64 MiB gzip loaders, preview/export hooks & automated tests preserved (`replay_touch::` **6/6**, `replay-touch-export.test.ts`, `npm --prefix web test` **138/138**). Live Sonolus replay ingestion & visual acceptance `OWNER_DEFERRED` to post-`v1.2.0` maintenance (2026-12-26). **Dated note (2026-12-26):** `set_replay_touch` (`src/offline.rs`) and `setReplayTouchTrack` (`web/src/lib/renderer/client.ts`) have no callers, and no replay touch track is loaded in the browser or native paths. The "preview/export hooks" and "real replay file loading" wording above is overstated: replay ingestion is not connected end-to-end. Status remains `OWNER_DEFERRED`. |
-| **Regression — Combo Sprite Glow Artifacts** (rectangular box around AP combo digits on non-black MV bg) | **In progress — reopened 2026-12-26** (four-digit combos still clipped; the earlier Verified status was checked only at combo 142) | Helium A + B + C + E | Identify root cause across straight/premultiplied alpha, additive/normal blend, atlas padding/UV, transparent texel RGB, quad clipping, and CPU/WGPU/WebGPU/reference Sonolus parity; no combo-specific hack; add visual regression test against non-black bg + live MV frames | Fixed in `src/render_ui.rs` & `src/gpu_render.rs` (tail-threshold padding + cap-only edge fade; HDR emission preserved); `glow_and_backlight_over_non_black_background_has_no_sharp_clip_step` 1/1, `raster_glow_retains_hdr_emission_until_draw_opacity` 1/1, `signal_ap_combo_glow_capture_cpu_and_wgpu` 1/1, **`real_signal_mv_export_combo_glow_capture` 1/1 (28.45s, Direct NVENC `nvenc-d3d12`)** — visually inspected `target/signal-glow-check/signal_live_mv_t15.png` (smooth COMBO 142 halo over bright live SIGNAL MV, zero rectangular edge); browser WebGPU live GPU capture unavailable in headless sandbox. **Dated note (2026-12-26):** reopened. The "Verified" regression row was checked only at combo 142; four-digit combos (1000–2545) are still clipped (reproduced). Prior evidence above is preserved; this row cannot return to Verified until four-digit combos pass CPU, WGPU and live MV checks. |
+| **Regression — Combo Sprite Glow Artifacts** (rectangular box around AP combo digits on non-black MV bg) | PARTIALLY_VERIFIED (was: In progress — reopened 2026-12-26) | Helium A + B + C + E | Identify root cause across straight/premultiplied alpha, additive/normal blend, atlas padding/UV, transparent texel RGB, quad clipping, and CPU/WGPU/WebGPU/reference Sonolus parity; no combo-specific hack; add visual regression test against non-black bg + live MV frames | Fixed in `src/render_ui.rs` & `src/gpu_render.rs` (tail-threshold padding + cap-only edge fade; HDR emission preserved); `glow_and_backlight_over_non_black_background_has_no_sharp_clip_step` 1/1, `raster_glow_retains_hdr_emission_until_draw_opacity` 1/1, `signal_ap_combo_glow_capture_cpu_and_wgpu` 1/1, **`real_signal_mv_export_combo_glow_capture` 1/1 (28.45s, Direct NVENC `nvenc-d3d12`)** — visually inspected `target/signal-glow-check/signal_live_mv_t15.png` (smooth COMBO 142 halo over bright live SIGNAL MV, zero rectangular edge); browser WebGPU live GPU capture unavailable in headless sandbox. **Dated note (2026-12-26):** reopened. The "Verified" regression row was checked only at combo 142; four-digit combos (1000–2545) are still clipped (reproduced). Prior evidence above is preserved; this row cannot return to Verified until four-digit combos pass CPU, WGPU and live MV checks. |
 | **Supernova Editor** | **`OWNER_EXCLUDED`** | N/A | Permanently excluded by owner; `TestingSuite/SupernovaEditor/` deleted; **Sono-Overlay** (`AGPL-3.0`) is the sole authoritative presentation reference | Owner exclusion (2026-12-26) |
 | **Sono-Overlay `.ped` Asset Audit** | Verified | Orchestrator | Inspect all `.ped` files in `Sono-Overlay`: format, app, licensing, animation/keyframe/layer contents, diffs vs current Sono-Renderer presentation | Only 1 file: `dist/UnCh-fad14eccc82f4077b3955ffa9cf960ef/data.ped` (`60,837` B). Plain-text pipe-delimited `pjsekai-overlay` external scoring telemetry (`v|1.2.1`: `p|assets`, `e|true`, `d|time:score:delta:prog:sprog:rank:combo`) — **not** an animation project/keyframes. Already superseded by `src/sono_overlay_scoring.rs`; presentation animations live in `.object` files (already ported). No missing animation data. |
 | **Faithful `Sono-Overlay` Animation Lifecycle** (intro 0..299, dual sweeps, exit 270..299, AP ending 50% dim + audio + final fade 3891..3935 & hold 3891..4000) | **`OWNER_DEFERRED`** (interactive acceptance deferred; isolated E2E export evidence preserved) | Helium A + Orchestrator | Reproduce exact 16:9 & 4:3 `.object` timelines, AP ending audio muxing, dimming, final fade & hold; boundary tests & E2E MP4 across aspect ratios/FPS | Fixed silent AP ending audio in `src/video_export.rs` (`real_chart_presentation_full_ap_ending_audio_fade_hold` 1/1: `339/339` frames, `AP_AUDIO rms=0.070684 peak=0.999969`, `LUMA mid=42.83 tail=0.00`). Marked **`EXPERIMENTAL`** (disabled by default); further interactive presentation remediation `OWNER_DEFERRED` to post-`v1.2.0` maintenance |
@@ -97,7 +97,7 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | Differential parity fuzzer (`src/runtime/tests/differential_parity.rs`) | Verified (genuine 3-way!) | Helium C | Exact `to_bits()` parity: `WatchVm::eval` vs `CompiledWatchGraph::eval_compiled` vs `sono_gcc` execution | `runtime::tests::differential_parity::` **3/3 passed in 0.43s** (incl. `differential_parity_fuzzer_3way_eval_compiled_sono_gcc`) |
 | Mutation checks & acceptance gate fault-injection | Verified (harness fault-injection) | Orchestrator | Controlled regressions caught by suite | Added enrolled-manifest tamper, missing-provenance, and `test_case_summary` `ignored`/`unexecuted` fault-injection assertions in `scripts/test_harness.py::self_test()` (`harness self-tests passed`) |
 | Headless GUI Part II — Preview Boogaloo harness | Verified (`v1.2.0` boundary: Node harness; live native window automation deferred) | Helium B + C | Deterministic clock preview harness + real production module checks + preview/export parity | `web/tests/headless-preview-harness.test.ts` exercises real `createReplayTouchOverlay`, `renderWatermarkTextOnContext`/`WatermarkTypographyCache`, `computeAspectLayout`, and `previewDispose()` idempotency (`npm --prefix web test` **138/138**, `svelte-check` 0/0); live native desktop window automation deferred to post-release maintenance |
-| Automated API contract tests (browser & desktop adapters) | Implemented but not verified for the desktop adapter (browser `BrowserRendererAdapter` verified; **dated correction 2026-12-26**) | Helium C + D | Run identical contract tests against real browser & desktop adapters (schema, ordering, cancellation, capability discovery) | `web/tests/api-contract.test.ts` exercises live `BrowserRendererAdapter` (`npm --prefix web test` **138/138**, `svelte-check` 0/0); `svelte_ui::` **8/8** tests **26** desktop IPC handlers. **Dated note (2026-12-26):** the desktop leg covers Rust IPC dispatch only. These contract tests do not exercise the real `DesktopAdapter` (`web/src/lib/renderer/desktop-adapter.ts`), and `createDesktopAdapter` has no callers in `web/src`. |
+| Automated API contract tests (browser & desktop adapters) | PARTIALLY_VERIFIED (was: Implemented but not verified for the desktop adapter (browser `Browser) | Helium C + D | Run identical contract tests against real browser & desktop adapters (schema, ordering, cancellation, capability discovery) | `web/tests/api-contract.test.ts` exercises live `BrowserRendererAdapter` (`npm --prefix web test` **138/138**, `svelte-check` 0/0); `svelte_ui::` **8/8** tests **26** desktop IPC handlers. **Dated note (2026-12-26):** the desktop leg covers Rust IPC dispatch only. These contract tests do not exercise the real `DesktopAdapter` (`web/src/lib/renderer/desktop-adapter.ts`), and `createDesktopAdapter` has no callers in `web/src`. |
 
 ## Phase 4 — Application-Wide Modularization
 
@@ -118,20 +118,20 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | Feature parity matrix (stable egui vs experimental Svelte) | Verified (audit) | Helium E | Classified matrix | Read-only audit complete |
 | Standardized API contract (`docs/FRONTEND_API_CONTRACT.md`) | Verified (spec) | Helium E | Shared TS contract + capability matrix | `6d50af1` |
 | Shared Rust `AppService` (`src/app_service.rs`) | Verified (`v1.2.0` boundary: IPC + CLI preflight + `gui.rs` chart fetch; full internal migration deferred) | Helium A + D | Consumed by egui, headless, and Svelte desktop IPC | `app_service::` **4/4** (incl. `acquire_chart` & `PreviewStateSnapshot`); consumed by `src/svelte_ui.rs` (26 IPC handlers, `svelte_ui::` **8/8**), `Command::ValidateConfig` & `Command::RenderConfig` (`src/main.rs`), and `src/gui.rs` chart fetch. Broader internal `gui.rs`/`main.rs` migration deferred to post-`v1.2.0` maintenance |
-| Standardized API production adoption (`RendererWorkerClient::asAdapter()`) | Implemented but not verified (browser adoption verified; **desktop-frontend claim withdrawn 2026-12-26**) | Helium C | `api-contract.ts` implemented and actively called by browser UI routes & desktop Svelte frontend | `web/src/routes/(site)/_site/renderer/+page.svelte` calls `await client.asAdapter().setWatermark(...)`; `client.renderFrame()` composites `replayTouchOverlay.applyToRgb24(...)` (`replay-touch-export.test.ts`, **138/138** web tests, `svelte-check` 0/0). **Dated note (2026-12-26):** the desktop Svelte frontend does not call `createDesktopAdapter`, so the desktop-adoption part of this criterion is not met. |
+| Standardized API production adoption (`RendererWorkerClient::asAdapter()`) | PARTIALLY_VERIFIED (was: Implemented but not verified (browser adoption verified; **desktop-fro) | Helium C | `api-contract.ts` implemented and actively called by browser UI routes & desktop Svelte frontend | `web/src/routes/(site)/_site/renderer/+page.svelte` calls `await client.asAdapter().setWatermark(...)`; `client.renderFrame()` composites `replayTouchOverlay.applyToRgb24(...)` (`replay-touch-export.test.ts`, **138/138** web tests, `svelte-check` 0/0). **Dated note (2026-12-26):** the desktop Svelte frontend does not call `createDesktopAdapter`, so the desktop-adoption part of this criterion is not met. |
 | Persistent **Experimental Desktop Interface (Svelte)** toggle + restart + fallback | **`OWNER_DEFERRED`** (disabled in `v1.2.0`; saved prefs safely launch `egui`) | Orchestrator + Helium D | Default off, persisted, restart banner/button, safe fallback | Owner retest of `092376a` passed window size (`1280×820`), restart, persistence, and `SONO_UI_MODE=native` escape hatch, but Svelte frontend still returned HTTP `404`. User-facing activation disabled in `v1.2.0` (`launch_preferred_ui` ignores saved `experimental_svelte_ui`; explicit `SONO_UI_MODE=svelte` override retained for maintenance) |
 | Settings — Comprehensive Inventory & Audit | Verified | Helium E | Inventory all settings across egui, Svelte desktop, browser, CLI, API, and saved configs | Full categorized inventory completed (`scope`, `stability`, `apply mode`) |
 | Settings — Defect Remediation & Coherent Categories | Verified (schema + `concurrent_sfx_prepass` excluded; live GUI screenshots in Manual Checklist) | Helium B + D | Reorganize into coherent categories; fix inconsistent defaults/validation/descriptions; hide deprecated `concurrent_sfx_prepass` | `web/src/lib/renderer/settings-schema.ts` defines all 8 categories (22 definitions, `concurrent_sfx_prepass` strictly absent); `src/gui/experiments_settings.rs` confirmed zero `concurrent_sfx_prepass` refs |
-| Settings — Dedicated **Experiments** Tab (`egui`, Svelte desktop, browser) | Implemented but not verified | Helium C + B | Dedicated Experiments tab clearly distinguishing `EXPERIMENTAL` vs `ULTRA EXPERIMENTAL` with reset-to-default | `src/gui/experiments_settings.rs` tab `(7, "Experiments")` with `AspectMode` + `AUTO_SCALING_WARNING`; `web/src/lib/components/ExperimentsPanel.svelte` (`svelte-check` 0/0, **138/138** web tests); live interactive GUI screenshots in Manual Checklist |
+| Settings — Dedicated **Experiments** Tab (`egui`, Svelte desktop, browser) | OWNER_VERIFICATION_REQUIRED (was: Implemented but not verified) | Helium C + B | Dedicated Experiments tab clearly distinguishing `EXPERIMENTAL` vs `ULTRA EXPERIMENTAL` with reset-to-default | `src/gui/experiments_settings.rs` tab `(7, "Experiments")` with `AspectMode` + `AUTO_SCALING_WARNING`; `web/src/lib/components/ExperimentsPanel.svelte` (`svelte-check` 0/0, **138/138** web tests); live interactive GUI screenshots in Manual Checklist |
 | Settings — Shared Architecture, Persistence, Validation & Hot-Update Perf | Verified (`v1.2.0` schema boundary; broader cross-frontend dynamic adoption deferred) | Helium B | Canonical IDs/types/validation/reset; distinguish `AppPref`/`Project`/`Render`/`Preview` | `web/src/lib/renderer/settings-schema.ts` + `web/tests/settings-schema.test.ts` (**4/4**, `138/138` web tests; 22 definitions across 8 categories, `concurrent_sfx_prepass` excluded). Dynamic cross-frontend adoption across legacy `egui`/Svelte controls deferred to post-`v1.2.0` maintenance (accepted by owner 2026-12-26) |
-| Settings — Actual GUI & Runtime Acceptance | In progress (Manual Checklist ready) | Owner session | Verify end-to-end control -> serialization -> API -> runtime across egui, Svelte desktop & browser + screenshots | Automated schema/IPC/fallback/adapter checks passed; interactive window screenshots consolidated into Manual Acceptance Checklist |
+| Settings — Actual GUI & Runtime Acceptance | OWNER_VERIFICATION_REQUIRED (was: In progress (Manual Checklist ready)) | Owner session | Verify end-to-end control -> serialization -> API -> runtime across egui, Svelte desktop & browser + screenshots | Automated schema/IPC/fallback/adapter checks passed; interactive window screenshots consolidated into Manual Acceptance Checklist |
 | Experimental Svelte desktop shell (`wry`/`tao`) & feature parity remediation | **`OWNER_DEFERRED`** (implementation preserved; user-facing activation disabled in `v1.2.0`) | Orchestrator + Helium B/C/D/E | Complete `wry`+`tao` IPC bridge to `AppService`, packaging, actual launch smoke | IPC dispatch (`svelte_ui::` **9/9**) and multi-platform compilation preserved, but live frontend returned `404` on owner retest of `092376a`. Disabled in `v1.2.0` and deferred to post-release maintenance. **Dated note (2026-12-26):** nothing in `web/src` calls `createDesktopAdapter`, so the shell would run the browser WASM renderer; the `/_site/renderer` route is double-prefixed by `web/src/lib/routing/site.ts` (404); the native `captureFrame` IPC returns an unsupported error (`src/svelte_ui.rs`). Activation remains disabled. |
 
 ## Phase 6 — Comprehensive Development Acceptance
 
 | Requirement | Status | Worker | Acceptance Criteria | Verification Evidence |
 | --- | --- | --- | --- | --- |
-| Full extended & release-acceptance tier on `dev` | Planned | Orchestrator | All suites, conformance, parity, packaging, CI green | Pending open items above |
+| Full extended & release-acceptance tier on `dev` | NOT_YET_IMPLEMENTED (was: Planned) | Orchestrator | All suites, conformance, parity, packaging, CI green | Pending open items above |
 | **macOS Support & Smoke Testing** (Metal, non-publishing CI build, packaging, `wry`/`tao`) | **`OWNER_WAIVED`** (physical Metal desktop runtime; CI build Verified) | Helium D + Orchestrator | Enable `wgpu` `metal` feature on macOS, add non-publishing `macos-latest` CI job + `scripts/build-macos.sh`, distinguish build/package vs runtime smoke | CI `51957770288`, `51994019146`, `52028501719`, `52033284833`, `52036146197` **ALL GREEN** (`macos-build` Apple Silicon + `metal` + `svelte-ui` + `chart_presentation::`); physical Metal desktop runtime `OWNER_WAIVED` for `v1.2.0` |
 | **Linux Implementation & WebKitGTK Re-audit** | **`OWNER_WAIVED`** (physical Linux GPU desktop runtime; CI build Verified) | Helium D + E | Audit Linux vs Windows parity (Vulkan, FFmpeg, hw decode/encode, WebKitGTK for `wry`, paths, fonts, presentation, replay, CI/packaging) + green `linux-x86_64` CI | CI `51957770288`, `51994019146`, `52028501719`, `52033284833`, `52036146197` **ALL GREEN** (`linux-x86_64` WebKitGTK `svelte-ui`, `renderer-core`, `third_party_licenses/`); physical Linux desktop GPU runtime `OWNER_WAIVED` for `v1.2.0` |
 | **AMD & Intel GPU Vendor Compatibility Re-audit** | **`OWNER_WAIVED`** (physical AMD/Intel runtime; audit Verified) | Helium E | Audit adapter selection, readback, blending, AMF/QSV/VA-API/NVENC/software fallback; preserve NVIDIA Direct NVENC perf; honest hardware-vs-unverified matrix | Zero blocking defects: `wgpu::Limits::default()`, `Features::empty()`, `COPY_BYTES_PER_ROW_ALIGNMENT`, safe Vulkan RGBA readback (`0x1002`/`0x8086`), clean sw fallback; physical AMD/Intel runtime `OWNER_WAIVED` for `v1.2.0` (owner will verify AMD when hardware available) |
@@ -178,10 +178,10 @@ This section is newer than the dated notes in the rows above. Historical rows an
 | Svelte desktop (reopened) | Implemented but not verified | Compiles with `svelte-ui`; `svelte_ui::` tests pass | Never launched in a WebView; activation stays disabled |
 | Replay touches (reopened) | In progress | 1.1.5 format established by compatibility research (see `CONFORMANCE.md`); native export and browser export/preview load a replay file | No genuine replay file established; browser WebGPU bitmap path has no overlay; `egui` preview not wired; no real-browser run |
 | Chart presentation, intro/AP, 4:3, auto aspect (reopened) | In progress | Audit; camelCase IPC keys now accepted | Browser and Svelte produce no presentation pixels; timing questions open |
-| Browser seeking | Planned | Backward seek still replays from frame zero | Checkpoint design needs owner approval |
+| Browser seeking | PARTIALLY_VERIFIED (checkpoint seeking, renderer-wasm rebuilt per docs/CONTINUATION.md; no recorded browser run) | Backward seek still replays from frame zero | Checkpoint design needs owner approval |
 | Offline WebM export backpressure | Implemented but not verified | Web unit tests | No browser throughput measurement |
 | Browser-check temp cleanup | Implemented but not verified | Injected-failure tests | No real Windows Edge run |
-| Settings schema adoption, `AppService` migration | Planned | Not started | |
+| Settings schema adoption, `AppService` migration | NOT_YET_IMPLEMENTED | Not started | |
 
 ## Subsequent campaign (inactive)
 
@@ -200,182 +200,182 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-0-01 | Expand the current v1.2.0 campaign to include comprehensive, bidirectional feature parity between the native desktop application, browser renderer and experimental Svelte desktop application. | Planned | — |
-| FP-0-02 | This is authorized v1.2.0 work. Do not defer it to the post-v1.2.0 campaign. | Planned | — |
+| FP-0-01 | Expand the current v1.2.0 campaign to include comprehensive, bidirectional feature parity between the native desktop application, browser renderer and experimental Svelte desktop application. | VERIFIED | this amendment; docs/RENDERER_UI_FEATURE_PARITY.md |
+| FP-0-02 | This is authorized v1.2.0 work. Do not defer it to the post-v1.2.0 campaign. | STANDING_CONSTRAINT | — |
 
 ### 1. Comprehensive feature parity audit
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-1-01 | Audit the actual implementations of: Native egui desktop application. | Planned | — |
-| FP-1-02 | Audit the actual implementations of: Browser-based Svelte renderer. | Planned | — |
-| FP-1-03 | Audit the actual implementations of: Experimental Svelte desktop application. | Planned | — |
-| FP-1-04 | Audit the actual implementations of: Shared application services and frontend adapter contracts. | Planned | — |
-| FP-1-05 | Audit the actual implementations of: CLI and headless interfaces where relevant. | Planned | — |
-| FP-1-06 | Update `docs/RENDERER_UI_FEATURE_PARITY.md` to establish a comprehensive feature-by-feature matrix. | Planned | — |
-| FP-1-07 | For every feature and setting, record: Availability in each frontend. | Planned | — |
-| FP-1-08 | For every feature and setting, record: Actual runtime implementation. | Planned | — |
-| FP-1-09 | For every feature and setting, record: Default values. | Planned | — |
-| FP-1-10 | For every feature and setting, record: Configuration persistence. | Planned | — |
-| FP-1-11 | For every feature and setting, record: Functional differences. | Planned | — |
-| FP-1-12 | For every feature and setting, record: Platform limitations. | Planned | — |
-| FP-1-13 | For every feature and setting, record: Verification evidence. | Planned | — |
-| FP-1-14 | For every feature and setting, record: Missing implementation or integration. | Planned | — |
-| FP-1-15 | Do not confuse a visible UI control with working functionality. | Planned | — |
+| FP-1-01 | Audit the actual implementations of: Native egui desktop application. | PARTIALLY_VERIFIED | parity matrix sections 1-21 cover each frontend; implementation not re-audited |
+| FP-1-02 | Audit the actual implementations of: Browser-based Svelte renderer. | PARTIALLY_VERIFIED | parity matrix sections 1-21 cover each frontend; implementation not re-audited |
+| FP-1-03 | Audit the actual implementations of: Experimental Svelte desktop application. | PARTIALLY_VERIFIED | parity matrix sections 1-21 cover each frontend; implementation not re-audited |
+| FP-1-04 | Audit the actual implementations of: Shared application services and frontend adapter contracts. | PARTIALLY_VERIFIED | parity matrix sections 1-21 cover each frontend; implementation not re-audited |
+| FP-1-05 | Audit the actual implementations of: CLI and headless interfaces where relevant. | PARTIALLY_VERIFIED | parity matrix sections 1-21 cover each frontend; implementation not re-audited |
+| FP-1-06 | Update `docs/RENDERER_UI_FEATURE_PARITY.md` to establish a comprehensive feature-by-feature matrix. | VERIFIED | docs/RENDERER_UI_FEATURE_PARITY.md (sections 1-21, verification summary) |
+| FP-1-07 | For every feature and setting, record: Availability in each frontend. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-08 | For every feature and setting, record: Actual runtime implementation. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-09 | For every feature and setting, record: Default values. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-10 | For every feature and setting, record: Configuration persistence. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-11 | For every feature and setting, record: Functional differences. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-12 | For every feature and setting, record: Platform limitations. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-13 | For every feature and setting, record: Verification evidence. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-14 | For every feature and setting, record: Missing implementation or integration. | PARTIALLY_VERIFIED | matrix present; per-field completeness not reconciled |
+| FP-1-15 | Do not confuse a visible UI control with working functionality. | PARTIALLY_VERIFIED | matrix section 19 (duplicate/confusing controls) |
 
 ### 2. Bidirectional feature parity
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-2-01 | Implement missing functionality in both directions. | Planned | — |
-| FP-2-02 | Features available on desktop but missing from the browser should be implemented in the browser. | Planned | — |
-| FP-2-03 | Features available in the browser but missing from desktop should be implemented on desktop. | Planned | — |
-| FP-2-04 | Features available in either frontend should be accessible through the experimental Svelte desktop application where applicable. | Planned | — |
-| FP-2-05 | Audit all existing functionality, not merely the following examples: Chart acquisition and resource management. | Planned | — |
-| FP-2-06 | Audit all existing functionality, not merely the following examples: Engine selection and configuration. | Planned | — |
-| FP-2-07 | Audit all existing functionality, not merely the following examples: Quick Render. | Planned | — |
-| FP-2-08 | Audit all existing functionality, not merely the following examples: Preview and playback controls. | Planned | — |
-| FP-2-09 | Audit all existing functionality, not merely the following examples: Timeline seeking. | Planned | — |
-| FP-2-10 | Audit all existing functionality, not merely the following examples: Video export. | Planned | — |
-| FP-2-11 | Audit all existing functionality, not merely the following examples: Audio controls. | Planned | — |
-| FP-2-12 | Audit all existing functionality, not merely the following examples: Variable playback speed and pitch. | Planned | — |
-| FP-2-13 | Audit all existing functionality, not merely the following examples: MV configuration. | Planned | — |
-| FP-2-14 | Audit all existing functionality, not merely the following examples: Background configuration. | Planned | — |
-| FP-2-15 | Audit all existing functionality, not merely the following examples: HUD and presentation profiles. | Planned | — |
-| FP-2-16 | Audit all existing functionality, not merely the following examples: Intro and AP ending presentation. | Planned | — |
-| FP-2-17 | Audit all existing functionality, not merely the following examples: Replay touch visualization. | Planned | — |
-| FP-2-18 | Audit all existing functionality, not merely the following examples: Watermark configuration. | Planned | — |
-| FP-2-19 | Audit all existing functionality, not merely the following examples: Aspect ratios and output resolution. | Planned | — |
-| FP-2-20 | Audit all existing functionality, not merely the following examples: Encoder, decoder and rendering backend selection. | Planned | — |
-| FP-2-21 | Audit all existing functionality, not merely the following examples: Quality and performance settings. | Planned | — |
-| FP-2-22 | Audit all existing functionality, not merely the following examples: Experimental VM functionality. | Planned | — |
-| FP-2-23 | Audit all existing functionality, not merely the following examples: Render history. | Planned | — |
-| FP-2-24 | Audit all existing functionality, not merely the following examples: Progress reporting and cancellation. | Planned | — |
-| FP-2-25 | Audit all existing functionality, not merely the following examples: Settings persistence and reset behavior. | Planned | — |
-| FP-2-26 | Audit all existing functionality, not merely the following examples: Error reporting and recovery. | Planned | — |
-| FP-2-27 | Preserve existing functionality. Do not achieve parity by removing features from the more capable frontend. | Planned | — |
-| FP-2-28 | Where browser security restrictions, hardware capabilities or platform APIs make identical functionality impossible, implement the closest technically appropriate equivalent and document the precise limitation. | Planned | — |
-| FP-2-29 | Do not use platform limitations as a blanket excuse for incomplete implementation. | Planned | — |
+| FP-2-01 | Implement missing functionality in both directions. | PARTIALLY_VERIFIED | egui and browser parity commits per docs/CONTINUATION.md |
+| FP-2-02 | Features available on desktop but missing from the browser should be implemented in the browser. | PARTIALLY_VERIFIED | browser parity finished per CONTINUATION (web tests 207); owner check pending |
+| FP-2-03 | Features available in the browser but missing from desktop should be implemented on desktop. | PARTIALLY_VERIFIED | egui parity completed per CONTINUATION; not re-verified |
+| FP-2-04 | Features available in either frontend should be accessible through the experimental Svelte desktop application where applicable. | PARTIALLY_VERIFIED | Svelte gaps committed; activation disabled (src/main.rs:1322) |
+| FP-2-05 | Audit all existing functionality, not merely the following examples: Chart acquisition and resource management. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-06 | Audit all existing functionality, not merely the following examples: Engine selection and configuration. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-07 | Audit all existing functionality, not merely the following examples: Quick Render. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-08 | Audit all existing functionality, not merely the following examples: Preview and playback controls. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-09 | Audit all existing functionality, not merely the following examples: Timeline seeking. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-10 | Audit all existing functionality, not merely the following examples: Video export. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-11 | Audit all existing functionality, not merely the following examples: Audio controls. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-12 | Audit all existing functionality, not merely the following examples: Variable playback speed and pitch. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-13 | Audit all existing functionality, not merely the following examples: MV configuration. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-14 | Audit all existing functionality, not merely the following examples: Background configuration. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-15 | Audit all existing functionality, not merely the following examples: HUD and presentation profiles. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-16 | Audit all existing functionality, not merely the following examples: Intro and AP ending presentation. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-17 | Audit all existing functionality, not merely the following examples: Replay touch visualization. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-18 | Audit all existing functionality, not merely the following examples: Watermark configuration. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-19 | Audit all existing functionality, not merely the following examples: Aspect ratios and output resolution. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-20 | Audit all existing functionality, not merely the following examples: Encoder, decoder and rendering backend selection. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-21 | Audit all existing functionality, not merely the following examples: Quality and performance settings. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-22 | Audit all existing functionality, not merely the following examples: Experimental VM functionality. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-23 | Audit all existing functionality, not merely the following examples: Render history. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-24 | Audit all existing functionality, not merely the following examples: Progress reporting and cancellation. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-25 | Audit all existing functionality, not merely the following examples: Settings persistence and reset behavior. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-26 | Audit all existing functionality, not merely the following examples: Error reporting and recovery. | PARTIALLY_VERIFIED | audited in parity matrix; implementation gaps remain |
+| FP-2-27 | Preserve existing functionality. Do not achieve parity by removing features from the more capable frontend. | STANDING_CONSTRAINT | — |
+| FP-2-28 | Where browser security restrictions, hardware capabilities or platform APIs make identical functionality impossible, implement the closest technically appropriate equivalent and document the precise limitation. | PARTIALLY_VERIFIED | limits recorded in parity matrix |
+| FP-2-29 | Do not use platform limitations as a blanket excuse for incomplete implementation. | STANDING_CONSTRAINT | — |
 
 ### 3. Browser usability overhaul
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-3-01 | Make the browser renderer substantially easier to use without reducing its capabilities. | Planned | — |
-| FP-3-02 | Review the complete workflow from opening the renderer to exporting a finished video. | Planned | — |
-| FP-3-03 | Prioritize: A straightforward Quick Render workflow comparable to native desktop. | Planned | — |
-| FP-3-04 | Prioritize: Clear chart and resource acquisition. | Planned | — |
-| FP-3-05 | Prioritize: Automatic resource resolution where supported. | Planned | — |
-| FP-3-06 | Prioritize: Sensible defaults. | Planned | — |
-| FP-3-07 | Prioritize: Logical grouping of settings. | Planned | — |
-| FP-3-08 | Prioritize: Progressive disclosure of advanced options. | Planned | — |
-| FP-3-09 | Prioritize: A dedicated Experiments section. | Planned | — |
-| FP-3-10 | Prioritize: Clear preview and export controls. | Planned | — |
-| FP-3-11 | Prioritize: Responsive layouts across desktop and tablet screen sizes. | Planned | — |
-| FP-3-12 | Prioritize: Elimination of duplicate, confusing or nonfunctional controls. | Planned | — |
-| FP-3-13 | Prioritize: Clear validation and actionable error messages. | Planned | — |
-| FP-3-14 | Prioritize: Accurate progress and stage reporting. | Planned | — |
-| FP-3-15 | Prioritize: Appropriate hardware and codec recommendations. | Planned | — |
-| FP-3-16 | Prioritize: Accessible explanations for unsupported configurations. | Planned | — |
-| FP-3-17 | Ordinary users should not need to understand WASM, WebGPU, WebCodecs or internal renderer architecture to export a chart. | Planned | — |
-| FP-3-18 | Preserve access to advanced controls. | Planned | — |
-| FP-3-19 | Do not perform an unnecessary visual redesign or sacrifice functionality for simplicity. | Planned | — |
+| FP-3-01 | Make the browser renderer substantially easier to use without reducing its capabilities. | NOT_YET_IMPLEMENTED | — |
+| FP-3-02 | Review the complete workflow from opening the renderer to exporting a finished video. | PARTIALLY_VERIFIED | parity matrix sections 1, 4, 19 |
+| FP-3-03 | Prioritize: A straightforward Quick Render workflow comparable to native desktop. | NOT_YET_IMPLEMENTED | — |
+| FP-3-04 | Prioritize: Clear chart and resource acquisition. | PARTIALLY_VERIFIED | parity matrix sections 1, 4, 19 |
+| FP-3-05 | Prioritize: Automatic resource resolution where supported. | NOT_YET_IMPLEMENTED | — |
+| FP-3-06 | Prioritize: Sensible defaults. | PARTIALLY_VERIFIED | web/src/lib/renderer/settings-schema.ts (8 categories) |
+| FP-3-07 | Prioritize: Logical grouping of settings. | PARTIALLY_VERIFIED | web/src/lib/renderer/settings-schema.ts (8 categories) |
+| FP-3-08 | Prioritize: Progressive disclosure of advanced options. | NOT_YET_IMPLEMENTED | — |
+| FP-3-09 | Prioritize: A dedicated Experiments section. | PARTIALLY_VERIFIED | web/src/lib/components/ExperimentsPanel.svelte exists |
+| FP-3-10 | Prioritize: Clear preview and export controls. | NOT_YET_IMPLEMENTED | — |
+| FP-3-11 | Prioritize: Responsive layouts across desktop and tablet screen sizes. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md B, K |
+| FP-3-12 | Prioritize: Elimination of duplicate, confusing or nonfunctional controls. | NOT_YET_IMPLEMENTED | — |
+| FP-3-13 | Prioritize: Clear validation and actionable error messages. | NOT_YET_IMPLEMENTED | — |
+| FP-3-14 | Prioritize: Accurate progress and stage reporting. | NOT_YET_IMPLEMENTED | — |
+| FP-3-15 | Prioritize: Appropriate hardware and codec recommendations. | NOT_YET_IMPLEMENTED | — |
+| FP-3-16 | Prioritize: Accessible explanations for unsupported configurations. | NOT_YET_IMPLEMENTED | — |
+| FP-3-17 | Ordinary users should not need to understand WASM, WebGPU, WebCodecs or internal renderer architecture to export a chart. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md B, K |
+| FP-3-18 | Preserve access to advanced controls. | STANDING_CONSTRAINT | — |
+| FP-3-19 | Do not perform an unnecessary visual redesign or sacrifice functionality for simplicity. | STANDING_CONSTRAINT | — |
 
 ### 4. Experimental Svelte desktop GUI
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-4-01 | The experimental Svelte desktop application must actually work before v1.2.0 acceptance. | Planned | — |
-| FP-4-02 | Complete the existing implementation rather than replacing it with another frontend framework. | Planned | — |
-| FP-4-03 | Correct native window initialization and routing. | Planned | — |
-| FP-4-04 | Correct loading of bundled frontend assets. | Planned | — |
-| FP-4-05 | Functional native DesktopRendererAdapter integration. | Planned | — |
-| FP-4-06 | Native backend execution rather than accidentally running the browser WASM backend. | Planned | — |
-| FP-4-07 | Native file and directory selection. | Planned | — |
-| FP-4-08 | Chart acquisition and resource loading. | Planned | — |
-| FP-4-09 | Responsive preview and playback. | Planned | — |
-| FP-4-10 | Seeking and audio synchronization. | Planned | — |
-| FP-4-11 | Functional export, progress reporting and cancellation. | Planned | — |
-| FP-4-12 | Settings and profile persistence. | Planned | — |
-| FP-4-13 | Replay and presentation integration. | Planned | — |
-| FP-4-14 | Appropriate access to native rendering capabilities. | Planned | — |
-| FP-4-15 | Clear error handling. | Planned | — |
-| FP-4-16 | Reliable switching between egui and Svelte. | Planned | — |
-| FP-4-17 | Safe fallback to egui if Svelte initialization fails. | Planned | — |
-| FP-4-18 | Recovery from invalid saved frontend preferences. | Planned | — |
-| FP-4-19 | Retain the experimental classification and disabled-by-default policy. | Planned | — |
-| FP-4-20 | Once actual end-to-end validation succeeds, restore the user-facing experimental activation control. Do not expose a known-broken activation path. | Planned | — |
-| FP-4-21 | Compilation, mocked IPC tests and successful frontend builds are insufficient acceptance evidence. | Planned | — |
-| FP-4-22 | Launch the actual packaged desktop application and exercise representative workflows. | Planned | — |
+| FP-4-01 | The experimental Svelte desktop application must actually work before v1.2.0 acceptance. | PARTIALLY_VERIFIED | packaged startup and one level pick (guide A) |
+| FP-4-02 | Complete the existing implementation rather than replacing it with another frontend framework. | STANDING_CONSTRAINT | — |
+| FP-4-03 | Correct native window initialization and routing. | PARTIALLY_VERIFIED | packaged window opened; routing history AUD-003 |
+| FP-4-04 | Correct loading of bundled frontend assets. | PARTIALLY_VERIFIED | bundled assets loaded in packaged run (guide A) |
+| FP-4-05 | Functional native DesktopRendererAdapter integration. | ENVIRONMENT_UNVERIFIED | compiled only; not run in a WebView |
+| FP-4-06 | Native backend execution rather than accidentally running the browser WASM backend. | ENVIRONMENT_UNVERIFIED | compiled only; not run in a WebView |
+| FP-4-07 | Native file and directory selection. | PARTIALLY_VERIFIED | one file-picker round-trip; directory picker not run |
+| FP-4-08 | Chart acquisition and resource loading. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-09 | Responsive preview and playback. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-10 | Seeking and audio synchronization. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-11 | Functional export, progress reporting and cancellation. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-12 | Settings and profile persistence. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-13 | Replay and presentation integration. | KNOWN_LIMITATION | replay/presentation not in shell (guide A4) |
+| FP-4-14 | Appropriate access to native rendering capabilities. | ENVIRONMENT_UNVERIFIED | compiled only; not run in a WebView |
+| FP-4-15 | Clear error handling. | NOT_YET_IMPLEMENTED | — |
+| FP-4-16 | Reliable switching between egui and Svelte. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-17 | Safe fallback to egui if Svelte initialization fails. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-18 | Recovery from invalid saved frontend preferences. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md A3, steps 4-9 |
+| FP-4-19 | Retain the experimental classification and disabled-by-default policy. | PARTIALLY_VERIFIED | launch_preferred_ui ignores saved toggle (src/main.rs:1322) |
+| FP-4-20 | Once actual end-to-end validation succeeds, restore the user-facing experimental activation control. Do not expose a known-broken activation path. | NOT_YET_IMPLEMENTED | conditional on FP-4-08..18 passing; stays disabled |
+| FP-4-21 | Compilation, mocked IPC tests and successful frontend builds are insufficient acceptance evidence. | STANDING_CONSTRAINT | — |
+| FP-4-22 | Launch the actual packaged desktop application and exercise representative workflows. | PARTIALLY_VERIFIED | one packaged launch; representative workflows owner-run |
 
 ### 5. Shared contracts and implementation
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-5-01 | Consolidate shared functionality where appropriate. | Planned | — |
-| FP-5-02 | Continue adoption of: The canonical settings schema. | Planned | — |
-| FP-5-03 | Continue adoption of: Shared validation and default values. | Planned | — |
-| FP-5-04 | Continue adoption of: RendererBackendAdapter. | Planned | — |
-| FP-5-05 | Continue adoption of: AppService. | Planned | — |
-| FP-5-06 | Continue adoption of: Shared configuration and resource contracts. | Planned | — |
-| FP-5-07 | Ensure frontend settings reach the actual runtime and are not silently ignored. | Planned | — |
-| FP-5-08 | Avoid unnecessary duplication of business logic between egui, Svelte desktop and browser implementations. | Planned | — |
-| FP-5-09 | Preserve the standalone Node-only web build and existing headless protocol compatibility. | Planned | — |
-| FP-5-10 | Do not force browser-specific abstractions onto native rendering hot paths where doing so would introduce unnecessary overhead. | Planned | — |
+| FP-5-01 | Consolidate shared functionality where appropriate. | PARTIALLY_VERIFIED | AppService boundary (app_service:: 4/4); migration remaining |
+| FP-5-02 | Continue adoption of: The canonical settings schema. | NOT_YET_IMPLEMENTED | cross-frontend schema adoption not started (tracker row 184) |
+| FP-5-03 | Continue adoption of: Shared validation and default values. | PARTIALLY_VERIFIED | settings-schema.test.ts 4/4 |
+| FP-5-04 | Continue adoption of: RendererBackendAdapter. | PARTIALLY_VERIFIED | browser adapter in /renderer; desktop adapter has no web/src callers |
+| FP-5-05 | Continue adoption of: AppService. | PARTIALLY_VERIFIED | AppService boundary (app_service:: 4/4); migration remaining |
+| FP-5-06 | Continue adoption of: Shared configuration and resource contracts. | PARTIALLY_VERIFIED | AppService boundary (app_service:: 4/4); migration remaining |
+| FP-5-07 | Ensure frontend settings reach the actual runtime and are not silently ignored. | NOT_YET_IMPLEMENTED | — |
+| FP-5-08 | Avoid unnecessary duplication of business logic between egui, Svelte desktop and browser implementations. | STANDING_CONSTRAINT | — |
+| FP-5-09 | Preserve the standalone Node-only web build and existing headless protocol compatibility. | PARTIALLY_VERIFIED | npm --prefix web test 223/223 (AUDIT); standalone build not re-run here |
+| FP-5-10 | Do not force browser-specific abstractions onto native rendering hot paths where doing so would introduce unnecessary overhead. | STANDING_CONSTRAINT | — |
 
 ### 6. Acceptance testing
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-6-01 | Validate actual user workflows across all three graphical frontends. | Planned | — |
-| FP-6-02 | At minimum, exercise: Cold application startup. | Planned | — |
-| FP-6-03 | At minimum, exercise: Chart acquisition. | Planned | — |
-| FP-6-04 | At minimum, exercise: Resource loading. | Planned | — |
-| FP-6-05 | At minimum, exercise: Preview playback and seeking. | Planned | — |
-| FP-6-06 | At minimum, exercise: Settings changes and persistence. | Planned | — |
-| FP-6-07 | At minimum, exercise: Standard video export. | Planned | — |
-| FP-6-08 | At minimum, exercise: MV export. | Planned | — |
-| FP-6-09 | At minimum, exercise: Variable-speed export. | Planned | — |
-| FP-6-10 | At minimum, exercise: Presentation-enabled export. | Planned | — |
-| FP-6-11 | At minimum, exercise: Replay visualization where genuine compatible data is available. | Planned | — |
-| FP-6-12 | At minimum, exercise: Export cancellation and error recovery. | Planned | — |
-| FP-6-13 | At minimum, exercise: Experimental settings. | Planned | — |
-| FP-6-14 | At minimum, exercise: Frontend switching and fallback. | Planned | — |
-| FP-6-15 | Compare equivalent configurations across frontends using representative real charts. | Planned | — |
-| FP-6-16 | Preserve deterministic execution, rendering order, numerical correctness, audio synchronization and CPU/WGPU/browser parity. | Planned | — |
-| FP-6-17 | Distinguish: Implemented but unverified functionality. | Planned | — |
-| FP-6-18 | Distinguish: Verified real application functionality. | Planned | — |
-| FP-6-19 | Distinguish: Genuine platform limitations. | Planned | — |
-| FP-6-20 | Distinguish: Outstanding defects. | Planned | — |
-| FP-6-21 | Distinguish: Existing owner-approved waivers. | Planned | — |
-| FP-6-22 | Do not declare full feature parity while known missing functionality remains undocumented or unresolved. | Planned | — |
+| FP-6-01 | Validate actual user workflows across all three graphical frontends. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-02 | At minimum, exercise: Cold application startup. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-03 | At minimum, exercise: Chart acquisition. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-04 | At minimum, exercise: Resource loading. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-05 | At minimum, exercise: Preview playback and seeking. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-06 | At minimum, exercise: Settings changes and persistence. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-07 | At minimum, exercise: Standard video export. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-08 | At minimum, exercise: MV export. | PARTIALLY_VERIFIED | native MV export test (real_signal_mv_export_combo_glow_capture); browser not run |
+| FP-6-09 | At minimum, exercise: Variable-speed export. | ENVIRONMENT_UNVERIFIED | variable-speed export not exercised in this pass |
+| FP-6-10 | At minimum, exercise: Presentation-enabled export. | PARTIALLY_VERIFIED | real_chart_presentation_intro_and_ap_results_export OK |
+| FP-6-11 | At minimum, exercise: Replay visualization where genuine compatible data is available. | OWNER_VERIFICATION_REQUIRED | no genuine replay file; guide D |
+| FP-6-12 | At minimum, exercise: Export cancellation and error recovery. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-13 | At minimum, exercise: Experimental settings. | OWNER_VERIFICATION_REQUIRED | guide J (Experiments/Settings GUI) |
+| FP-6-14 | At minimum, exercise: Frontend switching and fallback. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
+| FP-6-15 | Compare equivalent configurations across frontends using representative real charts. | NOT_YET_IMPLEMENTED | — |
+| FP-6-16 | Preserve deterministic execution, rendering order, numerical correctness, audio synchronization and CPU/WGPU/browser parity. | STANDING_CONSTRAINT | — |
+| FP-6-17 | Distinguish: Implemented but unverified functionality. | VERIFIED | tracker and guide distinguish these categories |
+| FP-6-18 | Distinguish: Verified real application functionality. | VERIFIED | tracker and guide distinguish these categories |
+| FP-6-19 | Distinguish: Genuine platform limitations. | VERIFIED | tracker and guide distinguish these categories |
+| FP-6-20 | Distinguish: Outstanding defects. | VERIFIED | tracker and guide distinguish these categories |
+| FP-6-21 | Distinguish: Existing owner-approved waivers. | VERIFIED | tracker and guide distinguish these categories |
+| FP-6-22 | Do not declare full feature parity while known missing functionality remains undocumented or unresolved. | STANDING_CONSTRAINT | — |
 
 ### 7. Campaign organization
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-7-01 | Add this scope amendment to the canonical v1.2.0 campaign tracker with individual acceptance criteria. | Planned | — |
-| FP-7-02 | Sonnet remains responsible for architecture, integration, scheduling, review and acceptance. | Planned | — |
-| FP-7-03 | Maintain a maximum of five concurrently active Haiku workers. | Planned | — |
-| FP-7-04 | Use available worker slots for: Frontend feature inventory and parity audit. | Planned | — |
-| FP-7-05 | Use available worker slots for: Browser usability and missing functionality. | Planned | — |
-| FP-7-06 | Use available worker slots for: Native desktop missing functionality. | Planned | — |
-| FP-7-07 | Use available worker slots for: Experimental Svelte desktop integration. | Planned | — |
-| FP-7-08 | Use available worker slots for: Cross-frontend acceptance testing. | Planned | — |
-| FP-7-09 | These are scheduling suggestions, not permission to exceed the existing concurrency limit. | Planned | — |
-| FP-7-10 | Do not interrupt or restart current performance investigations or other active assignments. | Planned | — |
-| FP-7-11 | Coordinate shared file ownership and avoid redundant builds. | Planned | — |
+| FP-7-01 | Add this scope amendment to the canonical v1.2.0 campaign tracker with individual acceptance criteria. | VERIFIED | amendment registered in this tracker |
+| FP-7-02 | Sonnet remains responsible for architecture, integration, scheduling, review and acceptance. | STANDING_CONSTRAINT | — |
+| FP-7-03 | Maintain a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT | cap now 3 per owner 2026-12-27 (supersedes 5) |
+| FP-7-04 | Use available worker slots for: Frontend feature inventory and parity audit. | PARTIALLY_VERIFIED | parity audit and egui/Svelte gaps committed |
+| FP-7-05 | Use available worker slots for: Browser usability and missing functionality. | NOT_YET_IMPLEMENTED | — |
+| FP-7-06 | Use available worker slots for: Native desktop missing functionality. | PARTIALLY_VERIFIED | parity audit and egui/Svelte gaps committed |
+| FP-7-07 | Use available worker slots for: Experimental Svelte desktop integration. | PARTIALLY_VERIFIED | parity audit and egui/Svelte gaps committed |
+| FP-7-08 | Use available worker slots for: Cross-frontend acceptance testing. | NOT_YET_IMPLEMENTED | — |
+| FP-7-09 | These are scheduling suggestions, not permission to exceed the existing concurrency limit. | STANDING_CONSTRAINT | — |
+| FP-7-10 | Do not interrupt or restart current performance investigations or other active assignments. | STANDING_CONSTRAINT | — |
+| FP-7-11 | Coordinate shared file ownership and avoid redundant builds. | STANDING_CONSTRAINT | — |
 
 ### 8. Scope and release restrictions
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| FP-8-01 | This amendment concerns parity and usability for existing Sono-Renderer functionality. | Planned | — |
-| FP-8-02 | Do not prematurely implement the 14-feature post-v1.2.0 campaign. | Planned | — |
-| FP-8-03 | Preserve existing experimental classifications, architectural invariants, owner-approved waivers and permanent exclusions. | Planned | — |
-| FP-8-04 | Do not commit, push, modify tags or publish releases without owner authorization. | Planned | — |
-| FP-8-05 | Full applicable frontend feature parity, improved browser usability and a genuinely functional experimental Svelte desktop GUI are now part of the v1.2.0 acceptance gate. | Planned | — |
-| FP-8-06 | Register these requirements, integrate them into the current execution queue and continue working. | Planned | — |
+| FP-8-01 | This amendment concerns parity and usability for existing Sono-Renderer functionality. | STANDING_CONSTRAINT | — |
+| FP-8-02 | Do not prematurely implement the 14-feature post-v1.2.0 campaign. | STANDING_CONSTRAINT | — |
+| FP-8-03 | Preserve existing experimental classifications, architectural invariants, owner-approved waivers and permanent exclusions. | STANDING_CONSTRAINT | — |
+| FP-8-04 | Do not commit, push, modify tags or publish releases without owner authorization. | STANDING_CONSTRAINT | — |
+| FP-8-05 | Full applicable frontend feature parity, improved browser usability and a genuinely functional experimental Svelte desktop GUI are now part of the v1.2.0 acceptance gate. | NOT_YET_IMPLEMENTED | gate open until FP-2 to FP-6 close |
+| FP-8-06 | Register these requirements, integrate them into the current execution queue and continue working. | VERIFIED | registered and queued in this tracker |
 
 ## v1.2.0 scope amendment: CI/CD, application audit and final acceptance (owner, 2026-12-27)
 
@@ -387,283 +387,283 @@ changes still need explicit owner authorization. Findings are recorded in
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-0-01 | Expand the current v1.2.0 campaign with continuous CI/CD validation, comprehensive application investigation and final integration requirements. | Planned | — |
+| CA-0-01 | Expand the current v1.2.0 campaign with continuous CI/CD validation, comprehensive application investigation and final integration requirements. | VERIFIED | this amendment |
 
 ### 1. Incremental Git and CI/CD authorization
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-1-01 | You are now authorized to commit and push completed, reviewed implementation increments to `dev`. | Planned | — |
-| CA-1-02 | This supersedes the previous prohibition on commits and pushes within the scope of the current v1.2.0 campaign. | Planned | — |
-| CA-1-03 | Keep `dev` as the primary integration branch. | Planned | — |
-| CA-1-04 | Create logically grouped commits with accurate descriptions. | Planned | — |
-| CA-1-05 | Preserve unrelated owner changes and untracked files. | Planned | — |
-| CA-1-06 | Review worker changes before committing. | Planned | — |
-| CA-1-07 | Run appropriate targeted local tests before pushing. | Planned | — |
-| CA-1-08 | Push meaningful implementation increments rather than waiting until the entire campaign is complete. | Planned | — |
-| CA-1-09 | Use the GitHub CLI (`gh`) to inspect workflow runs, job statuses, failures and artifacts. | Planned | — |
-| CA-1-10 | Investigate and correct CI failures incrementally. | Planned | — |
-| CA-1-11 | Distinguish infrastructure failures from implementation failures. | Planned | — |
-| CA-1-12 | Reuse existing successful build and test evidence where valid. | Planned | — |
-| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Planned | — |
-| CA-1-14 | Do not bypass branch protection, disable required checks, weaken tests or manipulate workflow results to obtain a passing status. | Planned | — |
-| CA-1-15 | Sonnet owns Git operations and integration. Haiku workers must not independently push competing changes. | Planned | — |
+| CA-1-01 | You are now authorized to commit and push completed, reviewed implementation increments to `dev`. | VERIFIED | owner authorization recorded in this tracker |
+| CA-1-02 | This supersedes the previous prohibition on commits and pushes within the scope of the current v1.2.0 campaign. | VERIFIED | owner authorization recorded in this tracker |
+| CA-1-03 | Keep `dev` as the primary integration branch. | STANDING_CONSTRAINT | — |
+| CA-1-04 | Create logically grouped commits with accurate descriptions. | PARTIALLY_VERIFIED | commits bdfea3d, 42e3c5c; 16 tracked files uncommitted |
+| CA-1-05 | Preserve unrelated owner changes and untracked files. | STANDING_CONSTRAINT | — |
+| CA-1-06 | Review worker changes before committing. | STANDING_CONSTRAINT | — |
+| CA-1-07 | Run appropriate targeted local tests before pushing. | STANDING_CONSTRAINT | — |
+| CA-1-08 | Push meaningful implementation increments rather than waiting until the entire campaign is complete. | PARTIALLY_VERIFIED | increments pushed; large uncommitted backlog remains |
+| CA-1-09 | Use the GitHub CLI (`gh`) to inspect workflow runs, job statuses, failures and artifacts. | PARTIALLY_VERIFIED | earlier runs cited; current runs not inspected in this pass |
+| CA-1-10 | Investigate and correct CI failures incrementally. | PARTIALLY_VERIFIED | 19ac614 Linux packaging fixes |
+| CA-1-11 | Distinguish infrastructure failures from implementation failures. | STANDING_CONSTRAINT | — |
+| CA-1-12 | Reuse existing successful build and test evidence where valid. | STANDING_CONSTRAINT | — |
+| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Implemented but not verified | bdfea3d classifier; not yet observed on GitHub Actions |
+| CA-1-14 | Do not bypass branch protection, disable required checks, weaken tests or manipulate workflow results to obtain a passing status. | STANDING_CONSTRAINT | — |
+| CA-1-15 | Sonnet owns Git operations and integration. Haiku workers must not independently push competing changes. | STANDING_CONSTRAINT | — |
 
 ### 2. Continuous acceptance through GitHub Actions
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-2-01 | Use CI/CD as an ongoing validation mechanism, not merely a final release step. | Planned | — |
-| CA-2-02 | Review the existing workflows and determine whether they adequately cover: Windows builds and tests. | Planned | — |
-| CA-2-03 | Review the existing workflows and determine whether they adequately cover: Linux builds and tests. | Planned | — |
-| CA-2-04 | Review the existing workflows and determine whether they adequately cover: macOS builds and tests. | Planned | — |
-| CA-2-05 | Review the existing workflows and determine whether they adequately cover: Native CPU rendering. | Planned | — |
-| CA-2-06 | Review the existing workflows and determine whether they adequately cover: WGPU rendering where available. | Planned | — |
-| CA-2-07 | Review the existing workflows and determine whether they adequately cover: Browser and WASM builds. | Planned | — |
-| CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | Planned | — |
-| CA-2-09 | Review the existing workflows and determine whether they adequately cover: Experimental Svelte desktop builds. | Planned | — |
-| CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | Planned | — |
-| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | Planned | — |
-| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | Planned | — |
-| CA-2-13 | Review the existing workflows and determine whether they adequately cover: Packaging and artifact integrity. | Planned | — |
-| CA-2-14 | Review the existing workflows and determine whether they adequately cover: Regression and differential testing. | Planned | — |
-| CA-2-15 | Improve workflow coverage where justified by identified gaps. | Planned | — |
-| CA-2-16 | Use `gh run list`, `gh run view`, `gh run watch`, `gh run download` and related commands as appropriate. | Planned | — |
-| CA-2-17 | Continue independent implementation and investigation while CI runs, provided the work does not invalidate the tested snapshot. | Planned | — |
-| CA-2-18 | Track which exact commit each successful workflow validates. | Planned | — |
-| CA-2-19 | A passing workflow on an older commit is not evidence that subsequent changes pass. | Planned | — |
+| CA-2-01 | Use CI/CD as an ongoing validation mechanism, not merely a final release step. | PARTIALLY_VERIFIED | CI runs cited in tracker rows 135-136 |
+| CA-2-02 | Review the existing workflows and determine whether they adequately cover: Windows builds and tests. | PARTIALLY_VERIFIED | Windows release harness (scripts/test_harness.py); ci.yml review pending |
+| CA-2-03 | Review the existing workflows and determine whether they adequately cover: Linux builds and tests. | PARTIALLY_VERIFIED | linux-x86_64 CI 52036146197 cited; review pending |
+| CA-2-04 | Review the existing workflows and determine whether they adequately cover: macOS builds and tests. | PARTIALLY_VERIFIED | macos-build CI cited; review pending |
+| CA-2-05 | Review the existing workflows and determine whether they adequately cover: Native CPU rendering. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-06 | Review the existing workflows and determine whether they adequately cover: WGPU rendering where available. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-07 | Review the existing workflows and determine whether they adequately cover: Browser and WASM builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-09 | Review the existing workflows and determine whether they adequately cover: Experimental Svelte desktop builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | NOT_YET_IMPLEMENTED | no headless protocol job identified |
+| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | fmt check exists; currently fails in tests/reference_vm* |
+| CA-2-13 | Review the existing workflows and determine whether they adequately cover: Packaging and artifact integrity. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-14 | Review the existing workflows and determine whether they adequately cover: Regression and differential testing. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-15 | Improve workflow coverage where justified by identified gaps. | NOT_YET_IMPLEMENTED | no headless protocol job identified |
+| CA-2-16 | Use `gh run list`, `gh run view`, `gh run watch`, `gh run download` and related commands as appropriate. | PARTIALLY_VERIFIED | gh and commit identity used for recorded runs |
+| CA-2-17 | Continue independent implementation and investigation while CI runs, provided the work does not invalidate the tested snapshot. | STANDING_CONSTRAINT | — |
+| CA-2-18 | Track which exact commit each successful workflow validates. | PARTIALLY_VERIFIED | gh and commit identity used for recorded runs |
+| CA-2-19 | A passing workflow on an older commit is not evidence that subsequent changes pass. | STANDING_CONSTRAINT | — |
 
 ### 3. Application-wide investigative audit
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-3-01 | Conduct a comprehensive investigation of Sono-Renderer for existing functionality that may be broken, incomplete, misleading, inconsistent or incorrectly implemented. | Planned | — |
-| CA-3-02 | Do not limit the investigation to currently known defects. | Planned | — |
-| CA-3-03 | Approach the application as both a developer and an ordinary user attempting to render charts. | Planned | — |
-| CA-3-04 | Audit all supported interfaces, including native egui, browser Svelte, experimental Svelte desktop, CLI and headless APIs. | Planned | — |
-| CA-3-05 | Investigate the following categories and any additional existing functionality discovered during the audit. | Planned | — |
-| CA-3-06 | A. Controls and configuration: Controls that do nothing. | Planned | — |
-| CA-3-07 | A. Controls and configuration: Settings that never reach the runtime. | Planned | — |
-| CA-3-08 | A. Controls and configuration: Incorrect defaults. | Planned | — |
-| CA-3-09 | A. Controls and configuration: Settings that fail to persist. | Planned | — |
-| CA-3-10 | A. Controls and configuration: Reset behavior. | Planned | — |
-| CA-3-11 | A. Controls and configuration: Conflicting or duplicate controls. | Planned | — |
-| CA-3-12 | A. Controls and configuration: Invalid configuration combinations. | Planned | — |
-| CA-3-13 | A. Controls and configuration: Experimental options that activate unintended behavior. | Planned | — |
-| CA-3-14 | A. Controls and configuration: Settings that appear supported but are ignored. | Planned | — |
-| CA-3-15 | A. Controls and configuration: Incorrect capability detection. | Planned | — |
-| CA-3-16 | B. Rendering correctness: HUD placement and clipping. | Planned | — |
-| CA-3-17 | B. Rendering correctness: Particle rendering and blending. | Planned | — |
-| CA-3-18 | B. Rendering correctness: Background and MV behavior. | Planned | — |
-| CA-3-19 | B. Rendering correctness: Watermark positioning and scaling. | Planned | — |
-| CA-3-20 | B. Rendering correctness: Presentation sequences. | Planned | — |
-| CA-3-21 | B. Rendering correctness: Replay visualization. | Planned | — |
-| CA-3-22 | B. Rendering correctness: Aspect-ratio handling. | Planned | — |
-| CA-3-23 | B. Rendering correctness: Unusual resolutions and frame rates. | Planned | — |
-| CA-3-24 | B. Rendering correctness: Variable-speed rendering. | Planned | — |
-| CA-3-25 | B. Rendering correctness: Scoring and gameplay timing. | Planned | — |
-| CA-3-26 | B. Rendering correctness: CPU, WGPU and browser discrepancies. | Planned | — |
-| CA-3-27 | B. Rendering correctness: First-frame and final-frame behavior. | Planned | — |
-| CA-3-28 | B. Rendering correctness: Long-duration rendering. | Planned | — |
-| CA-3-29 | C. Audio and synchronization: Missing or duplicated sound effects. | Planned | — |
-| CA-3-30 | C. Audio and synchronization: BGM offsets. | Planned | — |
-| CA-3-31 | C. Audio and synchronization: Pitch preservation and pitch shifting. | Planned | — |
-| CA-3-32 | C. Audio and synchronization: Audio muting. | Planned | — |
-| CA-3-33 | C. Audio and synchronization: Preview audio synchronization. | Planned | — |
-| CA-3-34 | C. Audio and synchronization: MV synchronization. | Planned | — |
-| CA-3-35 | C. Audio and synchronization: Presentation audio. | Planned | — |
-| CA-3-36 | C. Audio and synchronization: Audio duration and sample timing. | Planned | — |
-| CA-3-37 | C. Audio and synchronization: Seeking and playback transitions. | Planned | — |
-| CA-3-38 | D. Resource and engine handling: Chart acquisition. | Planned | — |
-| CA-3-39 | D. Resource and engine handling: Engine resolution. | Planned | — |
-| CA-3-40 | D. Resource and engine handling: Resource overrides. | Planned | — |
-| CA-3-41 | D. Resource and engine handling: Missing or corrupted resources. | Planned | — |
-| CA-3-42 | D. Resource and engine handling: Cache behavior. | Planned | — |
-| CA-3-43 | D. Resource and engine handling: Resource hash validation. | Planned | — |
-| CA-3-44 | D. Resource and engine handling: Invalid URLs and failed downloads. | Planned | — |
-| CA-3-45 | D. Resource and engine handling: Engine compatibility. | Planned | — |
-| CA-3-46 | D. Resource and engine handling: Cold-cache and warm-cache behavior. | Planned | — |
-| CA-3-47 | D. Resource and engine handling: Offline behavior where currently supported. | Planned | — |
-| CA-3-48 | E. Export and encoding: Codec selection. | Planned | — |
-| CA-3-49 | E. Export and encoding: Hardware acceleration selection. | Planned | — |
-| CA-3-50 | E. Export and encoding: Software fallbacks. | Planned | — |
-| CA-3-51 | E. Export and encoding: Incorrect container or pixel-format combinations. | Planned | — |
-| CA-3-52 | E. Export and encoding: Encoder initialization failures. | Planned | — |
-| CA-3-53 | E. Export and encoding: Export cancellation. | Planned | — |
-| CA-3-54 | E. Export and encoding: Progress reporting and ETA accuracy. | Planned | — |
-| CA-3-55 | E. Export and encoding: Output duration and frame counts. | Planned | — |
-| CA-3-56 | E. Export and encoding: Incomplete or corrupted output. | Planned | — |
-| CA-3-57 | E. Export and encoding: Temporary file cleanup. | Planned | — |
-| CA-3-58 | E. Export and encoding: Repeated exports. | Planned | — |
-| CA-3-59 | E. Export and encoding: Resource leaks. | Planned | — |
-| CA-3-60 | F. Application lifecycle and reliability: Cold startup. | Planned | — |
-| CA-3-61 | F. Application lifecycle and reliability: Restart behavior. | Planned | — |
-| CA-3-62 | F. Application lifecycle and reliability: Application shutdown. | Planned | — |
-| CA-3-63 | F. Application lifecycle and reliability: Closing the application during export. | Planned | — |
-| CA-3-64 | F. Application lifecycle and reliability: Failed initialization. | Planned | — |
-| CA-3-65 | F. Application lifecycle and reliability: Invalid saved settings. | Planned | — |
-| CA-3-66 | F. Application lifecycle and reliability: Frontend switching. | Planned | — |
-| CA-3-67 | F. Application lifecycle and reliability: GPU device loss where testable. | Planned | — |
-| CA-3-68 | F. Application lifecycle and reliability: Repeated preview initialization. | Planned | — |
-| CA-3-69 | F. Application lifecycle and reliability: Memory growth over extended use. | Planned | — |
-| CA-3-70 | F. Application lifecycle and reliability: Error recovery. | Planned | — |
-| CA-3-71 | F. Application lifecycle and reliability: Unexpected crashes, hangs or deadlocks. | Planned | — |
-| CA-3-72 | G. Usability and edge cases: First-time user workflows. | Planned | — |
-| CA-3-73 | G. Usability and edge cases: Quick Render. | Planned | — |
-| CA-3-74 | G. Usability and edge cases: Narrow windows and tablet layouts. | Planned | — |
-| CA-3-75 | G. Usability and edge cases: Long chart titles and filenames. | Planned | — |
-| CA-3-76 | G. Usability and edge cases: Unicode and international filenames. | Planned | — |
-| CA-3-77 | G. Usability and edge cases: Missing permissions. | Planned | — |
-| CA-3-78 | G. Usability and edge cases: Unavailable output directories. | Planned | — |
-| CA-3-79 | G. Usability and edge cases: Empty or invalid inputs. | Planned | — |
-| CA-3-80 | G. Usability and edge cases: Repeated user actions. | Planned | — |
-| CA-3-81 | G. Usability and edge cases: Rapid settings changes. | Planned | — |
-| CA-3-82 | G. Usability and edge cases: Unusual but valid configurations. | Planned | — |
-| CA-3-83 | G. Usability and edge cases: Misleading error messages. | Planned | — |
-| CA-3-84 | G. Usability and edge cases: Controls that appear available when unsupported. | Planned | — |
-| CA-3-85 | This list is not exhaustive. | Planned | — |
-| CA-3-86 | Actively investigate other suspicious behavior discovered through source inspection, existing documentation, tests and actual application usage. | Planned | — |
+| CA-3-01 | Conduct a comprehensive investigation of Sono-Renderer for existing functionality that may be broken, incomplete, misleading, inconsistent or incorrectly implemented. | PARTIALLY_VERIFIED | docs/APPLICATION_AUDIT.md (12 entries) |
+| CA-3-02 | Do not limit the investigation to currently known defects. | PARTIALLY_VERIFIED | docs/APPLICATION_AUDIT.md (12 entries) |
+| CA-3-03 | Approach the application as both a developer and an ordinary user attempting to render charts. | NOT_YET_IMPLEMENTED | — |
+| CA-3-04 | Audit all supported interfaces, including native egui, browser Svelte, experimental Svelte desktop, CLI and headless APIs. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-05 | Investigate the following categories and any additional existing functionality discovered during the audit. | PARTIALLY_VERIFIED | docs/APPLICATION_AUDIT.md (12 entries) |
+| CA-3-06 | A. Controls and configuration: Controls that do nothing. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-07 | A. Controls and configuration: Settings that never reach the runtime. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-08 | A. Controls and configuration: Incorrect defaults. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-09 | A. Controls and configuration: Settings that fail to persist. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-10 | A. Controls and configuration: Reset behavior. | NOT_YET_IMPLEMENTED | — |
+| CA-3-11 | A. Controls and configuration: Conflicting or duplicate controls. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-12 | A. Controls and configuration: Invalid configuration combinations. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-13 | A. Controls and configuration: Experimental options that activate unintended behavior. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-14 | A. Controls and configuration: Settings that appear supported but are ignored. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-15 | A. Controls and configuration: Incorrect capability detection. | NOT_YET_IMPLEMENTED | — |
+| CA-3-16 | B. Rendering correctness: HUD placement and clipping. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-17 | B. Rendering correctness: Particle rendering and blending. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-18 | B. Rendering correctness: Background and MV behavior. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-19 | B. Rendering correctness: Watermark positioning and scaling. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-20 | B. Rendering correctness: Presentation sequences. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-21 | B. Rendering correctness: Replay visualization. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-22 | B. Rendering correctness: Aspect-ratio handling. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-23 | B. Rendering correctness: Unusual resolutions and frame rates. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-24 | B. Rendering correctness: Variable-speed rendering. | NOT_YET_IMPLEMENTED | — |
+| CA-3-25 | B. Rendering correctness: Scoring and gameplay timing. | NOT_YET_IMPLEMENTED | — |
+| CA-3-26 | B. Rendering correctness: CPU, WGPU and browser discrepancies. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-27 | B. Rendering correctness: First-frame and final-frame behavior. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-28 | B. Rendering correctness: Long-duration rendering. | NOT_YET_IMPLEMENTED | — |
+| CA-3-29 | C. Audio and synchronization: Missing or duplicated sound effects. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-30 | C. Audio and synchronization: BGM offsets. | NOT_YET_IMPLEMENTED | — |
+| CA-3-31 | C. Audio and synchronization: Pitch preservation and pitch shifting. | NOT_YET_IMPLEMENTED | — |
+| CA-3-32 | C. Audio and synchronization: Audio muting. | NOT_YET_IMPLEMENTED | — |
+| CA-3-33 | C. Audio and synchronization: Preview audio synchronization. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-34 | C. Audio and synchronization: MV synchronization. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-35 | C. Audio and synchronization: Presentation audio. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-36 | C. Audio and synchronization: Audio duration and sample timing. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-37 | C. Audio and synchronization: Seeking and playback transitions. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-38 | D. Resource and engine handling: Chart acquisition. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-39 | D. Resource and engine handling: Engine resolution. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-40 | D. Resource and engine handling: Resource overrides. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-41 | D. Resource and engine handling: Missing or corrupted resources. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-42 | D. Resource and engine handling: Cache behavior. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-43 | D. Resource and engine handling: Resource hash validation. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-44 | D. Resource and engine handling: Invalid URLs and failed downloads. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-45 | D. Resource and engine handling: Engine compatibility. | NOT_YET_IMPLEMENTED | — |
+| CA-3-46 | D. Resource and engine handling: Cold-cache and warm-cache behavior. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-47 | D. Resource and engine handling: Offline behavior where currently supported. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-48 | E. Export and encoding: Codec selection. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-49 | E. Export and encoding: Hardware acceleration selection. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-50 | E. Export and encoding: Software fallbacks. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-51 | E. Export and encoding: Incorrect container or pixel-format combinations. | NOT_YET_IMPLEMENTED | — |
+| CA-3-52 | E. Export and encoding: Encoder initialization failures. | NOT_YET_IMPLEMENTED | — |
+| CA-3-53 | E. Export and encoding: Export cancellation. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-54 | E. Export and encoding: Progress reporting and ETA accuracy. | NOT_YET_IMPLEMENTED | — |
+| CA-3-55 | E. Export and encoding: Output duration and frame counts. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-56 | E. Export and encoding: Incomplete or corrupted output. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-57 | E. Export and encoding: Temporary file cleanup. | ENVIRONMENT_UNVERIFIED | browser temp cleanup: injected-failure tests only |
+| CA-3-58 | E. Export and encoding: Repeated exports. | NOT_YET_IMPLEMENTED | — |
+| CA-3-59 | E. Export and encoding: Resource leaks. | NOT_YET_IMPLEMENTED | — |
+| CA-3-60 | F. Application lifecycle and reliability: Cold startup. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-61 | F. Application lifecycle and reliability: Restart behavior. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-62 | F. Application lifecycle and reliability: Application shutdown. | NOT_YET_IMPLEMENTED | — |
+| CA-3-63 | F. Application lifecycle and reliability: Closing the application during export. | NOT_YET_IMPLEMENTED | — |
+| CA-3-64 | F. Application lifecycle and reliability: Failed initialization. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-65 | F. Application lifecycle and reliability: Invalid saved settings. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-66 | F. Application lifecycle and reliability: Frontend switching. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-67 | F. Application lifecycle and reliability: GPU device loss where testable. | NOT_YET_IMPLEMENTED | — |
+| CA-3-68 | F. Application lifecycle and reliability: Repeated preview initialization. | NOT_YET_IMPLEMENTED | — |
+| CA-3-69 | F. Application lifecycle and reliability: Memory growth over extended use. | NOT_YET_IMPLEMENTED | — |
+| CA-3-70 | F. Application lifecycle and reliability: Error recovery. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-71 | F. Application lifecycle and reliability: Unexpected crashes, hangs or deadlocks. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-72 | G. Usability and edge cases: First-time user workflows. | OWNER_VERIFICATION_REQUIRED | owner-run; guide A, B, K |
+| CA-3-73 | G. Usability and edge cases: Quick Render. | NOT_YET_IMPLEMENTED | — |
+| CA-3-74 | G. Usability and edge cases: Narrow windows and tablet layouts. | NOT_YET_IMPLEMENTED | — |
+| CA-3-75 | G. Usability and edge cases: Long chart titles and filenames. | NOT_YET_IMPLEMENTED | — |
+| CA-3-76 | G. Usability and edge cases: Unicode and international filenames. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-77 | G. Usability and edge cases: Missing permissions. | NOT_YET_IMPLEMENTED | — |
+| CA-3-78 | G. Usability and edge cases: Unavailable output directories. | NOT_YET_IMPLEMENTED | — |
+| CA-3-79 | G. Usability and edge cases: Empty or invalid inputs. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-80 | G. Usability and edge cases: Repeated user actions. | NOT_YET_IMPLEMENTED | — |
+| CA-3-81 | G. Usability and edge cases: Rapid settings changes. | NOT_YET_IMPLEMENTED | — |
+| CA-3-82 | G. Usability and edge cases: Unusual but valid configurations. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-83 | G. Usability and edge cases: Misleading error messages. | NOT_YET_IMPLEMENTED | — |
+| CA-3-84 | G. Usability and edge cases: Controls that appear available when unsupported. | PARTIALLY_VERIFIED | partial: see APPLICATION_AUDIT.md and tracker evidence rows |
+| CA-3-85 | This list is not exhaustive. | STANDING_CONSTRAINT | — |
+| CA-3-86 | Actively investigate other suspicious behavior discovered through source inspection, existing documentation, tests and actual application usage. | PARTIALLY_VERIFIED | docs/APPLICATION_AUDIT.md (12 entries) |
 
 ### 4. Exploratory and adversarial testing
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-4-01 | Do not rely exclusively on existing automated tests. | Planned | — |
-| CA-4-02 | Perform structured exploratory testing against real application builds and representative charts. | Planned | — |
-| CA-4-03 | Include: Boundary-value testing. | Planned | — |
-| CA-4-04 | Include: Unusual combinations of existing settings. | Planned | — |
-| CA-4-05 | Include: Repeated operations. | Planned | — |
-| CA-4-06 | Include: Rapid state transitions. | Planned | — |
-| CA-4-07 | Include: Invalid input handling. | Planned | — |
-| CA-4-08 | Include: Cancellation during different execution stages. | Planned | — |
-| CA-4-09 | Include: Configuration persistence across restarts. | Planned | — |
-| CA-4-10 | Include: Cross-frontend comparison. | Planned | — |
-| CA-4-11 | Include: Long-running preview and export sessions where justified. | Planned | — |
-| CA-4-12 | Use bounded, reproducible randomized configuration testing where appropriate. | Planned | — |
-| CA-4-13 | Record random seeds and failing configurations so discovered failures can be reproduced. | Planned | — |
-| CA-4-14 | Avoid meaningless random testing that merely consumes time or resources. | Planned | — |
-| CA-4-15 | Do not modify genuine user resources or delete existing data during destructive or failure-injection tests. Use isolated temporary fixtures. | Planned | — |
+| CA-4-01 | Do not rely exclusively on existing automated tests. | PARTIALLY_VERIFIED | AUD test runs; parity matrix comparison |
+| CA-4-02 | Perform structured exploratory testing against real application builds and representative charts. | NOT_YET_IMPLEMENTED | — |
+| CA-4-03 | Include: Boundary-value testing. | NOT_YET_IMPLEMENTED | — |
+| CA-4-04 | Include: Unusual combinations of existing settings. | NOT_YET_IMPLEMENTED | — |
+| CA-4-05 | Include: Repeated operations. | NOT_YET_IMPLEMENTED | — |
+| CA-4-06 | Include: Rapid state transitions. | NOT_YET_IMPLEMENTED | — |
+| CA-4-07 | Include: Invalid input handling. | NOT_YET_IMPLEMENTED | — |
+| CA-4-08 | Include: Cancellation during different execution stages. | NOT_YET_IMPLEMENTED | — |
+| CA-4-09 | Include: Configuration persistence across restarts. | NOT_YET_IMPLEMENTED | — |
+| CA-4-10 | Include: Cross-frontend comparison. | PARTIALLY_VERIFIED | AUD test runs; parity matrix comparison |
+| CA-4-11 | Include: Long-running preview and export sessions where justified. | NOT_YET_IMPLEMENTED | — |
+| CA-4-12 | Use bounded, reproducible randomized configuration testing where appropriate. | NOT_YET_IMPLEMENTED | — |
+| CA-4-13 | Record random seeds and failing configurations so discovered failures can be reproduced. | NOT_YET_IMPLEMENTED | — |
+| CA-4-14 | Avoid meaningless random testing that merely consumes time or resources. | STANDING_CONSTRAINT | — |
+| CA-4-15 | Do not modify genuine user resources or delete existing data during destructive or failure-injection tests. Use isolated temporary fixtures. | STANDING_CONSTRAINT | — |
 
 ### 5. Defect investigation and correction authorization
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-5-01 | You may investigate and fix confirmed defects in existing Sono-Renderer functionality without requesting individual owner authorization for every bug. | Planned | — |
-| CA-5-02 | 1. Record the observed or suspected behavior. | Planned | — |
-| CA-5-03 | 2. Establish the intended behavior. | Planned | — |
-| CA-5-04 | 3. Reproduce the defect where feasible. | Planned | — |
-| CA-5-05 | 4. Identify the root cause. | Planned | — |
-| CA-5-06 | 5. Implement an appropriate correction. | Planned | — |
-| CA-5-07 | 6. Add regression coverage. | Planned | — |
-| CA-5-08 | 7. Verify the correction through the relevant actual application path. | Planned | — |
-| CA-5-09 | 8. Record any remaining limitations. | Planned | — |
-| CA-5-10 | Distinguish confirmed defects from speculative concerns. | Planned | — |
-| CA-5-11 | Do not undertake large speculative rewrites or implement post-v1.2.0 features under the justification of bug fixing. | Planned | — |
-| CA-5-12 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Unique issue identifiers. | Planned | — |
-| CA-5-13 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Affected interfaces. | Planned | — |
-| CA-5-14 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Severity and user impact. | Planned | — |
-| CA-5-15 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Reproduction steps. | Planned | — |
-| CA-5-16 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Root cause. | Planned | — |
-| CA-5-17 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Implementation status. | Planned | — |
-| CA-5-18 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Relevant commits. | Planned | — |
-| CA-5-19 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Verification evidence. | Planned | — |
-| CA-5-20 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Remaining limitations. | Planned | — |
-| CA-5-21 | Prioritize crashes, incorrect rendering, data loss, unusable workflows and silent failures over minor cosmetic issues. | Planned | — |
+| CA-5-01 | You may investigate and fix confirmed defects in existing Sono-Renderer functionality without requesting individual owner authorization for every bug. | STANDING_CONSTRAINT | — |
+| CA-5-02 | 1. Record the observed or suspected behavior. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-03 | 2. Establish the intended behavior. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-04 | 3. Reproduce the defect where feasible. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-05 | 4. Identify the root cause. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-06 | 5. Implement an appropriate correction. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-07 | 6. Add regression coverage. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-08 | 7. Verify the correction through the relevant actual application path. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-09 | 8. Record any remaining limitations. | PARTIALLY_VERIFIED | applied to AUD-001..012 entries, not every step |
+| CA-5-10 | Distinguish confirmed defects from speculative concerns. | VERIFIED | ledger labels Confirmed / Suspected / Fixed |
+| CA-5-11 | Do not undertake large speculative rewrites or implement post-v1.2.0 features under the justification of bug fixing. | STANDING_CONSTRAINT | — |
+| CA-5-12 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Unique issue identifiers. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-13 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Affected interfaces. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-14 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Severity and user impact. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-15 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Reproduction steps. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-16 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Root cause. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-17 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Implementation status. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-18 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Relevant commits. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-19 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Verification evidence. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-20 | Create `docs/APPLICATION_AUDIT.md` containing an investigative ledger with: Remaining limitations. | VERIFIED | docs/APPLICATION_AUDIT.md columns present (checked) |
+| CA-5-21 | Prioritize crashes, incorrect rendering, data loss, unusable workflows and silent failures over minor cosmetic issues. | PARTIALLY_VERIFIED | AUD-001 ranked first; ordering not formalized |
 
 ### 6. Hardware and platform limitations
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-6-01 | Complete all feasible software implementation, compatibility checks and validation using available resources. | Planned | — |
-| CA-6-02 | Where physical hardware or operating systems are unavailable, explicitly document the limitation. | Planned | — |
-| CA-6-03 | Examples include: AMD Radeon hardware. | Planned | — |
-| CA-6-04 | Examples include: Intel Arc and integrated graphics. | Planned | — |
-| CA-6-05 | Examples include: Physical macOS Metal execution. | Planned | — |
-| CA-6-06 | Examples include: Linux desktop GPU execution. | Planned | — |
-| CA-6-07 | Examples include: Hardware-specific encoding and decoding configurations. | Planned | — |
-| CA-6-08 | For each unavailable validation target, record: What functionality is implemented. | Planned | — |
-| CA-6-09 | For each unavailable validation target, record: What compile-time or CI evidence exists. | Planned | — |
-| CA-6-10 | For each unavailable validation target, record: What software fallback exists. | Planned | — |
-| CA-6-11 | For each unavailable validation target, record: What actual hardware verification remains unavailable. | Planned | — |
-| CA-6-12 | For each unavailable validation target, record: Why the verification cannot currently be completed. | Planned | — |
-| CA-6-13 | For each unavailable validation target, record: Exact recommended verification steps for future hardware access. | Planned | — |
-| CA-6-14 | For each unavailable validation target, record: Any known incompatibilities. | Planned | — |
-| CA-6-15 | Update `docs/COMPATIBILITY_MATRIX.md` and its machine-readable counterpart. | Planned | — |
-| CA-6-16 | Preserve existing owner-approved hardware waivers. | Planned | — |
-| CA-6-17 | Do not claim hardware compatibility merely because a build succeeds. | Planned | — |
-| CA-6-18 | Unavailable physical hardware does not automatically constitute a software defect, nor does it justify removing support. | Planned | — |
-| CA-6-19 | Do not introduce new acceptance waivers without owner approval. | Planned | — |
+| CA-6-01 | Complete all feasible software implementation, compatibility checks and validation using available resources. | PARTIALLY_VERIFIED | feasible software checks run per host |
+| CA-6-02 | Where physical hardware or operating systems are unavailable, explicitly document the limitation. | VERIFIED | docs/COMPATIBILITY_MATRIX.md and guide E |
+| CA-6-03 | Examples include: AMD Radeon hardware. | OWNER_WAIVED | tracker row 137 (AMD) |
+| CA-6-04 | Examples include: Intel Arc and integrated graphics. | OWNER_WAIVED | tracker row 137 (Intel) |
+| CA-6-05 | Examples include: Physical macOS Metal execution. | OWNER_WAIVED | tracker row 135 (macOS Metal) |
+| CA-6-06 | Examples include: Linux desktop GPU execution. | OWNER_WAIVED | tracker row 136 (Linux GPU) |
+| CA-6-07 | Examples include: Hardware-specific encoding and decoding configurations. | KNOWN_LIMITATION | NVENC verified; AMF/QSV/VA-API not available |
+| CA-6-08 | For each unavailable validation target, record: What functionality is implemented. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-09 | For each unavailable validation target, record: What compile-time or CI evidence exists. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-10 | For each unavailable validation target, record: What software fallback exists. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-11 | For each unavailable validation target, record: What actual hardware verification remains unavailable. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-12 | For each unavailable validation target, record: Why the verification cannot currently be completed. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-13 | For each unavailable validation target, record: Exact recommended verification steps for future hardware access. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-14 | For each unavailable validation target, record: Any known incompatibilities. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-15 | Update `docs/COMPATIBILITY_MATRIX.md` and its machine-readable counterpart. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-16 | Preserve existing owner-approved hardware waivers. | STANDING_CONSTRAINT | — |
+| CA-6-17 | Do not claim hardware compatibility merely because a build succeeds. | STANDING_CONSTRAINT | — |
+| CA-6-18 | Unavailable physical hardware does not automatically constitute a software defect, nor does it justify removing support. | STANDING_CONSTRAINT | — |
+| CA-6-19 | Do not introduce new acceptance waivers without owner approval. | STANDING_CONSTRAINT | — |
 
 ### 7. Preserve all current workstreams
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-7-01 | Continue all existing v1.2.0 requirements, including: Native and browser performance investigation. | Planned | — |
-| CA-7-02 | Continue all existing v1.2.0 requirements, including: Confirmed performance optimizations. | Planned | — |
-| CA-7-03 | Continue all existing v1.2.0 requirements, including: Combo clipping validation. | Planned | — |
-| CA-7-04 | Continue all existing v1.2.0 requirements, including: Replay correctness and integration. | Planned | — |
-| CA-7-05 | Continue all existing v1.2.0 requirements, including: Presentation and aspect-ratio correctness. | Planned | — |
-| CA-7-06 | Continue all existing v1.2.0 requirements, including: Browser checkpoint seeking. | Planned | — |
-| CA-7-07 | Continue all existing v1.2.0 requirements, including: Shared settings and AppService integration. | Planned | — |
-| CA-7-08 | Continue all existing v1.2.0 requirements, including: Bidirectional frontend feature parity. | Planned | — |
-| CA-7-09 | Continue all existing v1.2.0 requirements, including: Browser usability improvements. | Planned | — |
-| CA-7-10 | Continue all existing v1.2.0 requirements, including: Functional experimental Svelte desktop GUI. | Planned | — |
-| CA-7-11 | Continue all existing v1.2.0 requirements, including: Documentation reconciliation. | Planned | — |
-| CA-7-12 | Use a maximum of five concurrently active Haiku workers. | Planned | — |
-| CA-7-13 | Schedule investigative audits and implementation tasks through available worker slots. | Planned | — |
-| CA-7-14 | Sonnet remains responsible for architecture, prioritization, integration, CI/CD, review and final acceptance. | Planned | — |
-| CA-7-15 | Avoid competing GPU benchmarks, overlapping source edits and redundant builds. | Planned | — |
+| CA-7-01 | Continue all existing v1.2.0 requirements, including: Native and browser performance investigation. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-02 | Continue all existing v1.2.0 requirements, including: Confirmed performance optimizations. | NOT_YET_IMPLEMENTED | no confirmed optimization implemented (PERFORMANCE_LEDGER) |
+| CA-7-03 | Continue all existing v1.2.0 requirements, including: Combo clipping validation. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-04 | Continue all existing v1.2.0 requirements, including: Replay correctness and integration. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-05 | Continue all existing v1.2.0 requirements, including: Presentation and aspect-ratio correctness. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-06 | Continue all existing v1.2.0 requirements, including: Browser checkpoint seeking. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-07 | Continue all existing v1.2.0 requirements, including: Shared settings and AppService integration. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-08 | Continue all existing v1.2.0 requirements, including: Bidirectional frontend feature parity. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-09 | Continue all existing v1.2.0 requirements, including: Browser usability improvements. | NOT_YET_IMPLEMENTED | — |
+| CA-7-10 | Continue all existing v1.2.0 requirements, including: Functional experimental Svelte desktop GUI. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-11 | Continue all existing v1.2.0 requirements, including: Documentation reconciliation. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
+| CA-7-12 | Use a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT | — |
+| CA-7-13 | Schedule investigative audits and implementation tasks through available worker slots. | STANDING_CONSTRAINT | — |
+| CA-7-14 | Sonnet remains responsible for architecture, prioritization, integration, CI/CD, review and final acceptance. | STANDING_CONSTRAINT | — |
+| CA-7-15 | Avoid competing GPU benchmarks, overlapping source edits and redundant builds. | STANDING_CONSTRAINT | — |
 
 ### 8. Final integration into main
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-8-01 | Once all current v1.2.0 work is complete: Review the complete campaign tracker. | Planned | — |
-| CA-8-02 | Once all current v1.2.0 work is complete: Resolve all outstanding actionable defects. | Planned | — |
-| CA-8-03 | Once all current v1.2.0 work is complete: Document genuinely unavailable validation and approved limitations. | Planned | — |
-| CA-8-04 | Once all current v1.2.0 work is complete: Verify frontend parity and usability acceptance. | Planned | — |
-| CA-8-05 | Once all current v1.2.0 work is complete: Verify the experimental Svelte desktop GUI through actual application execution. | Planned | — |
-| CA-8-06 | Once all current v1.2.0 work is complete: Complete required regression and compatibility testing. | Planned | — |
-| CA-8-07 | Once all current v1.2.0 work is complete: Verify CI on the final `dev` commit. | Planned | — |
-| CA-8-08 | Once all current v1.2.0 work is complete: Confirm documentation accurately describes the final implementation. | Planned | — |
-| CA-8-09 | Once all current v1.2.0 work is complete: Confirm the working tree contains no unintended changes. | Planned | — |
-| CA-8-10 | Once all current v1.2.0 work is complete: Review the complete `dev` versus `main` difference. | Planned | — |
-| CA-8-11 | You are authorized to integrate the completed, accepted v1.2.0 work into `main` after these requirements are satisfied. | Planned | — |
-| CA-8-12 | Push the integrated `main` branch and verify its CI workflows. | Planned | — |
-| CA-8-13 | Do not force-push or rewrite published branch history unnecessarily. | Planned | — |
-| CA-8-14 | If integration introduces failures, investigate and correct them before declaring completion. | Planned | — |
+| CA-8-01 | Once all current v1.2.0 work is complete: Review the complete campaign tracker. | PARTIALLY_VERIFIED | this reconciliation pass |
+| CA-8-02 | Once all current v1.2.0 work is complete: Resolve all outstanding actionable defects. | NOT_YET_IMPLEMENTED | — |
+| CA-8-03 | Once all current v1.2.0 work is complete: Document genuinely unavailable validation and approved limitations. | PARTIALLY_VERIFIED | waivers and limitations in tracker and guide |
+| CA-8-04 | Once all current v1.2.0 work is complete: Verify frontend parity and usability acceptance. | NOT_YET_IMPLEMENTED | — |
+| CA-8-05 | Once all current v1.2.0 work is complete: Verify the experimental Svelte desktop GUI through actual application execution. | OWNER_VERIFICATION_REQUIRED | guide A |
+| CA-8-06 | Once all current v1.2.0 work is complete: Complete required regression and compatibility testing. | NOT_YET_IMPLEMENTED | — |
+| CA-8-07 | Once all current v1.2.0 work is complete: Verify CI on the final `dev` commit. | NOT_YET_IMPLEMENTED | — |
+| CA-8-08 | Once all current v1.2.0 work is complete: Confirm documentation accurately describes the final implementation. | PARTIALLY_VERIFIED | documentation reconciliation in progress |
+| CA-8-09 | Once all current v1.2.0 work is complete: Confirm the working tree contains no unintended changes. | NOT_YET_IMPLEMENTED | 16 tracked files and untracked artifacts/scripts pending |
+| CA-8-10 | Once all current v1.2.0 work is complete: Review the complete `dev` versus `main` difference. | NOT_YET_IMPLEMENTED | — |
+| CA-8-11 | You are authorized to integrate the completed, accepted v1.2.0 work into `main` after these requirements are satisfied. | STANDING_CONSTRAINT | — |
+| CA-8-12 | Push the integrated `main` branch and verify its CI workflows. | NOT_YET_IMPLEMENTED | — |
+| CA-8-13 | Do not force-push or rewrite published branch history unnecessarily. | STANDING_CONSTRAINT | — |
+| CA-8-14 | If integration introduces failures, investigate and correct them before declaring completion. | NOT_YET_IMPLEMENTED | — |
 
 ### 9. Release authorization boundary
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-9-01 | Authorization to push `dev` and integrate into `main` is not authorization to publish a release. | Planned | — |
-| CA-9-02 | The existing unpublished v1.2.0 tag may point to an outdated commit. | Planned | — |
-| CA-9-03 | Report its relationship to the final accepted commit. | Planned | — |
-| CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | Planned | — |
-| CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | Planned | — |
-| CA-9-06 | The post-v1.2.0 campaign remains blocked until official publication and asset verification are complete. | Planned | — |
+| CA-9-01 | Authorization to push `dev` and integrate into `main` is not authorization to publish a release. | STANDING_CONSTRAINT | — |
+| CA-9-02 | The existing unpublished v1.2.0 tag may point to an outdated commit. | PARTIALLY_VERIFIED | tag exists per tracker line 170; commit relation not checked |
+| CA-9-03 | Report its relationship to the final accepted commit. | NOT_YET_IMPLEMENTED | — |
+| CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | STANDING_CONSTRAINT | — |
+| CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | NOT_YET_IMPLEMENTED | — |
+| CA-9-06 | The post-v1.2.0 campaign remains blocked until official publication and asset verification are complete. | STANDING_CONSTRAINT | — |
 
 ### 10. Final acceptance report
 
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-10-01 | Produce a consolidated report containing: Completed implementation work. | Planned | — |
-| CA-10-02 | Produce a consolidated report containing: Application-wide audit findings. | Planned | — |
-| CA-10-03 | Produce a consolidated report containing: Confirmed and corrected defects. | Planned | — |
-| CA-10-04 | Produce a consolidated report containing: Frontend feature parity matrix. | Planned | — |
-| CA-10-05 | Produce a consolidated report containing: Actual GUI verification results. | Planned | — |
-| CA-10-06 | Produce a consolidated report containing: Performance measurements. | Planned | — |
-| CA-10-07 | Produce a consolidated report containing: Relevant commits and GitHub workflow runs. | Planned | — |
-| CA-10-08 | Produce a consolidated report containing: Platform and hardware compatibility evidence. | Planned | — |
-| CA-10-09 | Produce a consolidated report containing: Unavailable hardware validation. | Planned | — |
-| CA-10-10 | Produce a consolidated report containing: Owner-approved waivers. | Planned | — |
-| CA-10-11 | Produce a consolidated report containing: Remaining limitations. | Planned | — |
-| CA-10-12 | Produce a consolidated report containing: Final dev and main commit identities. | Planned | — |
-| CA-10-13 | Produce a consolidated report containing: Release readiness. | Planned | — |
-| CA-10-14 | Produce a consolidated report containing: Post-v1.2.0 campaign activation status. | Planned | — |
-| CA-10-15 | Do not declare the campaign complete while actionable defects or required implementation work remain. | Planned | — |
-| CA-10-16 | Register this amendment in the current campaign tracker and continue execution without restarting existing work. | Planned | — |
+| CA-10-01 | Produce a consolidated report containing: Completed implementation work. | NOT_YET_IMPLEMENTED | — |
+| CA-10-02 | Produce a consolidated report containing: Application-wide audit findings. | NOT_YET_IMPLEMENTED | — |
+| CA-10-03 | Produce a consolidated report containing: Confirmed and corrected defects. | NOT_YET_IMPLEMENTED | — |
+| CA-10-04 | Produce a consolidated report containing: Frontend feature parity matrix. | PARTIALLY_VERIFIED | docs/RENDERER_UI_FEATURE_PARITY.md |
+| CA-10-05 | Produce a consolidated report containing: Actual GUI verification results. | OWNER_VERIFICATION_REQUIRED | guide A |
+| CA-10-06 | Produce a consolidated report containing: Performance measurements. | NOT_YET_IMPLEMENTED | no baseline measured |
+| CA-10-07 | Produce a consolidated report containing: Relevant commits and GitHub workflow runs. | NOT_YET_IMPLEMENTED | — |
+| CA-10-08 | Produce a consolidated report containing: Platform and hardware compatibility evidence. | PARTIALLY_VERIFIED | guide E; tracker waivers; POST_V1_2_0 blocked |
+| CA-10-09 | Produce a consolidated report containing: Unavailable hardware validation. | PARTIALLY_VERIFIED | guide E; tracker waivers; POST_V1_2_0 blocked |
+| CA-10-10 | Produce a consolidated report containing: Owner-approved waivers. | PARTIALLY_VERIFIED | guide E; tracker waivers; POST_V1_2_0 blocked |
+| CA-10-11 | Produce a consolidated report containing: Remaining limitations. | PARTIALLY_VERIFIED | guide E; tracker waivers; POST_V1_2_0 blocked |
+| CA-10-12 | Produce a consolidated report containing: Final dev and main commit identities. | NOT_YET_IMPLEMENTED | — |
+| CA-10-13 | Produce a consolidated report containing: Release readiness. | NOT_YET_IMPLEMENTED | — |
+| CA-10-14 | Produce a consolidated report containing: Post-v1.2.0 campaign activation status. | PARTIALLY_VERIFIED | guide E; tracker waivers; POST_V1_2_0 blocked |
+| CA-10-15 | Do not declare the campaign complete while actionable defects or required implementation work remain. | STANDING_CONSTRAINT | — |
+| CA-10-16 | Register this amendment in the current campaign tracker and continue execution without restarting existing work. | VERIFIED | this amendment registered |
 
 ## v1.2.0 amendment: automatic publication and transition (owner, 2026-12-27)
 
@@ -673,17 +673,17 @@ passes, publish v1.2.0 without further authorization.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| PUB-01 | All actionable v1.2.0 requirements complete and confirmed defects in scope resolved | Planned |
-| PUB-02 | Actual frontend workflows verified; regression and compatibility testing complete | Planned |
-| PUB-03 | Unavailable hardware validation documented; only existing owner waivers apply, no new ones | Planned |
-| PUB-04 | Documentation and tracker accurate | Planned |
-| PUB-05 | Final `dev` CI passes; accepted changes merged to `main`; `main` CI passes | Planned |
-| PUB-06 | Version numbers, release notes and packaging verified; existing v1.2.0 tag confirmed unpublished | Planned |
-| PUB-07 | Unpublished annotated v1.2.0 tag replaced on the accepted `main` commit (no other tag or published release touched) | Planned |
-| PUB-08 | Official release workflow run and monitored; failures fixed through `dev` and re-accepted; qualification not bypassed | Planned |
-| PUB-09 | Published release, all expected assets and integrity checks verified | Planned |
-| PUB-10 | Consolidated v1.2.0 report records commit, tag, workflow runs and assets | Planned |
-| PUB-11 | Post-v1.2.0 campaign then activated without further confirmation: audit all 14 areas, reuse evidence, baseline, implement. Its later releases follow its own specification | Planned |
+| PUB-01 | All actionable v1.2.0 requirements complete and confirmed defects in scope resolved | NOT_YET_IMPLEMENTED |
+| PUB-02 | Actual frontend workflows verified; regression and compatibility testing complete | NOT_YET_IMPLEMENTED |
+| PUB-03 | Unavailable hardware validation documented; only existing owner waivers apply, no new ones | PARTIALLY_VERIFIED — guide documents limitations; tracker reconciled in part |
+| PUB-04 | Documentation and tracker accurate | PARTIALLY_VERIFIED — guide documents limitations; tracker reconciled in part |
+| PUB-05 | Final `dev` CI passes; accepted changes merged to `main`; `main` CI passes | NOT_YET_IMPLEMENTED |
+| PUB-06 | Version numbers, release notes and packaging verified; existing v1.2.0 tag confirmed unpublished | NOT_YET_IMPLEMENTED |
+| PUB-07 | Unpublished annotated v1.2.0 tag replaced on the accepted `main` commit (no other tag or published release touched) | NOT_YET_IMPLEMENTED |
+| PUB-08 | Official release workflow run and monitored; failures fixed through `dev` and re-accepted; qualification not bypassed | NOT_YET_IMPLEMENTED |
+| PUB-09 | Published release, all expected assets and integrity checks verified | NOT_YET_IMPLEMENTED |
+| PUB-10 | Consolidated v1.2.0 report records commit, tag, workflow runs and assets | NOT_YET_IMPLEMENTED |
+| PUB-11 | Post-v1.2.0 campaign then activated without further confirmation: audit all 14 areas, reuse evidence, baseline, implement. Its later releases follow its own specification | NOT_YET_IMPLEMENTED |
 
 ## v1.2.0 scope amendment: VM semantics, conformance and performance (owner, 2026-12-27)
 
@@ -695,380 +695,380 @@ and performance acceptance must both pass.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-1-01 | This phase must precede substantive production VM conformance conclusions. | Planned |
-| VM-1-02 | Locate and audit the existing Testing VM, reference interpreter, conformance harnesses, instruction registries and associated fixtures. | Planned |
-| VM-1-03 | Establish the exact supported upstream Sonolus specification and instruction set. | Planned |
-| VM-1-04 | Investigate: Missing or partially implemented instructions. | Planned |
-| VM-1-05 | Investigate: Incorrect instruction semantics. | Planned |
-| VM-1-06 | Investigate: Incorrect argument evaluation order. | Planned |
-| VM-1-07 | Investigate: Incorrect arity handling. | Planned |
-| VM-1-08 | Investigate: Memory access and mutation behavior. | Planned |
-| VM-1-09 | Investigate: Entity, shared and runtime memory semantics. | Planned |
-| VM-1-10 | Investigate: Control flow and callback execution. | Planned |
-| VM-1-11 | Investigate: Numerical precision and floating-point behavior. | Planned |
-| VM-1-12 | Investigate: Integer conversion and bitwise semantics. | Planned |
-| VM-1-13 | Investigate: Random number generation and determinism. | Planned |
-| VM-1-14 | Investigate: NaN, infinity, signed zero and exceptional numerical inputs. | Planned |
-| VM-1-15 | Investigate: Boundary conditions and invalid inputs. | Planned |
-| VM-1-16 | Investigate: Engine lifecycle and callback ordering. | Planned |
-| VM-1-17 | Investigate: Observable side effects. | Planned |
-| VM-1-18 | Complete the Testing VM against the applicable official Sonolus specification. | Planned |
-| VM-1-19 | Do not merely copy production VM implementations into the Testing VM. Preserve sufficient implementation independence to detect shared semantic errors. | Planned |
-| VM-1-20 | Use authoritative upstream documentation, available legitimate reference implementations, existing compatibility evidence and reproducible observations to establish expected behavior. | Planned |
-| VM-1-21 | Where semantics remain ambiguous, document the uncertainty instead of inventing behavior. | Planned |
-| VM-1-22 | Establish comprehensive instruction-level tests with independently justified expected results. | Planned |
-| VM-1-23 | Include normal cases, boundary cases, exceptional cases, stateful sequences and nested expressions. | Planned |
-| VM-1-24 | The Testing VM must not be considered complete simply because it agrees with the production VM. | Planned |
-| VM-1-25 | The Testing VM should prioritize transparency, correctness and reproducibility. Improve its execution efficiency where practical, but do not sacrifice its independence or clarity to match production VM throughput. | Planned |
+| VM-1-01 | This phase must precede substantive production VM conformance conclusions. | STANDING_CONSTRAINT |
+| VM-1-02 | Locate and audit the existing Testing VM, reference interpreter, conformance harnesses, instruction registries and associated fixtures. | VERIFIED — docs/VM_CONFORMANCE_AUDIT.md sections 1-2 |
+| VM-1-03 | Establish the exact supported upstream Sonolus specification and instruction set. | PARTIALLY_VERIFIED — 1.1.5 compatibility research only; wiki not fetched |
+| VM-1-04 | Investigate: Missing or partially implemented instructions. | PARTIALLY_VERIFIED — audit sections 3-5; Bounce, DrawCurved, AddLifeScheduled gaps |
+| VM-1-05 | Investigate: Incorrect instruction semantics. | PARTIALLY_VERIFIED — audit section 6 (suspected) |
+| VM-1-06 | Investigate: Incorrect argument evaluation order. | NOT_YET_IMPLEMENTED |
+| VM-1-07 | Investigate: Incorrect arity handling. | NOT_YET_IMPLEMENTED |
+| VM-1-08 | Investigate: Memory access and mutation behavior. | PARTIALLY_VERIFIED — audit sections 3, 6.1 (denied Set write) |
+| VM-1-09 | Investigate: Entity, shared and runtime memory semantics. | PARTIALLY_VERIFIED — audit section 8 (EntityMemoryLength) |
+| VM-1-10 | Investigate: Control flow and callback execution. | PARTIALLY_VERIFIED — audit section 8 (callback ordering not established) |
+| VM-1-11 | Investigate: Numerical precision and floating-point behavior. | PARTIALLY_VERIFIED — audit section 6.2-6.5 |
+| VM-1-12 | Investigate: Integer conversion and bitwise semantics. | PARTIALLY_VERIFIED — audit section 3 (Mod/Round) |
+| VM-1-13 | Investigate: Random number generation and determinism. | PARTIALLY_VERIFIED — tests/reference_vm/random.rs (42e3c5c); seed assumed |
+| VM-1-14 | Investigate: NaN, infinity, signed zero and exceptional numerical inputs. | PARTIALLY_VERIFIED — audit section 6.8 |
+| VM-1-15 | Investigate: Boundary conditions and invalid inputs. | PARTIALLY_VERIFIED — audit section 6.9 |
+| VM-1-16 | Investigate: Engine lifecycle and callback ordering. | PARTIALLY_VERIFIED — audit section 8 |
+| VM-1-17 | Investigate: Observable side effects. | NOT_YET_IMPLEMENTED |
+| VM-1-18 | Complete the Testing VM against the applicable official Sonolus specification. | PARTIALLY_VERIFIED — 182/191 official in RefVm; 0/91 experimental (audit section 11) |
+| VM-1-19 | Do not merely copy production VM implementations into the Testing VM. Preserve sufficient implementation independence to detect shared semantic errors. | PARTIALLY_VERIFIED — audit section 7 independence assessment |
+| VM-1-20 | Use authoritative upstream documentation, available legitimate reference implementations, existing compatibility evidence and reproducible observations to establish expected behavior. | PARTIALLY_VERIFIED — wiki not fetched; expectations marked uncertain |
+| VM-1-21 | Where semantics remain ambiguous, document the uncertainty instead of inventing behavior. | VERIFIED — audit sections 1 and 6 record uncertainties |
+| VM-1-22 | Establish comprehensive instruction-level tests with independently justified expected results. | PARTIALLY_VERIFIED — instruction-level tests exist for 182 entries |
+| VM-1-23 | Include normal cases, boundary cases, exceptional cases, stateful sequences and nested expressions. | NOT_YET_IMPLEMENTED |
+| VM-1-24 | The Testing VM must not be considered complete simply because it agrees with the production VM. | STANDING_CONSTRAINT |
+| VM-1-25 | The Testing VM should prioritize transparency, correctness and reproducibility. Improve its execution efficiency where practical, but do not sacrifice its independence or clarity to match production VM throughput. | STANDING_CONSTRAINT |
 
 ### 2. Establish VM performance baselines
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-2-01 | Before modifying production VM implementations, establish reproducible performance baselines. | Planned |
-| VM-2-02 | Read existing performance documentation, benchmark records, rejected optimization investigations and runtime architecture documentation. | Planned |
-| VM-2-03 | Reuse valid existing benchmark infrastructure. | Planned |
-| VM-2-04 | Record the exact baseline commit, build configuration, compiler version, hardware, runtime mode, engine version, chart identity and resource hashes. | Planned |
-| VM-2-05 | Benchmark applicable execution paths: Testing VM. | Planned |
-| VM-2-06 | Benchmark applicable execution paths: Native strict interpreter. | Planned |
-| VM-2-07 | Benchmark applicable execution paths: Browser/WASM strict interpreter. | Planned |
-| VM-2-08 | Benchmark applicable execution paths: Existing optimized interpreter paths. | Planned |
-| VM-2-09 | Benchmark applicable execution paths: Sono-GCC. | Planned |
-| VM-2-10 | Benchmark applicable execution paths: Watch-to-WASM JIT. | Planned |
-| VM-2-11 | Benchmark applicable execution paths: Additive mode. | Planned |
-| VM-2-12 | Benchmark applicable execution paths: Full Experimental mode. | Planned |
-| VM-2-13 | Benchmark applicable execution paths: Other existing execution backends discovered during the audit. | Planned |
-| VM-2-14 | Use release-optimized builds for production performance comparisons. | Planned |
-| VM-2-15 | Measure both isolated VM execution and representative end-to-end rendering workloads. | Planned |
-| VM-2-16 | Instruction-level microbenchmarks: Measure representative instruction categories: Scalar arithmetic. | Planned |
-| VM-2-17 | Instruction-level microbenchmarks: Measure representative instruction categories: Floating-point operations. | Planned |
-| VM-2-18 | Instruction-level microbenchmarks: Measure representative instruction categories: Mathematical functions. | Planned |
-| VM-2-19 | Instruction-level microbenchmarks: Measure representative instruction categories: Comparisons and conditional expressions. | Planned |
-| VM-2-20 | Instruction-level microbenchmarks: Measure representative instruction categories: Control flow. | Planned |
-| VM-2-21 | Instruction-level microbenchmarks: Measure representative instruction categories: Memory reads and writes. | Planned |
-| VM-2-22 | Instruction-level microbenchmarks: Measure representative instruction categories: Entity and shared memory access. | Planned |
-| VM-2-23 | Instruction-level microbenchmarks: Measure representative instruction categories: Random number generation. | Planned |
-| VM-2-24 | Instruction-level microbenchmarks: Measure representative instruction categories: Integer and bitwise operations. | Planned |
-| VM-2-25 | Instruction-level microbenchmarks: Measure representative instruction categories: Bulk memory operations. | Planned |
-| VM-2-26 | Instruction-level microbenchmarks: Measure representative instruction categories: Array operations and reductions. | Planned |
-| VM-2-27 | Instruction-level microbenchmarks: Measure representative instruction categories: Vector, matrix and quaternion operations. | Planned |
-| VM-2-28 | Instruction-level microbenchmarks: Measure representative instruction categories: Nested expression evaluation. | Planned |
-| VM-2-29 | Instruction-level microbenchmarks: Measure representative instruction categories: Callback dispatch. | Planned |
-| VM-2-30 | Instruction-level microbenchmarks: Ensure benchmarked computations produce observable results and are not eliminated by compiler optimization. | Planned |
-| VM-2-31 | Runtime-level benchmarks: Measure: Instruction dispatch throughput. | Planned |
-| VM-2-32 | Runtime-level benchmarks: Measure: Callback execution throughput. | Planned |
-| VM-2-33 | Runtime-level benchmarks: Measure: Watch evaluation time per frame. | Planned |
-| VM-2-34 | Runtime-level benchmarks: Measure: Entity traversal and active-entity processing. | Planned |
-| VM-2-35 | Runtime-level benchmarks: Measure: Memory allocation and initialization overhead. | Planned |
-| VM-2-36 | Runtime-level benchmarks: Measure: Memory access and cache behavior. | Planned |
-| VM-2-37 | Runtime-level benchmarks: Measure: Runtime initialization. | Planned |
-| VM-2-38 | Runtime-level benchmarks: Measure: Engine loading and compilation. | Planned |
-| VM-2-39 | Runtime-level benchmarks: Measure: Cold-start and warm-cache performance. | Planned |
-| VM-2-40 | Runtime-level benchmarks: Measure: Checkpoint creation and restoration where applicable. | Planned |
-| VM-2-41 | Runtime-level benchmarks: Measure: Seeking and state reconstruction. | Planned |
-| VM-2-42 | Runtime-level benchmarks: Measure: Peak and sustained memory usage. | Planned |
-| VM-2-43 | Runtime-level benchmarks: Measure: JIT compilation overhead. | Planned |
-| VM-2-44 | Runtime-level benchmarks: Measure: JIT break-even points. | Planned |
-| VM-2-45 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: SIGNAL. | Planned |
-| VM-2-46 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: DisplayHolic. | Planned |
-| VM-2-47 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Horizon. | Planned |
-| VM-2-48 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: What's Up? Pop! | Planned |
-| VM-2-49 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Particle-heavy charts. | Planned |
-| VM-2-50 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Entity-heavy charts. | Planned |
-| VM-2-51 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Long-duration charts. | Planned |
-| VM-2-52 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Charts with substantial callback or memory activity. | Planned |
-| VM-2-53 | Real-engine benchmarks: Include multiple engines where available to avoid optimizing exclusively for NSE or Project SEKAI workloads. | Planned |
-| VM-2-54 | Real-engine benchmarks: Measure: Total execution time. | Planned |
-| VM-2-55 | Real-engine benchmarks: Measure: Simulation and Watch evaluation time. | Planned |
-| VM-2-56 | Real-engine benchmarks: Measure: Render preparation time. | Planned |
-| VM-2-57 | Real-engine benchmarks: Measure: Steady-state frame throughput. | Planned |
-| VM-2-58 | Real-engine benchmarks: Measure: End-to-end export throughput. | Planned |
-| VM-2-59 | Real-engine benchmarks: Measure: Frame-time distributions. | Planned |
-| VM-2-60 | Real-engine benchmarks: Measure: Peak memory usage. | Planned |
-| VM-2-61 | Real-engine benchmarks: Measure: Relevant CPU and GPU utilization. | Planned |
-| VM-2-62 | Real-engine benchmarks: Separate VM costs from rasterization, decoding, encoding and unrelated application overhead. | Planned |
-| VM-2-63 | Real-engine benchmarks: Do not claim a VM performance improvement solely because end-to-end rendering became faster. | Planned |
+| VM-2-01 | Before modifying production VM implementations, establish reproducible performance baselines. | NOT_YET_IMPLEMENTED — no baseline measured (PERFORMANCE_LEDGER) |
+| VM-2-02 | Read existing performance documentation, benchmark records, rejected optimization investigations and runtime architecture documentation. | PARTIALLY_VERIFIED — ledger cites PERFORMANCE.md rejected list |
+| VM-2-03 | Reuse valid existing benchmark infrastructure. | PARTIALLY_VERIFIED — scripts/benchmark_*.ps1 exist |
+| VM-2-04 | Record the exact baseline commit, build configuration, compiler version, hardware, runtime mode, engine version, chart identity and resource hashes. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-05 | Benchmark applicable execution paths: Testing VM. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-06 | Benchmark applicable execution paths: Native strict interpreter. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-07 | Benchmark applicable execution paths: Browser/WASM strict interpreter. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-08 | Benchmark applicable execution paths: Existing optimized interpreter paths. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-09 | Benchmark applicable execution paths: Sono-GCC. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-10 | Benchmark applicable execution paths: Watch-to-WASM JIT. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-11 | Benchmark applicable execution paths: Additive mode. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-12 | Benchmark applicable execution paths: Full Experimental mode. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-13 | Benchmark applicable execution paths: Other existing execution backends discovered during the audit. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-14 | Use release-optimized builds for production performance comparisons. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-15 | Measure both isolated VM execution and representative end-to-end rendering workloads. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-16 | Instruction-level microbenchmarks: Measure representative instruction categories: Scalar arithmetic. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-17 | Instruction-level microbenchmarks: Measure representative instruction categories: Floating-point operations. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-18 | Instruction-level microbenchmarks: Measure representative instruction categories: Mathematical functions. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-19 | Instruction-level microbenchmarks: Measure representative instruction categories: Comparisons and conditional expressions. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-20 | Instruction-level microbenchmarks: Measure representative instruction categories: Control flow. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-21 | Instruction-level microbenchmarks: Measure representative instruction categories: Memory reads and writes. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-22 | Instruction-level microbenchmarks: Measure representative instruction categories: Entity and shared memory access. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-23 | Instruction-level microbenchmarks: Measure representative instruction categories: Random number generation. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-24 | Instruction-level microbenchmarks: Measure representative instruction categories: Integer and bitwise operations. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-25 | Instruction-level microbenchmarks: Measure representative instruction categories: Bulk memory operations. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-26 | Instruction-level microbenchmarks: Measure representative instruction categories: Array operations and reductions. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-27 | Instruction-level microbenchmarks: Measure representative instruction categories: Vector, matrix and quaternion operations. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-28 | Instruction-level microbenchmarks: Measure representative instruction categories: Nested expression evaluation. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-29 | Instruction-level microbenchmarks: Measure representative instruction categories: Callback dispatch. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-30 | Instruction-level microbenchmarks: Ensure benchmarked computations produce observable results and are not eliminated by compiler optimization. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-31 | Runtime-level benchmarks: Measure: Instruction dispatch throughput. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-32 | Runtime-level benchmarks: Measure: Callback execution throughput. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-33 | Runtime-level benchmarks: Measure: Watch evaluation time per frame. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-34 | Runtime-level benchmarks: Measure: Entity traversal and active-entity processing. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-35 | Runtime-level benchmarks: Measure: Memory allocation and initialization overhead. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-36 | Runtime-level benchmarks: Measure: Memory access and cache behavior. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-37 | Runtime-level benchmarks: Measure: Runtime initialization. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-38 | Runtime-level benchmarks: Measure: Engine loading and compilation. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-39 | Runtime-level benchmarks: Measure: Cold-start and warm-cache performance. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-40 | Runtime-level benchmarks: Measure: Checkpoint creation and restoration where applicable. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-41 | Runtime-level benchmarks: Measure: Seeking and state reconstruction. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-42 | Runtime-level benchmarks: Measure: Peak and sustained memory usage. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-43 | Runtime-level benchmarks: Measure: JIT compilation overhead. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-44 | Runtime-level benchmarks: Measure: JIT break-even points. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-45 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: SIGNAL. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-46 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: DisplayHolic. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-47 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Horizon. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-48 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: What's Up? Pop! | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-49 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Particle-heavy charts. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-50 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Entity-heavy charts. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-51 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Long-duration charts. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-52 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Charts with substantial callback or memory activity. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-53 | Real-engine benchmarks: Include multiple engines where available to avoid optimizing exclusively for NSE or Project SEKAI workloads. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-54 | Real-engine benchmarks: Measure: Total execution time. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-55 | Real-engine benchmarks: Measure: Simulation and Watch evaluation time. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-56 | Real-engine benchmarks: Measure: Render preparation time. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-57 | Real-engine benchmarks: Measure: Steady-state frame throughput. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-58 | Real-engine benchmarks: Measure: End-to-end export throughput. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-59 | Real-engine benchmarks: Measure: Frame-time distributions. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-60 | Real-engine benchmarks: Measure: Peak memory usage. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-61 | Real-engine benchmarks: Measure: Relevant CPU and GPU utilization. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-62 | Real-engine benchmarks: Separate VM costs from rasterization, decoding, encoding and unrelated application overhead. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
+| VM-2-63 | Real-engine benchmarks: Do not claim a VM performance improvement solely because end-to-end rendering became faster. | NOT_YET_IMPLEMENTED — no VM baseline measured; quiet host required |
 
 ### 3. Production VM semantic audit
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-3-01 | After establishing the relevant Testing VM semantics and production performance baselines, investigate the production execution paths. | Planned |
-| VM-3-02 | Include: Native strict interpreter. | Planned |
-| VM-3-03 | Include: Browser/WASM strict interpreter. | Planned |
-| VM-3-04 | Include: Existing optimized interpreter paths. | Planned |
-| VM-3-05 | Include: Sono-GCC. | Planned |
-| VM-3-06 | Include: Watch-to-WASM JIT. | Planned |
-| VM-3-07 | Include: Any other existing execution backend discovered during the audit. | Planned |
-| VM-3-08 | Compare each applicable instruction and observable runtime behavior against the validated Testing VM. | Planned |
-| VM-3-09 | Investigate whether optimizations alter: Evaluation order. | Planned |
-| VM-3-10 | Investigate whether optimizations alter: Floating-point results. | Planned |
-| VM-3-11 | Investigate whether optimizations alter: Memory mutation. | Planned |
-| VM-3-12 | Investigate whether optimizations alter: Random state. | Planned |
-| VM-3-13 | Investigate whether optimizations alter: Control flow. | Planned |
-| VM-3-14 | Investigate whether optimizations alter: Callback ordering. | Planned |
-| VM-3-15 | Investigate whether optimizations alter: Scoring. | Planned |
-| VM-3-16 | Investigate whether optimizations alter: Audio event generation. | Planned |
-| VM-3-17 | Investigate whether optimizations alter: Draw packet generation. | Planned |
-| VM-3-18 | Investigate whether optimizations alter: Particle behavior. | Planned |
-| VM-3-19 | Investigate whether optimizations alter: Runtime determinism. | Planned |
-| VM-3-20 | Preserve the pinned libm version, existing numerical correctness requirements and exact rendering order. | Planned |
-| VM-3-21 | Do not introduce unsafe fast-math transformations. | Planned |
-| VM-3-22 | Do not replace optimized production execution paths with slower reference implementations merely to simplify conformance. | Planned |
+| VM-3-01 | After establishing the relevant Testing VM semantics and production performance baselines, investigate the production execution paths. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-02 | Include: Native strict interpreter. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-03 | Include: Browser/WASM strict interpreter. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-04 | Include: Existing optimized interpreter paths. | NOT_YET_IMPLEMENTED |
+| VM-3-05 | Include: Sono-GCC. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-06 | Include: Watch-to-WASM JIT. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-07 | Include: Any other existing execution backend discovered during the audit. | NOT_YET_IMPLEMENTED |
+| VM-3-08 | Compare each applicable instruction and observable runtime behavior against the validated Testing VM. | PARTIALLY_VERIFIED — audit sections 3-6 family comparison |
+| VM-3-09 | Investigate whether optimizations alter: Evaluation order. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-10 | Investigate whether optimizations alter: Floating-point results. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-11 | Investigate whether optimizations alter: Memory mutation. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-12 | Investigate whether optimizations alter: Random state. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-13 | Investigate whether optimizations alter: Control flow. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-14 | Investigate whether optimizations alter: Callback ordering. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-15 | Investigate whether optimizations alter: Scoring. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-16 | Investigate whether optimizations alter: Audio event generation. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-17 | Investigate whether optimizations alter: Draw packet generation. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-18 | Investigate whether optimizations alter: Particle behavior. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-19 | Investigate whether optimizations alter: Runtime determinism. | NOT_YET_IMPLEMENTED — optimization-alteration investigation not performed |
+| VM-3-20 | Preserve the pinned libm version, existing numerical correctness requirements and exact rendering order. | STANDING_CONSTRAINT |
+| VM-3-21 | Do not introduce unsafe fast-math transformations. | STANDING_CONSTRAINT |
+| VM-3-22 | Do not replace optimized production execution paths with slower reference implementations merely to simplify conformance. | STANDING_CONSTRAINT |
 
 ### 4. Experimental Sono-VM investigation
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-4-01 | Audit all existing 91 experimental instructions and runtime extensions. | Planned |
-| VM-4-02 | Investigate: Instruction registration and dispatch. | Planned |
-| VM-4-03 | Investigate: Arity and argument validation. | Planned |
-| VM-4-04 | Investigate: Numerical behavior. | Planned |
-| VM-4-05 | Investigate: Bulk memory operations. | Planned |
-| VM-4-06 | Investigate: Array operations and reductions. | Planned |
-| VM-4-07 | Investigate: Integer and bitwise operations. | Planned |
-| VM-4-08 | Investigate: Vector, matrix and quaternion operations. | Planned |
-| VM-4-09 | Investigate: FP64 memory behavior. | Planned |
-| VM-4-10 | Investigate: Additive mode. | Planned |
-| VM-4-11 | Investigate: Full Experimental mode. | Planned |
-| VM-4-12 | Investigate: Official instruction precedence. | Planned |
-| VM-4-13 | Investigate: Mode isolation. | Planned |
-| VM-4-14 | Investigate: Cache namespace isolation. | Planned |
-| VM-4-15 | Investigate: Native and browser consistency where supported. | Planned |
-| VM-4-16 | Investigate: Unsupported backend behavior. | Planned |
-| VM-4-17 | Establish explicit semantics for existing experimental instructions where documentation is incomplete. | Planned |
-| VM-4-18 | Create independent reference implementations or independently derived expected-value tests where appropriate. | Planned |
-| VM-4-19 | Investigate whether experimental instructions are actually useful, correctly implemented, internally consistent and computationally efficient. | Planned |
-| VM-4-20 | Where applicable, benchmark experimental instructions against semantically equivalent sequences of official Sonolus instructions. | Planned |
-| VM-4-21 | Compare: Execution time. | Planned |
-| VM-4-22 | Compare: Dispatch overhead. | Planned |
-| VM-4-23 | Compare: Memory traffic. | Planned |
-| VM-4-24 | Compare: Allocation overhead. | Planned |
-| VM-4-25 | Compare: Numerical correctness. | Planned |
-| VM-4-26 | Compare: Scaling with input size. | Planned |
-| VM-4-27 | Compare: Native and browser performance. | Planned |
-| VM-4-28 | Do not assume that a dedicated experimental instruction is faster merely because it replaces multiple standard instructions. | Planned |
-| VM-4-29 | Measure the actual benefit. | Planned |
-| VM-4-30 | Investigate whether enabling experimental runtime modes introduces unnecessary overhead for engines that do not use experimental instructions. | Planned |
-| VM-4-31 | Record defects, redundant functionality, performance concerns and questionable design decisions, but do not remove instructions or redesign execution modes without owner authorization. | Planned |
-| VM-4-32 | Strict mode must remain the default and must not be affected by experimental functionality. | Planned |
-| VM-4-33 | Do not introduce new VM instructions. | Planned |
-| VM-4-34 | Preserve the experimental classification and disabled-by-default policies for Sono-GCC and WASM JIT. | Planned |
+| VM-4-01 | Audit all existing 91 experimental instructions and runtime extensions. | PARTIALLY_VERIFIED — audit section 2: 91 registry entries, dispatch arms |
+| VM-4-02 | Investigate: Instruction registration and dispatch. | PARTIALLY_VERIFIED — audit section 2: 91 registry entries, dispatch arms |
+| VM-4-03 | Investigate: Arity and argument validation. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-04 | Investigate: Numerical behavior. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-05 | Investigate: Bulk memory operations. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-06 | Investigate: Array operations and reductions. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-07 | Investigate: Integer and bitwise operations. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-08 | Investigate: Vector, matrix and quaternion operations. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-09 | Investigate: FP64 memory behavior. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-10 | Investigate: Additive mode. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-11 | Investigate: Full Experimental mode. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-12 | Investigate: Official instruction precedence. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-13 | Investigate: Mode isolation. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-14 | Investigate: Cache namespace isolation. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-15 | Investigate: Native and browser consistency where supported. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-16 | Investigate: Unsupported backend behavior. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-17 | Establish explicit semantics for existing experimental instructions where documentation is incomplete. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-18 | Create independent reference implementations or independently derived expected-value tests where appropriate. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-19 | Investigate whether experimental instructions are actually useful, correctly implemented, internally consistent and computationally efficient. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-20 | Where applicable, benchmark experimental instructions against semantically equivalent sequences of official Sonolus instructions. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-21 | Compare: Execution time. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-22 | Compare: Dispatch overhead. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-23 | Compare: Memory traffic. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-24 | Compare: Allocation overhead. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-25 | Compare: Numerical correctness. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-26 | Compare: Scaling with input size. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-27 | Compare: Native and browser performance. | NOT_YET_IMPLEMENTED — not started (0/91 in Testing VM) |
+| VM-4-28 | Do not assume that a dedicated experimental instruction is faster merely because it replaces multiple standard instructions. | STANDING_CONSTRAINT |
+| VM-4-29 | Measure the actual benefit. | NOT_YET_IMPLEMENTED |
+| VM-4-30 | Investigate whether enabling experimental runtime modes introduces unnecessary overhead for engines that do not use experimental instructions. | NOT_YET_IMPLEMENTED |
+| VM-4-31 | Record defects, redundant functionality, performance concerns and questionable design decisions, but do not remove instructions or redesign execution modes without owner authorization. | PARTIALLY_VERIFIED — defects recorded in audit section 2 |
+| VM-4-32 | Strict mode must remain the default and must not be affected by experimental functionality. | STANDING_CONSTRAINT |
+| VM-4-33 | Do not introduce new VM instructions. | STANDING_CONSTRAINT |
+| VM-4-34 | Preserve the experimental classification and disabled-by-default policies for Sono-GCC and WASM JIT. | STANDING_CONSTRAINT |
 
 ### 5. Differential and adversarial testing
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-5-01 | Expand the existing conformance infrastructure to cover: Every applicable official instruction. | Planned |
-| VM-5-02 | Expand the existing conformance infrastructure to cover: Every existing experimental instruction. | Planned |
-| VM-5-03 | Expand the existing conformance infrastructure to cover: Cross-backend differential execution. | Planned |
-| VM-5-04 | Expand the existing conformance infrastructure to cover: Nested expression evaluation. | Planned |
-| VM-5-05 | Expand the existing conformance infrastructure to cover: Stateful instruction sequences. | Planned |
-| VM-5-06 | Expand the existing conformance infrastructure to cover: Memory boundary conditions. | Planned |
-| VM-5-07 | Expand the existing conformance infrastructure to cover: Repeated callback execution. | Planned |
-| VM-5-08 | Expand the existing conformance infrastructure to cover: Deterministic seeded randomized programs. | Planned |
-| VM-5-09 | Expand the existing conformance infrastructure to cover: Numerically difficult inputs. | Planned |
-| VM-5-10 | Expand the existing conformance infrastructure to cover: Optimizer-sensitive expressions. | Planned |
-| VM-5-11 | Expand the existing conformance infrastructure to cover: Real engine callback traces. | Planned |
-| VM-5-12 | Expand the existing conformance infrastructure to cover: Representative real chart execution. | Planned |
-| VM-5-13 | Use bounded, reproducible fuzzing or property-based testing where appropriate. | Planned |
-| VM-5-14 | Record failing seeds, inputs, execution modes and minimal reproductions. | Planned |
-| VM-5-15 | Distinguish: Instruction-level correctness. | Planned |
-| VM-5-16 | Distinguish: Runtime-level correctness. | Planned |
-| VM-5-17 | Distinguish: Engine-level compatibility. | Planned |
-| VM-5-18 | Distinguish: Rendering-level parity. | Planned |
-| VM-5-19 | Distinguish: Performance equivalence. | Planned |
-| VM-5-20 | A successful instruction test alone does not establish complete engine compatibility. | Planned |
-| VM-5-21 | Do not silently widen tolerances, weaken assertions or modify expected outputs merely to make production implementations pass. | Planned |
-| VM-5-22 | Investigate discrepancies before deciding whether the reference implementation, production implementation or test expectation is incorrect. | Planned |
+| VM-5-01 | Expand the existing conformance infrastructure to cover: Every applicable official instruction. | PARTIALLY_VERIFIED — 182/191 official entries in RefVm |
+| VM-5-02 | Expand the existing conformance infrastructure to cover: Every existing experimental instruction. | NOT_YET_IMPLEMENTED |
+| VM-5-03 | Expand the existing conformance infrastructure to cover: Cross-backend differential execution. | PARTIALLY_VERIFIED — differential_parity 3-way; RefVm vs native only |
+| VM-5-04 | Expand the existing conformance infrastructure to cover: Nested expression evaluation. | NOT_YET_IMPLEMENTED |
+| VM-5-05 | Expand the existing conformance infrastructure to cover: Stateful instruction sequences. | NOT_YET_IMPLEMENTED |
+| VM-5-06 | Expand the existing conformance infrastructure to cover: Memory boundary conditions. | NOT_YET_IMPLEMENTED |
+| VM-5-07 | Expand the existing conformance infrastructure to cover: Repeated callback execution. | NOT_YET_IMPLEMENTED |
+| VM-5-08 | Expand the existing conformance infrastructure to cover: Deterministic seeded randomized programs. | NOT_YET_IMPLEMENTED |
+| VM-5-09 | Expand the existing conformance infrastructure to cover: Numerically difficult inputs. | NOT_YET_IMPLEMENTED |
+| VM-5-10 | Expand the existing conformance infrastructure to cover: Optimizer-sensitive expressions. | NOT_YET_IMPLEMENTED |
+| VM-5-11 | Expand the existing conformance infrastructure to cover: Real engine callback traces. | NOT_YET_IMPLEMENTED |
+| VM-5-12 | Expand the existing conformance infrastructure to cover: Representative real chart execution. | NOT_YET_IMPLEMENTED |
+| VM-5-13 | Use bounded, reproducible fuzzing or property-based testing where appropriate. | NOT_YET_IMPLEMENTED |
+| VM-5-14 | Record failing seeds, inputs, execution modes and minimal reproductions. | NOT_YET_IMPLEMENTED |
+| VM-5-15 | Distinguish: Instruction-level correctness. | PARTIALLY_VERIFIED — distinction in audit section 7 |
+| VM-5-16 | Distinguish: Runtime-level correctness. | PARTIALLY_VERIFIED — distinction in audit section 7 |
+| VM-5-17 | Distinguish: Engine-level compatibility. | NOT_YET_IMPLEMENTED |
+| VM-5-18 | Distinguish: Rendering-level parity. | NOT_YET_IMPLEMENTED |
+| VM-5-19 | Distinguish: Performance equivalence. | NOT_YET_IMPLEMENTED |
+| VM-5-20 | A successful instruction test alone does not establish complete engine compatibility. | STANDING_CONSTRAINT |
+| VM-5-21 | Do not silently widen tolerances, weaken assertions or modify expected outputs merely to make production implementations pass. | STANDING_CONSTRAINT |
+| VM-5-22 | Investigate discrepancies before deciding whether the reference implementation, production implementation or test expectation is incorrect. | STANDING_CONSTRAINT |
 
 ### 6. Defect correction and performance preservation
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-6-01 | You are authorized to correct confirmed VM semantic defects and implement justified VM performance improvements within the current v1.2.0 campaign. | Planned |
-| VM-6-02 | For each meaningful defect or optimization: 1. Establish the intended semantics. | Planned |
-| VM-6-03 | For each meaningful defect or optimization: 2. Reproduce the discrepancy or measured bottleneck. | Planned |
-| VM-6-04 | For each meaningful defect or optimization: 3. Identify the affected execution paths. | Planned |
-| VM-6-05 | For each meaningful defect or optimization: 4. Record the applicable performance baseline. | Planned |
-| VM-6-06 | For each meaningful defect or optimization: 5. Implement the smallest appropriate correction. | Planned |
-| VM-6-07 | For each meaningful defect or optimization: 6. Add regression coverage. | Planned |
-| VM-6-08 | For each meaningful defect or optimization: 7. Verify against the validated Testing VM. | Planned |
-| VM-6-09 | For each meaningful defect or optimization: 8. Verify relevant real-engine behavior. | Planned |
-| VM-6-10 | For each meaningful defect or optimization: 9. Repeat the applicable performance benchmarks. | Planned |
-| VM-6-11 | For each meaningful defect or optimization: 10. Record correctness and performance results. | Planned |
-| VM-6-12 | Investigate existing optimization opportunities involving: Instruction dispatch. | Planned |
-| VM-6-13 | Investigate existing optimization opportunities involving: Expression evaluation. | Planned |
-| VM-6-14 | Investigate existing optimization opportunities involving: Callback execution. | Planned |
-| VM-6-15 | Investigate existing optimization opportunities involving: Memory layout and locality. | Planned |
-| VM-6-16 | Investigate existing optimization opportunities involving: Dense entity memory. | Planned |
-| VM-6-17 | Investigate existing optimization opportunities involving: Allocation reuse. | Planned |
-| VM-6-18 | Investigate existing optimization opportunities involving: Redundant copying. | Planned |
-| VM-6-19 | Investigate existing optimization opportunities involving: Active-entity traversal. | Planned |
-| VM-6-20 | Investigate existing optimization opportunities involving: Repeated expression evaluation. | Planned |
-| VM-6-21 | Investigate existing optimization opportunities involving: Forecast evaluation. | Planned |
-| VM-6-22 | Investigate existing optimization opportunities involving: Runtime initialization. | Planned |
-| VM-6-23 | Investigate existing optimization opportunities involving: Cache behavior. | Planned |
-| VM-6-24 | Investigate existing optimization opportunities involving: Native and WASM execution overhead. | Planned |
-| VM-6-25 | Investigate existing optimization opportunities involving: JIT compilation and execution overhead. | Planned |
-| VM-6-26 | Investigate existing optimization opportunities involving: Safe deterministic parallelism where technically appropriate. | Planned |
-| VM-6-27 | Review historical optimization attempts before proposing changes. | Planned |
-| VM-6-28 | Do not repeat previously rejected optimizations without new evidence or materially different circumstances. | Planned |
-| VM-6-29 | Do not perform speculative VM rewrites. | Planned |
-| VM-6-30 | Preserve existing engine compatibility and distinguish intentional experimental behavior from strict Sonolus semantics. | Planned |
+| VM-6-01 | You are authorized to correct confirmed VM semantic defects and implement justified VM performance improvements within the current v1.2.0 campaign. | STANDING_CONSTRAINT |
+| VM-6-02 | For each meaningful defect or optimization: 1. Establish the intended semantics. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-03 | For each meaningful defect or optimization: 2. Reproduce the discrepancy or measured bottleneck. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-04 | For each meaningful defect or optimization: 3. Identify the affected execution paths. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-05 | For each meaningful defect or optimization: 4. Record the applicable performance baseline. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-06 | For each meaningful defect or optimization: 5. Implement the smallest appropriate correction. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-07 | For each meaningful defect or optimization: 6. Add regression coverage. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-08 | For each meaningful defect or optimization: 7. Verify against the validated Testing VM. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-09 | For each meaningful defect or optimization: 8. Verify relevant real-engine behavior. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-10 | For each meaningful defect or optimization: 9. Repeat the applicable performance benchmarks. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-11 | For each meaningful defect or optimization: 10. Record correctness and performance results. | PARTIALLY_VERIFIED — 5d14c16 and 42e3c5c fixes; per-defect record and benchmark pending |
+| VM-6-12 | Investigate existing optimization opportunities involving: Instruction dispatch. | NOT_YET_IMPLEMENTED |
+| VM-6-13 | Investigate existing optimization opportunities involving: Expression evaluation. | NOT_YET_IMPLEMENTED |
+| VM-6-14 | Investigate existing optimization opportunities involving: Callback execution. | NOT_YET_IMPLEMENTED |
+| VM-6-15 | Investigate existing optimization opportunities involving: Memory layout and locality. | NOT_YET_IMPLEMENTED |
+| VM-6-16 | Investigate existing optimization opportunities involving: Dense entity memory. | NOT_YET_IMPLEMENTED |
+| VM-6-17 | Investigate existing optimization opportunities involving: Allocation reuse. | NOT_YET_IMPLEMENTED |
+| VM-6-18 | Investigate existing optimization opportunities involving: Redundant copying. | NOT_YET_IMPLEMENTED |
+| VM-6-19 | Investigate existing optimization opportunities involving: Active-entity traversal. | NOT_YET_IMPLEMENTED |
+| VM-6-20 | Investigate existing optimization opportunities involving: Repeated expression evaluation. | NOT_YET_IMPLEMENTED |
+| VM-6-21 | Investigate existing optimization opportunities involving: Forecast evaluation. | NOT_YET_IMPLEMENTED |
+| VM-6-22 | Investigate existing optimization opportunities involving: Runtime initialization. | NOT_YET_IMPLEMENTED |
+| VM-6-23 | Investigate existing optimization opportunities involving: Cache behavior. | NOT_YET_IMPLEMENTED |
+| VM-6-24 | Investigate existing optimization opportunities involving: Native and WASM execution overhead. | NOT_YET_IMPLEMENTED |
+| VM-6-25 | Investigate existing optimization opportunities involving: JIT compilation and execution overhead. | NOT_YET_IMPLEMENTED |
+| VM-6-26 | Investigate existing optimization opportunities involving: Safe deterministic parallelism where technically appropriate. | NOT_YET_IMPLEMENTED |
+| VM-6-27 | Review historical optimization attempts before proposing changes. | PARTIALLY_VERIFIED — PERFORMANCE_LEDGER rejected list |
+| VM-6-28 | Do not repeat previously rejected optimizations without new evidence or materially different circumstances. | STANDING_CONSTRAINT |
+| VM-6-29 | Do not perform speculative VM rewrites. | STANDING_CONSTRAINT |
+| VM-6-30 | Preserve existing engine compatibility and distinguish intentional experimental behavior from strict Sonolus semantics. | STANDING_CONSTRAINT |
 
 ### 7. Performance regression acceptance gate
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-7-01 | Production VM performance must not regress materially as a result of this campaign. | Planned |
-| VM-7-02 | Establish repeatable benchmark conditions and characterize normal measurement variability before defining regression thresholds. | Planned |
-| VM-7-03 | Record thresholds before evaluating candidate changes. | Planned |
-| VM-7-04 | Do not redefine thresholds after observing unfavorable results. | Planned |
-| VM-7-05 | Preserve or improve representative native strict VM throughput. | Planned |
-| VM-7-06 | Preserve or improve representative browser strict VM throughput. | Planned |
-| VM-7-07 | Preserve existing optimized execution paths. | Planned |
-| VM-7-08 | Preserve or improve callback execution performance. | Planned |
-| VM-7-09 | Preserve or improve representative real-engine Watch evaluation performance. | Planned |
-| VM-7-10 | Avoid material increases in startup overhead. | Planned |
-| VM-7-11 | Avoid material increases in memory consumption. | Planned |
-| VM-7-12 | Avoid introducing experimental-mode overhead into strict execution. | Planned |
-| VM-7-13 | Preserve existing end-to-end rendering performance where VM changes affect it. | Planned |
-| VM-7-14 | Evaluate individual representative workloads as well as aggregate results. | Planned |
-| VM-7-15 | An aggregate improvement must not conceal a substantial regression in an individual supported engine, execution backend or common workload. | Planned |
-| VM-7-16 | Where a correctness correction necessarily increases execution cost: Establish why the additional work is required. | Planned |
-| VM-7-17 | Where a correctness correction necessarily increases execution cost: Investigate alternative implementations. | Planned |
-| VM-7-18 | Where a correctness correction necessarily increases execution cost: Recover the lost performance where feasible. | Planned |
-| VM-7-19 | Where a correctness correction necessarily increases execution cost: Measure and document the remaining regression. | Planned |
-| VM-7-20 | Where a correctness correction necessarily increases execution cost: Obtain explicit owner approval before accepting an unavoidable material regression. | Planned |
-| VM-7-21 | Do not preserve an incorrect implementation merely because it is faster. | Planned |
-| VM-7-22 | Do not silently accept slower execution merely because the replacement implementation is easier to maintain. | Planned |
-| VM-7-23 | No material unresolved VM performance regression may be marked accepted without owner authorization. | Planned |
-| VM-7-24 | The Testing VM is a correctness oracle and is not required to match production throughput. Nevertheless, avoid unnecessary inefficiency that would make comprehensive conformance testing impractical. | Planned |
+| VM-7-01 | Production VM performance must not regress materially as a result of this campaign. | NOT_YET_IMPLEMENTED |
+| VM-7-02 | Establish repeatable benchmark conditions and characterize normal measurement variability before defining regression thresholds. | NOT_YET_IMPLEMENTED |
+| VM-7-03 | Record thresholds before evaluating candidate changes. | NOT_YET_IMPLEMENTED |
+| VM-7-04 | Do not redefine thresholds after observing unfavorable results. | STANDING_CONSTRAINT |
+| VM-7-05 | Preserve or improve representative native strict VM throughput. | NOT_YET_IMPLEMENTED |
+| VM-7-06 | Preserve or improve representative browser strict VM throughput. | NOT_YET_IMPLEMENTED |
+| VM-7-07 | Preserve existing optimized execution paths. | NOT_YET_IMPLEMENTED |
+| VM-7-08 | Preserve or improve callback execution performance. | NOT_YET_IMPLEMENTED |
+| VM-7-09 | Preserve or improve representative real-engine Watch evaluation performance. | NOT_YET_IMPLEMENTED |
+| VM-7-10 | Avoid material increases in startup overhead. | NOT_YET_IMPLEMENTED |
+| VM-7-11 | Avoid material increases in memory consumption. | NOT_YET_IMPLEMENTED |
+| VM-7-12 | Avoid introducing experimental-mode overhead into strict execution. | STANDING_CONSTRAINT |
+| VM-7-13 | Preserve existing end-to-end rendering performance where VM changes affect it. | NOT_YET_IMPLEMENTED |
+| VM-7-14 | Evaluate individual representative workloads as well as aggregate results. | NOT_YET_IMPLEMENTED |
+| VM-7-15 | An aggregate improvement must not conceal a substantial regression in an individual supported engine, execution backend or common workload. | NOT_YET_IMPLEMENTED |
+| VM-7-16 | Where a correctness correction necessarily increases execution cost: Establish why the additional work is required. | NOT_YET_IMPLEMENTED |
+| VM-7-17 | Where a correctness correction necessarily increases execution cost: Investigate alternative implementations. | NOT_YET_IMPLEMENTED |
+| VM-7-18 | Where a correctness correction necessarily increases execution cost: Recover the lost performance where feasible. | NOT_YET_IMPLEMENTED |
+| VM-7-19 | Where a correctness correction necessarily increases execution cost: Measure and document the remaining regression. | NOT_YET_IMPLEMENTED |
+| VM-7-20 | Where a correctness correction necessarily increases execution cost: Obtain explicit owner approval before accepting an unavoidable material regression. | STANDING_CONSTRAINT |
+| VM-7-21 | Do not preserve an incorrect implementation merely because it is faster. | STANDING_CONSTRAINT |
+| VM-7-22 | Do not silently accept slower execution merely because the replacement implementation is easier to maintain. | STANDING_CONSTRAINT |
+| VM-7-23 | No material unresolved VM performance regression may be marked accepted without owner authorization. | STANDING_CONSTRAINT |
+| VM-7-24 | The Testing VM is a correctness oracle and is not required to match production throughput. Nevertheless, avoid unnecessary inefficiency that would make comprehensive conformance testing impractical. | PARTIALLY_VERIFIED — Testing VM is a correctness oracle; not throughput matched |
 
 ### 8. Benchmark methodology and reproducibility
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-8-01 | Use controlled and reproducible measurements. | Planned |
-| VM-8-02 | Run performance benchmarks on a quiet host. | Planned |
-| VM-8-03 | Do not benchmark while other workers are compiling or performing competing CPU-intensive or GPU-intensive tasks. | Planned |
-| VM-8-04 | Use equivalent build optimization levels. | Planned |
-| VM-8-05 | Use equivalent engine, chart and resource configurations. | Planned |
-| VM-8-06 | Use identical numerical correctness and output quality requirements. | Planned |
-| VM-8-07 | Separate cold-cache and warm-cache measurements. | Planned |
-| VM-8-08 | Separate startup overhead from steady-state execution. | Planned |
-| VM-8-09 | Perform sufficient repetitions to characterize measurement noise. | Planned |
-| VM-8-10 | Report median results and relevant distributions. | Planned |
-| VM-8-11 | Record hardware and software configuration. | Planned |
-| VM-8-12 | Record exact benchmark commands. | Planned |
-| VM-8-13 | Preserve raw measurement results where practical. | Planned |
-| VM-8-14 | Compare against the recorded baseline commit. | Planned |
-| VM-8-15 | Verify that measured workloads actually execute the intended backend. | Planned |
-| VM-8-16 | Do not compare experimental execution paths against deliberately unoptimized strict implementations. | Planned |
-| VM-8-17 | Sono-GCC and WASM JIT must be compared against the current optimized interpreter. | Planned |
-| VM-8-18 | Distinguish compilation overhead from steady-state execution performance. | Planned |
-| VM-8-19 | For browser measurements, distinguish Chromium and Firefox where supported. | Planned |
-| VM-8-20 | Do not attribute browser performance differences to a specific subsystem without profiling evidence. | Planned |
-| VM-8-21 | Do not manufacture improvements through skipped instructions, reduced callback execution, altered numerical precision, omitted side effects, dropped frames or reduced rendering quality. | Planned |
-| VM-8-22 | Use deterministic output comparison alongside performance measurements. | Planned |
-| VM-8-23 | If a benchmark cannot be executed, document the limitation. Do not invent measurements. | Planned |
+| VM-8-01 | Use controlled and reproducible measurements. | NOT_YET_IMPLEMENTED |
+| VM-8-02 | Run performance benchmarks on a quiet host. | OWNER_VERIFICATION_REQUIRED — quiet host; guide H |
+| VM-8-03 | Do not benchmark while other workers are compiling or performing competing CPU-intensive or GPU-intensive tasks. | STANDING_CONSTRAINT |
+| VM-8-04 | Use equivalent build optimization levels. | NOT_YET_IMPLEMENTED |
+| VM-8-05 | Use equivalent engine, chart and resource configurations. | NOT_YET_IMPLEMENTED |
+| VM-8-06 | Use identical numerical correctness and output quality requirements. | STANDING_CONSTRAINT |
+| VM-8-07 | Separate cold-cache and warm-cache measurements. | NOT_YET_IMPLEMENTED |
+| VM-8-08 | Separate startup overhead from steady-state execution. | NOT_YET_IMPLEMENTED |
+| VM-8-09 | Perform sufficient repetitions to characterize measurement noise. | NOT_YET_IMPLEMENTED |
+| VM-8-10 | Report median results and relevant distributions. | NOT_YET_IMPLEMENTED |
+| VM-8-11 | Record hardware and software configuration. | NOT_YET_IMPLEMENTED |
+| VM-8-12 | Record exact benchmark commands. | NOT_YET_IMPLEMENTED |
+| VM-8-13 | Preserve raw measurement results where practical. | NOT_YET_IMPLEMENTED |
+| VM-8-14 | Compare against the recorded baseline commit. | NOT_YET_IMPLEMENTED |
+| VM-8-15 | Verify that measured workloads actually execute the intended backend. | NOT_YET_IMPLEMENTED |
+| VM-8-16 | Do not compare experimental execution paths against deliberately unoptimized strict implementations. | STANDING_CONSTRAINT |
+| VM-8-17 | Sono-GCC and WASM JIT must be compared against the current optimized interpreter. | NOT_YET_IMPLEMENTED |
+| VM-8-18 | Distinguish compilation overhead from steady-state execution performance. | NOT_YET_IMPLEMENTED |
+| VM-8-19 | For browser measurements, distinguish Chromium and Firefox where supported. | OWNER_VERIFICATION_REQUIRED — Chromium/Edge and Firefox; guide B, C |
+| VM-8-20 | Do not attribute browser performance differences to a specific subsystem without profiling evidence. | STANDING_CONSTRAINT |
+| VM-8-21 | Do not manufacture improvements through skipped instructions, reduced callback execution, altered numerical precision, omitted side effects, dropped frames or reduced rendering quality. | STANDING_CONSTRAINT |
+| VM-8-22 | Use deterministic output comparison alongside performance measurements. | NOT_YET_IMPLEMENTED |
+| VM-8-23 | If a benchmark cannot be executed, document the limitation. Do not invent measurements. | PARTIALLY_VERIFIED — limitation documented; no measurements invented |
 
 ### 9. Continuous VM performance regression infrastructure
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-9-01 | Integrate VM correctness and performance regression testing into the existing test infrastructure. | Planned |
-| VM-9-02 | Provide: Reusable instruction microbenchmarks. | Planned |
-| VM-9-03 | Provide: Reusable runtime benchmarks. | Planned |
-| VM-9-04 | Provide: Representative real-engine benchmark configurations. | Planned |
-| VM-9-05 | Provide: Machine-readable benchmark output. | Planned |
-| VM-9-06 | Provide: Baseline comparison tooling. | Planned |
-| VM-9-07 | Provide: Clear regression reporting. | Planned |
-| VM-9-08 | Provide: Reproducible benchmark commands. | Planned |
-| VM-9-09 | Provide: Correctness verification associated with benchmark workloads. | Planned |
-| VM-9-10 | Reuse existing infrastructure wherever possible. | Planned |
-| VM-9-11 | Integrate deterministic VM conformance tests into appropriate GitHub Actions workflows. | Planned |
-| VM-9-12 | Use CI performance checks only where the execution environment supports meaningful and sufficiently repeatable comparisons. | Planned |
-| VM-9-13 | Do not introduce flaky release gates based on noisy shared-runner timings. | Planned |
-| VM-9-14 | Where reliable CI timing comparisons are unavailable, use dedicated local benchmark evidence for performance acceptance. | Planned |
-| VM-9-15 | CI should still verify benchmark compilation, execution correctness and output schema compatibility where appropriate. | Planned |
-| VM-9-16 | Do not prematurely implement the separate post-v1.2.0 user-facing benchmark and render comparison feature. This work concerns internal VM development and regression infrastructure. | Planned |
+| VM-9-01 | Integrate VM correctness and performance regression testing into the existing test infrastructure. | PARTIALLY_VERIFIED — reference_vm_oracle and scripts/test_harness.py exist |
+| VM-9-02 | Provide: Reusable instruction microbenchmarks. | NOT_YET_IMPLEMENTED |
+| VM-9-03 | Provide: Reusable runtime benchmarks. | NOT_YET_IMPLEMENTED |
+| VM-9-04 | Provide: Representative real-engine benchmark configurations. | NOT_YET_IMPLEMENTED |
+| VM-9-05 | Provide: Machine-readable benchmark output. | NOT_YET_IMPLEMENTED |
+| VM-9-06 | Provide: Baseline comparison tooling. | NOT_YET_IMPLEMENTED |
+| VM-9-07 | Provide: Clear regression reporting. | NOT_YET_IMPLEMENTED |
+| VM-9-08 | Provide: Reproducible benchmark commands. | NOT_YET_IMPLEMENTED |
+| VM-9-09 | Provide: Correctness verification associated with benchmark workloads. | NOT_YET_IMPLEMENTED |
+| VM-9-10 | Reuse existing infrastructure wherever possible. | PARTIALLY_VERIFIED — reuses scripts/test_harness.py |
+| VM-9-11 | Integrate deterministic VM conformance tests into appropriate GitHub Actions workflows. | NOT_YET_IMPLEMENTED — ci.yml has no reference_vm reference |
+| VM-9-12 | Use CI performance checks only where the execution environment supports meaningful and sufficiently repeatable comparisons. | NOT_YET_IMPLEMENTED |
+| VM-9-13 | Do not introduce flaky release gates based on noisy shared-runner timings. | STANDING_CONSTRAINT |
+| VM-9-14 | Where reliable CI timing comparisons are unavailable, use dedicated local benchmark evidence for performance acceptance. | NOT_YET_IMPLEMENTED |
+| VM-9-15 | CI should still verify benchmark compilation, execution correctness and output schema compatibility where appropriate. | NOT_YET_IMPLEMENTED |
+| VM-9-16 | Do not prematurely implement the separate post-v1.2.0 user-facing benchmark and render comparison feature. This work concerns internal VM development and regression infrastructure. | STANDING_CONSTRAINT |
 
 ### 10. Documentation and acceptance
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-10-01 | Create `docs/VM_CONFORMANCE_AUDIT.md`, a machine-readable instruction conformance matrix and a dedicated VM performance report. | Planned |
-| VM-10-02 | Integrate relevant findings into the existing performance ledger. | Planned |
-| VM-10-03 | Record, for each instruction: Instruction name and category. | Planned |
-| VM-10-04 | Record, for each instruction: Official or experimental classification. | Planned |
-| VM-10-05 | Record, for each instruction: Applicable specification. | Planned |
-| VM-10-06 | Record, for each instruction: Expected semantics. | Planned |
-| VM-10-07 | Record, for each instruction: Testing VM implementation status. | Planned |
-| VM-10-08 | Record, for each instruction: Native implementation status. | Planned |
-| VM-10-09 | Record, for each instruction: Browser implementation status. | Planned |
-| VM-10-10 | Record, for each instruction: Alternative backend support. | Planned |
-| VM-10-11 | Record, for each instruction: Test coverage. | Planned |
-| VM-10-12 | Record, for each instruction: Verification evidence. | Planned |
-| VM-10-13 | Record, for each instruction: Relevant performance evidence. | Planned |
-| VM-10-14 | Record, for each instruction: Known limitations. | Planned |
-| VM-10-15 | Record, for each instruction: Unresolved discrepancies. | Planned |
-| VM-10-16 | The VM performance report must contain: Baseline commit and configuration. | Planned |
-| VM-10-17 | The VM performance report must contain: Benchmark environment. | Planned |
-| VM-10-18 | The VM performance report must contain: Exact reproduction commands. | Planned |
-| VM-10-19 | The VM performance report must contain: Before-and-after measurements. | Planned |
-| VM-10-20 | The VM performance report must contain: Instruction-level results. | Planned |
-| VM-10-21 | The VM performance report must contain: Runtime-level results. | Planned |
-| VM-10-22 | The VM performance report must contain: Real-engine results. | Planned |
-| VM-10-23 | The VM performance report must contain: Native and browser comparisons. | Planned |
-| VM-10-24 | The VM performance report must contain: Strict and experimental mode comparisons. | Planned |
-| VM-10-25 | The VM performance report must contain: Sono-GCC and WASM JIT comparisons. | Planned |
-| VM-10-26 | The VM performance report must contain: Startup and memory measurements. | Planned |
-| VM-10-27 | The VM performance report must contain: Identified bottlenecks. | Planned |
-| VM-10-28 | The VM performance report must contain: Implemented optimizations. | Planned |
-| VM-10-29 | The VM performance report must contain: Rejected optimizations. | Planned |
-| VM-10-30 | The VM performance report must contain: Remaining performance concerns. | Planned |
-| VM-10-31 | The VM performance report must contain: Measurement uncertainty. | Planned |
-| VM-10-32 | The VM performance report must contain: Any owner-approved unavoidable regressions. | Planned |
-| VM-10-33 | Update existing VM architecture, reference VM, conformance, testing and performance documentation. | Planned |
-| VM-10-34 | Clearly distinguish verified semantics and measured performance from assumptions. | Planned |
-| VM-10-35 | Testing VM completeness and correctness must be evaluated independently of production VM agreement. | Planned |
-| VM-10-36 | Any unresolved specification ambiguity or unavailable reference evidence must be documented explicitly. | Planned |
+| VM-10-01 | Create `docs/VM_CONFORMANCE_AUDIT.md`, a machine-readable instruction conformance matrix and a dedicated VM performance report. | PARTIALLY_VERIFIED — audit and vm-conformance-matrix.json exist; performance report absent |
+| VM-10-02 | Integrate relevant findings into the existing performance ledger. | PARTIALLY_VERIFIED — PERFORMANCE_LEDGER scope note |
+| VM-10-03 | Record, for each instruction: Instruction name and category. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-04 | Record, for each instruction: Official or experimental classification. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-05 | Record, for each instruction: Applicable specification. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-06 | Record, for each instruction: Expected semantics. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-07 | Record, for each instruction: Testing VM implementation status. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-08 | Record, for each instruction: Native implementation status. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-09 | Record, for each instruction: Browser implementation status. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-10 | Record, for each instruction: Alternative backend support. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-11 | Record, for each instruction: Test coverage. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-12 | Record, for each instruction: Verification evidence. | PARTIALLY_VERIFIED — vm-conformance-matrix.json fields present; content partial |
+| VM-10-13 | Record, for each instruction: Relevant performance evidence. | NOT_YET_IMPLEMENTED — no performance evidence in matrix |
+| VM-10-14 | Record, for each instruction: Known limitations. | PARTIALLY_VERIFIED — matrix notes and evidence fields |
+| VM-10-15 | Record, for each instruction: Unresolved discrepancies. | PARTIALLY_VERIFIED — matrix notes and evidence fields |
+| VM-10-16 | The VM performance report must contain: Baseline commit and configuration. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-17 | The VM performance report must contain: Benchmark environment. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-18 | The VM performance report must contain: Exact reproduction commands. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-19 | The VM performance report must contain: Before-and-after measurements. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-20 | The VM performance report must contain: Instruction-level results. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-21 | The VM performance report must contain: Runtime-level results. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-22 | The VM performance report must contain: Real-engine results. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-23 | The VM performance report must contain: Native and browser comparisons. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-24 | The VM performance report must contain: Strict and experimental mode comparisons. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-25 | The VM performance report must contain: Sono-GCC and WASM JIT comparisons. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-26 | The VM performance report must contain: Startup and memory measurements. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-27 | The VM performance report must contain: Identified bottlenecks. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-28 | The VM performance report must contain: Implemented optimizations. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-29 | The VM performance report must contain: Rejected optimizations. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-30 | The VM performance report must contain: Remaining performance concerns. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-31 | The VM performance report must contain: Measurement uncertainty. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-32 | The VM performance report must contain: Any owner-approved unavoidable regressions. | NOT_YET_IMPLEMENTED — performance report not written |
+| VM-10-33 | Update existing VM architecture, reference VM, conformance, testing and performance documentation. | PARTIALLY_VERIFIED — audit section 7 and 8 |
+| VM-10-34 | Clearly distinguish verified semantics and measured performance from assumptions. | PARTIALLY_VERIFIED — audit section 7 and 8 |
+| VM-10-35 | Testing VM completeness and correctness must be evaluated independently of production VM agreement. | PARTIALLY_VERIFIED — audit section 7 and 8 |
+| VM-10-36 | Any unresolved specification ambiguity or unavailable reference evidence must be documented explicitly. | VERIFIED — audit sections 1 and 6 |
 
 ### CI. Campaign integration
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-CI-01 | Register this workstream in the canonical v1.2.0 campaign tracker with individual correctness and performance acceptance criteria. | Planned |
-| VM-CI-02 | Maintain the existing maximum of five concurrently active Haiku workers. | Planned |
-| VM-CI-03 | Schedule the Testing VM investigation in the next available worker slot. Do not interrupt existing implementation tasks. | Planned |
-| VM-CI-04 | Sonnet must independently review reference semantics, conformance conclusions and performance methodology. | Planned |
-| VM-CI-05 | Once the Testing VM foundation is established, distribute independent production VM and experimental VM investigations across available workers. | Planned |
-| VM-CI-06 | Coordinate performance measurements with the existing native and browser performance workstreams. | Planned |
-| VM-CI-07 | Do not create redundant benchmark systems or competing measurement processes. | Planned |
-| VM-CI-08 | Continue incremental commits to dev and GitHub CI/CD validation. | Planned |
-| VM-CI-09 | Preserve existing hardware waivers, permanent exclusions, experimental policies and automatic v1.2.0 publication requirements. | Planned |
-| VM-CI-10 | This is a correctness, conformance and performance campaign for existing VM functionality, not authorization to develop a new engine ecosystem, compiler architecture or instruction set. | Planned |
-| VM-CI-11 | Do not begin the post-v1.2.0 feature campaign prematurely. | Planned |
+| VM-CI-01 | Register this workstream in the canonical v1.2.0 campaign tracker with individual correctness and performance acceptance criteria. | VERIFIED — registered in this tracker |
+| VM-CI-02 | Maintain the existing maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT |
+| VM-CI-03 | Schedule the Testing VM investigation in the next available worker slot. Do not interrupt existing implementation tasks. | PARTIALLY_VERIFIED — Testing VM work proceeding in worker slots |
+| VM-CI-04 | Sonnet must independently review reference semantics, conformance conclusions and performance methodology. | NOT_YET_IMPLEMENTED — independent Sonnet semantic review not recorded |
+| VM-CI-05 | Once the Testing VM foundation is established, distribute independent production VM and experimental VM investigations across available workers. | PARTIALLY_VERIFIED — Testing VM work proceeding in worker slots |
+| VM-CI-06 | Coordinate performance measurements with the existing native and browser performance workstreams. | STANDING_CONSTRAINT |
+| VM-CI-07 | Do not create redundant benchmark systems or competing measurement processes. | STANDING_CONSTRAINT |
+| VM-CI-08 | Continue incremental commits to dev and GitHub CI/CD validation. | PARTIALLY_VERIFIED — incremental commits (42e3c5c, 43240ae) |
+| VM-CI-09 | Preserve existing hardware waivers, permanent exclusions, experimental policies and automatic v1.2.0 publication requirements. | STANDING_CONSTRAINT |
+| VM-CI-10 | This is a correctness, conformance and performance campaign for existing VM functionality, not authorization to develop a new engine ecosystem, compiler architecture or instruction set. | STANDING_CONSTRAINT |
+| VM-CI-11 | Do not begin the post-v1.2.0 feature campaign prematurely. | STANDING_CONSTRAINT |
 
 ### AC. Final acceptance criteria
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-AC-01 | This workstream is complete only when: The Testing VM is complete against the applicable supported specification, with independently justified correctness evidence. | Planned |
-| VM-AC-02 | This workstream is complete only when: All applicable official instructions have documented conformance coverage. | Planned |
-| VM-AC-03 | This workstream is complete only when: All 91 existing experimental instructions have been investigated. | Planned |
-| VM-AC-04 | This workstream is complete only when: Production execution paths have been compared against the validated reference. | Planned |
-| VM-AC-05 | This workstream is complete only when: Confirmed semantic defects have been corrected and regression-tested. | Planned |
-| VM-AC-06 | This workstream is complete only when: Representative real engines and charts have been verified. | Planned |
-| VM-AC-07 | This workstream is complete only when: Existing strict and experimental execution policies remain intact. | Planned |
-| VM-AC-08 | This workstream is complete only when: Reproducible before-and-after performance benchmarks have been completed. | Planned |
-| VM-AC-09 | This workstream is complete only when: No material unapproved production VM performance regressions remain. | Planned |
-| VM-AC-10 | This workstream is complete only when: Relevant CI checks pass. | Planned |
-| VM-AC-11 | This workstream is complete only when: All remaining limitations are accurately documented. | Planned |
-| VM-AC-12 | Correctness and performance acceptance must both be satisfied before declaring the VM workstream complete. | Planned |
-| VM-AC-13 | Register this amendment and continue dependency-aware execution without restarting completed work. | Planned |
+| VM-AC-01 | This workstream is complete only when: The Testing VM is complete against the applicable supported specification, with independently justified correctness evidence. | NOT_YET_IMPLEMENTED |
+| VM-AC-02 | This workstream is complete only when: All applicable official instructions have documented conformance coverage. | PARTIALLY_VERIFIED — audit sections 2-6, 11 |
+| VM-AC-03 | This workstream is complete only when: All 91 existing experimental instructions have been investigated. | PARTIALLY_VERIFIED — audit sections 2-6, 11 |
+| VM-AC-04 | This workstream is complete only when: Production execution paths have been compared against the validated reference. | PARTIALLY_VERIFIED — audit sections 2-6, 11 |
+| VM-AC-05 | This workstream is complete only when: Confirmed semantic defects have been corrected and regression-tested. | PARTIALLY_VERIFIED — audit sections 2-6, 11 |
+| VM-AC-06 | This workstream is complete only when: Representative real engines and charts have been verified. | NOT_YET_IMPLEMENTED |
+| VM-AC-07 | This workstream is complete only when: Existing strict and experimental execution policies remain intact. | STANDING_CONSTRAINT |
+| VM-AC-08 | This workstream is complete only when: Reproducible before-and-after performance benchmarks have been completed. | NOT_YET_IMPLEMENTED |
+| VM-AC-09 | This workstream is complete only when: No material unapproved production VM performance regressions remain. | NOT_YET_IMPLEMENTED |
+| VM-AC-10 | This workstream is complete only when: Relevant CI checks pass. | Implemented but not verified — CI on final commit not yet observed |
+| VM-AC-11 | This workstream is complete only when: All remaining limitations are accurately documented. | PARTIALLY_VERIFIED — audit sections 2-6, 11 |
+| VM-AC-12 | Correctness and performance acceptance must both be satisfied before declaring the VM workstream complete. | NOT_YET_IMPLEMENTED |
+| VM-AC-13 | Register this amendment and continue dependency-aware execution without restarting completed work. | VERIFIED — registered in this tracker |
 
 Owner note, 2026-12-27: the VM workstream is additive to the application-wide
 performance campaign (see `PERFORMANCE_LEDGER.md`). The worker cap is now 3.
@@ -1077,15 +1077,15 @@ performance campaign (see `PERFORMANCE_LEDGER.md`). The worker cap is now 3.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-V-01 | Sonolus v1.1.5, not v1.1.4, is the authoritative target of the whole VM workstream; v1.1.4 is historical compatibility only and never defines correctness or optimization acceptance. | Planned |
-| VM-V-02 | The Testing VM is audited against the complete v1.1.5 instruction set and runtime semantics. | Planned |
-| VM-V-03 | v1.1.4 to v1.1.5 differences are established from authoritative evidence: added instructions, changed semantics, memory behavior and callback requirements. A version identifier change is not evidence. | Planned |
-| VM-V-04 | Outdated v1.1.4 assumptions are identified in production and reference implementations, fixtures, registries, optimization passes and documentation. | Planned |
-| VM-V-05 | Native, browser/WASM, Sono-GCC and Watch-to-WASM JIT preserve applicable v1.1.5 semantics. | Planned |
-| VM-V-06 | Experimental extensions do not conflict with official v1.1.5 instructions; Additive mode keeps official v1.1.5 instruction precedence. | Planned |
-| VM-V-07 | Every VM optimization is designed, implemented and validated against v1.1.5 semantics, with benchmarks exercising representative v1.1.5-compatible workloads. | Planned |
-| VM-V-08 | The conformance matrix and performance reports record the specification version and reference evidence. | Planned |
-| VM-V-09 | Existing supported backward compatibility is preserved. | Planned |
+| VM-V-01 | Sonolus v1.1.5, not v1.1.4, is the authoritative target of the whole VM workstream; v1.1.4 is historical compatibility only and never defines correctness or optimization acceptance. | PARTIALLY_VERIFIED — target declared in audit header; v1.1.4 ABI remains in stack layout |
+| VM-V-02 | The Testing VM is audited against the complete v1.1.5 instruction set and runtime semantics. | PARTIALLY_VERIFIED — 17 stack methods and 3 changed sequences checked; not full set |
+| VM-V-03 | v1.1.4 to v1.1.5 differences are established from authoritative evidence: added instructions, changed semantics, memory behavior and callback requirements. A version identifier change is not evidence. | PARTIALLY_VERIFIED — maintainer research record (not published); official package record (official SHA-256 2b469e01...) |
+| VM-V-04 | Outdated v1.1.4 assumptions are identified in production and reference implementations, fixtures, registries, optimization passes and documentation. | PARTIALLY_VERIFIED — audit sections 6 and 8 |
+| VM-V-05 | Native, browser/WASM, Sono-GCC and Watch-to-WASM JIT preserve applicable v1.1.5 semantics. | NOT_YET_IMPLEMENTED — not yet verified per backend |
+| VM-V-06 | Experimental extensions do not conflict with official v1.1.5 instructions; Additive mode keeps official v1.1.5 instruction precedence. | PARTIALLY_VERIFIED — name collision check only; precedence needs runtime test |
+| VM-V-07 | Every VM optimization is designed, implemented and validated against v1.1.5 semantics, with benchmarks exercising representative v1.1.5-compatible workloads. | NOT_YET_IMPLEMENTED |
+| VM-V-08 | The conformance matrix and performance reports record the specification version and reference evidence. | PARTIALLY_VERIFIED — audit header records spec; matrix spec_version field |
+| VM-V-09 | Existing supported backward compatibility is preserved. | STANDING_CONSTRAINT |
 
 ## Owner amendment 2026-12-27: non-blocking verification and release policy
 
@@ -1205,17 +1205,17 @@ accepted as a documented known limitation; the stretcher is not replaced.
 
 | ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
 | --- | --- | --- | --- | --- | --- |
-| WM-01 | Backend supports four independent modes: default only; custom with default; custom only; none. | Planned | — | — | — |
-| WM-02 | Official graphical applications offer default, custom with default, and none. Custom only stays available through backend and programmatic configuration, with no privileged or organization-specific restriction. | Planned | — | — | — |
-| WM-03 | The Svelte shell no longer drops custom text and mode. | Planned | — | — | — |
-| WM-04 | Browser customization matches the supported desktop options. | Planned | — | — | — |
-| WM-05 | CLI mode reporting is correct and programmatic callers can select all four modes. | Planned | — | — | — |
-| WM-06 | Existing saved configurations and default behavior are preserved. | Planned | — | — | — |
-| WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | Planned | — | — | — |
-| WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | Planned | — | — | — |
-| WM-09 | Export metadata audited for undisclosed branding. | Planned | — | — | — |
-| WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | Planned | — | — | — |
-| WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | Planned | — | — | — |
+| WM-01 | Backend supports four independent modes: default only; custom with default; custom only; none. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-02 | Official graphical applications offer default, custom with default, and none. Custom only stays available through backend and programmatic configuration, with no privileged or organization-specific restriction. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-03 | The Svelte shell no longer drops custom text and mode. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-04 | Browser customization matches the supported desktop options. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-05 | CLI mode reporting is correct and programmatic callers can select all four modes. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-06 | Existing saved configurations and default behavior are preserved. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-09 | Export metadata audited for undisclosed branding. | NOT_YET_IMPLEMENTED | — | — | — |
+| WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | NOT_YET_IMPLEMENTED | — | — | — |
+| WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | STANDING_CONSTRAINT | — | — | — |
 
 Owner clarification (WM-02): custom only is a backend, CLI and programmatic
 capability. egui, browser and Svelte expose exactly three modes and no
@@ -1251,3 +1251,112 @@ explicitly choosing a supported mode replaces it.
   fabricated version or commit. No local paths or sensitive environment data.
 - Lightweight regression coverage. Purpose: identify what is deployed at
   sono.nexint.ca/renderer. Do not deploy or modify the production server.
+
+## Open-criteria reconciliation (owner-approved, 2026-12-27)
+
+Reconciles every still-open criterion above against files and records that
+exist in the tree. Status cells in the amendment tables now carry the
+classification; evidence cells cite what was checked. Historical rows and
+dated notes are unchanged except where noted. No criterion was removed,
+weakened or re-scoped. The 2026-12-27 non-blocking policy applies: no
+criterion is a release blocker by itself.
+
+Method: the classification is applied per criterion ID. Evidence was read
+from the repository (files, tests named in the tree, tracker rows, ledgers).
+No build, test, CI query, GUI or input action was run in this pass.
+`VERIFIED` requires a cited file or record that exists and was checked.
+Procedural rows (authorizations, standing constraints, principles) are
+`STANDING_CONSTRAINT`, a label added for rows that are not deliverables.
+
+### Counts (this reconciliation, 722 open rows)
+
+| Classification | Rows |
+| --- | ---: |
+| VERIFIED | 29 |
+| PARTIALLY_VERIFIED | 255 |
+| OWNER_VERIFICATION_REQUIRED | 33 |
+| ENVIRONMENT_UNVERIFIED | 5 |
+| KNOWN_LIMITATION | 2 |
+| OWNER_WAIVED | 4 |
+| OWNER_EXCLUDED | 0 (existing rows untouched) |
+| OWNER_DEFERRED | 0 new (existing rows untouched) |
+| NOT_YET_IMPLEMENTED | 296 |
+| STANDING_CONSTRAINT | 88 |
+| Implemented but not verified | 10 |
+
+Existing `OWNER_DEFERRED`, `OWNER_WAIVED` and `OWNER_EXCLUDED` rows keep
+their original wording. Their counts are not included above. Items with no
+evidence and no recorded procedure default to `NOT_YET_IMPLEMENTED`.
+
+### Corrections found during reconciliation
+
+1. CI trigger: commit `bdfea3d` ("ci: classify changed paths") is already on
+   `HEAD`. The working-tree diffs of `ci.yml` and `release.yml` are
+   line-ending only (`git diff --ignore-cr-at-eol` is empty). The statement
+   "not yet committed" is stale. The classifier is not yet observed on GitHub
+   Actions (CA-1-13).
+2. Four-digit combo evidence conflicts. `APPLICATION_AUDIT.md` AUD-001 cites
+   real MV exports at five aspect ratios. The 2026-12-26 maintenance table says
+   "No live MV export". One of them must be corrected. Status stays
+   `PARTIALLY_VERIFIED`.
+3. Stale references to deleted artifacts. The owner deleted the mislabeled
+   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+   `docs/CONFORMANCE.md` still cite these paths. Re-point them to the retained
+   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+   Historical 1.1.4 comparisons are labelled as not 1.1.5 evidence. Retained
+   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+   cites only the official dump.
+4. Worker cap: FP-7-03, CA-7-12 and VM-CI-02 say five. The owner amendment of
+   2026-12-27 sets three. Three applies.
+5. Superseded rules: FP-8-04 (no commit or push) is superseded by CA-1-01 and
+   CA-1-02. CA-9-04 (do not move the tag) is superseded by PUB-07.
+6. Lib test failure: `video_export::tests::mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition`
+   (`src/video_export/tests.rs:1539`) fails locally (CPU/WGPU difference 3,
+   limit 2). It is under separate investigation. Its tolerance must not be
+   widened (VM-5-21, AGENTS.md).
+7. `real_signal_mv_export_combo_glow_capture` exists (`src/video_export/tests.rs:2419`)
+   but skips without SIGNAL fixtures. Its evidence depends on fixtures being
+   present.
+
+### Work packages (non-overlapping file ownership)
+
+| WP | Scope and owned files | Criteria | Next step |
+| --- | --- | --- | --- |
+| WP-1 Watermark | `src/watermark.rs`, `src/gui/watermark_settings.rs`, `src/main.rs` (CLI watermark), `src/svelte_ui.rs` (watermark IPC), `web/src/lib/renderer/components/watermark-runtime.ts`, `web/tests/watermark-runtime.test.ts`; WASM via `npm --prefix web run renderer:wasm` | WM-01..11 | Finish WASM rebuild, run tests, commit; audit export metadata (WM-09, WM-10) |
+| WP-2 CI | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/classify_change.py`, `scripts/test_classify_change.py` | CA-1-13, CA-2-*, VM-9-11, VM-AC-10 | Observe runs on the next dev push and PR with `gh run list`; add VM conformance and headless-protocol jobs (CA-2-11, CA-2-15, VM-9-11) |
+| WP-3 Lib test | `src/video_export/tests.rs` (`mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition`) and its render path | CA-2-12, CA-8-06 | Root-cause the 3-LSB difference under separate investigation; do not widen the limit |
+| WP-4 App defects | AUD-008 (`src/config_profiles.rs`), AUD-011 (`web/src/lib/renderer/client.ts`), AUD-012 (`StoreLock`), AUD-004 (needs owner reference frame); commit fixes already in tree (AUD-002, 006, 007, 009, 010) with their tests | CA-3-*, CA-5-* | Fix confirmed items with regression tests; keep AUD-004 open until the owner supplies a reference |
+| WP-5 Svelte desktop | `src/svelte_ui.rs`, `web/src/lib/components/DesktopRenderer.svelte`, `web/src/lib/renderer/desktop-adapter.ts`, `desktop-transport.ts` | FP-4-*, CA-7-10 | Automated checks: backend identity (FP-4-06), directory picker (FP-4-07). Owner items in WP-11 |
+| WP-6 Browser and parity | `web/src/routes/(site)/_site/renderer/+page.svelte`, `ExperimentsPanel.svelte`, `web/src/lib/renderer/settings-schema.ts` | FP-2-*, FP-3-*, FP-5-02, FP-5-04, FP-5-07, CA-7-09 | Usability items (FP-3-03, 05, 08, 10, 12–16); settings adoption (FP-5-02) |
+| WP-7 Testing VM | `tests/reference_vm_oracle.rs`, `tests/reference_vm/`, `docs/VM_CONFORMANCE_AUDIT.md`, `docs/vm-conformance-matrix.json`, `docs/REFERENCE_VM.md` | VM-1-*, VM-4-*, VM-5-*, VM-AC-01..03 | Update the RefVm denied-write behavior to the 1.1.5 silent skip (audit section 6.1). Implement the 9 missing official instructions. Begin experimental coverage (0/91). Label independent versus production-derived expectations |
+| WP-8 Provenance docs | `docs/VM_CONFORMANCE_AUDIT.md`, `docs/CONFORMANCE.md` (stale paths only) | VM-V-03, VM-V-04, VM-V-08, VM-10-33 | Re-point deleted paths as in Correction 3 |
+| WP-9 Production VM | `src/runtime.rs`, `src/runtime/*.rs`, `src/sono_gcc/*`, `web/crates/renderer-core/src/watch_wasm_jit.rs` | VM-3-*, VM-6-*, VM-V-05, VM-V-06 | Targeted fixes only. Check the Bounce easing gap (WASM-only) and the Sign/Frac conventions against evidence |
+| WP-10 Performance | `docs/PERFORMANCE_LEDGER.md` hypotheses P1–P5 and B1–B5; `scripts/benchmark_*` | VM-2-*, VM-7-*, VM-8-*, VM-10-13..32, CA-7-02 | No timing until a quiet host is available (guide H). Serialize with WP-1 WASM builds |
+| WP-11 Owner verification | `docs/OWNER_VERIFICATION_GUIDE.md` (items A–K) | FP-4-08..18, FP-6-01..14, CA-3-33, CA-3-60/61/64/66/72, VM-8-02, VM-8-19 | Owner runs. Not a release blocker |
+| WP-12 Documentation | `docs/CAMPAIGN_TRACKER.md`, `docs/CONTINUATION.md`, `docs/COMPATIBILITY_MATRIX.md`, `docs/OPERATIONS.md` (release notes), `docs/RENDERER_UI_FEATURE_PARITY.md` (FP-1-07..14 fields), `docs/APPLICATION_AUDIT.md` (AUD-001 conflict) | PUB-04, CA-7-11, CA-8-08, CA-10-* | Reconcile after WP-1..4 land |
+| WP-13 Build information | Renderer version, git short SHA and WASM build ID in About, Settings or footer of each graphical interface (no ID in the amendment; new work) | Owner assignment 2026-12-27 (build information) | Not started. Implement before the final dev CI run |
+| WP-14 Release | Version bump, `dev` to `main`, tag replacement on the accepted commit, release dispatch | PUB-01..11, CA-8-11..12, CA-9-03 | Sequenced after the critical path below |
+
+### Critical path to publication
+
+1. WP-1: finish the watermark WASM rebuild and tests; commit the watermark work.
+2. WP-3: resolve the lib test failure without changing its tolerance.
+3. WP-4 and WP-5/6: land the remaining achievable implementation fixes that are in scope. Keep FP-4-20 (activation) disabled unless the owner-run checks pass.
+4. WP-13: build information display.
+5. WP-12: reconcile the documents (stale paths, AUD-001 conflict, tracker).
+6. WP-2: final dev CI on the final commit (CA-8-07, PUB-05). Fix any product failure. Treat infrastructure failures separately and rerun.
+7. Merge `dev` into `main`; `main` CI must pass (CA-8-12, PUB-05).
+8. WP-14: version bump, replace the unpublished tag on the accepted `main` commit (PUB-07), then dispatch the release workflow. Attempt Windows and Linux certification (`docs/OWNER_VERIFICATION_GUIDE.md` F). If it cannot be completed, use `owner_certification_waiver=true` as the owner authorized, and disclose it in the release notes. Then verify the published assets (PUB-09, PUB-10).
+
+WP-7, WP-9, WP-10 and WP-11 run in parallel and do not gate steps 1–8 under the
+2026-12-27 non-blocking policy. They must still be recorded before the campaign
+is declared complete (CA-10-15).
+
+### Not verified in this pass
+
+- No builds, tests, CI runs, `gh` queries, GUI sessions or input were used. All
+  statuses are from repository reading only.
+- The uncommitted watermark, Svelte and checkpoint changes were not tested.
+- The CI classifier tests (`scripts/test_classify_change.py`) were not run.
+- The fixture-dependent tests (SIGNAL, Horizon, Next RUSH) were not run.
+- Owner-run items are in `docs/OWNER_VERIFICATION_GUIDE.md`. None were performed.

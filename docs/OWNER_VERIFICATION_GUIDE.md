@@ -50,6 +50,10 @@ executing it, unless the row says otherwise.
 | G3 | AP ending audio starts early when length is non-default | Audio timing investigation | KNOWN_LIMITATION | [G](#g-ap-ending-visual-and-audio-checks) |
 | G4 | Intro, 4:3 and arbitrary-resolution interactive acceptance | Tracker OWNER_DEFERRED rows | OWNER_DEFERRED | [G](#g-ap-ending-visual-and-audio-checks) |
 | H | Performance measurements on a quiet host | VM-8-02, VM-8-11 | OWNER_VERIFICATION_REQUIRED | [H](#h-performance-measurements-on-a-quiet-host) |
+| I | Four-digit combo glow, visual review | CA-7-03, CA-3-16, AUD-001 | OWNER_VERIFICATION_REQUIRED | [I](#i-four-digit-combo-glow-and-clipping-visual-review) |
+| J | Settings and Experiments GUI (egui) | FP-6-06, FP-6-13 | OWNER_VERIFICATION_REQUIRED | [J](#j-settings-and-experiments-gui-egui) |
+| K | Browser first-run workflow and responsive layout | FP-3-11, FP-3-17, CA-3-72, CA-3-74 | OWNER_VERIFICATION_REQUIRED | [K](#k-browser-first-run-workflow-and-responsive-layout) |
+| L | Watermark visual check (after WP-1 commit) | WM-08, WM-02 | OWNER_VERIFICATION_REQUIRED | [L](#l-watermark-visual-check-default-custom-with-default-none) |
 
 ---
 
@@ -539,6 +543,147 @@ investigation (AGENTS.md). Any unavoidable regression needs owner approval
 results without recording why.
 
 ---
+
+## I. Four-digit combo glow and clipping (visual review)
+
+**Acceptance source:** tracker regression row "Combo Sprite Glow Artifacts" and
+AUD-001 in [APPLICATION_AUDIT.md](APPLICATION_AUDIT.md) (combo 1000-2545 must
+show no hard clipped edge). Criteria CA-7-03, CA-3-16.
+
+**Status:** OWNER_VERIFICATION_REQUIRED. Automated CPU and WGPU tests exist; the
+owner visual review has not been recorded. The tracker and AUD-001 disagree on
+whether live MV exports at four digits were checked; resolve that as part of
+this review.
+
+**Prerequisites:** SIGNAL fixtures under `TestingSuite/` (the live test skips
+without them). Windows with NVENC or a software encoder.
+
+**Commands (test names verified in `src/render_ui.rs` and `src/video_export/tests.rs`):**
+```powershell
+cargo test --locked --release --lib combo_number_surface_never_clips_real_glyphs_or_effects -- --nocapture
+cargo test --locked --release --lib combo_number_surface_never_clips_on_wgpu -- --nocapture
+cargo test --locked --release --lib real_signal_mv_export_combo_glow_capture -- --nocapture
+```
+
+**Numbered steps:**
+1. Run the three commands. Record each exit code.
+2. Open the PNG written by the live test under `target/signal-glow-check/`
+   (name recorded in the tracker as `signal_live_mv_t15.png`).
+3. Zoom to the COMBO digits at 1000, 1500, 2000 and 2545 (use a combo value
+   from the chart if the test frame does not reach that count).
+4. Look for a straight, hard edge or rectangular box around the digits or glow.
+
+**Pass/fail:** pass when all three commands exit 0 and no hard edge is visible
+at any four-digit value. Fail on any non-zero exit or visible clip.
+
+**Logs:** the console output of each command and the PNG.
+
+**Limitations:** browser WebGPU capture is not covered by this item.
+
+**Recovery:** if SIGNAL fixtures are missing, the live test prints a skip message
+and verifies nothing. Record that; do not treat it as a pass.
+
+## J. Settings and Experiments GUI (egui)
+
+**Acceptance source:** tracker rows "Settings — Dedicated Experiments Tab" and
+"Settings — Actual GUI & Runtime Acceptance"; FP-6-06, FP-6-13.
+
+**Status:** OWNER_VERIFICATION_REQUIRED.
+
+**Prerequisites:** a graphical session. Use the isolated profile from section A
+(`LOCALAPPDATA` and `SONO_RENDERER_WORKSPACE_PREFERENCES` set to a throwaway folder).
+
+**Commands:**
+```powershell
+cargo build --release --locked
+.\target\release\renderer.exe
+```
+(Launch only in the foreground session you are watching.)
+
+**Numbered steps:**
+1. Launch with the isolated profile. Record the process ID.
+2. Open the Experiments tab. Confirm that EXPERIMENTAL and ULTRA EXPERIMENTAL are
+   labelled differently and that the arbitrary-resolution warning appears.
+3. Change one experimental setting. Use the reset-to-default control. Confirm
+   the value returns to its default.
+4. Change a setting, close the app, relaunch, and confirm the value persisted.
+5. Take a screenshot of the Experiments tab.
+6. Stop only the recorded process ID.
+
+**Pass/fail:** pass when each label is correct, reset returns the default, and
+the change persists across restart. Fail on a label mismatch, a reset that does
+nothing, or a lost value.
+
+**Logs:** screenshots; the isolated profile folder.
+
+**Limitations:** this covers egui only. Browser and Svelte rows are in sections A
+and K.
+
+**Recovery:** delete the throwaway folder. Your real profile is not touched.
+
+## K. Browser first-run workflow and responsive layout
+
+**Acceptance source:** FP-3-11 (desktop and tablet layouts), FP-3-17 (ordinary
+users need not understand WASM or WebGPU), CA-3-72, CA-3-74, FP-6-15.
+
+**Status:** OWNER_VERIFICATION_REQUIRED.
+
+**Prerequisites:** section B build (`npm --prefix web ci`, `renderer:wasm`, `build`);
+Microsoft Edge.
+
+**Numbered steps:**
+1. Run `npm --prefix web run preview`. Open the printed URL in Edge.
+2. Using only the visible UI, go from a fresh page to a finished export of
+   `TestingSuite\Horizon` at default settings. Count the steps. Note any control
+   whose purpose was unclear.
+3. Open DevTools device mode. Check the layout at 1024x768 and 768x1024. Note any
+   overlap, clipped control or unreachable button.
+4. Check that the advanced settings are reachable and the Experiments section is
+   present and labelled experimental.
+5. Save screenshots at both sizes.
+
+**Pass/fail:** pass when the export completes with defaults, no control overlaps
+or is unreachable at either size, and each unclear control is recorded. Fail on
+a blocked workflow or an unreachable advanced control.
+
+**Logs:** screenshots, the step count, and any browser console errors.
+
+**Limitations:** Edge only. WebGPU capture is in section B.
+
+**Recovery:** stop the preview server process by its recorded ID only.
+
+## L. Watermark visual check (default, custom with default, none)
+
+**Acceptance source:** WM-08 (placement, scaling, typography and preview/export
+consistency), WM-02 (three modes in graphical apps).
+
+**Status:** OWNER_VERIFICATION_REQUIRED. The code and tests are uncommitted (WP-1).
+Do not run this item until WP-1 is committed.
+
+**Commands:**
+```powershell
+cargo test --locked --lib watermark:: -- --nocapture
+npm --prefix web test -- watermark
+```
+
+**Numbered steps:**
+1. Run both commands. Record exit codes.
+2. In the egui app, export a short preview at 16:9 with the watermark set to
+   default, then to custom with default, then to none. Take one screenshot of
+   each.
+3. Repeat step 2 at 4:3.
+4. Compare the watermark position and size in the screenshots. Check that it does
+   not clip at the bottom or right edge.
+
+**Pass/fail:** pass when each mode shows the expected text and none shows the
+watermark, with no clipping at either aspect ratio. Fail on any mismatch.
+
+**Logs:** the test output and screenshots.
+
+**Limitations:** CPU and browser parity are checked by the tests, not by this
+visual step.
+
+**Recovery:** reset the watermark setting to the default in the isolated profile.
 
 ## Notes on scope
 

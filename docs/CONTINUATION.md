@@ -124,3 +124,11 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
 - Checkpoint invalidation and accounting committed. Renderer WASM rebuild is
   pending until the watermark and VM work is committed. CI trigger worker is
   running; reconciliation takes the next free slot.
+- Owner request 2026-12-27, queued for the next free worker slot (within the VM
+  audit, no new gate): re-audit the 30 `independent` entries. Per entry record
+  which of these it has: independently built expected values, official
+  Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+  so far); exact sources, assumptions, edge cases covered, limits. Production /
+  Testing VM agreement, duplicated algorithms or expectations copied from
+  production do not count. Downgrade unsupported entries. Most arithmetic and
+  trigonometry entries cite only mathematics, so check them against the binary.
