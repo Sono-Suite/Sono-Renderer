@@ -1237,3 +1237,17 @@ explicitly choosing a supported mode replaces it.
 - Release tags, release, certification and publication always verify fully.
 - A documentation push must not cancel an active implementation run.
 - Add classification regression coverage and document the trigger policy.
+
+## Owner assignment 2026-12-27: build information (v1.2.0, small maintenance)
+
+- Show renderer version, git short SHA and, where applicable, WASM runtime
+  version and build identifier, unobtrusively in the existing About, Settings or
+  footer area of each graphical interface. No new page, no workspace clutter.
+- Generate from authoritative version metadata and build provenance, reusing the
+  existing infrastructure. Distinguish the frontend build from the loaded WASM
+  runtime so stale bundles and mismatches are visible.
+- Standalone Node-only web builds must not need Rust, Git or the parent
+  repository. Unknown provenance shows an explicit unavailable value; never a
+  fabricated version or commit. No local paths or sensitive environment data.
+- Lightweight regression coverage. Purpose: identify what is deployed at
+  sono.nexint.ca/renderer. Do not deploy or modify the production server.

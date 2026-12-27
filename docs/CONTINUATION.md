@@ -108,3 +108,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   INPUTS_INTEGRATION for dev/main refs, so every push there classifies as ALL,
   and the concurrency group cancels in-progress branch runs. Until fixed, hold
   docs-only pushes while a run is active.
+
+- Queued after CI trigger optimization: build information display (tracker).
