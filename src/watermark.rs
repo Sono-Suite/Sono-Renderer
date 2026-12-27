@@ -1310,6 +1310,17 @@ pub fn sample_pose(
     Ok(pose_at(config, time, width, height, size))
 }
 
+/// `f64::clamp` panics when the bounds are reversed, which happens when a mark
+/// fills the whole area and rounding leaves the lower bound just above the upper
+/// one. Such a mark has only one sensible position: the middle.
+fn clamp_or_center(value: f64, minimum: f64, maximum: f64) -> f64 {
+    if minimum > maximum {
+        (minimum + maximum) * 0.5
+    } else {
+        value.clamp(minimum, maximum)
+    }
+}
+
 /// Return None when the optional mark is disabled/outside its timing window.
 fn pose_at(
     config: &WatermarkConfig,
@@ -1444,8 +1455,8 @@ fn pose_at(
             lerp_point(a, b, interpolate(phase, *interpolation))
         }
     };
-    let clamped_center_x = (requested[0] * width).clamp(bx0 + half_w, bx1 - half_w);
-    let clamped_center_y = (requested[1] * height).clamp(by0 + half_h, by1 - half_h);
+    let clamped_center_x = clamp_or_center(requested[0] * width, bx0 + half_w, bx1 - half_w);
+    let clamped_center_y = clamp_or_center(requested[1] * height, by0 + half_h, by1 - half_h);
 
     Some(WatermarkPose {
         anchor_x: clamped_center_x / width,
@@ -2264,6 +2275,17 @@ mod mode_tests {
             custom_only.iter().all(|&i| !in_attribution_region(i, W, H)),
             "custom-only must not draw the fixed attribution"
         );
+    }
+
+    #[test]
+    fn a_mark_that_fills_its_bounds_is_centred_instead_of_panicking() {
+        assert_eq!(
+            super::clamp_or_center(10.0, 80.00000000000001, 79.99999999999999),
+            80.0
+        );
+        assert_eq!(super::clamp_or_center(500.0, 120.0, 40.0), 80.0);
+        assert_eq!(super::clamp_or_center(10.0, 20.0, 40.0), 20.0);
+        assert_eq!(super::clamp_or_center(30.0, 20.0, 40.0), 30.0);
     }
 
     #[test]
