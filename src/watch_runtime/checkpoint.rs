@@ -19,12 +19,15 @@ pub(crate) const DEFAULT_CHECKPOINT_MAX_ENTRIES: usize = 12;
 /// Default byte budget, sized well inside wasm32 linear memory.
 pub(crate) const DEFAULT_CHECKPOINT_MAX_BYTES: usize = 32 * 1024 * 1024;
 
-/// Charged per `Memory` layer. Its internal sparse maps are not inspectable
-/// from this module, so their heap use is covered only by the entry estimate
-/// below (see `approx_bytes`).
+/// Charged per `Memory` layer, plus the exact sparse overflow entries it holds
+/// (see `memory_sparse_bytes`).
 const MEMORY_LAYER_OVERHEAD_BYTES: usize = 64;
 const BTREE_ENTRY_OVERHEAD_BYTES: usize = 32;
 const STRING_OVERHEAD_BYTES: usize = 24;
+/// Heap cost of one sparse overflow entry: its `(block, index)` key, its
+/// `f64` value, and the B-tree node share.
+pub(crate) const SPARSE_ENTRY_BYTES: usize =
+    size_of::<(i64, usize)>() + size_of::<f64>() + BTREE_ENTRY_OVERHEAD_BYTES;
 
 pub(crate) struct WatchCheckpointEntry {
     frame_index: u32,
@@ -151,10 +154,15 @@ impl WatchCheckpointEntry {
 }
 
 impl WatchRuntimeCheckpoint {
-    /// Conservative estimate of the heap retained by this checkpoint.
-    /// Exact for every container this module can read. Each `Memory` is
-    /// charged its layer overhead plus the declared entity-memory slab, but
-    /// not the unmeasurable sparse overflow entries. Shared `Arc` storage is
+    /// Runtime instance and configuration epoch this checkpoint was captured
+    /// under. It restores only into a runtime reporting the same identity.
+    pub(crate) fn identity(&self) -> (u64, u64) {
+        (self.runtime_instance_id, self.config_epoch)
+    }
+
+    /// Estimate of the heap retained by this checkpoint. Each `Memory` is
+    /// charged its layer overhead, the declared entity-memory slab, and the
+    /// exact count of its sparse overflow entries. Shared `Arc` storage is
     /// counted once per checkpoint, so the total overstates real retention.
     pub(crate) fn approx_bytes(&self) -> usize {
         let memory_layer =
@@ -168,6 +176,8 @@ impl WatchRuntimeCheckpoint {
                     + entity.archetype.len()
                     + entity.name.as_ref().map_or(0, String::len)
                     + 2 * memory_layer
+                    + memory_sparse_bytes(&entity.memory)
+                    + memory_sparse_bytes(&entity.shared_memory)
             })
             .sum();
         let callback_log: usize = self
@@ -214,11 +224,17 @@ impl WatchRuntimeCheckpoint {
     }
 
     fn global_memory_bytes(&self) -> usize {
-        MEMORY_LAYER_OVERHEAD_BYTES
+        MEMORY_LAYER_OVERHEAD_BYTES + memory_sparse_bytes(&self.global_memory)
     }
 
     fn particle_instances_bytes(&self) -> usize {
         self.particle_instances.instances().len()
             * (size_of::<crate::runtime::ParticleEffectInstance>() + BTREE_ENTRY_OVERHEAD_BYTES)
     }
+}
+
+/// Exact heap cost of a `Memory` layer's sparse overflow map, across its
+/// inherited layers.
+fn memory_sparse_bytes(memory: &crate::runtime::Memory) -> usize {
+    memory.sparse_overflow_entries() * SPARSE_ENTRY_BYTES
 }

@@ -202,6 +202,29 @@ fn restored_checkpoints_match_uninterrupted_execution_at_every_frame() {
 }
 
 #[test]
+fn checkpoint_bytes_count_sparse_memory_overflow_exactly() {
+    use super::checkpoint::SPARSE_ENTRY_BYTES;
+    let (watch, level) = churn_fixture();
+    let mut runtime = configured_runtime(&watch, &level);
+    for frame in 0..=5 {
+        step(&mut runtime, frame);
+    }
+    let before = runtime.capture_checkpoint().unwrap();
+    // Block 7777 is outside every dense slab, so each write is a new sparse
+    // overflow entry. Nothing else changes between the two captures.
+    const ADDED: usize = 100;
+    for index in 0..ADDED {
+        runtime.global_memory.set(7777, index, index as f64 + 0.5);
+    }
+    let after = runtime.capture_checkpoint().unwrap();
+    assert_eq!(
+        after.approx_bytes() - before.approx_bytes(),
+        ADDED * SPARSE_ENTRY_BYTES
+    );
+    assert_eq!(after.identity(), runtime.checkpoint_identity());
+}
+
+#[test]
 fn checkpoint_restore_rejects_a_different_runtime_or_configuration() {
     let (watch, level) = churn_fixture();
     let mut runtime = configured_runtime(&watch, &level);

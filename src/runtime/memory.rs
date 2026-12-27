@@ -239,6 +239,22 @@ impl Memory {
         self.copied_entries
     }
 
+    /// Sparse overflow entries (the `values` map) retained by this layer chain,
+    /// including inherited parent layers and the entity baseline snapshot.
+    /// Dense entity-slab slots are excluded. Used only for checkpoint byte
+    /// accounting; `Arc`-shared maps are counted at each reference.
+    pub(crate) fn sparse_overflow_entries(&self) -> usize {
+        self.values.len()
+            + self
+                .entity_baseline
+                .as_ref()
+                .map_or(0, |baseline| baseline.len())
+            + self
+                .base
+                .as_ref()
+                .map_or(0, |base| base.sparse_overflow_entries())
+    }
+
     pub fn entries_for_block(&self, block: i64) -> Vec<(usize, f64)> {
         let mut entries = if self.hidden_blocks.contains(&block) {
             BTreeMap::new()
