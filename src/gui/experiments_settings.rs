@@ -14,7 +14,8 @@ impl Desktop {
         ui.checkbox(
             &mut self.config.experimental_vm_enabled,
             "Enable experimental Watch VM extensions",
-        );
+        )
+        .on_hover_text(EXPERIMENTAL_VM_SHARED_SETTING_HINT);
         if self.config.experimental_vm_enabled {
             ui.weak("Non-standard Watch extensions and additive particle blending may be active for opting-in engines. Strict mode remains unchanged.");
         }

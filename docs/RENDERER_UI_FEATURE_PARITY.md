@@ -306,3 +306,30 @@ Each package is independent of the others except where a shared contract is note
 4. **Responsive down to 360 px** — *not verified*.
 5. **Scoped keyboard shortcuts** — *missing*.
 6. **Component split** (`PreviewStage.svelte`, `ChartEnginePanel.svelte`, `AudioMvPanel.svelte`, `ExportPanel.svelte`, `PerformancePanel.svelte`, `StatusBanners.svelte`) — *not present* under `web/src/lib/renderer/components/` (directory not found in this pass).
+
+---
+
+## 22. egui Frontend Rows Evidence (FP-2 / FP-3 egui-side, 2026-12-27)
+
+Scope: `src/gui.rs` and `src/gui/**` only. Source-level check of the Package E items in §Prioritized Work List against the working tree, plus unit evidence. No GUI window was launched and no keyboard or mouse input was sent.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| E-2: Quick Render summary shows export speed and audio mode | **Fixed.** The summary previously showed Engine, Level, Resources, Music, Output and Resolution/FPS only. A `Speed / audio` row (for example `2.00× · Pitch shift`) now shows `playback_speed` and `audio_speed_mode`. The speed label and audio-mode label are now shared helpers (`export_playback_speed_label`, `audio_speed_mode_label`) used by both the Render range selector and the summary, so they cannot drift. | `src/gui.rs` (`quick_render_ui` render summary; helpers above the test module); unit tests `export_playback_speed_label_uses_four_decimals_below_tenth`, `audio_speed_mode_labels_are_distinct_and_match_selector_text`, `quick_render_summary_reports_speed_and_audio_mode` |
+| E-3: Experimental VM wording | **Fixed (copy only).** Two checkboxes bind the same `experimental_vm_enabled` field under different labels ("Enable experimental Watch VM extensions" in Experiments; "Enable experimental VM functionality (interpreter-only)" in Performance). Both now carry the same hover hint saying they are one setting. Labels and behaviour are unchanged. | `src/gui/experiments_settings.rs`; `src/gui.rs` (`EXPERIMENTAL_VM_SHARED_SETTING_HINT`, Performance section) |
+| E-1: Disabled "Experimental Desktop Interface (Svelte — disabled in v1.2.0)" checkbox | **Left as is (owner decision).** The parity doc says to keep it unless the owner approves. The §17 row and the FP-4-20 gate need the owner to decide whether activation is restored after end-to-end validation. | `src/gui.rs` `experimental_interface_settings_ui` |
+| §12.4: "Experimental Sono-VM GUI toggle" | **Stale as a gap.** There is no separate Sono-VM toggle in egui. The Sono VM is the default interpreter, and Sono-GCC is selected via `Watch execution`. The row's "unverified" note still applies. | `src/gui.rs` Performance section (`Watch execution`) |
+| Other egui cells in §1–§18 (Preview FPS, fullscreen, restart, jump to end, keyboard command palette, render history, job queue, watermark controls, engine options, presentation studio) | **Confirmed present in egui** by source inspection. No code change needed for parity. Runtime behaviour is **unverified** (no visual run). | Source-level only |
+
+**Test evidence:** `cargo test --lib gui::` → 40 passed, 0 failed (includes the three new tests). Run in an isolated scratch target directory (see Build note below).
+
+**Clippy:** `cargo clippy --lib --tests -- -A clippy::eq_op` finishes. Diagnostics on `src/gui.rs` and `src/gui/experiments_settings.rs` are pre-existing (45 locations in `gui.rs`). None fall on the lines added here. The `-A clippy::eq_op` override is needed because `src/chart_presentation/render.rs:746` (another worker's file, not touched) has a denied `eq_op`, which stops clippy before it reaches `gui`. That file was not modified.
+
+**Formatting:** `rustfmt --check` reports pre-existing diffs across `src/gui.rs` (about 460 diff lines), not caused by this change. The new lines in this change are rustfmt-clean. The file was not reformatted so that unrelated hunks owned by other workers stay untouched.
+
+**Build note:** A Cargo `LNK1104` lock on `target\debug\deps\renderer-1e3ca317dbdd4f0a.exe` came from another worker's test binary (PID 14296, `watch_runtime::checkpoint_tests::restored_checkpoints`, parent cargo PID 46276), which had run for over 14 minutes. That process was not started by this worker, so it was left alone. The gui tests were run with `CARGO_TARGET_DIR` set to an isolated scratch directory (`scratchpad\target-gui`). That directory can be deleted when the owner no longer needs the build cache.
+
+**Still needs a visual owner check (no window was launched):**
+1. Quick Render → Render summary: the `Speed / audio` row renders and fits the grid.
+2. Performance section and Experiments tab: both VM checkboxes show the shared-setting hover hint.
+3. Disabled Svelte checkbox remains disabled and labelled as in v1.2.0 (owner decision E-1).

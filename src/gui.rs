@@ -13181,11 +13181,7 @@ impl Desktop {
         ui.heading("Playback speed");
         ui.horizontal(|ui| {
             ui.label("Speed");
-            let selected_speed_label = if self.config.playback_speed < 0.1 {
-                format!("{:.4}×", self.config.playback_speed)
-            } else {
-                format!("{:.2}×", self.config.playback_speed)
-            };
+            let selected_speed_label = export_playback_speed_label(self.config.playback_speed);
             egui::ComboBox::from_id_salt("export_speed_preset_combo")
                 .width(78.0)
                 .selected_text(selected_speed_label)
@@ -13213,11 +13209,7 @@ impl Desktop {
             }
             egui::ComboBox::from_id_salt("export_audio_speed_mode_combo")
                 .width(126.0)
-                .selected_text(match self.config.audio_speed_mode {
-                    crate::export_timeline::AudioSpeedMode::PreservePitch => "Preserve pitch",
-                    crate::export_timeline::AudioSpeedMode::PitchShift => "Pitch shift",
-                    crate::export_timeline::AudioSpeedMode::Mute => "Mute audio",
-                })
+                .selected_text(audio_speed_mode_label(self.config.audio_speed_mode))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut self.config.audio_speed_mode,
@@ -13443,7 +13435,8 @@ impl Desktop {
                 ui.checkbox(
                     &mut self.config.experimental_vm_enabled,
                     "Enable experimental VM functionality (interpreter-only)",
-                );
+                )
+                .on_hover_text(EXPERIMENTAL_VM_SHARED_SETTING_HINT);
                 if self.config.experimental_vm_enabled {
                     ui.label(
                         egui::RichText::new(
@@ -17249,6 +17242,12 @@ impl Desktop {
                         self.config.width, self.config.height, self.config.fps
                     ));
                     ui.end_row();
+                    ui.label("Speed / audio");
+                    ui.label(quick_render_speed_audio_summary(
+                        self.config.playback_speed,
+                        self.config.audio_speed_mode,
+                    ));
+                    ui.end_row();
                 });
         });
         let validation_current = self.quick_validation_config.as_ref() == Some(&self.config);
@@ -20560,9 +20559,82 @@ fn should_prompt_presentation_close(
         && !presentation_is_checkpointed_for_close
 }
 
+/// Shown on both experimental Watch VM checkboxes, which bind the same `experimental_vm_enabled` setting.
+const EXPERIMENTAL_VM_SHARED_SETTING_HINT: &str = "Same setting as Experiments → Enable experimental Watch VM extensions. Either control changes both.";
+
+/// Label for the export playback speed, shared by the speed selector and the Quick Render summary.
+fn export_playback_speed_label(speed: f64) -> String {
+    if speed < 0.1 {
+        format!("{speed:.4}×")
+    } else {
+        format!("{speed:.2}×")
+    }
+}
+
+/// Stable label for an export audio speed mode, shared by the selector and the Quick Render summary.
+fn audio_speed_mode_label(mode: crate::export_timeline::AudioSpeedMode) -> &'static str {
+    match mode {
+        crate::export_timeline::AudioSpeedMode::PreservePitch => "Preserve pitch",
+        crate::export_timeline::AudioSpeedMode::PitchShift => "Pitch shift",
+        crate::export_timeline::AudioSpeedMode::Mute => "Mute audio",
+    }
+}
+
+/// Quick Render summary value combining export playback speed and audio speed handling.
+fn quick_render_speed_audio_summary(
+    speed: f64,
+    mode: crate::export_timeline::AudioSpeedMode,
+) -> String {
+    format!(
+        "{} · {}",
+        export_playback_speed_label(speed),
+        audio_speed_mode_label(mode)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_playback_speed_label_uses_four_decimals_below_tenth() {
+        assert_eq!(export_playback_speed_label(1.0), "1.00×");
+        assert_eq!(export_playback_speed_label(0.1), "0.10×");
+        assert_eq!(export_playback_speed_label(0.05), "0.0500×");
+        assert_eq!(export_playback_speed_label(0.0078125), "0.0078×");
+    }
+
+    #[test]
+    fn audio_speed_mode_labels_are_distinct_and_match_selector_text() {
+        use crate::export_timeline::AudioSpeedMode;
+        assert_eq!(
+            audio_speed_mode_label(AudioSpeedMode::PreservePitch),
+            "Preserve pitch"
+        );
+        assert_eq!(
+            audio_speed_mode_label(AudioSpeedMode::PitchShift),
+            "Pitch shift"
+        );
+        assert_eq!(audio_speed_mode_label(AudioSpeedMode::Mute), "Mute audio");
+        assert_eq!(AudioSpeedMode::default(), AudioSpeedMode::PreservePitch);
+    }
+
+    #[test]
+    fn quick_render_summary_reports_speed_and_audio_mode() {
+        use crate::export_timeline::AudioSpeedMode;
+        assert_eq!(
+            quick_render_speed_audio_summary(1.0, AudioSpeedMode::PreservePitch),
+            "1.00× · Preserve pitch"
+        );
+        assert_eq!(
+            quick_render_speed_audio_summary(2.0, AudioSpeedMode::PitchShift),
+            "2.00× · Pitch shift"
+        );
+        assert_eq!(
+            quick_render_speed_audio_summary(0.5, AudioSpeedMode::Mute),
+            "0.50× · Mute audio"
+        );
+    }
 
     #[test]
     fn dirty_presentation_close_requires_explicit_resolution() {
