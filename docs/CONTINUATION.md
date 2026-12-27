@@ -37,3 +37,13 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
 - Owner: never take control of keyboard, mouse or foreground desktop without
   permission. Use headless/background automation; queue foreground-only tests
   and notify the owner first. Pass this to every worker that launches anything.
+- Owner, 2026-12-27, subagent-first: Haiku workers do investigation,
+  implementation, tests, profiling, parity and docs; Sonnet orchestrates,
+  reviews actual changes, integrates and owns Git and release. Sonnet implements
+  only when workers fail or cannot run, or delegation costs more than the fix.
+  Max three workers, narrow scope, explicit file ownership, concise evidence-based
+  reports; refill free slots; do not start large work when quota is low.
+- Goal (owner `/goal`): finish every applicable criterion, publish and verify
+  v1.2.0, then activate the post-v1.2.0 campaign. Stop only for genuine blockers.
+- Queue for free slots: AP ending rendered and audio-sync verification; review
+  and integration of browser parity; renderer WASM rebuild after checkpoint.
