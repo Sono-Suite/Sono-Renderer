@@ -1184,3 +1184,8 @@ unrelated architectural expansion and does not change the release policy.
 - Record each VM change as one of: Testing VM; production correctness;
   production performance; shared infrastructure. Record justification, affected
   backends, regression coverage, benchmarks and remaining limitations.
+
+AP ending audio (2026-12-27): a non-default ending length starts early because
+of ffmpeg `atempo`'s own offset (measured about -7 ms near the start, -20 to
+-30 ms for later sounds); mixing, delay, AAC and mux add none. KNOWN_LIMITATION,
+no compensation applied; a different time stretcher needs an owner decision.

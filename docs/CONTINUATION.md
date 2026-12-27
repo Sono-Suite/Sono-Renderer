@@ -74,3 +74,7 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   artifacts/.
 - Owner, 2026-12-27: VM modification scope amendment (tracker and VM audit).
   Include it in every VM worker brief.
+- Done: checkpoint seeking (renderer-wasm rebuilt), egui parity, owner
+  verification guide, AP audio cause. Open: exact checkpoint byte accounting and
+  native offline cache epoch check need owner approval (`src/runtime/memory.rs`,
+  `src/offline.rs`). Running: VM evidence labelling, Svelte feature gaps.
