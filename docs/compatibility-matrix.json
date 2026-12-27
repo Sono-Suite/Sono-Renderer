@@ -9,6 +9,7 @@
     "Hardware verified": "Executed end-to-end on actual vendor GPU hardware.",
     "Unsupported": "Not implemented; falls back cleanly to software/standard path.",
     "Unverified (no hardware)": "Implemented/unit-tested logic, but physical vendor hardware or runner is unavailable.",
+    "OWNER_WAIVED": "Physical runtime verification waived by the project owner for v1.2.0 only (unavailable hardware); existing compilation, automated test, audit, and packaging evidence preserved.",
     "OWNER_EXCLUDED": "Permanently excluded from the roadmap by the project owner."
   },
   "platforms": [
@@ -28,9 +29,9 @@
       "nativeEguiUi": "CI-verified (ubuntu-24.04)",
       "experimentalSvelteUi": "CI-verified (--features svelte-ui WebKitGTK check passed)",
       "ffmpegMedia": "System ffmpeg/ffprobe on PATH; sw encode",
-      "packagingCi": "linux-x86_64 CI 51957770288 PASSED (6m29s): WebKitGTK svelte-ui check, renderer-core tests, third_party_licenses/ (NotoSansJP-OFL-1.1.txt) & NotoSansJP-VF.ttf packaging smoke test",
-      "statusCategory": "Compilation verified",
-      "statusDetail": "CI-verified (CI 51957770288 PASSED in 6m29s; no desktop runtime smoke locally)"
+      "packagingCi": "linux-x86_64 CI 52036146197 PASSED (8m43s): WebKitGTK svelte-ui check, renderer-core tests, third_party_licenses/ (NotoSansJP-OFL-1.1.txt) & NotoSansJP-VF.ttf packaging smoke test",
+      "statusCategory": "OWNER_WAIVED",
+      "statusDetail": "CI-verified compilation & packaging (CI 52036146197 PASSED in 8m43s); physical Linux desktop GPU runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "platform": "macOS (Apple Silicon / Intel)",
@@ -38,9 +39,9 @@
       "nativeEguiUi": "Compilation verified (cargo check --locked)",
       "experimentalSvelteUi": "Compilation verified (cargo check --locked --features svelte-ui)",
       "ffmpegMedia": "System ffmpeg expected",
-      "packagingCi": "macos-build CI 51957770288 PASSED (8m22s) on macos-latest: cargo check --locked, cargo check --locked --features svelte-ui, chart_presentation:: smoke test",
-      "statusCategory": "Compilation verified",
-      "statusDetail": "CI-verified compilation & chart_presentation:: smoke test (8m22s on macos-latest); live desktop GUI/Metal runtime smoke unverified locally"
+      "packagingCi": "macos-build CI 52036146197 PASSED on macos-latest: cargo check --locked, cargo check --locked --features svelte-ui, chart_presentation:: smoke test",
+      "statusCategory": "OWNER_WAIVED",
+      "statusDetail": "CI-verified compilation & chart_presentation:: smoke test; physical macOS Metal desktop runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "platform": "Browser (Desktop & Mobile)",
@@ -83,8 +84,8 @@
       "hwMvDecode": "Software fallback",
       "hwVideoEncode": "AMF Unsupported",
       "fallback": "FFmpeg sw encode / RGBA readback",
-      "statusCategory": "Unverified (no hardware)",
-      "statusDetail": "Unit-tested logic; unverified (no AMD hardware)"
+      "statusCategory": "OWNER_WAIVED",
+      "statusDetail": "Audit & unit-tested logic; physical AMD runtime OWNER_WAIVED for v1.2.0 (owner will verify when AMD hardware becomes available)"
     },
     {
       "vendor": "Intel Arc / iGPU",
@@ -94,8 +95,8 @@
       "hwMvDecode": "Software fallback",
       "hwVideoEncode": "QSV / VA-API Unsupported",
       "fallback": "FFmpeg sw encode / RGBA readback",
-      "statusCategory": "Unverified (no hardware)",
-      "statusDetail": "Unit-tested logic; unverified (no Intel hardware)"
+      "statusCategory": "OWNER_WAIVED",
+      "statusDetail": "Audit & unit-tested logic; physical Intel runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "vendor": "Linux VA-API",

@@ -7,16 +7,17 @@ Status definitions:
 - **Hardware verified**: Executed end-to-end on actual vendor GPU hardware.
 - **Unsupported**: Not implemented; falls back cleanly to software/standard path.
 - **Unverified (no hardware)**: Implemented/unit-tested logic, but physical vendor hardware or runner is unavailable.
+- **`OWNER_WAIVED` (v1.2.0)**: Physical runtime verification waived by the project owner for `v1.2.0` only (unavailable hardware); existing compilation, automated test, compatibility audit, and packaging evidence preserved.
 - **`OWNER_EXCLUDED`**: Permanently excluded from the roadmap by the project owner.
 
 ## Operating System & Frontend Matrix
 
 | Platform | Renderer (CPU / GPU) | Native `egui` UI | Experimental `wry`/`tao` Svelte UI | FFmpeg / Media | Packaging / CI | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Windows x86_64** | CPU + WGPU (`dx12`, `vulkan`, `gles`) | Runtime verified | Unit-tested IPC (`svelte_ui::` 5/5, `--features svelte-ui`) | Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback | `windows-x86_64` CI `52030022034` **PASSED** + `package-windows.ps1` (live SIGNAL MV Direct NVENC + 4:3 `1440×1080` verified) | **Runtime & NVIDIA hardware verified** |
-| **Linux x86_64** | CPU + WGPU (`vulkan`, `gles`) | CI-verified (`ubuntu-24.04`) | CI-verified (`--features svelte-ui` WebKitGTK check passed) | System `ffmpeg`/`ffprobe` on `PATH`; sw encode | `linux-x86_64` CI `51957770288` **PASSED (6m29s)** (`svelte-ui`, `renderer-core` tests, `third_party_licenses/` + `NotoSansJP-VF.ttf` packaging smoke) | **CI-verified (no desktop runtime smoke locally)** |
-| **macOS (Apple Silicon / Intel)** | `wgpu` `"metal"` feature enabled in `Cargo.toml` | Compilation verified (`cargo check --locked`) | Compilation verified (`cargo check --locked --features svelte-ui`) | System `ffmpeg` expected | `macos-build` CI `51957770288` **PASSED (8m22s)** on `macos-latest` (`cargo check --locked`, `svelte-ui`, `chart_presentation::` smoke test) | **Compilation & unit-smoke CI-verified (live desktop GUI/Metal runtime smoke unverified locally)** |
-| **Browser (Desktop & Mobile)** | CPU + WebGPU (WASM) | N/A | N/A (native Svelte frontend) | Browser / WebCodecs / FFmpeg.wasm | `browser-renderer-wasm` + both `browser-renderer-production` CI `52030022034` **PASSED**; standalone Node-only `npm --prefix web run build` | **Verified** (CI `52030022034`, `119/119` web tests, `364/364` `renderer-core`, `35/35` bindings; headless live WebGPU capture unavailable) |
+| **Windows x86_64** | CPU + WGPU (`dx12`, `vulkan`, `gles`) | Runtime verified | Unit-tested IPC (`svelte_ui::` 8/8, 26 handlers, `--features svelte-ui` built) | Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback | `windows-x86_64` CI `52036146197` **PASSED (10m44s)** + `package-windows.ps1` (live SIGNAL MV Direct NVENC, 4:3 `1440×1080`, full-duration AP audio, 4 arbitrary-res `Auto` exports verified) | **Runtime & NVIDIA hardware verified** |
+| **Linux x86_64** | CPU + WGPU (`vulkan`, `gles`) | CI-verified (`ubuntu-24.04`) | CI-verified (`--features svelte-ui` WebKitGTK check passed) | System `ffmpeg`/`ffprobe` on `PATH`; sw encode | `linux-x86_64` CI `52036146197` **PASSED (8m43s)** (`svelte-ui`, `renderer-core` tests, `third_party_licenses/` + `NotoSansJP-VF.ttf` packaging smoke) | **CI-verified; physical Linux desktop GPU runtime `OWNER_WAIVED` for `v1.2.0`** |
+| **macOS (Apple Silicon / Intel)** | `wgpu` `"metal"` feature enabled in `Cargo.toml` | Compilation verified (`cargo check --locked`) | Compilation verified (`cargo check --locked --features svelte-ui`) | System `ffmpeg` expected | `macos-build` CI `52036146197` **PASSED** on `macos-latest` (`cargo check --locked`, `svelte-ui`, `chart_presentation::` smoke test) | **Compilation & unit-smoke CI-verified; physical macOS Metal desktop runtime `OWNER_WAIVED` for `v1.2.0`** |
+| **Browser (Desktop & Mobile)** | CPU + WebGPU (WASM) | N/A | N/A (native Svelte frontend) | Browser / WebCodecs / FFmpeg.wasm | `browser-renderer-wasm` + both `browser-renderer-production` CI `52036146197` **PASSED**; standalone Node-only `npm --prefix web run build` | **Verified** (`138/138` web tests, `364/364` `renderer-core`, `35/35` bindings, real Chrome `Noto Sans JP 800` raster verified) |
 | **Native Android APK** | N/A | N/A | N/A | N/A | N/A | **`OWNER_EXCLUDED`** (use mobile browser) |
 
 ## GPU Vendor & Hardware Acceleration Matrix
@@ -24,8 +25,8 @@ Status definitions:
 | Vendor | Graphics Backend | Readback Path | HW MV Decode | HW Video Encode | Fallback | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | **NVIDIA GeForce (`0x10DE`)** | D3D12 / Vulkan | Opt-in packed RGB on Vulkan (`SONO_WGPU_EXPERIMENTAL_PACKED_READBACK`); standard RGBA default | CUDA / NVDEC (when available) | Direct NVENC (Windows D3D12) | FFmpeg sw encode / RGBA readback | **Hardware verified (Windows)** |
-| **AMD Radeon (`0x1002`)** | D3D12 / Vulkan | Safe standard RGBA readback (`src/gpu_render.rs:2100`) | Software fallback | AMF **Unsupported** | FFmpeg sw encode / RGBA readback | **Unit-tested logic; unverified (no AMD hardware)** |
-| **Intel Arc / iGPU (`0x8086`)** | D3D12 / Vulkan | Safe standard RGBA readback (`src/gpu_render.rs:2100`) | Software fallback | QSV / VA-API **Unsupported** | FFmpeg sw encode / RGBA readback | **Unit-tested logic; unverified (no Intel hardware)** |
+| **AMD Radeon (`0x1002`)** | D3D12 / Vulkan | Safe standard RGBA readback (`src/gpu_render.rs:2100`) | Software fallback | AMF **Unsupported** | FFmpeg sw encode / RGBA readback | **Audit & unit-tested; physical AMD runtime `OWNER_WAIVED` for `v1.2.0` (owner will verify when hardware is available)** |
+| **Intel Arc / iGPU (`0x8086`)** | D3D12 / Vulkan | Safe standard RGBA readback (`src/gpu_render.rs:2100`) | Software fallback | QSV / VA-API **Unsupported** | FFmpeg sw encode / RGBA readback | **Audit & unit-tested; physical Intel runtime `OWNER_WAIVED` for `v1.2.0`** |
 | **Linux VA-API** | Vulkan / GLES | Safe standard RGBA readback | Software fallback | VA-API **Unsupported** | FFmpeg sw encode | **Unsupported** |
 
 ## Safety Guarantees
