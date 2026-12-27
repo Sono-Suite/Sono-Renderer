@@ -19,8 +19,8 @@ impl Desktop {
             });
         }
 
-        ui.heading("Chart Presentation (Intro & Results)");
-        ui.label("Optional pre-chart intro card and post-chart results screen. Disabled by default so existing exports remain bit-identical.");
+        ui.heading("Chart Presentation (Intro & Results — EXPERIMENTAL)");
+        ui.label("Optional experimental pre-chart intro card and post-chart results screen. Disabled by default so existing exports remain bit-identical.");
         ui.horizontal(|ui| {
             ui.checkbox(
                 &mut self.config.presentation.enabled,
