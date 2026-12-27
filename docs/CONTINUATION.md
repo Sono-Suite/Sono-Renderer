@@ -137,3 +137,11 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   critical path. Next free slots, in order: Firefox export timing instrumentation
   (first performance step; measure only when the host is quiet), then application
   defects AUD-008/011/012, then the next VM gaps from the 30-entry re-audit.
+- Owner approval 2026-12-27: binary-level investigation of the whole official
+  1.1.5 instruction set (tracker VM-BIN-01..12). Same Haiku worker as the
+  30-entry audit; if replaced, resume from the audit's progress table, the matrix
+  Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+  and math; B3 easing; B4 memory reads, Set family and block operations; B5
+  control flow and stack; B6 random, judge, time, beat, timescale, streams; B7
+  draw, particle, audio, spawn, debug and export; B8 the rest and the nine
+  missing. Sonnet reviews each batch before its classifications are accepted.

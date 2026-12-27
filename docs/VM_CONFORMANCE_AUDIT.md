@@ -239,9 +239,9 @@ Scope: the 22 newest Testing VM instructions (Random, RandomInteger, time/beat, 
 | Official inventory entries | 191 |
 | **Implementation:** Testing VM implements (official) | **182** |
 | **Implementation:** Testing VM missing (official) | **9** (`DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`) |
-| **Conformance:** `independent` evidence | **26** of 182 implemented (14% of the 191 inventory) |
-| **Conformance:** `partly-assumed` | **152** of 182 implemented |
-| **Conformance:** `production-derived` | **4** of 182 implemented (`Sign`, `Frac`, `Judge`, `JudgeSimple`) |
+| **Conformance:** `independent` evidence | **26** of 182 implemented (14% of the 191 inventory) at §12; **8** after §15 |
+| **Conformance:** `partly-assumed` | **152** of 182 implemented at §12; **174** after §15 |
+| **Conformance:** `production-derived` | **4** of 182 implemented (`Sign`, `Frac`, `Judge`, `JudgeSimple`) at §12; **0** after §13 and §15 |
 | Experimental (91): Testing VM coverage | 0 |
 
 The `evidence` field, its sources and its assumptions are in `docs/vm-conformance-matrix.json` (`evidence`, `evidence_sources`, `evidence_assumptions`, `evidence_note`). Legend: `independent` = fixed by an official contract, 1.1.5 compatibility research or unambiguous mathematics, with no production-derived convention; `partly-assumed` = some behaviour is evidenced and a convention, boundary, seed, origin or edge case is assumed; `production-derived` = taken from production behaviour or a convention shared with production. Agreement with `WatchVm` is not conformance evidence for the last two classes. The 152 `partly-assumed` count is coarse: a few entries have only a family-level source, and they are not individually re-audited here.
@@ -250,7 +250,7 @@ The newest 22 are all `partly-assumed`; none is `independent`.
 
 ### 12.2 Owner-listed suspect items, checked against sources
 
-Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+Evidence source for 1.1.5 was compatibility research (maintainer research record, not published). Only high-level observations are recorded here.
 
 - **xorshift32 constants (13, 17, 5):** consistent with the established three-step shift-xor on a 32-bit state; the seed remains unestablished.
 - **Seed `0x2545F491`: not established, and removed as evidence.** `ContextUtils.txt` `InitializeRandoms` seeds each random state from `UnityEngine.Random.value * 2^32` (`Random.get_value`, `0x4F800000`, `FCVTZU`). So 1.1.5 has no fixed seed in the repository evidence. RefVm keeps the constant as `random::TEST_FIXTURE_STATE`, which is a fixture only. Consequence: no official sequence can be asserted from repository evidence.
@@ -301,7 +301,7 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 
 ## 13. Raw-byte settlement and production corrections (2026-12-27)
 
-Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+Scope: the RandomInteger mask, Random clamp and bound conversion, the denied `Set` write, `Sign`, `Frac`, `Judge` and `JudgeSimple`. Evidence: compatibility research (maintainer research record, not published). Only behaviour is recorded here.
 
 ### 13.1 Settled by raw bytes
 
@@ -332,7 +332,7 @@ Additional compatibility research, detailed investigation records and supporting
 
 ### 13.3 Counts after this step
 
-Implemented official entries (182): **independent 30** (was 26; added `Sign`, `Frac`, `JudgeSimple`, `Judge`), **partly-assumed 152** (unchanged), **production-derived 0** (was 4). The matrix `evidence_counts_official_implemented` field matches. Sections 12.1 and 12.2 describe the earlier state.
+Implemented official entries (182): **independent 30** (was 26; added `Sign`, `Frac`, `JudgeSimple`, `Judge`), **partly-assumed 152** (unchanged), **production-derived 0** (was 4). **Superseded by §15:** independent 8, partly-assumed 174, production-derived 0. The matrix `evidence_counts_official_implemented` field matches. Sections 12.1 and 12.2 describe the earlier state.
 
 ### 13.4 Still open
 
@@ -352,3 +352,52 @@ Additional compatibility research, detailed investigation records and supporting
 ## 15. Independence audit of the 30 entries previously marked independent (2026-12-27)
 
 Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+
+## 15. Independence audit of the 30 `independent` entries (2026-12-27)
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+
+### 15.1 What "independent" now requires
+
+An entry is `independent` only when all three hold:
+
+1. **Official source.** The semantic is fixed by a citable official source. No official documentation is pinned in the repository for these operations, so the source is compatibility research from the 1.1.5 client, recorded in the restricted research record.
+2. **Literal expectation.** The test expectation is a value written by hand from item 1. It is not computed by `RefVm`, not by `WatchVm`, not by a copy of production's helpers (`f32_boundary` and `math_mod_f32` are duplicates), and not by a convention that production shared before the 2026-12-27 corrections.
+3. **Edge cases.** Each edge case claimed is literal-tested or listed as a limitation.
+
+Not counted as evidence: pure IEEE or mathematical results (they do not establish Sonolus behaviour), `RefVm`/`WatchVm` agreement, expectations changed in production and `RefVm` together, and observed official-client behaviour (none is recorded in the repository for any of the 30).
+
+`partly-assumed` means binary or documentation evidence exists, but an expectation is differential-only, or a convention (libm build, return value, variadic fold) is not established. `production-derived` means the expectation comes from production behaviour; none remains after this audit.
+
+### 15.2 Result
+
+- **Independent: 8** (was 30): `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr` (literal tables in `math_ops.rs`; binary NaN and 0/1 conventions match), `Judge`, `JudgeSimple` (literal window tables in `control_flow.rs`; binary order, inclusive windows and NaN→0 match).
+- **Partly-assumed: 22** (152 previously partly-assumed, plus 22 downgraded from independent = 174): 
+  - Differential-only, binary-evidenced: `Abs`, `Add`, `Subtract`, `Multiply`, `Negate`, `Not`, `Floor`, `Ceil`, `Trunc`.
+  - Previously shared with production, now binary-evidenced but still RefVm-only: `Frac` (was `x - trunc(x)`) and `Sign` (was `signum`), both corrected on 2026-12-27.
+  - Libm-dependent: `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Sinh`, `Cosh`, `Tanh`. The binary computes the function in double with the device libm, then rounds to single. That libm build is not pinned, and the test references are Rust `f64`.
+  - Return value unestablished: `StreamSet`, `ExportValue` (see 15.4).
+- **Production-derived: 0.**
+- Counts updated in the matrix (`evidence_counts_official_implemented`: independent 8, partly-assumed 174, production-derived 0; implemented total 182).
+
+### 15.3 Behaviour established from compatibility research
+
+- **Operand stack.** The pop helper 0x4064EE0 (→ 0x3741D38) reads a single from a LIFO float stack; the first pop is the last-pushed operand. The Judge and JudgeSimple mappings show that the first argument is pushed first.
+- Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+
+### 15.4 Production discrepancies (reported, not changed)
+
+- **No confirmed value discrepancy** in the 30 ops. `Frac`, `Sign`, `Judge`, `JudgeSimple`, the comparisons, `Not`, `Floor`, `Ceil` and `Trunc` match the binary.
+- **Unresolved, possible divergence:** `StreamSet` and `ExportValue`. Production returns and pushes 0.0 (`src/runtime.rs` ~1803–1826). The official Interpret pushes nothing. Whether the compile side emits a constant 0 was not decoded (`Functions/StreamSet.txt`, `Functions/ExportValue.txt`).
+- **Not measured:** trig last-bit differences. Production uses host Rust `f64` methods; the official client uses the device libm.
+
+### 15.5 Not established
+
+- Variadic fold order and arity for `Add`, `Subtract`, `Multiply` (`Functions/*.txt` Compile not decoded).
+- Compile-side argument push order (inferred from the pop mapping).
+- Single rounding of the difference in Judge/JudgeSimple: binary-established, differential-tested only.
+- Literal coverage of NaN and ±Inf for the comparisons, and of signed zero for `Floor`, `Ceil`, `Trunc`.
+- FPCR flush-to-zero state of the official runtime (subnormal behaviour).
+- The libm build used by the official client (trig bit-exactness).
+- Official client runtime behaviour for any of the 30: none recorded.
+- Return value of `StreamSet` and `ExportValue` (15.4).

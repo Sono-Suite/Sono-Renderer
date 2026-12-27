@@ -1369,3 +1369,29 @@ everything achievable before publication. The non-blocking policy only prevents
 indefinite delay from unavailable hardware, unresolved external evidence,
 environment limits or impractical verification. Unfinished requirements stay
 listed explicitly and are carried forward. No new release gates.
+
+## Owner amendment 2026-12-27: binary-level semantic investigation of all official instructions
+
+Extends the 30-entry evidence re-audit to the whole official Sonolus 1.1.5 set,
+inside the existing VM campaign. Source: official 1.1.5
+behaviour. Compatibility research is not runtime verification. Non-blocking under the release
+policy, but not deferred; no new release gate. Worker conclusions are not
+accepted until Sonnet has reviewed them.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-BIN-01 | Establish the authoritative official instruction inventory from the 1.1.5 release and reconcile it with the project's 191 entries. | NOT_YET_IMPLEMENTED |
+| VM-BIN-02 | Complete the re-audit of the 30 entries previously marked independent. | NOT_YET_IMPLEMENTED — in progress |
+| VM-BIN-03 | Investigate every other official instruction with the same method, including the nine missing from the Testing VM. | NOT_YET_IMPLEMENTED |
+| VM-BIN-04 | Investigate each Set-family variant individually; shared evidence only where the shared implementation is demonstrated. | NOT_YET_IMPLEMENTED |
+| VM-BIN-05 | Trace the relevant Interpret, Execute, compile and dispatch paths, helpers, indirect calls, GOT entries, library symbols and execution-context implementations needed to establish semantics. | NOT_YET_IMPLEMENTED |
+| VM-BIN-06 | Establish evaluation order, arity, precision, memory behavior, side effects, return values, exceptional inputs and mode-specific behavior. | NOT_YET_IMPLEMENTED |
+| VM-BIN-07 | Record structured per-instruction evidence, addresses, helpers, findings, assumptions, limitations and classification in the matrix; separate mathematical, documentation, static binary and runtime evidence. | NOT_YET_IMPLEMENTED |
+| VM-BIN-08 | Compare each finding with the Testing VM and every applicable production backend. | NOT_YET_IMPLEMENTED |
+| VM-BIN-09 | Extend the Testing VM and add independently justified regression tests. | NOT_YET_IMPLEMENTED |
+| VM-BIN-10 | Correct demonstrated production divergences across affected backends within existing VM authorization, determinism and performance requirements. | NOT_YET_IMPLEMENTED |
+| VM-BIN-11 | Sonnet reviews semantic conclusions and accepts each evidence classification. | STANDING_CONSTRAINT |
+| VM-BIN-12 | Work in logical family batches with durable incremental records; reuse scripts, address maps and helper findings. | STANDING_CONSTRAINT |
+
+Scope is
+VM compatibility and interoperability, not other client functionality.

@@ -19,6 +19,7 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
   `partly-assumed` or `production-derived`) with its sources and assumptions.
   Agreement with `WatchVm` is not conformance evidence for a
   `production-derived` or `partly-assumed` expectation.
+  As of 2026-12-27 (`docs/VM_CONFORMANCE_AUDIT.md` §15) only 8 of 182 implemented official entries are `independent`: `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Judge` and `JudgeSimple`. The differential tests in this file are not independent evidence for the other 174.
 - **Strict independence:** does not call `CompiledWatchGraph::eval_compiled`,
   Sono-GCC, WASM JIT, `Memory::entity_mem`, or any internal runtime memory or
   numeric helper.
