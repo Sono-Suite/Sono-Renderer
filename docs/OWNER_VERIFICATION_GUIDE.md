@@ -48,14 +48,39 @@ executing it, unless the row says otherwise.
 | G1 | AP ending: interactive check over frozen final frame | FP-2-16, reopened | OWNER_VERIFICATION_REQUIRED | [G](#g-ap-ending-visual-and-audio-checks) |
 | G2 | AP ending: full-duration audio, fade, hold | FP-2-16 | ENVIRONMENT_UNVERIFIED | [G](#g-ap-ending-visual-and-audio-checks) |
 | G3 | AP ending audio starts early when length is non-default | Audio timing investigation | KNOWN_LIMITATION | [G](#g-ap-ending-visual-and-audio-checks) |
-| G4 | Intro, 4:3 and arbitrary-resolution interactive acceptance | Tracker OWNER_DEFERRED rows | OWNER_DEFERRED | [G](#g-ap-ending-visual-and-audio-checks) |
-| H | Performance measurements on a quiet host | VM-8-02, VM-8-11 | OWNER_VERIFICATION_REQUIRED | [H](#h-performance-measurements-on-a-quiet-host) |
+| G4 | Intro, 4:3 and arbitrary-resolution interactive acceptance | Tracker OWNER_DEFERRED rows | Reopened, open work | [G](#g-ap-ending-visual-and-audio-checks) |
+| H | Performance measurements on a quiet host | VM-8-02, VM-8-11 | Campaign work | [H](#h-performance-measurements-on-a-quiet-host) |
 | I | Four-digit combo glow, visual review | CA-7-03, CA-3-16, AUD-001 | OWNER_VERIFICATION_REQUIRED | [I](#i-four-digit-combo-glow-and-clipping-visual-review) |
 | J | Settings and Experiments GUI (egui) | FP-6-06, FP-6-13 | OWNER_VERIFICATION_REQUIRED | [J](#j-settings-and-experiments-gui-egui) |
 | K | Browser first-run workflow and responsive layout | FP-3-11, FP-3-17, CA-3-72, CA-3-74 | OWNER_VERIFICATION_REQUIRED | [K](#k-browser-first-run-workflow-and-responsive-layout) |
 | L | Watermark visual check (after WP-1 commit) | WM-08, WM-02 | OWNER_VERIFICATION_REQUIRED | [L](#l-watermark-visual-check-default-custom-with-default-none) |
 
 ---
+
+## 0. What actually needs the owner (2026-12-27)
+
+Nothing here suspends implementation, testing or publication. The campaign does
+all automated work first; only the last column is left for the owner, and it is
+provisional until that work has run. Detailed steps are in the lettered sections.
+Physical keyboard, mouse and foreground use still need explicit authorization.
+
+| Item | Campaign work (autonomous) | Owner check and expected result |
+| --- | --- | --- |
+| A, A2, A3 Svelte desktop | Drive load, preview, settings, export, cancel, recovery and fallback through IPC and WebView DevTools with a test-only hidden window | Native open and save dialogs: the chosen path appears in the shell. Window resize: the view follows with no blank band |
+| A4 Svelte gaps | Implement them (open work, not a limitation). Record a limit only where the platform blocks it | Hear preview audio: in step with the picture |
+| B Browser export, WebGPU | Headless Edge export, validate the video, report the adapter used | Only if headless has no hardware adapter: section B steps 4-5; MP4 plays, `edge://gpu` shows hardware WebGPU |
+| C Firefox | Run the Firefox scripts headless and time export | Only for cases headless Firefox cannot run: section C; report shows each output |
+| D Real-client replay | Synthetic replay fixtures through native and browser paths | With a replay you own: section D; touches match the client in position and time |
+| G1, G2 AP ending | Frame comparison of hold and fade; audio onset and duration analysis | Listen once: no audible early start at default length (G3 stays a known limitation) |
+| G4 Intro, 4:3, arbitrary resolution | Reopened: finish missing paths, export, compare frames for layout, overlap and clipping | Look at the saved frames: layout is acceptable to you |
+| H Performance | Campaign work; measured in scheduled windows with no builds running | None |
+| I Combo glow | Run the three tests; check exported frames for hard edges | Look at the frames at 1000-2545: no box or cut edge |
+| J egui settings | Windowless egui tests for labels, reset and persistence | Section J once: labels read correctly |
+| K Browser first run, layout | Scripted headless run at 1024x768 and 768x1024 with overlap checks | Note any control whose purpose is unclear |
+| L Watermark | Export each mode at 16:9 and 4:3 and compare pixels | Look at the six frames: placement is acceptable |
+| AUD-004 AUTO badge | Search local reference assets and compare frames | Only if none settles it: provide one reference frame showing the expected badge |
+| E1-E5 hardware and NV12 | None; existing waivers, not extended to other failures | Optional, section E |
+| F1, F2 certification | Campaign work: clean clone on Windows and WSL; otherwise the authorized waiver, disclosed | None |
 
 ## A. Experimental Svelte desktop
 
@@ -490,7 +515,7 @@ non-default length, listen as in G step 3 and note the offset.
 
 **Recovery:** none needed; this is a documented limitation.
 
-### G4. Interactive acceptance deferred (OWNER_DEFERRED)
+### G4. Intro, 4:3 and arbitrary resolution (reopened)
 
 Tracker rows (lines 70, 86-87) record interactive acceptance of the intro over
 the frozen first frame, the experimental 4:3 1440x1080 reference, and
@@ -507,8 +532,8 @@ when you choose.
 hardware and software configuration), [PERFORMANCE.md](PERFORMANCE.md),
 [MAINTENANCE.md](MAINTENANCE.md) item 10.
 
-**Status:** OWNER_VERIFICATION_REQUIRED. No quiet-host measurement is claimed by
-this guide.
+**Status:** campaign work, not an owner dependency. No quiet-host measurement is
+claimed yet.
 
 **Required quiet-host conditions:** close other applications, pause sync and
 updates, plug in power, use the same build for every run. Record hardware
@@ -657,8 +682,8 @@ a blocked workflow or an unreachable advanced control.
 **Acceptance source:** WM-08 (placement, scaling, typography and preview/export
 consistency), WM-02 (three modes in graphical apps).
 
-**Status:** OWNER_VERIFICATION_REQUIRED. The code and tests are uncommitted (WP-1).
-Do not run this item until WP-1 is committed.
+**Status:** the watermark code and tests are committed (`968de39c`). Automated
+comparison is campaign work; see section 0.
 
 **Commands:**
 ```powershell

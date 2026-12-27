@@ -188,7 +188,7 @@ This section is newer than the dated notes in the rows above. Historical rows an
 | Svelte desktop (reopened) | Implemented but not verified | Compiles with `svelte-ui`; `svelte_ui::` tests pass | Never launched in a WebView; activation stays disabled |
 | Replay touches (reopened) | In progress | 1.1.5 format established by compatibility research (see `CONFORMANCE.md`); native export and browser export/preview load a replay file | No genuine replay file established; browser WebGPU bitmap path has no overlay; `egui` preview not wired; no real-browser run |
 | Chart presentation, intro/AP, 4:3, auto aspect (reopened) | In progress | Audit; camelCase IPC keys now accepted | Browser and Svelte produce no presentation pixels; timing questions open |
-| Browser seeking | PARTIALLY_VERIFIED (checkpoint seeking, renderer-wasm rebuilt per docs/CONTINUATION.md; no recorded browser run) | Backward seek still replays from frame zero | Checkpoint design needs owner approval |
+| Browser seeking | PARTIALLY_VERIFIED (checkpoint seeking, renderer-wasm rebuilt per docs/CONTINUATION.md; no recorded browser run) | Checkpoint restore on backward seek added in `41a90424` | Headless browser run and restore-equivalence check; no approval needed |
 | Offline WebM export backpressure | Implemented but not verified | Web unit tests | No browser throughput measurement |
 | Browser-check temp cleanup | Implemented but not verified | Injected-failure tests | No real Windows Edge run |
 | Settings schema adoption, `AppService` migration | NOT_YET_IMPLEMENTED | Not started | |
@@ -1575,6 +1575,15 @@ worker limits are unchanged.
 | VM-EX-05 | Composition is verified with independently derived expectations (differential, property-based, seeded adversarial, integration): nesting, control flow, state, initialization, callbacks, memory lifetimes, checkpoint restore, replay determinism, execution-mode isolation. | NOT_YET_IMPLEMENTED |
 | VM-EX-06 | The experimental registry and execution modes are audited separately against their own definitions and never presented as official functionality. | NOT_YET_IMPLEMENTED |
 | VM-EX-07 | An exhaustive per-function matrix records applicability, evidence, Testing VM status, each backend's behavior and execution class, confirmed and suspected discrepancies, exceptional-case coverage and remaining work. No function is dropped for rarity, difficulty or lack of support; unobtainable verification is recorded as the exact remaining uncertainty. | NOT_YET_IMPLEMENTED |
+
+## Owner clarification 2026-12-27: owner checks are not dependencies
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| OV-01 | Owner verification never suspends implementation, testing or publication. All automated work is done first; only checks needing the owner, absent hardware or applications, or new authorization remain, recorded with exact steps and expected results (guide section 0). | STANDING_CONSTRAINT |
+| OV-02 | Performance measurement is campaign work: schedule windows with no builds or tests running. | STANDING_CONSTRAINT |
+| OV-03 | Reopened presentation, replay, Svelte, 4:3 and arbitrary-resolution items are open work. Earlier deferrals do not apply; experimental labels and disabled defaults stay. Svelte activation (FP-4-20) follows successful end-to-end validation. | STANDING_CONSTRAINT |
+| OV-04 | Existing hardware and numerical waivers stay as written and are not extended to other failures. | STANDING_CONSTRAINT |
 
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
