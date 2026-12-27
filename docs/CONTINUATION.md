@@ -42,7 +42,8 @@ tolerance and waiver scope.
 
 Phase: VM Phase 2 corrections integrated; Phase 1 items below remain open. v1.2.0
 only; publication of v1.2.0 is authorized once achievable work is done, v1.2.1 and
-any other release need owner approval. No workers are active.
+any other release need owner approval. Active worker: `a9c2c76a8be3fe340` (Haiku),
+MV CPU/GPU NV12 parity; it owns `src/export_mv.rs` and `src/gpu_render.rs`.
 
 Integrated in Phase 2: the recorded WASM JIT discrepancies (finding runners have no
 known-divergence entries left), `StackSet`/`StackSetFrame` return values, and the
@@ -276,11 +277,11 @@ verified, unpublished release candidate.
 
 ## Recovery
 
-Exactly one recovery job: Claude Code session cron `7cd1facd` (`8,23,38,53 9,10 27 12 *`,
-local time UTC-05:00). First firing 2026-12-27 09:12 local (14:12Z), then about every
-15 minutes until about 11:00 local, in case the allowance resets later than the
-estimated 09:06 local (14:06Z). The first successful wakeup deletes it and creates one
-successor about 301 minutes later. It replaced `af2d980e` (08:53 local, too early).
+Exactly one recovery job: Claude Code session cron `dd896fb7` (`13,28,43,58 14,15 27
+12 *`, local time UTC-05:00). First firing about 2026-12-27 14:19 local (19:19Z), then
+about every 15 minutes until about 16:00 local. The first successful wakeup deletes it
+and creates one successor about 301 minutes later. It replaced `7cd1facd`, which fired
+at 09:11 local (14:11Z) and confirmed delivery after the quota reset.
 
 It is session-only: it needs this Claude Code session and VS Code to stay open and the
 PC to stay on. If the session ends, the owner starts a new one and says "Continue the
