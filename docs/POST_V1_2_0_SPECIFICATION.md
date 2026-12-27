@@ -1,0 +1,714 @@
+# Post-v1.2.0 specification
+
+**Status: `BLOCKED_PENDING_RELEASE`.** Owner-approved roadmap, registered
+2026-12-27. Nothing here is authorized for implementation, prototyping,
+campaign-specific benchmarking or worker assignment until the activation gate
+is satisfied. Progress is tracked in
+[POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md).
+
+## Activation gate
+
+All of the following, in addition to the specification's own prerequisites:
+
+1. The current v1.2.0 maintenance, stabilization and performance campaign
+   reaches owner-approved acceptance.
+2. Current changes are reviewed and integrated.
+3. The owner authorizes the v1.2.0 release.
+4. The official release workflow completes successfully.
+5. The published v1.2.0 release and its official assets are verified.
+
+**Updated 2026-12-27:** the owner has pre-authorized v1.2.0 publication once its
+acceptance criteria pass (gate 3), and the campaign activates automatically when
+the published release and assets are verified. No further confirmation is needed.
+
+The existing `v1.2.0` tag alone does not satisfy this gate. This campaign is
+not a reason to publish v1.2.0 early.
+
+## Owner-authorized execution amendments
+
+The specification was written for Gemini/Antigravity. For Claude Code:
+
+- Sonnet is the primary orchestrator, architect, reviewer and acceptance
+  authority, subject to owner approval.
+- Haiku workers replace Helium implementation workers.
+- At most five workers are active at once.
+- Scheduling is dependency-aware and file ownership does not overlap.
+- Duplicate builds, tests, benchmarks and investigations are avoided.
+- The specification's quota-management and continuation principles still apply.
+- Without verified watchdog scheduling, keep a durable continuation record.
+- Do not take ownership of Gemini's existing watchdog or campaign
+  infrastructure.
+
+These change execution arrangements only. No requirement or acceptance
+criterion is weakened. Completed v1.2.0 work that overlaps this specification
+is reused with its evidence and not reimplemented.
+
+## Supplied specification (verbatim)
+
+Everything below this line is the owner's text, unchanged.
+
+---
+
+Sono-Renderer — Post-v1.2.0 Final Feature Development Campaign
+
+1. Objective
+
+Complete the remaining substantive features required to establish Sono-Renderer as a mature, comprehensive, engine-agnostic rendering utility.
+
+This campaign is intended to conclude major feature development. Following completion, Sono-Renderer should primarily enter maintenance mode, with continued upstream compatibility, bug fixes, reliability improvements and justified performance optimizations.
+
+Do not manufacture additional requirements, introduce speculative infrastructure or expand the project into an engine development platform, chart editor or nonlinear video editor.
+
+2. Prerequisites
+
+Before beginning implementation:
+
+* Verify that v1.2.0 has been successfully released and its official release assets are published.
+* Read AGENTS.md and all relevant architecture, compatibility, testing and implementation documentation.
+* Inspect the current repository, existing implementation, recent commits, release history and outstanding defects.
+* Preserve all completed v1.2.0 work and acceptance evidence.
+* Audit every requirement below against existing functionality.
+* Do not reimplement functionality that already satisfies its requirements.
+* Identify partially implemented functionality and complete only the missing portions.
+* Establish a dedicated post-v1.2.0 campaign tracker containing every requirement in this specification.
+* Record the baseline commit, existing test results and known limitations.
+* Do not modify historical releases or tags.
+
+If v1.2.0 has not been successfully published, do not begin this campaign.
+
+3. Approved feature requirements
+
+3.1. Batch rendering
+
+Implement or complete a persistent batch rendering workflow.
+
+Requirements:
+
+* Multiple queued rendering jobs.
+* Independent chart, engine, resource and rendering configurations per job.
+* Queue persistence across application restarts.
+* Job ordering and prioritization.
+* Pause, resume and cancellation controls where technically supported.
+* Retry failed jobs without restarting successful jobs.
+* Scheduled and unattended rendering.
+* Completion and failure notifications.
+* Accurate per-job and overall progress.
+* Stage-specific progress reporting.
+* Estimated completion times and rendering throughput.
+* Clear failure reporting and recovery options.
+* Appropriate resource and concurrency limits.
+
+Reuse the existing job management infrastructure wherever possible. Do not introduce distributed rendering or remote worker infrastructure.
+
+3.2. Compositing-ready export
+
+Provide outputs suitable for external professional video editing and compositing applications.
+
+Requirements:
+
+* Transparent background rendering.
+* Correct alpha-channel preservation.
+* Alpha-capable video formats and codecs.
+* Numbered image sequence export.
+* PNG, TIFF, EXR and other justified image formats where supported.
+* Separate gameplay, background, HUD and other render layers where technically feasible.
+* Correct preservation of blending, ordering and compositing semantics.
+* Separate audio stems.
+* Consistent frame numbering, timing and synchronization across exported layers.
+* Explicit straight-alpha and premultiplied-alpha handling where relevant.
+
+Do not claim that separately exported layers reproduce the original composition when engine-specific blending or draw ordering makes this impossible.
+
+Do not implement an internal compositing editor or NLE.
+
+3.3. Portable projects
+
+Implement self-contained, transferable and reproducible rendering projects.
+
+Requirements:
+
+* Preserve chart and engine information.
+* Preserve required resource identities and hashes.
+* Preserve rendering, audio, presentation and export configurations.
+* Include required resources where redistribution is permitted.
+* Support offline rendering when all required resources are available.
+* Support importing and exporting portable projects.
+* Validate project integrity.
+* Detect missing, corrupted or incompatible resources.
+* Preserve engine and renderer version information.
+* Support project format versioning and migration.
+* Reopen previous render history entries with their original configurations and resource identities.
+* Support reproducibility across machines and supported platforms where technically possible.
+* Clearly distinguish configuration reproducibility from guaranteed pixel-identical output.
+
+Do not silently redistribute restricted assets, substitute incompatible engines or claim exact reproducibility when required historical resources are unavailable.
+
+Reuse existing manifest, resource acquisition and hashing infrastructure.
+
+3.4. Render preflight
+
+Implement comprehensive validation before expensive rendering operations begin.
+
+Requirements:
+
+* Missing chart, engine and resource detection.
+* Engine compatibility validation.
+* Rendering configuration validation.
+* Hardware capability detection.
+* Encoder and decoder availability detection.
+* Supported codec, container and pixel-format validation.
+* GPU and rendering backend compatibility checks.
+* Estimated output file size.
+* Estimated temporary storage requirements.
+* Available disk space validation.
+* Output directory and permission checks.
+* Detection of incompatible export settings.
+* Actionable errors and warnings.
+* Clear distinction between blocking errors and non-blocking warnings.
+
+Preflight should prevent avoidable failures without unnecessarily preventing valid advanced configurations.
+
+3.5. Render presets
+
+Implement reusable rendering configurations.
+
+Requirements:
+
+* Save, edit, duplicate and delete presets.
+* Import and export presets.
+* Compare configurations and identify differences.
+* Version and validate preset schemas.
+* Preserve compatibility with existing configurations.
+* Support configurable automatic output naming.
+* Support naming variables such as chart title, difficulty, engine version, playback speed, resolution, frame rate and export format.
+* Sanitize filenames and handle naming collisions.
+* Provide useful default presets without restricting custom configurations.
+
+Avoid duplicating existing profile or settings systems. Consolidate shared functionality where appropriate.
+
+3.6. Resumable exports and crash recovery
+
+Implement reliable recovery from interrupted rendering operations.
+
+Requirements:
+
+* Persistent runtime checkpoints.
+* Segmented encoding where necessary.
+* Recovery after application termination, system restart or rendering failure.
+* Validation of checkpoint and segment integrity.
+* Preservation of engine state, simulation timing, audio timing and resource identity.
+* Correct handling of variable-speed rendering.
+* Correct handling of presentation sequences.
+* Correct handling of MV synchronization.
+* Correct handling of replay rendering.
+* Safe assembly of completed encoding segments.
+* Detection of incompatible configuration changes.
+* Restoration of unsaved application and project configurations where feasible.
+* Safe mode for recovery from invalid GPU or experimental settings.
+* Cleanup of abandoned temporary files without deleting recoverable jobs.
+
+Recovered output must not contain duplicated frames, missing frames, audio discontinuities or invalid presentation timing.
+
+If a codec or export configuration cannot support reliable recovery, clearly communicate that limitation instead of presenting unsupported functionality as complete.
+
+Reuse existing runtime checkpoint infrastructure.
+
+3.7. Arbitrary frame and thumbnail export
+
+Implement direct export of any specific rendered frame.
+
+Requirements:
+
+* Select a frame by frame index or timestamp.
+* Clearly distinguish chart time from output time where playback speed or presentation sequences affect timing.
+* Export at a user-selected resolution.
+* Correctly reconstruct engine state at the requested timestamp.
+* Preserve gameplay, HUD, particles, background, MV, presentation and watermark behavior.
+* Support transparent image output where applicable.
+* Support justified image formats.
+* Avoid encoding the entire video merely to obtain one frame.
+* Reuse existing seeking and checkpoint infrastructure.
+* Verify that exported frames match the corresponding full-render frames within applicable correctness requirements.
+
+This is a rendering feature, not a thumbnail design editor.
+
+3.8. Expanded rendering and export options
+
+Expand output flexibility without sacrificing rendering correctness.
+
+Requirements:
+
+* Additional justified video codecs.
+* Additional justified containers.
+* Additional pixel formats.
+* Higher bit-depth output where supported.
+* Lossless and visually lossless export options.
+* HDR output where the rendering and encoding pipeline genuinely supports it.
+* Explicit color space, transfer function, matrix and color-range handling.
+* Correct alpha handling.
+* Spatial supersampling.
+* Configurable downsampling.
+* Engine-aware temporal supersampling and anti-aliasing.
+* Engine-aware motion blur using actual subframe evaluation where feasible.
+* Appropriate hardware acceleration and software fallback.
+* Clear capability detection and unsupported-configuration reporting.
+
+Do not label ordinary SDR content as HDR merely by changing metadata or encoding it at a higher bit depth.
+
+Temporal sampling must not introduce additional unintended simulation side effects, duplicated audio events, altered scoring or nondeterministic engine behavior.
+
+Maintain strict rendering behavior when these optional enhancements are disabled.
+
+Do not implement native 3D rendering, programmable shaders or a custom graphics engine.
+
+3.9. Audio-only export
+
+Implement audio rendering independently of video encoding.
+
+Requirements:
+
+* Export fully mixed audio.
+* Export isolated BGM.
+* Export engine-generated sound effects.
+* Export separate audio stems.
+* Support separate audio tracks or multichannel configurations where appropriate.
+* Support justified audio codecs and containers.
+* Preserve playback speed and pitch configuration.
+* Preserve presentation audio and timing.
+* Preserve engine-generated audio events.
+* Maintain rational sample timing and synchronization.
+* Avoid unnecessary GPU rendering and video encoding.
+* Verify output against the corresponding audiovisual render.
+
+Do not assume that every engine exposes independently separable audio categories.
+
+3.10. Custom FFmpeg profiles
+
+Implement advanced user-defined encoding profiles.
+
+Requirements:
+
+* Configurable FFmpeg encoding arguments.
+* Reusable custom profiles.
+* Import and export support.
+* Encoder and container compatibility validation.
+* Clear reporting of invalid or unsupported arguments.
+* Safe default configurations.
+* Preview of effective encoding configuration.
+* Compatibility with existing export presets and batch rendering.
+* Preserve cancellation, progress reporting and error handling.
+* Clearly identify configurations incompatible with direct hardware encoding or resumable exports.
+* Prevent shell injection and unintended command execution.
+
+Treat this as an advanced feature. Do not make ordinary rendering workflows dependent on manual FFmpeg configuration.
+
+3.11. Resource cache management
+
+Implement comprehensive resource cache controls.
+
+Requirements:
+
+* Inspect cached resources.
+* Report cache size and storage usage.
+* Identify resource types and identities.
+* Validate cached resource integrity.
+* Detect missing and corrupted resources.
+* Selectively redownload damaged resources.
+* Clean unused resources.
+* Relocate the cache directory.
+* Safely migrate existing cache contents.
+* Support portable application storage where appropriate.
+* Manage abandoned temporary rendering files.
+* Prevent deletion of resources required by active or recoverable jobs.
+* Clearly distinguish cached resources from irreplaceable project data.
+
+Reuse existing resource acquisition, hashing and manifest systems.
+
+Do not introduce unnecessary databases or remote cache infrastructure.
+
+3.12. Export verification
+
+Implement automatic and user-requested verification of completed exports.
+
+Requirements:
+
+* Verify output readability and container integrity.
+* Verify expected video frame count.
+* Verify output duration.
+* Verify frame timestamps and ordering.
+* Verify audio duration and synchronization.
+* Verify expected codec, resolution, frame rate and pixel format.
+* Verify alpha-channel and color metadata where applicable.
+* Detect incomplete or corrupted outputs.
+* Detect missing or duplicated frames where technically possible.
+* Validate assembled resumable exports.
+* Integrate verification results with batch rendering and render history.
+* Clearly report verification failures and limitations.
+
+Distinguish structural media verification from full visual correctness verification.
+
+A successful encoder exit code alone is not sufficient evidence of a valid export.
+
+3.13. Benchmark and render comparison mode
+
+Implement reproducible performance and rendering comparison tools.
+
+Requirements:
+
+* Standardized benchmark configurations.
+* Exportable benchmark reports.
+* Separate simulation, rendering, decoding, encoding and total execution measurements.
+* Relevant CPU, GPU and memory utilization measurements where available.
+* Bottleneck identification based on measured evidence.
+* Comparison between rendering backends and configurations.
+* Frame-level visual comparison.
+* Pixel difference visualization and numerical error measurements.
+* Clearly recorded hardware, software, engine and resource versions.
+* Distinguish cold-cache and warm-cache measurements.
+* Distinguish startup overhead from steady-state throughput.
+* Reuse existing benchmark and differential testing infrastructure.
+
+Do not manufacture performance improvements through reduced correctness, incompatible configurations or misleading measurement methodology.
+
+Do not enable experimental execution backends by default merely because they exist.
+
+3.14. Diagnostic bundles
+
+Implement exportable diagnostic information for troubleshooting.
+
+Requirements:
+
+* Relevant application logs.
+* Renderer and engine version information.
+* Operating system and hardware information.
+* Rendering backend and encoder information.
+* Relevant configuration information.
+* Error and failure details.
+* Resource integrity information.
+* Relevant benchmark and verification results where available.
+* Crash diagnostics where available.
+* User-visible review of diagnostic contents.
+* Sanitization of credentials, authentication tokens, private URLs and sensitive filesystem information.
+* Explicit user-controlled export.
+
+Do not automatically upload diagnostic bundles or introduce mandatory telemetry.
+
+4. Permanently deferred and excluded features
+
+The following are explicitly outside the scope of this campaign.
+
+They are not backlog items, future milestones, hidden stretch goals or requirements to implement when other work is complete.
+
+* Native 3D rendering.
+* Programmable custom shaders.
+* NSE forks.
+* Other engine forks.
+* Sonolus.py forks.
+* Custom engine formats.
+* Custom engine compilers.
+* Multi-target engine compilation infrastructure.
+* Standalone Sono SDK development.
+* Multi-segment playback speed control.
+* Integrated nonlinear video editing.
+* Integrated chart editing.
+* Replay analysis and coaching.
+* Remote rendering workers.
+* Distributed rendering.
+* Native Android APK development.
+* Supernova Editor integration.
+* Modified Sonolus clients.
+
+Do not implement these features directly or indirectly under alternative names.
+
+Do not assign workers to investigate their implementation unless the project owner explicitly reverses the exclusion.
+
+Preserve existing replay rendering, replay touch visualization, variable-speed rendering and supported experimental functionality. Excluding new features does not authorize removing existing functionality.
+
+5. Experimental VM policy
+
+Retain the existing 91 experimental Sono-VM instructions and existing experimental runtime functionality.
+
+Requirements:
+
+* Strict Sonolus compatibility remains the default.
+* Experimental functionality remains isolated from strict execution.
+* Existing experimental instructions do not constitute a permanent compatibility guarantee.
+* Preserve existing FP64 and Full Experimental functionality.
+* Preserve existing Additive functionality unless the owner explicitly approves a redesign.
+* Do not speculatively redesign runtime modes.
+* Do not introduce additional VM instructions merely to expand the instruction registry.
+* Do not develop a custom engine ecosystem around experimental instructions.
+* Preserve official Sonolus semantics and instruction precedence.
+
+Additional instructions may only be considered when supported by a concrete engine use case, measurable performance benefit or relevant upstream specification change.
+
+Do not add new instructions during this campaign without explicit owner authorization.
+
+Sono-GCC and WASM JIT must remain experimental and disabled by default unless independently demonstrated correctness and performance improvements justify a separately authorized policy change.
+
+6. Architecture and implementation requirements
+
+Preserve the existing architecture and established repository invariants.
+
+* Maintain engine-agnostic rendering.
+* Maintain strict Sonolus compatibility.
+* Preserve deterministic execution.
+* Preserve existing floating-point correctness requirements.
+* Preserve the established libm version and numerical behavior.
+* Do not introduce unsafe fast-math optimizations.
+* Preserve exact rendering order and blending semantics.
+* Preserve CPU, WGPU and browser rendering parity where applicable.
+* Preserve existing native and browser resource resolution behavior.
+* Preserve existing presentation, watermark, MV, replay and audio behavior.
+* Maintain the standalone Node-only web build.
+* Preserve existing headless rendering interfaces and protocol compatibility.
+* Reuse shared application services and frontend contracts.
+* Maintain existing licensing and third-party notices.
+* Avoid unnecessary dependencies.
+* Avoid unnecessary architectural rewrites.
+* Avoid duplicate implementations of shared functionality.
+
+Implement appropriate functionality across the supported CLI, native desktop GUI, experimental Svelte desktop GUI and browser interfaces.
+
+Platform-specific limitations are acceptable only when technically justified, explicitly documented and correctly surfaced to users.
+
+Do not claim cross-platform or cross-frontend support without corresponding evidence.
+
+Advanced features must not unnecessarily complicate the default Quick Render workflow.
+
+7. Campaign organization
+
+Use a dependency-aware implementation strategy.
+
+Suggested workstreams:
+
+Workstream A — Workflow and resource management
+
+* Batch rendering.
+* Render presets.
+* Render preflight.
+* Resource cache management.
+* Portable projects.
+
+Workstream B — Reliability and recovery
+
+* Persistent checkpoints.
+* Resumable exports.
+* Crash recovery.
+* Safe mode.
+* Export verification.
+
+Workstream C — Rendering and output
+
+* Compositing export.
+* Arbitrary frame export.
+* Expanded rendering and export options.
+* Audio-only export.
+* Custom FFmpeg profiles.
+
+Workstream D — Diagnostics and performance
+
+* Benchmark mode.
+* Render comparison.
+* Diagnostic bundles.
+
+Workstream E — Integration and acceptance
+
+* Shared API integration.
+* Frontend parity.
+* CLI integration.
+* Platform compatibility.
+* Documentation.
+* Continuous regression testing.
+* Final acceptance.
+
+These workstreams are organizational suggestions, not independent architectural subsystems.
+
+Adjust execution order based on actual dependencies and repository findings.
+
+Use no more than five concurrently active Helium implementation workers. Assign non-overlapping responsibilities and coordinate shared contracts before parallel implementation.
+
+Reuse existing build artifacts, test fixtures and dependency caches wherever valid.
+
+Do not repeatedly rebuild or rerun expensive tests without a concrete reason.
+
+8. Campaign tracker and specification integrity
+
+Maintain a canonical campaign tracker throughout development.
+
+Every requirement must have:
+
+* A unique identifier.
+* Its original acceptance criteria.
+* Current implementation status.
+* Relevant implementation commits.
+* Test and verification evidence.
+* Known limitations.
+* Outstanding dependencies or blockers.
+
+Use meaningful statuses such as:
+
+* Planned.
+* In progress.
+* Implemented — not verified.
+* Verified.
+* Blocked.
+* Owner excluded.
+
+Existing functionality may be marked Verified only when sufficient evidence demonstrates that it satisfies the actual requirement.
+
+Workers must not:
+
+* Weaken acceptance criteria.
+* Remove requirements.
+* Silently redefine requirements.
+* Convert implementation evidence into verification evidence.
+* Mark mock-only tests as real application acceptance.
+* Introduce unauthorized exclusions.
+* Treat unavailable hardware as successful hardware verification.
+* Waive failed tests.
+* Change project scope.
+* Declare completion prematurely.
+
+Only the project owner may authorize scope changes, exclusions or acceptance waivers.
+
+Preserve the original specification alongside the evolving tracker.
+
+9. Testing and acceptance
+
+Use continuous acceptance testing rather than deferring all verification until the end.
+
+Required testing includes, where applicable:
+
+* Unit tests.
+* Integration tests.
+* Real chart rendering tests.
+* Reference runtime comparisons.
+* Golden frame comparisons.
+* CPU and GPU differential tests.
+* Browser and native differential tests.
+* Actual GUI workflow tests.
+* CLI and headless protocol tests.
+* Portable project round-trip tests.
+* Offline rendering tests.
+* Cache corruption and repair tests.
+* Batch queue persistence tests.
+* Interrupted rendering recovery tests.
+* Process termination and restart tests.
+* Invalid configuration tests.
+* Export verification failure tests.
+* Audio synchronization tests.
+* Variable-speed rendering tests.
+* Presentation sequence tests.
+* Replay rendering tests.
+* MV synchronization tests.
+* Alpha and color correctness tests.
+* Hardware capability detection tests.
+* Security tests for custom FFmpeg configurations and imported projects.
+* Platform-specific build and runtime tests.
+
+Use representative real charts and engines rather than relying exclusively on synthetic fixtures.
+
+Test strict rendering with optional features disabled to ensure no regressions.
+
+Where a feature changes rendering behavior intentionally, verify that the change is limited to the enabled feature.
+
+Do not claim a successful test when it was skipped, mocked, not executed or performed under materially different conditions.
+
+Document unsupported combinations and actual platform limitations.
+
+10. Branch and release policy
+
+Perform implementation on dev and appropriate temporary integration branches.
+
+Do not modify main until the relevant release acceptance requirements are satisfied.
+
+Do not modify historical tags or published releases.
+
+This campaign does not prescribe a specific version number or require all functionality to ship in one release.
+
+Incremental releases are acceptable and preferable where they provide independently complete, verified functionality.
+
+Before each release:
+
+* Complete the relevant acceptance criteria.
+* Verify regression tests.
+* Verify release packaging.
+* Verify supported build targets.
+* Update relevant documentation.
+* Prepare accurate release notes.
+* Identify remaining campaign requirements.
+* Obtain owner authorization before publishing unless an explicit standing release authorization applies.
+
+Use official release workflows and verify the resulting published assets.
+
+Do not claim release completion merely because a tag was pushed or a workflow was started.
+
+11. Long-running campaign and quota management
+
+If continuous autonomous execution is authorized:
+
+* Maintain exactly one pending recovery watchdog.
+* Preserve campaign state, completed work and outstanding requirements.
+* Upon watchdog activation, immediately schedule and verify the next watchdog approximately five hours ahead.
+* When approaching quota exhaustion, reschedule the existing watchdog to approximately one minute after the applicable quota reset.
+* Do not create duplicate watchdogs, workers, builds or implementation tasks.
+* Resume from the recorded campaign state.
+* Do not restart completed work.
+* Treat quota exhaustion as an interruption, not campaign completion.
+* Respect all actual provider usage limits.
+* Do not claim that a watchdog exists unless its scheduling has been verified.
+
+If scheduling capabilities are unavailable, preserve a complete continuation record and explicitly report the limitation.
+
+Cancel the watchdog only after final campaign acceptance and any authorized final release verification.
+
+12. Completion criteria
+
+The campaign is complete only when:
+
+* All 14 approved feature areas have been implemented or verified as already satisfying their requirements.
+* Every applicable acceptance criterion has supporting evidence.
+* All required regression tests pass.
+* All unresolved limitations and blockers are accurately documented.
+* No unauthorized scope changes or exclusions exist.
+* Existing v1.2.0 functionality remains intact.
+* Supported interfaces and platforms have been verified to the extent claimed.
+* Documentation accurately reflects actual functionality.
+* Relevant authorized releases and their assets have been verified.
+* The final campaign tracker accurately reflects the repository state.
+* Unnecessary workers and recovery watchdogs have been terminated.
+
+Produce a consolidated final report containing:
+
+* Implemented features.
+* Previously existing features verified during the campaign.
+* Relevant commits and releases.
+* Test and acceptance evidence.
+* Performance measurements.
+* Platform and frontend support matrix.
+* Known limitations.
+* Outstanding defects.
+* Permanently excluded features.
+* Maintenance recommendations.
+
+13. Transition to maintenance mode
+
+After completing this campaign, do not generate another speculative feature roadmap.
+
+Future development should primarily consist of:
+
+* Upstream Sonolus compatibility.
+* Bug fixes.
+* Security fixes.
+* Dependency maintenance.
+* Platform and hardware compatibility.
+* Regression prevention.
+* Measurable performance improvements.
+* Small, justified usability improvements.
+
+New major features require a concrete demonstrated need and explicit project owner authorization.
+
+Sono-Renderer is intended to become a finished, maintainable rendering utility, not an indefinitely expanding software ecosystem.
+
+Begin by verifying the v1.2.0 release, auditing the repository against this specification, establishing the campaign tracker and producing a dependency-aware implementation plan. Then proceed with implementation according to the requirements above.

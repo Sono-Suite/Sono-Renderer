@@ -1,0 +1,626 @@
+# Post-v1.2.0 campaign tracker
+
+**Campaign status: `BLOCKED_PENDING_RELEASE`.** Inactive. No work has started,
+no repository audit has been made, and no baseline has been recorded. Canonical
+requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
+
+## Activation gate
+
+| Gate | Condition | State |
+| --- | --- | --- |
+| G1 | v1.2.0 maintenance, stabilization and performance campaign accepted by the owner | Not met |
+| G2 | Current changes reviewed and integrated | Not met |
+| G3 | Owner authorizes the v1.2.0 release | Met (2026-12-27: pre-authorized, conditional on acceptance) |
+| G4 | Official release workflow completes successfully | Not met |
+| G5 | Published release and official assets verified | Not met |
+
+The existing `v1.2.0` tag alone satisfies none of these.
+
+## To record at activation
+
+Baseline commit, existing test results, known limitations, per-requirement audit
+against existing functionality, and a dependency-aware implementation plan.
+
+## Reading the tables
+
+Each row's requirement text is its original acceptance criterion, quoted from
+the specification (a leading phrase ending in a colon is the sentence that
+introduced a list). Status values: Planned, In progress, Implemented — not
+verified, Verified, Blocked, Owner excluded. Only the owner may change scope,
+add exclusions or waive acceptance. "Planned" does not assert that the
+repository lacks the capability; the audit has not happened.
+
+Commits, verification evidence and limitations are empty for every row until
+activation; add them per requirement as columns gain content.
+
+## 1. Objective
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-1-01 | Complete the remaining substantive features required to establish Sono-Renderer as a mature, comprehensive, engine-agnostic rendering utility. | Planned | — | — | Activation gate |
+| PV-1-02 | This campaign is intended to conclude major feature development. Following completion, Sono-Renderer should primarily enter maintenance mode, with continued upstream compatibility, bug fixes, reliability improvements and justified performance optimizations. | Planned | — | — | Activation gate |
+| PV-1-03 | Do not manufacture additional requirements, introduce speculative infrastructure or expand the project into an engine development platform, chart editor or nonlinear video editor. | Planned | — | — | Activation gate |
+
+## 2. Prerequisites
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-2-01 | Before beginning implementation: Verify that v1.2.0 has been successfully released and its official release assets are published. | Planned | — | — | Activation gate |
+| PV-2-02 | Before beginning implementation: Read AGENTS.md and all relevant architecture, compatibility, testing and implementation documentation. | Planned | — | — | Activation gate |
+| PV-2-03 | Before beginning implementation: Inspect the current repository, existing implementation, recent commits, release history and outstanding defects. | Planned | — | — | Activation gate |
+| PV-2-04 | Before beginning implementation: Preserve all completed v1.2.0 work and acceptance evidence. | Planned | — | — | Activation gate |
+| PV-2-05 | Before beginning implementation: Audit every requirement below against existing functionality. | Planned | — | — | Activation gate |
+| PV-2-06 | Before beginning implementation: Do not reimplement functionality that already satisfies its requirements. | Planned | — | — | Activation gate |
+| PV-2-07 | Before beginning implementation: Identify partially implemented functionality and complete only the missing portions. | Planned | — | — | Activation gate |
+| PV-2-08 | Before beginning implementation: Establish a dedicated post-v1.2.0 campaign tracker containing every requirement in this specification. | Planned | — | — | Activation gate |
+| PV-2-09 | Before beginning implementation: Record the baseline commit, existing test results and known limitations. | Planned | — | — | Activation gate |
+| PV-2-10 | Before beginning implementation: Do not modify historical releases or tags. | Planned | — | — | Activation gate |
+| PV-2-11 | If v1.2.0 has not been successfully published, do not begin this campaign. | Planned | — | — | Activation gate |
+
+## 3.1. Batch rendering
+
+Workstream A. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.1-01 | Implement or complete a persistent batch rendering workflow. | Planned | — | — | Activation gate |
+| PV-3.1-02 | Multiple queued rendering jobs. | Planned | — | — | Activation gate |
+| PV-3.1-03 | Independent chart, engine, resource and rendering configurations per job. | Planned | — | — | Activation gate |
+| PV-3.1-04 | Queue persistence across application restarts. | Planned | — | — | Activation gate |
+| PV-3.1-05 | Job ordering and prioritization. | Planned | — | — | Activation gate |
+| PV-3.1-06 | Pause, resume and cancellation controls where technically supported. | Planned | — | — | Activation gate |
+| PV-3.1-07 | Retry failed jobs without restarting successful jobs. | Planned | — | — | Activation gate |
+| PV-3.1-08 | Scheduled and unattended rendering. | Planned | — | — | Activation gate |
+| PV-3.1-09 | Completion and failure notifications. | Planned | — | — | Activation gate |
+| PV-3.1-10 | Accurate per-job and overall progress. | Planned | — | — | Activation gate |
+| PV-3.1-11 | Stage-specific progress reporting. | Planned | — | — | Activation gate |
+| PV-3.1-12 | Estimated completion times and rendering throughput. | Planned | — | — | Activation gate |
+| PV-3.1-13 | Clear failure reporting and recovery options. | Planned | — | — | Activation gate |
+| PV-3.1-14 | Appropriate resource and concurrency limits. | Planned | — | — | Activation gate |
+| PV-3.1-15 | Reuse the existing job management infrastructure wherever possible. Do not introduce distributed rendering or remote worker infrastructure. | Planned | — | — | Activation gate |
+
+## 3.2. Compositing-ready export
+
+Workstream C. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.2-01 | Provide outputs suitable for external professional video editing and compositing applications. | Planned | — | — | Activation gate |
+| PV-3.2-02 | Transparent background rendering. | Planned | — | — | Activation gate |
+| PV-3.2-03 | Correct alpha-channel preservation. | Planned | — | — | Activation gate |
+| PV-3.2-04 | Alpha-capable video formats and codecs. | Planned | — | — | Activation gate |
+| PV-3.2-05 | Numbered image sequence export. | Planned | — | — | Activation gate |
+| PV-3.2-06 | PNG, TIFF, EXR and other justified image formats where supported. | Planned | — | — | Activation gate |
+| PV-3.2-07 | Separate gameplay, background, HUD and other render layers where technically feasible. | Planned | — | — | Activation gate |
+| PV-3.2-08 | Correct preservation of blending, ordering and compositing semantics. | Planned | — | — | Activation gate |
+| PV-3.2-09 | Separate audio stems. | Planned | — | — | Activation gate |
+| PV-3.2-10 | Consistent frame numbering, timing and synchronization across exported layers. | Planned | — | — | Activation gate |
+| PV-3.2-11 | Explicit straight-alpha and premultiplied-alpha handling where relevant. | Planned | — | — | Activation gate |
+| PV-3.2-12 | Do not claim that separately exported layers reproduce the original composition when engine-specific blending or draw ordering makes this impossible. | Planned | — | — | Activation gate |
+| PV-3.2-13 | Do not implement an internal compositing editor or NLE. | Planned | — | — | Activation gate |
+
+## 3.3. Portable projects
+
+Workstream A. Dependencies (provisional): Resource identity and cache (3.11).
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.3-01 | Implement self-contained, transferable and reproducible rendering projects. | Planned | — | — | Activation gate |
+| PV-3.3-02 | Preserve chart and engine information. | Planned | — | — | Activation gate |
+| PV-3.3-03 | Preserve required resource identities and hashes. | Planned | — | — | Activation gate |
+| PV-3.3-04 | Preserve rendering, audio, presentation and export configurations. | Planned | — | — | Activation gate |
+| PV-3.3-05 | Include required resources where redistribution is permitted. | Planned | — | — | Activation gate |
+| PV-3.3-06 | Support offline rendering when all required resources are available. | Planned | — | — | Activation gate |
+| PV-3.3-07 | Support importing and exporting portable projects. | Planned | — | — | Activation gate |
+| PV-3.3-08 | Validate project integrity. | Planned | — | — | Activation gate |
+| PV-3.3-09 | Detect missing, corrupted or incompatible resources. | Planned | — | — | Activation gate |
+| PV-3.3-10 | Preserve engine and renderer version information. | Planned | — | — | Activation gate |
+| PV-3.3-11 | Support project format versioning and migration. | Planned | — | — | Activation gate |
+| PV-3.3-12 | Reopen previous render history entries with their original configurations and resource identities. | Planned | — | — | Activation gate |
+| PV-3.3-13 | Support reproducibility across machines and supported platforms where technically possible. | Planned | — | — | Activation gate |
+| PV-3.3-14 | Clearly distinguish configuration reproducibility from guaranteed pixel-identical output. | Planned | — | — | Activation gate |
+| PV-3.3-15 | Do not silently redistribute restricted assets, substitute incompatible engines or claim exact reproducibility when required historical resources are unavailable. | Planned | — | — | Activation gate |
+| PV-3.3-16 | Reuse existing manifest, resource acquisition and hashing infrastructure. | Planned | — | — | Activation gate |
+
+## 3.4. Render preflight
+
+Workstream A. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.4-01 | Implement comprehensive validation before expensive rendering operations begin. | Planned | — | — | Activation gate |
+| PV-3.4-02 | Missing chart, engine and resource detection. | Planned | — | — | Activation gate |
+| PV-3.4-03 | Engine compatibility validation. | Planned | — | — | Activation gate |
+| PV-3.4-04 | Rendering configuration validation. | Planned | — | — | Activation gate |
+| PV-3.4-05 | Hardware capability detection. | Planned | — | — | Activation gate |
+| PV-3.4-06 | Encoder and decoder availability detection. | Planned | — | — | Activation gate |
+| PV-3.4-07 | Supported codec, container and pixel-format validation. | Planned | — | — | Activation gate |
+| PV-3.4-08 | GPU and rendering backend compatibility checks. | Planned | — | — | Activation gate |
+| PV-3.4-09 | Estimated output file size. | Planned | — | — | Activation gate |
+| PV-3.4-10 | Estimated temporary storage requirements. | Planned | — | — | Activation gate |
+| PV-3.4-11 | Available disk space validation. | Planned | — | — | Activation gate |
+| PV-3.4-12 | Output directory and permission checks. | Planned | — | — | Activation gate |
+| PV-3.4-13 | Detection of incompatible export settings. | Planned | — | — | Activation gate |
+| PV-3.4-14 | Actionable errors and warnings. | Planned | — | — | Activation gate |
+| PV-3.4-15 | Clear distinction between blocking errors and non-blocking warnings. | Planned | — | — | Activation gate |
+| PV-3.4-16 | Preflight should prevent avoidable failures without unnecessarily preventing valid advanced configurations. | Planned | — | — | Activation gate |
+
+## 3.5. Render presets
+
+Workstream A. Dependencies (provisional): to be determined by the audit. Overlapping work to reuse: v1.2.0 shared settings schema (in progress).
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.5-01 | Implement reusable rendering configurations. | Planned | — | — | Activation gate |
+| PV-3.5-02 | Save, edit, duplicate and delete presets. | Planned | — | — | Activation gate |
+| PV-3.5-03 | Import and export presets. | Planned | — | — | Activation gate |
+| PV-3.5-04 | Compare configurations and identify differences. | Planned | — | — | Activation gate |
+| PV-3.5-05 | Version and validate preset schemas. | Planned | — | — | Activation gate |
+| PV-3.5-06 | Preserve compatibility with existing configurations. | Planned | — | — | Activation gate |
+| PV-3.5-07 | Support configurable automatic output naming. | Planned | — | — | Activation gate |
+| PV-3.5-08 | Support naming variables such as chart title, difficulty, engine version, playback speed, resolution, frame rate and export format. | Planned | — | — | Activation gate |
+| PV-3.5-09 | Sanitize filenames and handle naming collisions. | Planned | — | — | Activation gate |
+| PV-3.5-10 | Provide useful default presets without restricting custom configurations. | Planned | — | — | Activation gate |
+| PV-3.5-11 | Avoid duplicating existing profile or settings systems. Consolidate shared functionality where appropriate. | Planned | — | — | Activation gate |
+
+## 3.6. Resumable exports and crash recovery
+
+Workstream B. Dependencies (provisional): Runtime checkpoints; export verification (3.12). Overlapping work to reuse: v1.2.0 browser checkpoint seeking (in progress, unverified).
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.6-01 | Implement reliable recovery from interrupted rendering operations. | Planned | — | — | Activation gate |
+| PV-3.6-02 | Persistent runtime checkpoints. | Planned | — | — | Activation gate |
+| PV-3.6-03 | Segmented encoding where necessary. | Planned | — | — | Activation gate |
+| PV-3.6-04 | Recovery after application termination, system restart or rendering failure. | Planned | — | — | Activation gate |
+| PV-3.6-05 | Validation of checkpoint and segment integrity. | Planned | — | — | Activation gate |
+| PV-3.6-06 | Preservation of engine state, simulation timing, audio timing and resource identity. | Planned | — | — | Activation gate |
+| PV-3.6-07 | Correct handling of variable-speed rendering. | Planned | — | — | Activation gate |
+| PV-3.6-08 | Correct handling of presentation sequences. | Planned | — | — | Activation gate |
+| PV-3.6-09 | Correct handling of MV synchronization. | Planned | — | — | Activation gate |
+| PV-3.6-10 | Correct handling of replay rendering. | Planned | — | — | Activation gate |
+| PV-3.6-11 | Safe assembly of completed encoding segments. | Planned | — | — | Activation gate |
+| PV-3.6-12 | Detection of incompatible configuration changes. | Planned | — | — | Activation gate |
+| PV-3.6-13 | Restoration of unsaved application and project configurations where feasible. | Planned | — | — | Activation gate |
+| PV-3.6-14 | Safe mode for recovery from invalid GPU or experimental settings. | Planned | — | — | Activation gate |
+| PV-3.6-15 | Cleanup of abandoned temporary files without deleting recoverable jobs. | Planned | — | — | Activation gate |
+| PV-3.6-16 | Recovered output must not contain duplicated frames, missing frames, audio discontinuities or invalid presentation timing. | Planned | — | — | Activation gate |
+| PV-3.6-17 | If a codec or export configuration cannot support reliable recovery, clearly communicate that limitation instead of presenting unsupported functionality as complete. | Planned | — | — | Activation gate |
+| PV-3.6-18 | Reuse existing runtime checkpoint infrastructure. | Planned | — | — | Activation gate |
+
+## 3.7. Arbitrary frame and thumbnail export
+
+Workstream C. Dependencies (provisional): Runtime checkpoints and seeking. Overlapping work to reuse: v1.2.0 browser checkpoint seeking (in progress, unverified).
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.7-01 | Implement direct export of any specific rendered frame. | Planned | — | — | Activation gate |
+| PV-3.7-02 | Select a frame by frame index or timestamp. | Planned | — | — | Activation gate |
+| PV-3.7-03 | Clearly distinguish chart time from output time where playback speed or presentation sequences affect timing. | Planned | — | — | Activation gate |
+| PV-3.7-04 | Export at a user-selected resolution. | Planned | — | — | Activation gate |
+| PV-3.7-05 | Correctly reconstruct engine state at the requested timestamp. | Planned | — | — | Activation gate |
+| PV-3.7-06 | Preserve gameplay, HUD, particles, background, MV, presentation and watermark behavior. | Planned | — | — | Activation gate |
+| PV-3.7-07 | Support transparent image output where applicable. | Planned | — | — | Activation gate |
+| PV-3.7-08 | Support justified image formats. | Planned | — | — | Activation gate |
+| PV-3.7-09 | Avoid encoding the entire video merely to obtain one frame. | Planned | — | — | Activation gate |
+| PV-3.7-10 | Reuse existing seeking and checkpoint infrastructure. | Planned | — | — | Activation gate |
+| PV-3.7-11 | Verify that exported frames match the corresponding full-render frames within applicable correctness requirements. | Planned | — | — | Activation gate |
+| PV-3.7-12 | This is a rendering feature, not a thumbnail design editor. | Planned | — | — | Activation gate |
+
+## 3.8. Expanded rendering and export options
+
+Workstream C. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.8-01 | Expand output flexibility without sacrificing rendering correctness. | Planned | — | — | Activation gate |
+| PV-3.8-02 | Additional justified video codecs. | Planned | — | — | Activation gate |
+| PV-3.8-03 | Additional justified containers. | Planned | — | — | Activation gate |
+| PV-3.8-04 | Additional pixel formats. | Planned | — | — | Activation gate |
+| PV-3.8-05 | Higher bit-depth output where supported. | Planned | — | — | Activation gate |
+| PV-3.8-06 | Lossless and visually lossless export options. | Planned | — | — | Activation gate |
+| PV-3.8-07 | HDR output where the rendering and encoding pipeline genuinely supports it. | Planned | — | — | Activation gate |
+| PV-3.8-08 | Explicit color space, transfer function, matrix and color-range handling. | Planned | — | — | Activation gate |
+| PV-3.8-09 | Correct alpha handling. | Planned | — | — | Activation gate |
+| PV-3.8-10 | Spatial supersampling. | Planned | — | — | Activation gate |
+| PV-3.8-11 | Configurable downsampling. | Planned | — | — | Activation gate |
+| PV-3.8-12 | Engine-aware temporal supersampling and anti-aliasing. | Planned | — | — | Activation gate |
+| PV-3.8-13 | Engine-aware motion blur using actual subframe evaluation where feasible. | Planned | — | — | Activation gate |
+| PV-3.8-14 | Appropriate hardware acceleration and software fallback. | Planned | — | — | Activation gate |
+| PV-3.8-15 | Clear capability detection and unsupported-configuration reporting. | Planned | — | — | Activation gate |
+| PV-3.8-16 | Do not label ordinary SDR content as HDR merely by changing metadata or encoding it at a higher bit depth. | Planned | — | — | Activation gate |
+| PV-3.8-17 | Temporal sampling must not introduce additional unintended simulation side effects, duplicated audio events, altered scoring or nondeterministic engine behavior. | Planned | — | — | Activation gate |
+| PV-3.8-18 | Maintain strict rendering behavior when these optional enhancements are disabled. | Planned | — | — | Activation gate |
+| PV-3.8-19 | Do not implement native 3D rendering, programmable shaders or a custom graphics engine. | Planned | — | — | Activation gate |
+
+## 3.9. Audio-only export
+
+Workstream C. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.9-01 | Implement audio rendering independently of video encoding. | Planned | — | — | Activation gate |
+| PV-3.9-02 | Export fully mixed audio. | Planned | — | — | Activation gate |
+| PV-3.9-03 | Export isolated BGM. | Planned | — | — | Activation gate |
+| PV-3.9-04 | Export engine-generated sound effects. | Planned | — | — | Activation gate |
+| PV-3.9-05 | Export separate audio stems. | Planned | — | — | Activation gate |
+| PV-3.9-06 | Support separate audio tracks or multichannel configurations where appropriate. | Planned | — | — | Activation gate |
+| PV-3.9-07 | Support justified audio codecs and containers. | Planned | — | — | Activation gate |
+| PV-3.9-08 | Preserve playback speed and pitch configuration. | Planned | — | — | Activation gate |
+| PV-3.9-09 | Preserve presentation audio and timing. | Planned | — | — | Activation gate |
+| PV-3.9-10 | Preserve engine-generated audio events. | Planned | — | — | Activation gate |
+| PV-3.9-11 | Maintain rational sample timing and synchronization. | Planned | — | — | Activation gate |
+| PV-3.9-12 | Avoid unnecessary GPU rendering and video encoding. | Planned | — | — | Activation gate |
+| PV-3.9-13 | Verify output against the corresponding audiovisual render. | Planned | — | — | Activation gate |
+| PV-3.9-14 | Do not assume that every engine exposes independently separable audio categories. | Planned | — | — | Activation gate |
+
+## 3.10. Custom FFmpeg profiles
+
+Workstream C. Dependencies (provisional): Render presets (3.5).
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.10-01 | Implement advanced user-defined encoding profiles. | Planned | — | — | Activation gate |
+| PV-3.10-02 | Configurable FFmpeg encoding arguments. | Planned | — | — | Activation gate |
+| PV-3.10-03 | Reusable custom profiles. | Planned | — | — | Activation gate |
+| PV-3.10-04 | Import and export support. | Planned | — | — | Activation gate |
+| PV-3.10-05 | Encoder and container compatibility validation. | Planned | — | — | Activation gate |
+| PV-3.10-06 | Clear reporting of invalid or unsupported arguments. | Planned | — | — | Activation gate |
+| PV-3.10-07 | Safe default configurations. | Planned | — | — | Activation gate |
+| PV-3.10-08 | Preview of effective encoding configuration. | Planned | — | — | Activation gate |
+| PV-3.10-09 | Compatibility with existing export presets and batch rendering. | Planned | — | — | Activation gate |
+| PV-3.10-10 | Preserve cancellation, progress reporting and error handling. | Planned | — | — | Activation gate |
+| PV-3.10-11 | Clearly identify configurations incompatible with direct hardware encoding or resumable exports. | Planned | — | — | Activation gate |
+| PV-3.10-12 | Prevent shell injection and unintended command execution. | Planned | — | — | Activation gate |
+| PV-3.10-13 | Treat this as an advanced feature. Do not make ordinary rendering workflows dependent on manual FFmpeg configuration. | Planned | — | — | Activation gate |
+
+## 3.11. Resource cache management
+
+Workstream A. Dependencies (provisional): to be determined by the audit.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.11-01 | Implement comprehensive resource cache controls. | Planned | — | — | Activation gate |
+| PV-3.11-02 | Inspect cached resources. | Planned | — | — | Activation gate |
+| PV-3.11-03 | Report cache size and storage usage. | Planned | — | — | Activation gate |
+| PV-3.11-04 | Identify resource types and identities. | Planned | — | — | Activation gate |
+| PV-3.11-05 | Validate cached resource integrity. | Planned | — | — | Activation gate |
+| PV-3.11-06 | Detect missing and corrupted resources. | Planned | — | — | Activation gate |
+| PV-3.11-07 | Selectively redownload damaged resources. | Planned | — | — | Activation gate |
+| PV-3.11-08 | Clean unused resources. | Planned | — | — | Activation gate |
+| PV-3.11-09 | Relocate the cache directory. | Planned | — | — | Activation gate |
+| PV-3.11-10 | Safely migrate existing cache contents. | Planned | — | — | Activation gate |
+| PV-3.11-11 | Support portable application storage where appropriate. | Planned | — | — | Activation gate |
+| PV-3.11-12 | Manage abandoned temporary rendering files. | Planned | — | — | Activation gate |
+| PV-3.11-13 | Prevent deletion of resources required by active or recoverable jobs. | Planned | — | — | Activation gate |
+| PV-3.11-14 | Clearly distinguish cached resources from irreplaceable project data. | Planned | — | — | Activation gate |
+| PV-3.11-15 | Reuse existing resource acquisition, hashing and manifest systems. | Planned | — | — | Activation gate |
+| PV-3.11-16 | Do not introduce unnecessary databases or remote cache infrastructure. | Planned | — | — | Activation gate |
+
+## 3.12. Export verification
+
+Workstream B. Dependencies (provisional): none identified.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.12-01 | Implement automatic and user-requested verification of completed exports. | Planned | — | — | Activation gate |
+| PV-3.12-02 | Verify output readability and container integrity. | Planned | — | — | Activation gate |
+| PV-3.12-03 | Verify expected video frame count. | Planned | — | — | Activation gate |
+| PV-3.12-04 | Verify output duration. | Planned | — | — | Activation gate |
+| PV-3.12-05 | Verify frame timestamps and ordering. | Planned | — | — | Activation gate |
+| PV-3.12-06 | Verify audio duration and synchronization. | Planned | — | — | Activation gate |
+| PV-3.12-07 | Verify expected codec, resolution, frame rate and pixel format. | Planned | — | — | Activation gate |
+| PV-3.12-08 | Verify alpha-channel and color metadata where applicable. | Planned | — | — | Activation gate |
+| PV-3.12-09 | Detect incomplete or corrupted outputs. | Planned | — | — | Activation gate |
+| PV-3.12-10 | Detect missing or duplicated frames where technically possible. | Planned | — | — | Activation gate |
+| PV-3.12-11 | Validate assembled resumable exports. | Planned | — | — | Activation gate |
+| PV-3.12-12 | Integrate verification results with batch rendering and render history. | Planned | — | — | Activation gate |
+| PV-3.12-13 | Clearly report verification failures and limitations. | Planned | — | — | Activation gate |
+| PV-3.12-14 | Distinguish structural media verification from full visual correctness verification. | Planned | — | — | Activation gate |
+| PV-3.12-15 | A successful encoder exit code alone is not sufficient evidence of a valid export. | Planned | — | — | Activation gate |
+
+## 3.13. Benchmark and render comparison mode
+
+Workstream D. Dependencies (provisional): to be determined by the audit. Overlapping work to reuse: v1.2.0 performance campaign; `PERFORMANCE_LEDGER.md`.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.13-01 | Implement reproducible performance and rendering comparison tools. | Planned | — | — | Activation gate |
+| PV-3.13-02 | Standardized benchmark configurations. | Planned | — | — | Activation gate |
+| PV-3.13-03 | Exportable benchmark reports. | Planned | — | — | Activation gate |
+| PV-3.13-04 | Separate simulation, rendering, decoding, encoding and total execution measurements. | Planned | — | — | Activation gate |
+| PV-3.13-05 | Relevant CPU, GPU and memory utilization measurements where available. | Planned | — | — | Activation gate |
+| PV-3.13-06 | Bottleneck identification based on measured evidence. | Planned | — | — | Activation gate |
+| PV-3.13-07 | Comparison between rendering backends and configurations. | Planned | — | — | Activation gate |
+| PV-3.13-08 | Frame-level visual comparison. | Planned | — | — | Activation gate |
+| PV-3.13-09 | Pixel difference visualization and numerical error measurements. | Planned | — | — | Activation gate |
+| PV-3.13-10 | Clearly recorded hardware, software, engine and resource versions. | Planned | — | — | Activation gate |
+| PV-3.13-11 | Distinguish cold-cache and warm-cache measurements. | Planned | — | — | Activation gate |
+| PV-3.13-12 | Distinguish startup overhead from steady-state throughput. | Planned | — | — | Activation gate |
+| PV-3.13-13 | Reuse existing benchmark and differential testing infrastructure. | Planned | — | — | Activation gate |
+| PV-3.13-14 | Do not manufacture performance improvements through reduced correctness, incompatible configurations or misleading measurement methodology. | Planned | — | — | Activation gate |
+| PV-3.13-15 | Do not enable experimental execution backends by default merely because they exist. | Planned | — | — | Activation gate |
+
+## 3.14. Diagnostic bundles
+
+Workstream D. Dependencies (provisional): Verification (3.12) and benchmark (3.13) results, where available.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-3.14-01 | Implement exportable diagnostic information for troubleshooting. | Planned | — | — | Activation gate |
+| PV-3.14-02 | Relevant application logs. | Planned | — | — | Activation gate |
+| PV-3.14-03 | Renderer and engine version information. | Planned | — | — | Activation gate |
+| PV-3.14-04 | Operating system and hardware information. | Planned | — | — | Activation gate |
+| PV-3.14-05 | Rendering backend and encoder information. | Planned | — | — | Activation gate |
+| PV-3.14-06 | Relevant configuration information. | Planned | — | — | Activation gate |
+| PV-3.14-07 | Error and failure details. | Planned | — | — | Activation gate |
+| PV-3.14-08 | Resource integrity information. | Planned | — | — | Activation gate |
+| PV-3.14-09 | Relevant benchmark and verification results where available. | Planned | — | — | Activation gate |
+| PV-3.14-10 | Crash diagnostics where available. | Planned | — | — | Activation gate |
+| PV-3.14-11 | User-visible review of diagnostic contents. | Planned | — | — | Activation gate |
+| PV-3.14-12 | Sanitization of credentials, authentication tokens, private URLs and sensitive filesystem information. | Planned | — | — | Activation gate |
+| PV-3.14-13 | Explicit user-controlled export. | Planned | — | — | Activation gate |
+| PV-3.14-14 | Do not automatically upload diagnostic bundles or introduce mandatory telemetry. | Planned | — | — | Activation gate |
+
+## 4. Permanently deferred and excluded features
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-4-01 | The following are explicitly outside the scope of this campaign. | Owner excluded | — | — | — |
+| PV-4-02 | They are not backlog items, future milestones, hidden stretch goals or requirements to implement when other work is complete. | Owner excluded | — | — | — |
+| PV-4-03 | Native 3D rendering. | Owner excluded | — | — | — |
+| PV-4-04 | Programmable custom shaders. | Owner excluded | — | — | — |
+| PV-4-05 | NSE forks. | Owner excluded | — | — | — |
+| PV-4-06 | Other engine forks. | Owner excluded | — | — | — |
+| PV-4-07 | Sonolus.py forks. | Owner excluded | — | — | — |
+| PV-4-08 | Custom engine formats. | Owner excluded | — | — | — |
+| PV-4-09 | Custom engine compilers. | Owner excluded | — | — | — |
+| PV-4-10 | Multi-target engine compilation infrastructure. | Owner excluded | — | — | — |
+| PV-4-11 | Standalone Sono SDK development. | Owner excluded | — | — | — |
+| PV-4-12 | Multi-segment playback speed control. | Owner excluded | — | — | — |
+| PV-4-13 | Integrated nonlinear video editing. | Owner excluded | — | — | — |
+| PV-4-14 | Integrated chart editing. | Owner excluded | — | — | — |
+| PV-4-15 | Replay analysis and coaching. | Owner excluded | — | — | — |
+| PV-4-16 | Remote rendering workers. | Owner excluded | — | — | — |
+| PV-4-17 | Distributed rendering. | Owner excluded | — | — | — |
+| PV-4-18 | Native Android APK development. | Owner excluded | — | — | — |
+| PV-4-19 | Supernova Editor integration. | Owner excluded | — | — | — |
+| PV-4-20 | Modified Sonolus clients. | Owner excluded | — | — | — |
+| PV-4-21 | Do not implement these features directly or indirectly under alternative names. | Owner excluded | — | — | — |
+| PV-4-22 | Do not assign workers to investigate their implementation unless the project owner explicitly reverses the exclusion. | Owner excluded | — | — | — |
+| PV-4-23 | Preserve existing replay rendering, replay touch visualization, variable-speed rendering and supported experimental functionality. Excluding new features does not authorize removing existing functionality. | Owner excluded | — | — | — |
+
+## 5. Experimental VM policy
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-5-01 | Retain the existing 91 experimental Sono-VM instructions and existing experimental runtime functionality. | Planned | — | — | Activation gate |
+| PV-5-02 | Strict Sonolus compatibility remains the default. | Planned | — | — | Activation gate |
+| PV-5-03 | Experimental functionality remains isolated from strict execution. | Planned | — | — | Activation gate |
+| PV-5-04 | Existing experimental instructions do not constitute a permanent compatibility guarantee. | Planned | — | — | Activation gate |
+| PV-5-05 | Preserve existing FP64 and Full Experimental functionality. | Planned | — | — | Activation gate |
+| PV-5-06 | Preserve existing Additive functionality unless the owner explicitly approves a redesign. | Planned | — | — | Activation gate |
+| PV-5-07 | Do not speculatively redesign runtime modes. | Planned | — | — | Activation gate |
+| PV-5-08 | Do not introduce additional VM instructions merely to expand the instruction registry. | Planned | — | — | Activation gate |
+| PV-5-09 | Do not develop a custom engine ecosystem around experimental instructions. | Planned | — | — | Activation gate |
+| PV-5-10 | Preserve official Sonolus semantics and instruction precedence. | Planned | — | — | Activation gate |
+| PV-5-11 | Additional instructions may only be considered when supported by a concrete engine use case, measurable performance benefit or relevant upstream specification change. | Planned | — | — | Activation gate |
+| PV-5-12 | Do not add new instructions during this campaign without explicit owner authorization. | Planned | — | — | Activation gate |
+| PV-5-13 | Sono-GCC and WASM JIT must remain experimental and disabled by default unless independently demonstrated correctness and performance improvements justify a separately authorized policy change. | Planned | — | — | Activation gate |
+
+## 6. Architecture and implementation requirements
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-6-01 | Preserve the existing architecture and established repository invariants. | Planned | — | — | Activation gate |
+| PV-6-02 | Maintain engine-agnostic rendering. | Planned | — | — | Activation gate |
+| PV-6-03 | Maintain strict Sonolus compatibility. | Planned | — | — | Activation gate |
+| PV-6-04 | Preserve deterministic execution. | Planned | — | — | Activation gate |
+| PV-6-05 | Preserve existing floating-point correctness requirements. | Planned | — | — | Activation gate |
+| PV-6-06 | Preserve the established libm version and numerical behavior. | Planned | — | — | Activation gate |
+| PV-6-07 | Do not introduce unsafe fast-math optimizations. | Planned | — | — | Activation gate |
+| PV-6-08 | Preserve exact rendering order and blending semantics. | Planned | — | — | Activation gate |
+| PV-6-09 | Preserve CPU, WGPU and browser rendering parity where applicable. | Planned | — | — | Activation gate |
+| PV-6-10 | Preserve existing native and browser resource resolution behavior. | Planned | — | — | Activation gate |
+| PV-6-11 | Preserve existing presentation, watermark, MV, replay and audio behavior. | Planned | — | — | Activation gate |
+| PV-6-12 | Maintain the standalone Node-only web build. | Planned | — | — | Activation gate |
+| PV-6-13 | Preserve existing headless rendering interfaces and protocol compatibility. | Planned | — | — | Activation gate |
+| PV-6-14 | Reuse shared application services and frontend contracts. | Planned | — | — | Activation gate |
+| PV-6-15 | Maintain existing licensing and third-party notices. | Planned | — | — | Activation gate |
+| PV-6-16 | Avoid unnecessary dependencies. | Planned | — | — | Activation gate |
+| PV-6-17 | Avoid unnecessary architectural rewrites. | Planned | — | — | Activation gate |
+| PV-6-18 | Avoid duplicate implementations of shared functionality. | Planned | — | — | Activation gate |
+| PV-6-19 | Implement appropriate functionality across the supported CLI, native desktop GUI, experimental Svelte desktop GUI and browser interfaces. | Planned | — | — | Activation gate |
+| PV-6-20 | Platform-specific limitations are acceptable only when technically justified, explicitly documented and correctly surfaced to users. | Planned | — | — | Activation gate |
+| PV-6-21 | Do not claim cross-platform or cross-frontend support without corresponding evidence. | Planned | — | — | Activation gate |
+| PV-6-22 | Advanced features must not unnecessarily complicate the default Quick Render workflow. | Planned | — | — | Activation gate |
+
+## 7. Campaign organization
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-7-01 | Use a dependency-aware implementation strategy. | Planned | — | — | Activation gate |
+| PV-7-02 | Workstream A — Workflow and resource management | Planned | — | — | Activation gate |
+| PV-7-03 | Batch rendering. | Planned | — | — | Activation gate |
+| PV-7-04 | Render presets. | Planned | — | — | Activation gate |
+| PV-7-05 | Render preflight. | Planned | — | — | Activation gate |
+| PV-7-06 | Resource cache management. | Planned | — | — | Activation gate |
+| PV-7-07 | Portable projects. | Planned | — | — | Activation gate |
+| PV-7-08 | Workstream B — Reliability and recovery | Planned | — | — | Activation gate |
+| PV-7-09 | Persistent checkpoints. | Planned | — | — | Activation gate |
+| PV-7-10 | Resumable exports. | Planned | — | — | Activation gate |
+| PV-7-11 | Crash recovery. | Planned | — | — | Activation gate |
+| PV-7-12 | Safe mode. | Planned | — | — | Activation gate |
+| PV-7-13 | Export verification. | Planned | — | — | Activation gate |
+| PV-7-14 | Workstream C — Rendering and output | Planned | — | — | Activation gate |
+| PV-7-15 | Compositing export. | Planned | — | — | Activation gate |
+| PV-7-16 | Arbitrary frame export. | Planned | — | — | Activation gate |
+| PV-7-17 | Expanded rendering and export options. | Planned | — | — | Activation gate |
+| PV-7-18 | Audio-only export. | Planned | — | — | Activation gate |
+| PV-7-19 | Custom FFmpeg profiles. | Planned | — | — | Activation gate |
+| PV-7-20 | Workstream D — Diagnostics and performance | Planned | — | — | Activation gate |
+| PV-7-21 | Benchmark mode. | Planned | — | — | Activation gate |
+| PV-7-22 | Render comparison. | Planned | — | — | Activation gate |
+| PV-7-23 | Diagnostic bundles. | Planned | — | — | Activation gate |
+| PV-7-24 | Workstream E — Integration and acceptance | Planned | — | — | Activation gate |
+| PV-7-25 | Shared API integration. | Planned | — | — | Activation gate |
+| PV-7-26 | Frontend parity. | Planned | — | — | Activation gate |
+| PV-7-27 | CLI integration. | Planned | — | — | Activation gate |
+| PV-7-28 | Platform compatibility. | Planned | — | — | Activation gate |
+| PV-7-29 | Documentation. | Planned | — | — | Activation gate |
+| PV-7-30 | Continuous regression testing. | Planned | — | — | Activation gate |
+| PV-7-31 | Final acceptance. | Planned | — | — | Activation gate |
+| PV-7-32 | These workstreams are organizational suggestions, not independent architectural subsystems. | Planned | — | — | Activation gate |
+| PV-7-33 | Adjust execution order based on actual dependencies and repository findings. | Planned | — | — | Activation gate |
+| PV-7-34 | Use no more than five concurrently active Helium implementation workers. Assign non-overlapping responsibilities and coordinate shared contracts before parallel implementation. | Planned | — | — | Activation gate |
+| PV-7-35 | Reuse existing build artifacts, test fixtures and dependency caches wherever valid. | Planned | — | — | Activation gate |
+| PV-7-36 | Do not repeatedly rebuild or rerun expensive tests without a concrete reason. | Planned | — | — | Activation gate |
+
+## 8. Campaign tracker and specification integrity
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-8-01 | Maintain a canonical campaign tracker throughout development. | Planned | — | — | Activation gate |
+| PV-8-02 | Every requirement must have: A unique identifier. | Planned | — | — | Activation gate |
+| PV-8-03 | Every requirement must have: Its original acceptance criteria. | Planned | — | — | Activation gate |
+| PV-8-04 | Every requirement must have: Current implementation status. | Planned | — | — | Activation gate |
+| PV-8-05 | Every requirement must have: Relevant implementation commits. | Planned | — | — | Activation gate |
+| PV-8-06 | Every requirement must have: Test and verification evidence. | Planned | — | — | Activation gate |
+| PV-8-07 | Every requirement must have: Known limitations. | Planned | — | — | Activation gate |
+| PV-8-08 | Every requirement must have: Outstanding dependencies or blockers. | Planned | — | — | Activation gate |
+| PV-8-09 | Use meaningful statuses such as: Planned. | Planned | — | — | Activation gate |
+| PV-8-10 | Use meaningful statuses such as: In progress. | Planned | — | — | Activation gate |
+| PV-8-11 | Use meaningful statuses such as: Implemented — not verified. | Planned | — | — | Activation gate |
+| PV-8-12 | Use meaningful statuses such as: Verified. | Planned | — | — | Activation gate |
+| PV-8-13 | Use meaningful statuses such as: Blocked. | Planned | — | — | Activation gate |
+| PV-8-14 | Use meaningful statuses such as: Owner excluded. | Planned | — | — | Activation gate |
+| PV-8-15 | Existing functionality may be marked Verified only when sufficient evidence demonstrates that it satisfies the actual requirement. | Planned | — | — | Activation gate |
+| PV-8-16 | Workers must not: Weaken acceptance criteria. | Planned | — | — | Activation gate |
+| PV-8-17 | Workers must not: Remove requirements. | Planned | — | — | Activation gate |
+| PV-8-18 | Workers must not: Silently redefine requirements. | Planned | — | — | Activation gate |
+| PV-8-19 | Workers must not: Convert implementation evidence into verification evidence. | Planned | — | — | Activation gate |
+| PV-8-20 | Workers must not: Mark mock-only tests as real application acceptance. | Planned | — | — | Activation gate |
+| PV-8-21 | Workers must not: Introduce unauthorized exclusions. | Planned | — | — | Activation gate |
+| PV-8-22 | Workers must not: Treat unavailable hardware as successful hardware verification. | Planned | — | — | Activation gate |
+| PV-8-23 | Workers must not: Waive failed tests. | Planned | — | — | Activation gate |
+| PV-8-24 | Workers must not: Change project scope. | Planned | — | — | Activation gate |
+| PV-8-25 | Workers must not: Declare completion prematurely. | Planned | — | — | Activation gate |
+| PV-8-26 | Only the project owner may authorize scope changes, exclusions or acceptance waivers. | Planned | — | — | Activation gate |
+| PV-8-27 | Preserve the original specification alongside the evolving tracker. | Planned | — | — | Activation gate |
+
+## 9. Testing and acceptance
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-9-01 | Use continuous acceptance testing rather than deferring all verification until the end. | Planned | — | — | Activation gate |
+| PV-9-02 | Required testing includes, where applicable: Unit tests. | Planned | — | — | Activation gate |
+| PV-9-03 | Required testing includes, where applicable: Integration tests. | Planned | — | — | Activation gate |
+| PV-9-04 | Required testing includes, where applicable: Real chart rendering tests. | Planned | — | — | Activation gate |
+| PV-9-05 | Required testing includes, where applicable: Reference runtime comparisons. | Planned | — | — | Activation gate |
+| PV-9-06 | Required testing includes, where applicable: Golden frame comparisons. | Planned | — | — | Activation gate |
+| PV-9-07 | Required testing includes, where applicable: CPU and GPU differential tests. | Planned | — | — | Activation gate |
+| PV-9-08 | Required testing includes, where applicable: Browser and native differential tests. | Planned | — | — | Activation gate |
+| PV-9-09 | Required testing includes, where applicable: Actual GUI workflow tests. | Planned | — | — | Activation gate |
+| PV-9-10 | Required testing includes, where applicable: CLI and headless protocol tests. | Planned | — | — | Activation gate |
+| PV-9-11 | Required testing includes, where applicable: Portable project round-trip tests. | Planned | — | — | Activation gate |
+| PV-9-12 | Required testing includes, where applicable: Offline rendering tests. | Planned | — | — | Activation gate |
+| PV-9-13 | Required testing includes, where applicable: Cache corruption and repair tests. | Planned | — | — | Activation gate |
+| PV-9-14 | Required testing includes, where applicable: Batch queue persistence tests. | Planned | — | — | Activation gate |
+| PV-9-15 | Required testing includes, where applicable: Interrupted rendering recovery tests. | Planned | — | — | Activation gate |
+| PV-9-16 | Required testing includes, where applicable: Process termination and restart tests. | Planned | — | — | Activation gate |
+| PV-9-17 | Required testing includes, where applicable: Invalid configuration tests. | Planned | — | — | Activation gate |
+| PV-9-18 | Required testing includes, where applicable: Export verification failure tests. | Planned | — | — | Activation gate |
+| PV-9-19 | Required testing includes, where applicable: Audio synchronization tests. | Planned | — | — | Activation gate |
+| PV-9-20 | Required testing includes, where applicable: Variable-speed rendering tests. | Planned | — | — | Activation gate |
+| PV-9-21 | Required testing includes, where applicable: Presentation sequence tests. | Planned | — | — | Activation gate |
+| PV-9-22 | Required testing includes, where applicable: Replay rendering tests. | Planned | — | — | Activation gate |
+| PV-9-23 | Required testing includes, where applicable: MV synchronization tests. | Planned | — | — | Activation gate |
+| PV-9-24 | Required testing includes, where applicable: Alpha and color correctness tests. | Planned | — | — | Activation gate |
+| PV-9-25 | Required testing includes, where applicable: Hardware capability detection tests. | Planned | — | — | Activation gate |
+| PV-9-26 | Required testing includes, where applicable: Security tests for custom FFmpeg configurations and imported projects. | Planned | — | — | Activation gate |
+| PV-9-27 | Required testing includes, where applicable: Platform-specific build and runtime tests. | Planned | — | — | Activation gate |
+| PV-9-28 | Use representative real charts and engines rather than relying exclusively on synthetic fixtures. | Planned | — | — | Activation gate |
+| PV-9-29 | Test strict rendering with optional features disabled to ensure no regressions. | Planned | — | — | Activation gate |
+| PV-9-30 | Where a feature changes rendering behavior intentionally, verify that the change is limited to the enabled feature. | Planned | — | — | Activation gate |
+| PV-9-31 | Do not claim a successful test when it was skipped, mocked, not executed or performed under materially different conditions. | Planned | — | — | Activation gate |
+| PV-9-32 | Document unsupported combinations and actual platform limitations. | Planned | — | — | Activation gate |
+
+## 10. Branch and release policy
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-10-01 | Perform implementation on dev and appropriate temporary integration branches. | Planned | — | — | Activation gate |
+| PV-10-02 | Do not modify main until the relevant release acceptance requirements are satisfied. | Planned | — | — | Activation gate |
+| PV-10-03 | Do not modify historical tags or published releases. | Planned | — | — | Activation gate |
+| PV-10-04 | This campaign does not prescribe a specific version number or require all functionality to ship in one release. | Planned | — | — | Activation gate |
+| PV-10-05 | Incremental releases are acceptable and preferable where they provide independently complete, verified functionality. | Planned | — | — | Activation gate |
+| PV-10-06 | Before each release: Complete the relevant acceptance criteria. | Planned | — | — | Activation gate |
+| PV-10-07 | Before each release: Verify regression tests. | Planned | — | — | Activation gate |
+| PV-10-08 | Before each release: Verify release packaging. | Planned | — | — | Activation gate |
+| PV-10-09 | Before each release: Verify supported build targets. | Planned | — | — | Activation gate |
+| PV-10-10 | Before each release: Update relevant documentation. | Planned | — | — | Activation gate |
+| PV-10-11 | Before each release: Prepare accurate release notes. | Planned | — | — | Activation gate |
+| PV-10-12 | Before each release: Identify remaining campaign requirements. | Planned | — | — | Activation gate |
+| PV-10-13 | Before each release: Obtain owner authorization before publishing unless an explicit standing release authorization applies. | Planned | — | — | Activation gate |
+| PV-10-14 | Use official release workflows and verify the resulting published assets. | Planned | — | — | Activation gate |
+| PV-10-15 | Do not claim release completion merely because a tag was pushed or a workflow was started. | Planned | — | — | Activation gate |
+
+## 11. Long-running campaign and quota management
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-11-01 | If continuous autonomous execution is authorized: Maintain exactly one pending recovery watchdog. | Planned | — | — | Activation gate |
+| PV-11-02 | If continuous autonomous execution is authorized: Preserve campaign state, completed work and outstanding requirements. | Planned | — | — | Activation gate |
+| PV-11-03 | If continuous autonomous execution is authorized: Upon watchdog activation, immediately schedule and verify the next watchdog approximately five hours ahead. | Planned | — | — | Activation gate |
+| PV-11-04 | If continuous autonomous execution is authorized: When approaching quota exhaustion, reschedule the existing watchdog to approximately one minute after the applicable quota reset. | Planned | — | — | Activation gate |
+| PV-11-05 | If continuous autonomous execution is authorized: Do not create duplicate watchdogs, workers, builds or implementation tasks. | Planned | — | — | Activation gate |
+| PV-11-06 | If continuous autonomous execution is authorized: Resume from the recorded campaign state. | Planned | — | — | Activation gate |
+| PV-11-07 | If continuous autonomous execution is authorized: Do not restart completed work. | Planned | — | — | Activation gate |
+| PV-11-08 | If continuous autonomous execution is authorized: Treat quota exhaustion as an interruption, not campaign completion. | Planned | — | — | Activation gate |
+| PV-11-09 | If continuous autonomous execution is authorized: Respect all actual provider usage limits. | Planned | — | — | Activation gate |
+| PV-11-10 | If continuous autonomous execution is authorized: Do not claim that a watchdog exists unless its scheduling has been verified. | Planned | — | — | Activation gate |
+| PV-11-11 | If scheduling capabilities are unavailable, preserve a complete continuation record and explicitly report the limitation. | Planned | — | — | Activation gate |
+| PV-11-12 | Cancel the watchdog only after final campaign acceptance and any authorized final release verification. | Planned | — | — | Activation gate |
+
+## 12. Completion criteria
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-12-01 | The campaign is complete only when: All 14 approved feature areas have been implemented or verified as already satisfying their requirements. | Planned | — | — | Activation gate |
+| PV-12-02 | The campaign is complete only when: Every applicable acceptance criterion has supporting evidence. | Planned | — | — | Activation gate |
+| PV-12-03 | The campaign is complete only when: All required regression tests pass. | Planned | — | — | Activation gate |
+| PV-12-04 | The campaign is complete only when: All unresolved limitations and blockers are accurately documented. | Planned | — | — | Activation gate |
+| PV-12-05 | The campaign is complete only when: No unauthorized scope changes or exclusions exist. | Planned | — | — | Activation gate |
+| PV-12-06 | The campaign is complete only when: Existing v1.2.0 functionality remains intact. | Planned | — | — | Activation gate |
+| PV-12-07 | The campaign is complete only when: Supported interfaces and platforms have been verified to the extent claimed. | Planned | — | — | Activation gate |
+| PV-12-08 | The campaign is complete only when: Documentation accurately reflects actual functionality. | Planned | — | — | Activation gate |
+| PV-12-09 | The campaign is complete only when: Relevant authorized releases and their assets have been verified. | Planned | — | — | Activation gate |
+| PV-12-10 | The campaign is complete only when: The final campaign tracker accurately reflects the repository state. | Planned | — | — | Activation gate |
+| PV-12-11 | The campaign is complete only when: Unnecessary workers and recovery watchdogs have been terminated. | Planned | — | — | Activation gate |
+| PV-12-12 | Produce a consolidated final report containing: Implemented features. | Planned | — | — | Activation gate |
+| PV-12-13 | Produce a consolidated final report containing: Previously existing features verified during the campaign. | Planned | — | — | Activation gate |
+| PV-12-14 | Produce a consolidated final report containing: Relevant commits and releases. | Planned | — | — | Activation gate |
+| PV-12-15 | Produce a consolidated final report containing: Test and acceptance evidence. | Planned | — | — | Activation gate |
+| PV-12-16 | Produce a consolidated final report containing: Performance measurements. | Planned | — | — | Activation gate |
+| PV-12-17 | Produce a consolidated final report containing: Platform and frontend support matrix. | Planned | — | — | Activation gate |
+| PV-12-18 | Produce a consolidated final report containing: Known limitations. | Planned | — | — | Activation gate |
+| PV-12-19 | Produce a consolidated final report containing: Outstanding defects. | Planned | — | — | Activation gate |
+| PV-12-20 | Produce a consolidated final report containing: Permanently excluded features. | Planned | — | — | Activation gate |
+| PV-12-21 | Produce a consolidated final report containing: Maintenance recommendations. | Planned | — | — | Activation gate |
+
+## 13. Transition to maintenance mode
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-13-01 | After completing this campaign, do not generate another speculative feature roadmap. | Planned | — | — | Activation gate |
+| PV-13-02 | Future development should primarily consist of: Upstream Sonolus compatibility. | Planned | — | — | Activation gate |
+| PV-13-03 | Future development should primarily consist of: Bug fixes. | Planned | — | — | Activation gate |
+| PV-13-04 | Future development should primarily consist of: Security fixes. | Planned | — | — | Activation gate |
+| PV-13-05 | Future development should primarily consist of: Dependency maintenance. | Planned | — | — | Activation gate |
+| PV-13-06 | Future development should primarily consist of: Platform and hardware compatibility. | Planned | — | — | Activation gate |
+| PV-13-07 | Future development should primarily consist of: Regression prevention. | Planned | — | — | Activation gate |
+| PV-13-08 | Future development should primarily consist of: Measurable performance improvements. | Planned | — | — | Activation gate |
+| PV-13-09 | Future development should primarily consist of: Small, justified usability improvements. | Planned | — | — | Activation gate |
+| PV-13-10 | New major features require a concrete demonstrated need and explicit project owner authorization. | Planned | — | — | Activation gate |
+| PV-13-11 | Sono-Renderer is intended to become a finished, maintainable rendering utility, not an indefinitely expanding software ecosystem. | Planned | — | — | Activation gate |
+| PV-13-12 | Begin by verifying the v1.2.0 release, auditing the repository against this specification, establishing the campaign tracker and producing a dependency-aware implementation plan. Then proceed with implementation according to the requirements above. | Planned | — | — | Activation gate |
