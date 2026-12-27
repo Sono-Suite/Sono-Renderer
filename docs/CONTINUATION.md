@@ -45,8 +45,10 @@ work is done, v1.2.1 and any other release need owner approval.
 
 Active workers (resume with SendMessage, do not duplicate):
 
-- `abcf334fcfc09ad37`, native: NV12 chroma parity, AP results transition, AUTO badge
-  trace. Owns `src/` video, GPU, offline and presentation files and the application audit.
+- `ac4099f110c2639ba`, native: supply the Runtime Environment safe area (block 1000,
+  indices 5-8), never written so far although the scanned engines read it. Owns
+  `src/watch_runtime.rs`, `src/offline.rs` and the application audit. The web WASM
+  needs a rebuild afterwards.
 - `a0e72cb2159af89bc`, browser: local golden drift, HUD and blur GPU gaps, preview
   intro/results, layout overlaps. Owns `web/`.
 
@@ -55,9 +57,11 @@ overlap, so row-by-row coverage of the partly-assumed rows still needs a count f
 the matrix.
 
 Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
-belongs in the v1.2.0 release notes. Open: AUTO badge clip at 1:1 (needs a reference
-frame), NV12 chroma parity (the MV CPU/GPU test still fails at 3 against 2), and
-`results.transition_seconds` ignored by the AP ending path (owner decision).
+belongs in the v1.2.0 release notes, as do the GPU MV colour fix and the AP ending
+transition (both `e24c480b`). Open: AUTO badge clip at 1:1 (safe-area defect under
+investigation) and NV12 parity: the MV CPU/GPU test still fails at 3 against 2 from
+fixed-point against f32 arithmetic, the scaled path has an unexplained larger gap in
+emulation, and export speed for the sampler change is unmeasured.
 
 Outstanding VM findings:
 
