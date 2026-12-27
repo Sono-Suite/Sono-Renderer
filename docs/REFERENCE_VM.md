@@ -70,7 +70,7 @@ Status legend:
 | Control flow (11) | `Execute`, `Execute0`, `If`, `While`, `DoWhile`, `Block`, `Break`, `Switch`, `SwitchWithDefault`, `SwitchInteger`, `SwitchIntegerWithDefault` | Verified | Multi-level `Break(count, value)` unwinds `count` enclosing `Block`/`While`/`DoWhile` scopes. |
 | Memory direct/shifted/pointed | `Get`, `Set`, `GetShifted`, `SetShifted`, `GetPointed`, `SetPointed`, `SetAdd*`, `SetSubtract*`, `SetMultiply*`, `SetDivide*`, `SetMod*`, `SetRem*`, `SetPower*`, `IncrementPre*`, `IncrementPost*`, `DecrementPre*`, `DecrementPost*` | Verified, except denied writes (see Known Limitations) | `Set*` returns assigned value; `*Pre*` returns old; `*Post*` returns new. |
 | Memory copy (1) | `Copy` | Verified | Overlap-safe snapshot copy tested in both forward and backward directions. |
-| Judgment (2) | `Judge`, `JudgeSimple` | Verified (production-derived) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Argument order and boundaries are shared conventions, not pinned evidence. |
+| Judgment (2) | `Judge`, `JudgeSimple` | Verified (independent, compatibility research) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Windows are inclusive; see the matrix for evidence and limits. |
 | Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Verified | Tested at `0.0`, `0.25`, `0.5`, `0.75`, `1.0`. |
 | Stack (14) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
 | Watch no-ops (2) | `StreamSet`, `ExportValue` | Verified | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
@@ -221,6 +221,34 @@ When a new Sonolus version is released:
 6. **Record:** update supported-version declarations, evidence classifications and known limitations.
 
 Reuse previous analysis and unchanged semantic evidence where equivalence has been established. The Testing VM remains an independent, correctness-first reference; its expected behaviour is never changed merely to match production output. Historical version evidence is preserved, and compatibility research is kept distinct from observed official-client runtime behaviour. Detailed research records are kept outside the tracked repository under the repository's documentation policy.
+
+## Reference direction (permanent)
+
+**The Testing VM is always the independent semantic reference. Production
+implementations are never the reference for Testing VM semantics.** The
+dependency is one-way: production conforms to the independently established
+reference. This applies to every instruction, execution mode, supported Sonolus
+version and current or future production backend, in all investigations,
+regression tests, differential tests, compiler optimizations and version
+upgrades. The same rule is in `AGENTS.md`.
+
+- Establish Testing VM semantics from official application behavior, official
+  specifications and appropriately classified supporting evidence. Where
+  version-specific application behavior contradicts the specification, record
+  the discrepancy and follow the application.
+- Never derive an expected result from production output, and never change the
+  Testing VM to remove a production conformance failure.
+- Agreement between production backends does not establish correctness.
+  Agreement between the Testing VM and production is not by itself independent
+  verification.
+- On a discrepancy, check both against independent evidence. Correct production
+  where the established reference shows a defect. If independent evidence shows
+  the Testing VM is wrong, follow the correction procedure; protected semantics
+  need explicit owner authorization.
+- Reference code and expected-value calculations must not use production
+  execution helpers where sharing would compromise independence.
+- The Testing VM puts correctness, clarity and traceability first. Production
+  backends may be optimized aggressively while preserving established semantics.
 
 ## Testing VM protection
 

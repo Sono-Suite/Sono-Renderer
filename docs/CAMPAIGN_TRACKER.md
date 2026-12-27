@@ -1399,8 +1399,8 @@ listed explicitly and are carried forward. No new release gates.
 ## Owner amendment 2026-12-27: semantic verification of all official instructions
 
 Extends the 30-entry evidence re-audit to the whole official Sonolus 1.1.5 set,
-inside the existing VM campaign. Source: the verified official 1.1.5 (17) package
-only. compatibility research is not runtime verification. Non-blocking under the release
+inside the existing VM campaign. Source: official 1.1.5
+behaviour. Compatibility research is not runtime verification. Non-blocking under the release
 policy, but not deferred; no new release gate. Worker conclusions are not
 accepted until Sonnet has reviewed them.
 
@@ -1421,7 +1421,7 @@ accepted until Sonnet has reviewed them.
 | VM-BIN-13 | Consult official specifications, release notes and repositories per instruction; keep a local source index with URLs, versions, retrieval dates and snapshots; record specification discrepancies. Official application behaviour takes precedence. | NOT_YET_IMPLEMENTED |
 | DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets and third-party attribution. | NOT_YET_IMPLEMENTED — in progress |
 
-first; other architectures only to resolve a specific uncertainty. Scope is
+Scope is
 VM compatibility and interoperability, not other client functionality.
 
 ## Owner amendment 2026-12-27: authoritative objective
@@ -1438,3 +1438,30 @@ execution policy. This tracker holds acceptance rows and is subordinate to it.
   changed, and third-party attribution is preserved.
 - VM and performance work is actively pursued before publication, is not a new
   gate, and carries into v1.2.1 with priority and evidence if unfinished.
+
+## Owner amendment 2026-12-27: post-VM visual regression audit
+
+Downstream of production VM changes; not run before or alongside them, and no
+worker is assigned until the current production VM correctness fixes and
+optimization work are done. Follows the worker limit, evidence, continuation and
+non-blocking policies; it is not a publication gate.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VR-01 | Preserve baseline evidence before production behaviour changes where practical: record the baseline commit and keep matched renders. For changes already made in v1.2.0, the baseline is the commit before "fix(vm): match Sonolus 1.1.5 Sign, Frac and JudgeSimple". | NOT_YET_IMPLEMENTED |
+| VR-02 | Compare updated production backends with the baseline using identical charts, engines, resources, timestamps and settings, on representative real charts, matched frames and short sequences, across affected native and browser paths. | NOT_YET_IMPLEMENTED |
+| VR-03 | Look only for major regressions: missing or severely distorted gameplay elements; broken note geometry, position, timing or animation; particle, blending, transparency or draw-order failures; missing or corrupted backgrounds, MV or HUD; black or frozen frames or substantial corruption. Minor pixel, antialiasing and unrelated cosmetic differences are out of scope. | NOT_YET_IMPLEMENTED |
+| VR-04 | Separate intended semantic corrections from unintended regressions; a difference from historical output is not by itself a defect. | STANDING_CONSTRAINT |
+| VR-05 | Fix confirmed major regressions with targeted regression coverage, preserving established Testing VM semantics and existing tolerances. | NOT_YET_IMPLEMENTED |
+
+## Owner amendment 2026-12-27: reference direction (permanent)
+
+The Testing VM is the independent semantic reference and production is never its
+reference; see "Reference direction" in `AGENTS.md`. Earlier wording that called
+the desktop interpreter an authoritative oracle for Watch semantics is
+superseded.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-REF-01 | Find Testing VM expectations derived from or shared with production (for example the non-finite `Random` bounds error and the duplicated numeric helpers) and either establish each independently or stop asserting it. | NOT_YET_IMPLEMENTED |
+| VM-REF-02 | Give every parity or differential expectation an independent source, or label it as backend consistency only. | STANDING_CONSTRAINT |

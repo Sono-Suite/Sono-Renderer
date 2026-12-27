@@ -40,10 +40,40 @@ Establish rendering, performance, and memory baselines before refactoring. Perfo
 changes for floating-point, NaN, memory-layout, allocation, and platform
 effects instead of applying them mechanically.
 
-## Authoritative runtime and downstream sync
+## Reference direction (permanent)
+
+**The Testing VM is always the independent semantic reference. Production
+implementations are never the reference for Testing VM semantics.** The
+dependency is one-way: production conforms to the independently established
+reference. This applies to every instruction, execution mode, supported Sonolus
+version and current or future production backend, in all investigations,
+regression tests, differential tests, compiler optimizations and version
+upgrades. Include it in every VM worker brief.
+
+- Establish Testing VM semantics from official application behavior, official
+  specifications and appropriately classified supporting evidence. Where
+  version-specific application behavior contradicts the specification, record
+  the discrepancy and follow the application.
+- Never derive an expected result from production output, and never change the
+  Testing VM to remove a production conformance failure.
+- Agreement between production backends does not establish correctness.
+  Agreement between the Testing VM and production is not by itself independent
+  verification.
+- On a discrepancy, check both against independent evidence. Correct production
+  where the established reference shows a defect. If independent evidence shows
+  the Testing VM is wrong, follow the correction procedure; protected semantics
+  need explicit owner authorization.
+- Reference code and expected-value calculations must not use production
+  execution helpers where sharing would compromise independence.
+- The Testing VM puts correctness, clarity and traceability first. Production
+  backends may be optimized aggressively while preserving established semantics.
+
+## Production runtime and downstream sync
 
 The desktop non-compiled Watch interpreter (`WatchVm::eval` in `src/runtime.rs`)
-is the sole authoritative oracle for Sonolus Watch semantics and fallback.
+is the primary production implementation and the fallback for every other
+production backend. It is not a semantic reference for the Testing VM (see
+"Reference direction").
 `web/crates/renderer-core/src/lib.rs` compiles `src/runtime.rs` (plus
 `watch_block_policy.rs`, `watch_memory_address.rs`, `watch_numeric.rs`, and
 `zip_member.rs`) directly from the repository root, so changes there must keep
@@ -52,7 +82,7 @@ is the sole authoritative oracle for Sonolus Watch semantics and fallback.
 When the owner asks to update desktop Sonolus Watch behavior, propagate and
 verify the same semantic change across every downstream implementation:
 
-1. Desktop non-compiled interpreter (`src/runtime.rs::eval`) — authoritative oracle.
+1. Desktop non-compiled interpreter (`src/runtime.rs::eval`) — primary implementation and fallback.
 2. Desktop `CompiledWatchGraph::eval_compiled` (`src/runtime.rs`).
 3. Desktop `src/sono_gcc.rs` (when compiled ops, helpers, or ABI are affected).
 4. Mirrored browser runtime files under `web/crates/renderer-core/src/upstream/`.

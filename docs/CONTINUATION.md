@@ -24,6 +24,13 @@ corrections; re-audit of the `independent` VM entries (8 remain); literal
 arithmetic and rounding tests; open-criteria reconciliation; owner verification
 guide.
 
+## Standing rule for workers
+
+The Testing VM is the independent reference; production is never its reference
+(AGENTS.md, "Reference direction"). Put this in every VM brief. Drafted backend
+parity tests whose expected values came from the interpreter show consistency
+only; each needs an independent source before it asserts correctness.
+
 ## Active
 
 - DOC-DISC-01: tracked-file corrections, then history correction. Records and
@@ -45,9 +52,12 @@ guide.
 4. Firefox and Chromium export stage measurements, then measured production
    optimization. Depends on a quiet host.
 5. Application audit remainder, Svelte gaps (preview audio), parity items.
-6. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
+6. Post-VM visual regression audit (VR-01..05), only after the production VM
+   fixes and optimization. Capture baselines before changing production VM
+   behaviour; do not assign the audit earlier.
+7. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
    unpublished tag, attempt certification, dispatch release, verify assets.
-7. Activate v1.2.1: baseline audit, then its approved sequence.
+8. Activate v1.2.1: baseline audit, then its approved sequence.
 
 ## Blockers and limitations
 
