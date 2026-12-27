@@ -89,6 +89,21 @@ Certification rehearsal on Windows (`7472154c`): 9 of 10 jobs passed;
 `renderer-core` found a watermark panic, fixed in `4b626cd3`. CI does not run the
 full `renderer-core` tests. Real certification must be on the final release commit.
 
+Linux rehearsal (WSL Ubuntu-24.04, `6d6fb45a`): 8 of 10 jobs passed. Causes of
+the failures:
+
+- `renderer-core`: the clone lacked `TestingSuite/Broken`; both tests pass with it.
+- `output_preflight_rejects_read_only_file_and_preserves_it`: WSL ran as root,
+  which may write read-only files. It passes as an unprivileged user; run
+  certification that way.
+- The Sono-GCC native-root test required a Windows compiler on Linux. It is now
+  ignored elsewhere.
+- Open: `runtime_ui_gpu_matches_cpu_oracle_across_hud_features` fails on the
+  llvmpipe software adapter (max error 3, 3 channels above 2). `v1.1.2` produces
+  identical numbers, so it is not a regression. No hardware Linux GPU was tested.
+  The tolerance is unchanged; if certification cannot use a hardware adapter,
+  disclose this with the certification waiver.
+
 Release notes for v1.2.0 must mention: AUD-015 (watermark ignored by video export),
 GPU MV colour now identical to CPU, AP ending transition, safe-area values, replay flag, and the UI
 configuration block.

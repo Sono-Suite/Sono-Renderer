@@ -412,6 +412,10 @@ fn backend_arity_value_differential_over_executed_names() {
 /// root's native callback presence is reported, and executed native results are
 /// compared with RefVm.
 #[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "Sono-GCC native compilation is available only on Windows"
+)]
 fn backend_sono_gcc_native_roots_match_reference_where_compiled() {
     let matrix: serde_json::Value =
         serde_json::from_str(include_str!("../../docs/vm-conformance-matrix.json"))
