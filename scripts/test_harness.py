@@ -190,13 +190,25 @@ def compare_golden(actual, expected, tolerances, path="") -> list[str]:
         errors.append(f"{path or '/'}: {actual!r} != {expected!r}")
     return errors
 
+def canonical_text_sha(path: Path) -> str:
+    """Hash a golden artifact as stored in Git (LF line endings for text).
+
+    The repository normalizes text with ``text=auto``; a Windows checkout with
+    ``core.autocrlf`` materializes CRLF, which must not change the pinned digest.
+    Binary artifacts (containing NUL bytes) are hashed unchanged.
+    """
+    data = path.read_bytes()
+    if b"\x00" not in data:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
 def validate_golden(manifest_path: Path, actual_path: Path) -> list[str]:
     m = json.loads(manifest_path.read_text(encoding="utf-8")); errors = []
     if m.get("schema") != 1 or not m.get("provenance", {}).get("revision") or not m.get("provenance", {}).get("source"):
         return ["manifest requires schema 1 and immutable provenance revision/source"]
     golden_path = manifest_path.parent / m.get("artifact", "")
     if not golden_path.is_file(): return [f"golden artifact missing: {golden_path}"]
-    if sha(golden_path) != m.get("sha256"): return ["golden artifact hash mismatch (manifest is immutable; regenerate only by reviewed source change)"]
+    if canonical_text_sha(golden_path) != m.get("sha256"): return ["golden artifact hash mismatch (manifest is immutable; regenerate only by reviewed source change)"]
     errors += compare_golden(json.loads(actual_path.read_text(encoding="utf-8")), json.loads(golden_path.read_text(encoding="utf-8")), m.get("tolerances", {}))
     return errors
 
@@ -378,7 +390,7 @@ def self_test() -> None:
     gold, actual, manifest = scratch/"gold.json", scratch/"actual.json", scratch/"manifest.json"
     gold.write_text('{"step":2,"value":1.0}\n', encoding="utf-8")
     actual.write_text('{"step":2,"value":1.01}\n', encoding="utf-8")
-    manifest.write_text(json.dumps({"schema":1,"provenance":{"revision":"test-rev","source":"self-test"},"artifact":"gold.json","sha256":sha(gold),"tolerances":{"/value":{"absolute":0.02,"relative":0}}}), encoding="utf-8")
+    manifest.write_text(json.dumps({"schema":1,"provenance":{"revision":"test-rev","source":"self-test"},"artifact":"gold.json","sha256":canonical_text_sha(gold),"tolerances":{"/value":{"absolute":0.02,"relative":0}}}), encoding="utf-8")
     assert validate_golden(manifest, actual) == []
     actual.write_text('{"step":3,"value":1.01,"extra":true}\n', encoding="utf-8")
     differences = validate_golden(manifest, actual)

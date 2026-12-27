@@ -791,10 +791,15 @@ pub fn run_benchmark(
 pub fn default_store_path() -> PathBuf {
     #[cfg(test)]
     {
-        return std::env::temp_dir().join(format!(
-            "sono-renderer-performance-tests-{}",
-            std::process::id()
-        ));
+        // Each test process owns one store directory. Directories left by
+        // processes that have exited are swept once per process, so repeated
+        // test runs do not accumulate them.
+        static SWEEP_ONCE: std::sync::Once = std::sync::Once::new();
+        let base = std::env::temp_dir();
+        SWEEP_ONCE.call_once(|| {
+            sweep_abandoned_test_stores(&base);
+        });
+        return base.join(format!("{TEST_STORE_PREFIX}{}", std::process::id()));
     }
     #[cfg(not(test))]
     {
@@ -1153,5 +1158,121 @@ mod tests {
         assert_eq!(decoded.execution_time_ms, 80.0);
         assert_eq!(decoded.queue_wait_time_ms, Some(200.0));
         assert_eq!(decoded.total_user_latency_ms, Some(280.0));
+    }
+}
+
+#[cfg(test)]
+const TEST_STORE_PREFIX: &str = "sono-renderer-performance-tests-";
+
+/// Removes test performance-store directories whose owning test process has
+/// exited. Only the exact `sono-renderer-performance-tests-<pid>` name with a
+/// non-running pid is removed; the current process is never touched.
+#[cfg(test)]
+pub(crate) fn sweep_abandoned_test_stores(base: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return 0;
+    };
+    let current = std::process::id();
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(owner) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(TEST_STORE_PREFIX))
+            .filter(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|rest| rest.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if owner == current || test_process_is_running(owner) {
+            continue;
+        }
+        let is_plain_directory = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+        if is_plain_directory && std::fs::remove_dir_all(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Unknown answers count as running, so nothing is removed on doubt.
+#[cfg(test)]
+fn test_process_is_running(process_id: u32) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        const STILL_ACTIVE: u32 = 259;
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+            if handle.is_null() {
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            let mut exit_code = 0u32;
+            let known = GetExitCodeProcess(handle, &mut exit_code) != 0;
+            CloseHandle(handle);
+            !known || exit_code == STILL_ACTIVE
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        match std::process::Command::new("kill")
+            .arg("-0")
+            .arg(process_id.to_string())
+            .status()
+        {
+            Ok(status) => status.success(),
+            Err(_) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod store_sweep_tests {
+    use super::*;
+
+    #[test]
+    fn abandoned_test_store_directories_are_swept_and_owned_ones_kept() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/C", "exit 0"][..]
+            } else {
+                &[][..]
+            })
+            .spawn()
+            .expect("spawn short-lived process");
+        let exited = child.id();
+        child.wait().expect("wait");
+
+        let current = std::process::id();
+        let abandoned = base.path().join(format!("{TEST_STORE_PREFIX}{exited}"));
+        let live = base.path().join(format!("{TEST_STORE_PREFIX}{current}"));
+        let other = base
+            .path()
+            .join(format!("sono-renderer-performance-tests-x{exited}"));
+        let plain = base
+            .path()
+            .join(format!("{TEST_STORE_PREFIX}{exited}-file"));
+        for directory in [&abandoned, &live, &other] {
+            std::fs::create_dir_all(directory.join("diagnostics")).expect("create");
+            std::fs::write(directory.join("record.json"), b"{}").expect("write");
+        }
+        std::fs::write(&plain, b"file").expect("write plain file");
+
+        assert_eq!(sweep_abandoned_test_stores(base.path()), 1);
+        assert!(!abandoned.exists(), "exited owner's store must be removed");
+        assert!(
+            live.join("record.json").is_file(),
+            "current process store must stay"
+        );
+        assert!(
+            other.join("record.json").is_file(),
+            "unrecognised names must stay"
+        );
+        assert!(plain.is_file(), "non-directory entries must stay");
+        assert_eq!(sweep_abandoned_test_stores(base.path()), 0);
     }
 }
