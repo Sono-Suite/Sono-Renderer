@@ -248,6 +248,10 @@ pub struct DesktopUiState {
     /// Opaque tokens issued by `pickPath`. The WebView only ever sees these
     /// tokens (plus a display label); the native side resolves them to paths.
     pub path_tokens: std::collections::HashMap<String, PathBuf>,
+    /// Tokens issued by `pickPath('output')`. Each one authorises exactly one
+    /// export submission; it is consumed on success so a later export to the same
+    /// file needs a new save dialog (and its overwrite prompt).
+    pub output_tokens: std::collections::HashSet<String>,
     pub next_token_id: u64,
 }
 
@@ -259,6 +263,7 @@ impl DesktopUiState {
             active_exports: std::collections::HashMap::new(),
             next_job_id: 1,
             path_tokens: std::collections::HashMap::new(),
+            output_tokens: std::collections::HashSet::new(),
             next_token_id: 1,
         }
     }
@@ -464,6 +469,9 @@ fn pick_path(state: &Arc<Mutex<DesktopUiState>>, id: u64, params: &Value) -> Ipc
         Err(_) => return IpcResponse::err(id, "internal_error", "DesktopUiState lock poisoned"),
     };
     let token = guard.issue_token(path);
+    if purpose == "output" {
+        guard.output_tokens.insert(token.clone());
+    }
     IpcResponse::success(
         id,
         json!({ "cancelled": false, "token": token, "label": label, "kind": "path_token" }),
@@ -691,6 +699,26 @@ fn preserve_native_paths(
     next.output = current.output.clone();
 }
 
+/// True when `output` names the same file as an input the export reads (chart level,
+/// engine, resources or replay data). Compares canonical paths when both exist.
+fn output_collides_with_input(config: &crate::render::RenderConfig, output: &Path) -> bool {
+    let inputs = [
+        Some(config.level.as_path()),
+        Some(config.engine.as_path()),
+        Some(config.resources.as_path()),
+        config.replay_touch.replay_path.as_deref(),
+    ];
+    inputs.into_iter().flatten().any(|input| {
+        if input.as_os_str().is_empty() {
+            return false;
+        }
+        match (std::fs::canonicalize(input), std::fs::canonicalize(output)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => input == output,
+        }
+    })
+}
+
 /// Start a native export. Progress, completion, cancellation, and errors are
 /// pushed to the WebView as `kind: "event"` envelopes through `sink`.
 fn submit_export(
@@ -732,8 +760,31 @@ fn submit_export(
     config.level = state_ref.config.level.clone();
     config.engine = state_ref.config.engine.clone();
     config.resources = state_ref.config.resources.clone();
+    let output_token = params
+        .get("output")
+        .and_then(|raw| raw.get("token"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_owned();
     match state_ref.resolve_token(params.get("output").unwrap_or(&Value::Null)) {
-        Ok(Some(path)) => config.output = Some(path),
+        Ok(Some(path)) => {
+            if !state_ref.output_tokens.contains(&output_token) {
+                return IpcResponse::err(
+                    id,
+                    "invalid_argument",
+                    "output must be a path_token from a new pickPath('output') choice; each choice is used for one export",
+                );
+            }
+            if output_collides_with_input(&state_ref.config, &path) {
+                return IpcResponse::err(
+                    id,
+                    "invalid_argument",
+                    "export output must not be the chart, engine, resources or replay file",
+                );
+            }
+            config.output = Some(path);
+        }
         Ok(None) => {
             return IpcResponse::err(
                 id,
@@ -746,6 +797,9 @@ fn submit_export(
     if let Err(err) = state_ref.service.validate_export(&config) {
         return IpcResponse::err(id, "invalid_argument", format!("{err:#}"));
     }
+    // Consume the output choice: it authorised this export only.
+    state_ref.output_tokens.remove(&output_token);
+    state_ref.path_tokens.remove(&output_token);
 
     let job_id = format!("export-{}", state_ref.next_job_id);
     state_ref.next_job_id = state_ref.next_job_id.saturating_add(1);
@@ -2107,6 +2161,79 @@ mod tests {
             load_bad_token.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+    }
+
+    #[test]
+    fn export_output_choice_is_single_use_and_never_an_input() {
+        let (dir, state) = test_service();
+        let level = dir.path().join("level.json");
+        std::fs::write(&level, b"{}").expect("write level");
+        {
+            let mut guard = state.lock().unwrap();
+            guard.config.level = level.clone();
+            guard.config.engine = dir.path().join("engine");
+            guard.config.resources = dir.path().join("resources");
+        }
+        // A level token is not an output choice, even though it is a valid token.
+        let level_token = state.lock().unwrap().issue_token(level.clone());
+        let level_as_output = ipc(
+            &state,
+            90,
+            "submitExport",
+            &format!(r#"{{"output":{{"kind":"path_token","token":"{level_token}"}}}}"#),
+        );
+        assert!(!level_as_output.ok);
+        assert_eq!(
+            level_as_output.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+
+        // An output choice that names the chart is refused and not consumed as a success.
+        let input_choice = {
+            let mut guard = state.lock().unwrap();
+            let token = guard.issue_token(level.clone());
+            guard.output_tokens.insert(token.clone());
+            token
+        };
+        let collides = ipc(
+            &state,
+            91,
+            "submitExport",
+            &format!(r#"{{"output":{{"kind":"path_token","token":"{input_choice}"}}}}"#),
+        );
+        assert!(!collides.ok);
+        assert_eq!(
+            collides.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert!(collides
+            .error
+            .as_ref()
+            .is_some_and(|e| e.message.contains("must not be the chart")));
+
+        // A rejected submission (invalid settings) keeps the choice for a corrected retry.
+        let output_choice = {
+            let mut guard = state.lock().unwrap();
+            let token = guard.issue_token(dir.path().join("out.mp4"));
+            guard.output_tokens.insert(token.clone());
+            token
+        };
+        let invalid = ipc(
+            &state,
+            92,
+            "submitExport",
+            &format!(
+                r#"{{"config":{{"width":0}},"output":{{"kind":"path_token","token":"{output_choice}"}}}}"#
+            ),
+        );
+        assert!(!invalid.ok);
+        assert_eq!(
+            invalid.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        let guard = state.lock().unwrap();
+        assert!(guard.output_tokens.contains(&output_choice));
+        assert!(guard.path_tokens.contains_key(&output_choice));
     }
 
     fn ipc(state: &Arc<Mutex<DesktopUiState>>, id: u64, method: &str, params: &str) -> IpcResponse {

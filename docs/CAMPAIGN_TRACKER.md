@@ -1134,6 +1134,17 @@ decisions stay as historical record.
 Later clarification: the last row above is unfinished implementation work, not
 an accepted limitation (OV-03, POST_V1_2_0_TRACKER CF-01/02).
 
+Svelte desktop record update (2026-12-27, non-VM worker): export output choices
+are now single-use (`pickPath('output')` tokens are consumed by `submitExport`,
+cleared in the shell after submit) and an output naming the chart, engine,
+resources or replay file is refused. Verified: `cargo test --features svelte-ui
+--lib svelte_ui::` 21/21 (includes `export_output_choice_is_single_use_and_never_an_input`,
+which checks the refusal and retained-token paths; the consumption-on-success path
+starts a real export and is not exercised by a test); `npm --prefix web run check`
+0 errors. Not run: any WebView, preview audio, real-time playback, acquireChart UI.
+Parity matrix rows for replay, watermark mode and overwrite corrected in
+`docs/RENDERER_UI_FEATURE_PARITY.md`.
+
 Owner confirmation 2026-12-27: attempt Windows and Linux certification wherever
 reasonably possible. If it cannot be completed, `owner_certification_waiver` is
 explicitly authorized for v1.2.0 without further approval. Document the exact

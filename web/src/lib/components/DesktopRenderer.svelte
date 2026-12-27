@@ -400,6 +400,8 @@
       const config = playbackConfig();
       await api.setSettings(config);
       const { jobId } = await api.submitExport({ output, config });
+      // The native side consumes an output choice on submit; a new export needs a new save dialog.
+      output = null;
       exportJob = {
         jobId,
         state: 'running',
@@ -546,7 +548,7 @@
     <h2 class="font-medium">Export</h2>
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickOutput} disabled={!connected}>Output file…</button>
-      <span class="text-sm">{output?.label ?? 'No output chosen'}</span>
+      <span class="text-sm">{output?.label ?? 'No output chosen (each export needs a new choice)'}</span>
       <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={startExport} disabled={!output || !chart || !connected || exportJob?.state === 'running'} title="Fixed settings for this shell; the label is derived from the exact configuration submitted">{exportButtonLabel()}</button>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={cancelExport} disabled={exportJob?.state !== 'running'}>Cancel</button>
     </div>
