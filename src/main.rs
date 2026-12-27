@@ -1732,10 +1732,26 @@ fn run_cli(cli: Cli) -> Result<()> {
             } else {
                 renderer::export_progress::terminal_sink()
             };
-            let report = render_with_diagnostics(&config, sink);
+            let control = renderer::export_control::ExportControl::default();
+            spawn_cli_interrupt_watcher(control.clone());
+            let report = render_with_diagnostics(&config, sink, control);
             flush_cli_notifications();
             let report = match report {
                 Ok(report) => report,
+                Err(err) if err.is::<renderer::export_control::Cancelled>() => {
+                    if json_events {
+                        emit_event(serde_json::json!({
+                            "protocol_version": 1,
+                            "event": "cancelled",
+                            "output": output.display().to_string(),
+                        }));
+                    }
+                    return Err(CliExitError {
+                        code: CLI_EXIT_CANCELLED,
+                        message: "export cancelled".into(),
+                    }
+                    .into());
+                }
                 Err(err) => {
                     if json_events {
                         emit_event(serde_json::json!({
@@ -3086,8 +3102,11 @@ fn run_cli(cli: Cli) -> Result<()> {
                     defaults_label
                 );
             }
-            let report =
-                render_with_diagnostics(&config, renderer::export_progress::terminal_sink());
+            let report = render_with_diagnostics(
+                &config,
+                renderer::export_progress::terminal_sink(),
+                renderer::export_control::ExportControl::default(),
+            );
             flush_cli_notifications();
             let report = report?;
             print_render_warnings(&report);
@@ -3653,11 +3672,44 @@ fn print_render_warnings(report: &renderer::video_export::ExportReport) {
     }
 }
 
+/// Exit status for an export stopped by Ctrl+C (documented in docs/HEADLESS_EXPORT_API.md).
+const CLI_EXIT_CANCELLED: i32 = 130;
+
+/// Routes the first Ctrl+C to cooperative export cancellation so the headless
+/// protocol can emit `cancelled` and exit with `CLI_EXIT_CANCELLED`. A second
+/// Ctrl+C exits immediately. The watcher is detached; process exit ends it.
+fn spawn_cli_interrupt_watcher(control: renderer::export_control::ExportControl) {
+    let spawned = std::thread::Builder::new()
+        .name("renderer-cli-interrupt".into())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            runtime.block_on(async move {
+                if tokio::signal::ctrl_c().await.is_err() {
+                    return;
+                }
+                control.cancel();
+                eprintln!("export cancellation requested; press Ctrl+C again to exit immediately");
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    std::process::exit(CLI_EXIT_CANCELLED);
+                }
+            });
+        });
+    if let Err(error) = spawned {
+        log::warn!(target: "renderer::application", "interrupt handling unavailable: {error}");
+    }
+}
+
 fn render_with_diagnostics(
     config: &renderer::render::RenderConfig,
     sink: renderer::export_progress::ProgressSink,
+    control: renderer::export_control::ExportControl,
 ) -> Result<renderer::video_export::ExportReport> {
-    match config.render_video_with_progress(sink) {
+    match config.render_video_controlled(sink, control) {
         Ok(report) => Ok(report),
         Err(error) => {
             let chain = error.chain().map(ToString::to_string).collect::<Vec<_>>();

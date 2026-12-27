@@ -434,7 +434,7 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-09 | Review the existing workflows and determine whether they adequately cover: Experimental Svelte desktop builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | NOT_YET_IMPLEMENTED | no headless protocol job identified |
+| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | PARTIALLY_VERIFIED | scripts/test_headless_protocol.py passes locally; CI jobs added, not yet observed |
 | CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | fmt check exists; currently fails in tests/reference_vm* |
 | CA-2-13 | Review the existing workflows and determine whether they adequately cover: Packaging and artifact integrity. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-14 | Review the existing workflows and determine whether they adequately cover: Regression and differential testing. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
@@ -1242,8 +1242,8 @@ accepted as a documented known limitation; the stretcher is not replaced.
 | WM-06 | Existing saved configurations and default behavior are preserved. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
 | WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
 | WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
-| WM-09 | Export metadata audited for undisclosed branding. | NOT_YET_IMPLEMENTED | — | — | — |
-| WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | NOT_YET_IMPLEMENTED | — | — | — |
+| WM-09 | Export metadata audited for undisclosed branding. | PARTIALLY_VERIFIED | static audit: no metadata writes or privileged attribution; encoder tag unchecked (APPLICATION_AUDIT) | — | — |
+| WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | PARTIALLY_VERIFIED | static audit: no metadata writes or privileged attribution; encoder tag unchecked (APPLICATION_AUDIT) | — | — |
 | WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | STANDING_CONSTRAINT | — | — | — |
 
 Owner clarification (WM-02): custom only is a backend, CLI and programmatic

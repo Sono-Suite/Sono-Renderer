@@ -547,6 +547,9 @@ impl RenderConfig {
             ("resources", &self.resources),
             ("level", &self.level),
         ] {
+            if path.as_os_str().is_empty() {
+                bail!("{name} input is not set; choose a file for it");
+            }
             if !path.is_file() {
                 bail!("{name} input is missing or not a file: {}", path.display());
             }

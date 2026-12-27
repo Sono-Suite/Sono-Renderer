@@ -1276,3 +1276,21 @@ fn signal_ap_combo_glow_capture_cpu_and_wgpu() {
         );
     }
 }
+
+#[test]
+fn unset_export_input_is_reported_as_not_set_rather_than_an_empty_path() {
+    let mut config = RenderConfig::default();
+    config.output = Some(std::env::temp_dir().join("sono-unset-input-test.mp4"));
+    let error = config
+        .validate_export_inputs()
+        .expect_err("an unset engine must be refused");
+    let message = error.to_string();
+    assert!(
+        message.starts_with("engine input is not set"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        !message.ends_with(": "),
+        "message ends with an empty path: {message}"
+    );
+}

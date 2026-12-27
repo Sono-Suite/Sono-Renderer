@@ -258,6 +258,8 @@ jobs:
         run: ./scripts/validate-locales.ps1
       - name: Build Windows desktop executable
         run: cargo build --locked --release --bin renderer
+      - name: Headless export protocol v1 compatibility
+        run: python scripts/test_headless_protocol.py target/release/renderer.exe
       - name: Run Rust regression suite
         run: cargo test --locked --lib --no-fail-fast
       - name: Testing VM independent reference oracle
@@ -337,6 +339,7 @@ jobs:
           test -x "$executable"
           "$executable" --version
           "$executable" --help
+          python3 scripts/test_headless_protocol.py "$executable"
       - uses: actions/upload-artifact@v4
         with:
           name: sono-renderer-linux-x86_64

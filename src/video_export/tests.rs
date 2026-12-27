@@ -2881,3 +2881,22 @@ fn desktop_chart_duration_probe_is_finite_and_fps_independent() {
     }
     assert!((durations[0] - durations[1]).abs() < 1e-9, "{durations:?}");
 }
+
+#[test]
+fn export_cancelled_before_start_returns_typed_cancellation_without_io() {
+    let mut config = RenderConfig::default();
+    config.output = Some(std::env::temp_dir().join("sono-precancelled-export-test.mp4"));
+    let control = crate::export_control::ExportControl::default();
+    control.cancel();
+    let error = export_config_controlled(&config, Box::new(|_| {}), control)
+        .expect_err("a pre-cancelled export must not run");
+    assert!(
+        error.is::<crate::export_control::Cancelled>(),
+        "expected typed cancellation, got: {error:#}"
+    );
+    let output = config.output.as_ref().unwrap();
+    assert!(
+        !output.exists(),
+        "cancelled export must not create its output"
+    );
+}
