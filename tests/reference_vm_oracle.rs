@@ -22,6 +22,8 @@ mod backend_adapters;
 mod backend_runs;
 #[path = "reference_vm/block_write_permissions.rs"]
 mod block_write_permissions;
+#[path = "reference_vm/documented_operations.rs"]
+mod documented_operations;
 #[path = "reference_vm/composition.rs"]
 mod composition;
 #[path = "reference_vm/curved_and_scheduled.rs"]

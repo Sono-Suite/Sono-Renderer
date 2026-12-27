@@ -79,7 +79,7 @@ Status legend:
 | Memory copy (1) | `Copy` | Verified | Overlap-safe snapshot copy tested in both forward and backward directions. |
 | Judgment (2) | `Judge`, `JudgeSimple` | Verified (independent, compatibility research) | Returns `1.0` (Perfect), `2.0` (Great), `3.0` (Good), `0.0` (Miss). Windows are inclusive; see the matrix for evidence and limits. |
 | Easing (36) | `Ease{In,Out,InOut,OutIn}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic}` | Verified | Tested at `0.0`, `0.25`, `0.5`, `0.75`, `1.0`. |
-| Stack (14) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
+| Stack (14; setter return values differ from the official pages, see Known Limitations) | `StackInit`, `StackEnter`, `StackLeave`, `StackGrow`, `StackPush`, `StackPop`, `StackGet`, `StackSet`, `StackGetFrame`, `StackSetFrame`, `StackGetPointer`, `StackSetPointer`, `StackGetFramePointer`, `StackSetFramePointer` | Verified | Block `10000` downward-growing layout (`fp=4094`, `sp=4095`, base `4093`). |
 | Watch no-ops (2) | `StreamSet`, `ExportValue` | Verified | Evaluate all operands for side effects and return `0.0` (1.1.5 compatibility research). |
 | Debug & queries (5) | `DebugLog`, `DebugPause`, `HasSkinSprite`, `HasEffectClip`, `HasParticleEffect` | Verified | Recorded in `RefEffect`; default `WatchVm` has empty resource sets. |
 | External effects (4) | `Draw`, `Play`, `PlayScheduled`, `Spawn` | Documented | Deterministic `RefEffect` recording in `RefVm`; differential check requires public `WatchVm` context hooks. |
@@ -212,6 +212,26 @@ contending with another build's target directory, pass
   block pages nor the compiler. Their preprocess-only entries are unverified and unchanged.
 - **Phase 2 production findings (`src/watch_block_policy.rs`):** 1006 and 4106 are not
   listed; 4004 is preprocess-only, against the documentation (see the conflict above).
+- **Stack setter return values (documented-and-differs, not changed):** the official pages for `StackSet`
+  and `StackSetFrame` say they return `value` (<https://wiki.sonolus.com/engine-specs/functions/stack-set>,
+  <https://wiki.sonolus.com/engine-specs/functions/stack-set-frame>), and `StackSetPointer` and
+  `StackSetFramePointer` return the stack or frame pointer (`stack-set-pointer`, `stack-set-frame-pointer`).
+  RefVm returns `0` for all four. The stack rows are partly-assumed, so they are unprotected, but no
+  change is made pending coordinator decision. No other official stack return statement differs.
+- **Second official source disagreements (compiler constant folding, `sonolus.js-compiler` 1.1.5 support
+  commit `cecea6d2f0`; not changed, wiki silent unless stated):** `Round` (compiler `Math.round` breaks ties
+  toward +Inf; RefVm rounds ties away from zero, so `Round(-2.5)` is -2 in the compiler and -3 in RefVm);
+  `Sign(NaN)` (compiler NaN; RefVm 0); `Min`/`Max` with NaN (compiler propagates NaN; RefVm ignores it, as
+  Rust `f64::min`/`max` do); `Not(NaN)` (compiler 1; RefVm and the literal wiki text, "1 if value is 0", give 0);
+  `Clamp` with `a > b` and `x > b` (compiler `Math.max(a, Math.min(b, x))` gives `a`; RefVm gives `b`).
+  `Arctan2` is supported by the compiler's `Math.atan2(y, x)`, so the literal wiki wording "Arctan of y / x"
+  is the only text that differs from RefVm's `atan2(y, x)`. `Lerp` uses a different formula in the compiler
+  (`x*(1-s)+y*s`) from RefVm (`a+(b-a)*t`); the two agree in real arithmetic, and the difference is f32 rounding only.
+- **Literal tests for documented rules (2026-12-27):** `tests/reference_vm/documented_operations.rs` asserts the
+  documented-and-matching shifted and pointed memory variants, `SetAdd`, `Execute`, `Execute0`, `Block`/`Break`,
+  `And`/`Or`/`Not`, `Trunc`/`Ceil`/`Floor`, `Clamp`, `Lerp`/`LerpClamped`, `Remap`/`RemapClamped`, the variadic folds,
+  `Min`/`Max`, `Negate`/`Abs`, `StackPush`/`StackPop`, `Get` on a missing block and `StreamGetPreviousKey`. These
+  are documentation-supported, not independently verified.
 - **Random upper bound (documented vs application, no semantic change):** the official Random page says the
   interval is inclusive of `max`. The 1.1.5 construction gives `[min, max)` except through f32 rounding, and
   RefVm follows the application construction, as the evidence hierarchy requires. This is recorded as a
