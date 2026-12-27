@@ -44,3 +44,7 @@ assets.zip
 web.zip
 # Local-only historical documentation copies; canonical v1.0.3 files remain in git history.
 /docs/archive/pre-v1.0.3-reset/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
