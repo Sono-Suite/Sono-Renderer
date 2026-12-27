@@ -129,7 +129,7 @@ entry node, and exact value or memory-slot bit divergence.
 ## Official Sonolus Specification References
 
 - Sonolus Wiki: <https://wiki.sonolus.com/>
-- Engine Watch Functions: <https://wiki.sonolus.com/engine-specs/functions/overview>
+- Engine Watch Functions: <https://wiki.sonolus.com/engine-specs/functions/>
 - Engine Watch Blocks: <https://wiki.sonolus.com/engine-specs/watch-blocks/overview>
 
 ## Evidence Review (2026-12-27)

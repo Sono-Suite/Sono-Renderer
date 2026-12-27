@@ -131,7 +131,7 @@ jobs:
         run: cargo test --locked --lib --no-fail-fast -- --skip looped_sfx_does_not_suppress_subsequent_oneshot_play_on_same_clip --skip malformed_or_unsupported_present_clip_remains_fatal --skip missing_and_empty_payload_clips_warn_once_and_valid_clip_still_mixes --skip mixes_play_and_loop_requests_and_requires_declared_clip_binding
       - name: Testing VM independent reference oracle
         if: needs.classify-change.outputs.native == 'true'
-        run: cargo test --locked --test reference_vm_oracle --no-fail-fast
+        run: cargo test --locked --test reference_vm_oracle --test vm_matrix_routing --no-fail-fast
       - uses: actions/setup-node@v4
         if: needs.classify-change.outputs.browser == 'true'
         with:
@@ -269,7 +269,7 @@ jobs:
       - name: Run Rust regression suite
         run: cargo test --locked --lib --no-fail-fast
       - name: Testing VM independent reference oracle
-        run: cargo test --locked --test reference_vm_oracle --no-fail-fast
+        run: cargo test --locked --test reference_vm_oracle --test vm_matrix_routing --no-fail-fast
       - name: Report skipped local-fixture tests
         if: always()
         shell: bash
