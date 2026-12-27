@@ -53,6 +53,18 @@ No substantive production VM optimization before Phase 1 and 2 work is
 reasonably complete. Reproduction tests, evidence collection, baselines and
 unrelated renderer maintenance may run alongside. These are not release gates.
 
+## Progress since the resumption (2026-12-27)
+
+- Authority correction and records reconciliation committed; a guard script
+  runs in CI.
+- CI now runs the Testing VM oracle and reports skipped fixture tests; the WASM
+  JIT executes under `web/scripts/watch-jit-parity-run.mjs` (30 of 39 match).
+- Testing VM baseline: `VM_CONFORMANCE_AUDIT.md` section 16.
+- Running: release archive preparation, the native comparison baseline (NC
+  rows) and research on unsettled semantics.
+- Next test-infrastructure stages: independence guard test, full state
+  comparison, backend adapters, CI wiring for the JIT runner.
+
 ## Suspended work and how to resume it
 
 Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.

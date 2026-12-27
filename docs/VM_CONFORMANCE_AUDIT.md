@@ -402,3 +402,41 @@ Batches: B0 inventory; B1 the 30 entries; B2 scalar and math; B3 easing; B4 memo
 | B3-B8 | 0 | remaining | Not started. |
 
 Open items: per-backend comparison for B1 and B2; zero-argument behaviour of the variadic operations (proposed: production should match the client decision, to be reviewed); Set-family per-variant analysis (B4).
+
+## 16. Reviewed Testing VM baseline (2026-12-27)
+
+A read-only audit, reviewed by the orchestrator. Implementation coverage and
+independently established correctness are separate measures.
+
+**Coverage.** The Testing VM implements 182 of 191 official operations. Missing:
+`DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`,
+`DrawCurvedT`, `AddLifeScheduled`, `Paint` and `Print`. The matrix's 191-name
+list is still unreconciled: it lacks `Paint` and `Print` and holds the project
+extras `BeatToStartingScaledTime` and `BeatToTimeScale`.
+
+**Evidence.** 8 entries are classed `independent` and 174 `partly-assumed`.
+
+- `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`: mathematical
+  definition with hand-written literal tables.
+- `Judge`, `JudgeSimple`: rest mainly on compatibility research that has not been
+  re-reviewed; the public artifact `watch-judgment.json` is still `PARTIAL`.
+  Their class is kept; the re-review is open work.
+- The matrix has no `production-derived` entry although some behaviour is a
+  production or unspecified policy (absent `Draw` depths, reversed `Random`
+  bounds, fractional `JumpLoop` selectors). Reclassification is open work.
+- No entry becomes verified because implementations agree.
+
+**Unsettled semantics** (do not treat as established): beat and time queries
+before the first change; stack pointer and `StackSet` return values; `Break`
+across loops; `And` and `Or` results; `JumpLoop` selectors; denied-write block
+table; draw, audio and particle sentinel ids; `Min`, `Max`, `Clamp` and `Rem`
+on exceptional inputs; `Round` ties; stack layout (v1.1.4-derived); random seed
+and instance identifiers; easing values (no official check); last bits of the
+transcendental functions.
+
+**Stale matrix notes to correct:** literal tables now exist for `Add` to `Trunc`;
+easing expectations exist as formulas; several line references have moved.
+
+**WASM JIT.** It now executes under `web/scripts/watch-jit-parity-run.mjs`: 30 of
+39 cases match and 9 differ. A difference is not a confirmed defect where the
+Testing VM behaviour is itself unsettled.

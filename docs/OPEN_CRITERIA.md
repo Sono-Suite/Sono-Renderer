@@ -848,4 +848,5 @@ Also open; statuses and full criteria are in
 - Watermark: WM-01 to WM-11
 - Historical archive remediation: ARC-01 to ARC-04
 - Documentation and disclosure: DOC-DISC-01
+- Quantified native comparison: NC-01 to NC-09
 - CI trigger policy and build information (owner assignments)

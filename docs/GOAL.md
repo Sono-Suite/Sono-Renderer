@@ -36,6 +36,9 @@ Scope and acceptance rows are in [the campaign tracker](CAMPAIGN_TRACKER.md).
 - Frontend parity, the experimental Svelte desktop, build information, CI,
   integration into `main` and release.
 
+The VM work includes a quantified per-backend comparison with established
+Sonolus 1.1.5 behavior (NC rows), repeated after corrections and optimization.
+
 VM work runs in order: independent Testing VM verification and test
 infrastructure restructuring, production correctness fixes, production
 optimization, then the major visual regression audit (VM-SEQ rows). The order

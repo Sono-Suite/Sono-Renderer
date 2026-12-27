@@ -170,21 +170,19 @@ contending with another build's target directory, pass
 - **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is
   a silent skip that still returns the assigned value. RefVm now skips silently;
   production already did. Only Temporary Memory overflow is still an error.
-  Correction note (2026-12-27): this change was made to match production, and no
-  independent evidence is cited for it. It is therefore not established as
-  independent semantics. RefVm behaviour is unchanged by this note; the silent
-  skip stays a consistency-only expectation until independent evidence or an
-  owner decision establishes it.
-- **`RandomInteger` mask (resolved 2026-12-27):** the compatibility research shows a `0x7FFFFFFF` AND
-  after the shift, but the compatibility research for `RandomInteger` has no AND.
-  RefVm follows the compatibility research record (no mask). Agreement with
-  production is a consistency observation only.
+  Correction note (2026-12-27): compatibility research supports skipping a write
+  outside the writable range. It does not establish the denied-block table or the
+  behaviour without a lifecycle stage, and agreement with production is not
+  evidence for either. `Set` entries remain `partly-assumed`.
+- **`RandomInteger` mask (2026-12-27):** compatibility research records
+  conflicted on a `0x7FFFFFFF` mask after the shift. RefVm applies none,
+  following the closer check. Agreement with production is a consistency
+  observation only.
 - **`Random` sample (resolved 2026-12-27):** both `Random` and `RandomInteger`
   use the pre-step state word; RefVm previously used the post-step word. No clamp in
   the low-level path; production's clamp is a no-op for Single bounds (not changed).
 - **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
   the engine random source, so no fixed reference sequence is established.
-  maintainer research record (not published) is stale (it describes SplitMix64).
 - **Draw optional depths:** absent z2-z4 reuse z1. The official page does not state this.
 - **Stack layout:** v1.1.4-derived (see Architecture).
 - **`Sign` and `Frac` (resolved 2026-12-27, production correctness):** 1.1.5 compatibility research gives
