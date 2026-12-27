@@ -5,7 +5,9 @@ declare global {
 }
 
 export function publicSetting(name: `PUBLIC_${string}`): string | undefined {
-  return globalThis.__SONO_CONFIG__?.[name] ?? env[name];
+  // The SvelteKit public env object is absent when no PUBLIC_ variable was present at build time, and
+  // reading a key from it would throw. Treat that as unset so the documented defaults apply.
+  return globalThis.__SONO_CONFIG__?.[name] ?? env?.[name];
 }
 
 export function backendUrl(path: string): string {

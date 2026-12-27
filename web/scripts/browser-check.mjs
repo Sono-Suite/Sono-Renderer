@@ -130,8 +130,12 @@ try {
   await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
   let id = 1;
   const waiting = new Map();
+  const pageEvents = [];
   websocket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
+    // Diagnostic only: keep page exceptions and console errors so a stalled page can be explained.
+    if (message.method === 'Runtime.exceptionThrown') pageEvents.push(String(message.params.exceptionDetails?.exception?.description ?? message.params.exceptionDetails?.text ?? 'exception').split('\n')[0]);
+    if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type)) pageEvents.push(`console.${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description ?? '').join(' ')}`.slice(0, 300));
     const pending = waiting.get(message.id);
     if (!pending) return;
     waiting.delete(message.id);
@@ -163,6 +167,10 @@ try {
     throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
   }
   const report = result.result.value;
+  for (const diagnostic of report.comparisonDiagnosticPngs ?? []) {
+    writeFileSync(path.join(output, `browser-${diagnostic.name}.png`), Buffer.from(diagnostic.data, 'base64'));
+  }
+  delete report.comparisonDiagnosticPngs;
   if (report.packageProbe) {
     const particleComponentFields = [
       'particleDrawCornersSha1',
@@ -219,7 +227,7 @@ try {
   };
   const waitFor = async (predicate, label) => {
     for (let attempt=0;attempt<480;attempt++) { if(await predicate()) return; await delay(250); }
-    throw new Error(`Timed out waiting for ${label}: ${await evaluate('document.body.innerText')}`);
+    throw new Error(`Timed out waiting for ${label}: ${await evaluate('document.body.innerText')} | page events: ${JSON.stringify(pageEvents.slice(-8))} | location: ${await evaluate('location.href')}`);
   };
   await send('Page.enable');
   await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: output });
@@ -379,9 +387,69 @@ try {
   const screenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
   writeFileSync(path.join(output,'renderer-mobile-ui.png'),Buffer.from(screenshot.data,'base64'));
   if(report.ui.viewport.scrollWidth>report.ui.viewport.width) throw new Error('Renderer controls overflow the emulated mobile viewport.');
+  // Layout at desktop-tablet sizes: controls must not overlap each other, overflow horizontally, or leave the viewport.
+  report.layout = [];
+  for (const [width, height] of [[1024, 768], [768, 1024]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `http://127.0.0.1:${port}/renderer` });
+    await waitFor(async()=>await evaluate('document.querySelectorAll("input[type=file]").length >= 6'), `renderer route hydration at ${width}x${height}`);
+    const measured = await evaluate(`(() => {
+      const label = (el) => (el.tagName + (el.type && el.tagName === 'INPUT' ? ':' + el.type : '') + ' ' + (el.textContent || el.getAttribute('aria-label') || el.getAttribute('title') || '')).trim().replace(/\\s+/g, ' ').slice(0, 48);
+      const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0; };
+      const controls = [...document.querySelectorAll('button, input, select, textarea, a[href], [role=button]')].filter(visible);
+      // Radio, checkbox and file inputs are drawn by their labels, so their overlap with label text is expected.
+      const drawnByLabel = (el) => el.tagName === 'INPUT' && ['radio', 'checkbox', 'file'].includes(el.type);
+      const overlaps = [];
+      const skippedOverlaps = [];
+      let firstOverlapEl = null;
+      for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
+        const a = controls[i], b = controls[j];
+        if (a.contains(b) || b.contains(a)) continue;
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        const x = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+        const y = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (x > 2 && y > 2) {
+          if (!drawnByLabel(a) && !drawnByLabel(b) && !firstOverlapEl) firstOverlapEl = a;
+          (drawnByLabel(a) || drawnByLabel(b) ? skippedOverlaps : overlaps).push([label(a), label(b), Math.round(x), Math.round(y)]);
+        }
+      }
+      // Diagnostic: document-space rectangle of the first real overlap, used to capture that region.
+      const firstOverlapRect = firstOverlapEl ? (() => { const r = firstOverlapEl.getBoundingClientRect(); return { x: Math.max(0, r.left + scrollX - 24), y: Math.max(0, r.top + scrollY - 24), width: r.width + 48, height: r.height + 48 }; })() : null;
+      // A control is clipped when a non-scrolling ancestor cuts off part of its box.
+      const clipped = [];
+      for (const el of controls) {
+        const r = el.getBoundingClientRect();
+        let node = el.parentElement;
+        while (node && node !== document.body) {
+          const s = getComputedStyle(node);
+          if ([s.overflowX, s.overflowY].some((value) => value === 'hidden' || value === 'clip')) {
+            const p = node.getBoundingClientRect();
+            const visibleWidth = Math.min(r.right, p.right) - Math.max(r.left, p.left);
+            const visibleHeight = Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top);
+            if (visibleWidth < r.width - 1 || visibleHeight < r.height - 1) clipped.push(label(el));
+            break;
+          }
+          node = node.parentElement;
+        }
+      }
+      const offscreen = controls.filter((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; }).map(label);
+      return { viewport: [innerWidth, innerHeight], scrollWidth: document.documentElement.scrollWidth, controls: controls.length, overlapCount: overlaps.length, firstOverlapRect, overlaps: overlaps.slice(0, 20), skippedLabelOverlapCount: skippedOverlaps.length, clipped: clipped.slice(0, 20), offscreen: offscreen.slice(0, 20) };
+    })()`);
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(path.join(output, `renderer-layout-${width}x${height}.png`), Buffer.from(shot.data, 'base64'));
+    if (measured.overlapCount && measured.firstOverlapRect) {
+      const overlapShot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { ...measured.firstOverlapRect, scale: 2 } });
+      writeFileSync(path.join(output, `renderer-layout-${width}x${height}-overlap.png`), Buffer.from(overlapShot.data, 'base64'));
+    }
+    // Gate: no horizontal overflow and no control outside the viewport. Overlap and clip counts are advisory:
+    // they include hidden or collapsed elements, so each hit needs a visual check against the saved screenshots.
+    report.layout.push({ requested: [width, height], ...measured, pass: measured.scrollWidth <= width && measured.offscreen.length === 0 });
+  }
   writeFileSync(path.join(output, 'browser-verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   if (report.comparisons.some((comparison) => comparison.pixelMismatchCount !== 0)) process.exitCode = 1;
+  if (!report.backwardSeekReplay?.pixelExact) process.exitCode = 1;
+  if (!report.layout?.length || report.layout.some((layout) => !layout.pass)) process.exitCode = 1;
   if (report.hudComparisons.some((comparison) => comparison.cpu.pixelMismatchCount !== 0)) process.exitCode = 1;
   if (report.gpu.comparisons.some((comparison) => comparison.pixelsOverTwo !== 0) || report.hudComparisons.some((comparison) => comparison.gpu?.pixelsOverTwo > 0)) process.exitCode = 1;
   if (!report.gpu.blocked && (!report.blurParity?.at320x180?.pairedPass || !report.blurParity?.at320x180?.halfResolutionPass || !report.blurParity?.at1920x1080?.pairedPass || !report.blurParity?.at1920x1080?.halfResolutionPass)) process.exitCode = 1;
