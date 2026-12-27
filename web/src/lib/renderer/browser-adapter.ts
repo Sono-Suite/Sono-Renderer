@@ -129,6 +129,38 @@ export function findUnappliedBrowserSettings(config: RenderConfigPayload): strin
   return unapplied;
 }
 
+/** Presentation fields the browser forwards to the worker: the on/off switch and the score-animation preset. */
+const FORWARDED_PRESENTATION_PATHS: ReadonlySet<string> = new Set(['enabled', 'style.animationPreset']);
+
+function collectPresentationDifferences(actual: unknown, expected: unknown, path: string, out: string[]): void {
+  if (Array.isArray(expected)) {
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) out.push(path);
+    return;
+  }
+  if (expected !== null && typeof expected === 'object') {
+    const actualRecord = (actual !== null && typeof actual === 'object' ? actual : {}) as Record<string, unknown>;
+    const expectedRecord = expected as Record<string, unknown>;
+    const keys = new Set([...Object.keys(expectedRecord), ...Object.keys(actualRecord)]);
+    for (const key of keys) {
+      collectPresentationDifferences(actualRecord[key], expectedRecord[key], path ? `${path}.${key}` : key, out);
+    }
+    return;
+  }
+  if (actual !== expected) out.push(path);
+}
+
+/**
+ * Chart-presentation fields that differ from the default and that the browser cannot apply.
+ * Only `enabled` and `style.animationPreset` reach the renderer; intro/results timing, metadata,
+ * styling and aspect layout are not rendered by the browser WASM (`chart_presentation` is not
+ * compiled into renderer-core), so they are reported instead of being dropped silently.
+ */
+export function findUnappliedPresentationFields(config: ChartPresentationConfig): string[] {
+  const differences: string[] = [];
+  collectPresentationDifferences(config, defaultChartPresentationConfig(), '', differences);
+  return differences.filter((path) => !FORWARDED_PRESENTATION_PATHS.has(path));
+}
+
 export function createBrowserRendererAdapter(
   client: BrowserWorkerClientLike,
   options: BrowserAdapterOptions = {}
@@ -343,6 +375,10 @@ export function createBrowserRendererAdapter(
     },
 
     async setPresentation(config: ChartPresentationConfig) {
+      const unapplied = findUnappliedPresentationFields(config);
+      if (unapplied.length > 0) {
+        console.warn(`[renderer] browser setPresentation does not apply non-default fields: ${unapplied.join(', ')}`);
+      }
       presentation = structuredClone(config);
       await client.setPresentationOptions(
         presentation.enabled,
