@@ -727,4 +727,39 @@ mod tests {
         reopened.delete(&profile.id).unwrap();
         assert!(manager.active().unwrap().is_none());
     }
+
+    #[test]
+    fn corrupt_store_is_reported_and_never_overwritten() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("profiles.json");
+        let garbage = br#"{"schema_version":1,"profiles":[{"id":"x""#;
+        fs::write(&path, garbage).unwrap();
+        assert!(ConfigProfileManager::open_at(&path).is_err());
+        let manager = ConfigProfileManager { path: path.clone() };
+        assert!(manager.create("Fresh", RenderConfig::default()).is_err());
+        assert!(manager.select_current().is_err());
+        assert!(manager.delete("x").is_err());
+        assert_eq!(fs::read(&path).unwrap(), garbage);
+        assert!(!temp.path().join("profiles.json.lock").exists());
+    }
+
+    // Reproduces AUD-008 (open): only top-level config keys are checked, so a nested unknown
+    // field is accepted and silently dropped on the next save. Run with --ignored.
+    #[test]
+    #[ignore = "AUD-008 known defect: nested unknown profile fields are accepted"]
+    fn nested_unknown_config_fields_are_refused_not_silently_dropped() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("profiles.json");
+        let manager = ConfigProfileManager::open_at(&path).unwrap();
+        manager.create("Nested", RenderConfig::default()).unwrap();
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        document["profiles"][0]["config"]["ui"]["future_flag"] = serde_json::json!(true);
+        fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+        let outcome = ConfigProfileManager::open_at(&path).and_then(|m| m.list());
+        assert!(
+            outcome.is_err(),
+            "nested unknown field was accepted and would be dropped on the next save"
+        );
+    }
 }
