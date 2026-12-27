@@ -743,6 +743,7 @@ fn draw_overlay_song_block(
 pub const OVERLAY_INTRO_DURATION_SECS: f64 = 300.0 / 60.0;
 pub const OVERLAY_INTRO_BLACK_FADE_END_SECS: f64 = 59.0 / 60.0;
 pub const OVERLAY_INTRO_SLIDE_END_SECS: f64 = 111.0 / 60.0;
+#[allow(clippy::eq_op)] // frame / fps, kept in the same form as its neighbours
 pub const OVERLAY_INTRO_SWEEP1_START_SECS: f64 = 60.0 / 60.0;
 pub const OVERLAY_INTRO_SWEEP1_END_SECS: f64 = 179.0 / 60.0;
 pub const OVERLAY_INTRO_SWEEP2_START_SECS: f64 = 180.0 / 60.0;
