@@ -105,6 +105,11 @@ const RUNTIME_SKIN_TRANSFORM: i64 = 1002;
 const RUNTIME_PARTICLE_TRANSFORM: i64 = 1003;
 const RUNTIME_UI_CONFIGURATION: i64 = 1007;
 const RUNTIME_ENVIRONMENT: i64 = 1000;
+// Runtime Environment indices for the safe area (Sonolus watch-blocks spec).
+const SAFE_AREA_X_MIN: usize = 5;
+const SAFE_AREA_X_MAX: usize = 6;
+const SAFE_AREA_Y_MIN: usize = 7;
+const SAFE_AREA_Y_MAX: usize = 8;
 const LEVEL_OPTION: i64 = 2002;
 // The VM cap is host safety machinery. Keep its old floor, scale callbacks that
 // walk level data, and retain a hard ceiling for unusually large inputs.
@@ -1391,13 +1396,26 @@ impl<'a> WatchRuntime<'a> {
         Ok(())
     }
 
-    /// Supply the output screen aspect ratio consumed by Runtime Environment.
+    /// Supply the output screen aspect ratio consumed by Runtime Environment,
+    /// together with the safe area. The host models no display cutout, so the
+    /// safe area is the whole screen in Sonolus screen coordinates: X spans
+    /// `[-aspect, aspect]` and Y spans `[-1, 1]`. Indices 5-8 hold X min, X max,
+    /// Y min and Y max; shipped engines read them as bounds and inset them by a
+    /// padding, which only lays out correctly for this symmetric range.
     pub fn set_screen_aspect_ratio(&mut self, aspect_ratio: f64) -> Result<()> {
         self.bump_config_epoch();
         if !aspect_ratio.is_finite() || aspect_ratio <= 0.0 {
             bail!("screen aspect ratio must be finite and positive");
         }
         self.global_memory.set(RUNTIME_ENVIRONMENT, 1, aspect_ratio);
+        self.global_memory
+            .set(RUNTIME_ENVIRONMENT, SAFE_AREA_X_MIN, -aspect_ratio);
+        self.global_memory
+            .set(RUNTIME_ENVIRONMENT, SAFE_AREA_X_MAX, aspect_ratio);
+        self.global_memory
+            .set(RUNTIME_ENVIRONMENT, SAFE_AREA_Y_MIN, -1.0);
+        self.global_memory
+            .set(RUNTIME_ENVIRONMENT, SAFE_AREA_Y_MAX, 1.0);
         Ok(())
     }
 

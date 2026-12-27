@@ -1438,3 +1438,72 @@ mod standard_timescale_level_entity_tests {
         assert_eq!(runtime.entities[0].memory.get(ENTITY_MEMORY, 1), 1.0);
     }
 }
+
+#[cfg(test)]
+mod screen_safe_area_tests {
+    use super::*;
+
+    fn runtime_for_safe_area() -> (WatchData, LevelData) {
+        let watch: WatchData = serde_json::from_value(serde_json::json!({
+            "archetypes": [],
+            "nodes": [{ "value": 0 }]
+        }))
+        .unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({
+            "bgmOffset": 0,
+            "entities": []
+        }))
+        .unwrap();
+        (watch, level)
+    }
+
+    fn safe_area(runtime: &WatchRuntime<'_>) -> [f64; 5] {
+        [
+            runtime.global_memory.get(RUNTIME_ENVIRONMENT, 1),
+            runtime
+                .global_memory
+                .get(RUNTIME_ENVIRONMENT, SAFE_AREA_X_MIN),
+            runtime
+                .global_memory
+                .get(RUNTIME_ENVIRONMENT, SAFE_AREA_X_MAX),
+            runtime
+                .global_memory
+                .get(RUNTIME_ENVIRONMENT, SAFE_AREA_Y_MIN),
+            runtime
+                .global_memory
+                .get(RUNTIME_ENVIRONMENT, SAFE_AREA_Y_MAX),
+        ]
+    }
+
+    #[test]
+    fn full_screen_is_the_safe_area_in_sonolus_screen_coordinates_for_each_aspect() {
+        let (watch, level) = runtime_for_safe_area();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        // 16:9, 4:3 and 1:1 as the export paths compute them (width / height).
+        for (width, height) in [(1920.0, 1080.0), (1440.0, 1080.0), (1080.0, 1080.0)] {
+            let aspect = width / height;
+            runtime.set_screen_aspect_ratio(aspect).unwrap();
+            // Runtime memory holds single precision, as the engine reads it.
+            let stored = f64::from(aspect as f32);
+            assert_eq!(
+                safe_area(&runtime),
+                [stored, -stored, stored, -1.0, 1.0],
+                "aspect {aspect}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejected_aspect_ratios_leave_the_previous_safe_area_unchanged() {
+        let (watch, level) = runtime_for_safe_area();
+        let mut runtime = WatchRuntime::new(&watch, &level).unwrap();
+        runtime.set_screen_aspect_ratio(4.0 / 3.0).unwrap();
+        let before = safe_area(&runtime);
+        for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(runtime.set_screen_aspect_ratio(invalid).is_err());
+        }
+        assert_eq!(safe_area(&runtime), before);
+        runtime.set_screen_aspect_ratio(1.0).unwrap();
+        assert_eq!(safe_area(&runtime), [1.0, -1.0, 1.0, -1.0, 1.0]);
+    }
+}
