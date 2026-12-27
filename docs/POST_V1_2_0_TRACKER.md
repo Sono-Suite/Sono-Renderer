@@ -402,6 +402,27 @@ Workstream D. Dependencies (provisional): Verification (3.12) and benchmark (3.1
 | PV-3.14-13 | Explicit user-controlled export. | Planned | — | — | Activation gate |
 | PV-3.14-14 | Do not automatically upload diagnostic bundles or introduce mandatory telemetry. | Planned | — | — | Activation gate |
 
+## Legacy subsystem audit and consolidation
+
+Added by the owner 2026-12-27. Runs before overlapping feature work.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-LA-01 | Audit: Admin Console and its HTTP REST API; Chart Studio; Presentation Studio and composition; subtitle editing and transcription; Compatibility Analyzer; desktop and Discord notifications; workspace layouts, shortcuts and commands; Program Preview; other dormant, disconnected, duplicated or obsolete functionality found. | Planned | — | — | Activation gate |
+| PV-LA-02 | Classify each as implemented, partial, hidden, disabled, disconnected, stubbed, obsolete or unused, verifying callers, feature gates, CLI commands, GUI access, tests and runtime integration. Hidden from the default GUI alone is not unused. | Planned | — | — | Activation gate |
+| PV-LA-03 | Retain and improve the Admin Console and reusable HTTP server infrastructure. | Planned | — | — | Activation gate |
+| PV-LA-04 | External renderer backend API capabilities, with administrative permissions separated from ordinary rendering permissions. | Planned | — | — | Activation gate |
+| PV-LA-05 | Retain: compatibility analysis and engine validation; render diagnostics, history, queue and notifications; preview and playback infrastructure; chart validation, metadata and timing analysis. | Planned | — | — | Activation gate |
+| PV-LA-06 | Retain composition, effects, transitions, keyframes, subtitle rendering and workspace, configuration and shortcut infrastructure where useful to v1.2.1. | Planned | — | — | Activation gate |
+| PV-LA-07 | Audit existing implementations before writing replacements; no parallel implementations of equivalent functionality. | Planned | — | — | Activation gate |
+| PV-LA-08 | Extract reusable infrastructure from low-priority editor subsystems; do not reactivate the full legacy editors. | Planned | — | — | Activation gate |
+| PV-LA-09 | Remove, with evidence, dead code, obsolete dependencies, disconnected UI, redundant configuration fields, stale commands, unused assets and superseded tests or documentation. | Planned | — | — | Activation gate |
+| PV-LA-10 | Preserve public API and CLI compatibility where reasonably possible, and project and configuration readability with migration guidance. | Planned | — | — | Activation gate |
+| PV-LA-11 | Preserve Git history references, releases, licensing notices, archival documentation, TestingSuite, unique verification evidence, owner files, experimental VM backends and anything any current or planned criterion needs. | Planned | — | — | Activation gate |
+| PV-LA-12 | Regression tests for affected functionality; no speculative rewrites or unnecessary abstraction. | Planned | — | — | Activation gate |
+| PV-LA-13 | Owner approval before destructive removal of substantial working subsystems or intentional breaking changes. | Planned | — | — | Activation gate |
+| PV-LA-14 | docs/LEGACY_SUBSYSTEM_AUDIT.md: inventory and status; sources and dependencies; functionality and evidence; v1.2.1 relevance; disposition (retain, consolidate, extract, deprecate, archive, remove); compatibility risks; cleanup and regression evidence; before/after source size, dependency count and build impact where measurable. | Planned | — | — | Activation gate |
+
 ## 4. Permanently deferred and excluded features
 
 | ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |

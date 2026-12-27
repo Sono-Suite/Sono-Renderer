@@ -99,3 +99,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   consistency. Classify each as implemented+verified, partially verified,
   incomplete or absent, with paths, fields, test evidence and v1.2.0/v1.2.1
   coverage.
+- v1.2.1 also has a legacy subsystem audit and consolidation workstream
+  (PV-LA rows); not before the activation gate.

@@ -83,6 +83,20 @@ groups and acceptance criteria are unchanged.
 - `src/video_export.rs`: exclusive single-worker ownership when changes would
   conflict; extract shared infrastructure into modules where justified.
 
+## Owner workstream 2026-12-27: legacy subsystem audit and consolidation
+
+Additional v1.2.1 workstream; the fourteen feature groups are unchanged. No
+work before the activation gate. The audit precedes implementation of
+overlapping features, and integrates with the backend API, composition, queue,
+cache, diagnostics and performance requirements instead of duplicating them.
+Criteria are rows `PV-LA-*` in the tracker.
+
+Goal: a smaller, more coherent, maintainable rendering platform, not a smaller
+line count at the expense of useful functionality. Full chart editing,
+general-purpose video editing, automatic transcription, voiceover workspaces and
+editor-only interfaces are not priorities; reusable infrastructure inside them is
+separated out, and the full legacy editors are not reactivated.
+
 ## Supplied specification (verbatim)
 
 Everything below this line is the owner's text, unchanged.
