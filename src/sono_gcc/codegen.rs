@@ -773,10 +773,7 @@ pub(super) fn sweep_abandoned_directories(base: &std::path::Path) -> usize {
         if owner == current || process_is_running(owner) {
             continue;
         }
-        let is_plain_directory = entry
-            .file_type()
-            .map(|kind| kind.is_dir())
-            .unwrap_or(false);
+        let is_plain_directory = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
         if is_plain_directory && std::fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }

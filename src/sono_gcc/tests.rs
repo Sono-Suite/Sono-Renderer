@@ -1214,13 +1214,26 @@ fn abandoned_gcc_directories_are_swept_only_when_their_owner_has_exited() {
     let plain_file = base.path().join(format!("sono-renderer-gcc-{exited}-9"));
     std::fs::write(&plain_file, b"not a directory").expect("write plain file");
 
-    assert_eq!(gcc_directory_owner(&format!("sono-renderer-gcc-{exited}-1")), Some(exited));
+    assert_eq!(
+        gcc_directory_owner(&format!("sono-renderer-gcc-{exited}-1")),
+        Some(exited)
+    );
     assert_eq!(sweep_abandoned_directories(base.path()), 1);
 
-    assert!(!abandoned.exists(), "directory of an exited owner must be removed");
-    assert!(active.join("compiled_regions.dll").is_file(), "current process directory must stay");
+    assert!(
+        !abandoned.exists(),
+        "directory of an exited owner must be removed"
+    );
+    assert!(
+        active.join("compiled_regions.dll").is_file(),
+        "current process directory must stay"
+    );
     assert!(unrelated.join("compiled_regions.dll").is_file());
     assert!(other_owner.join("compiled_regions.dll").is_file());
     assert!(plain_file.is_file(), "non-directory entries must stay");
-    assert_eq!(sweep_abandoned_directories(base.path()), 0, "sweep is idempotent");
+    assert_eq!(
+        sweep_abandoned_directories(base.path()),
+        0,
+        "sweep is idempotent"
+    );
 }
