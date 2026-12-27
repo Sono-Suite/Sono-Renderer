@@ -253,6 +253,31 @@ pub struct DesktopUiState {
     /// file needs a new save dialog (and its overwrite prompt).
     pub output_tokens: std::collections::HashSet<String>,
     pub next_token_id: u64,
+    /// Runs one export on the background thread started by `submitExport`.
+    /// Production uses `run_export_production`; tests inject a stub so the
+    /// submit path (token consumption, job events) runs without encoding.
+    pub export_runner: ExportRunner,
+    /// Background-music file of the loaded chart (from the native resource resolver).
+    pub chart_bgm: Option<PathBuf>,
+    /// Whether `previewPlay` may start background-music preview audio.
+    pub preview_audio_enabled: bool,
+    /// Running preview audio; dropped (stopped) on pause, seek, dispose and settings changes.
+    pub preview_audio: Option<crate::svelte_preview_audio::PreviewAudio>,
+}
+
+/// Background export entry point: config, progress sink and cancel control.
+pub type ExportRunner = fn(
+    &crate::render::RenderConfig,
+    crate::export_progress::ProgressSink,
+    crate::export_control::ExportControl,
+) -> anyhow::Result<()>;
+
+fn run_export_production(
+    config: &crate::render::RenderConfig,
+    sink: crate::export_progress::ProgressSink,
+    control: crate::export_control::ExportControl,
+) -> anyhow::Result<()> {
+    crate::video_export::export_config_controlled(config, sink, control).map(|_| ())
 }
 
 impl DesktopUiState {
@@ -265,6 +290,10 @@ impl DesktopUiState {
             path_tokens: std::collections::HashMap::new(),
             output_tokens: std::collections::HashSet::new(),
             next_token_id: 1,
+            export_runner: run_export_production,
+            chart_bgm: None,
+            preview_audio_enabled: true,
+            preview_audio: None,
         }
     }
 
@@ -420,6 +449,41 @@ fn ui_export_phase(phase: crate::export_progress::ExportPhase) -> &'static str {
     }
 }
 
+/// Start background-music preview at the current preview position, or report why not.
+/// Preview audio is best-effort: a failure never blocks the preview itself.
+fn start_preview_audio(state: &mut DesktopUiState) -> Value {
+    if let Some(audio) = state.preview_audio.as_ref() {
+        audio.set_playing(true);
+        return json!({ "state": "playing" });
+    }
+    if !state.preview_audio_enabled {
+        return json!({ "state": "off", "message": "preview audio is turned off" });
+    }
+    let bgm = match crate::svelte_preview_audio::gate(
+        true,
+        state.config.layers.bgm,
+        state.chart_bgm.as_deref(),
+        state.config.audio_speed_mode,
+    ) {
+        Ok(path) => path,
+        Err(reason) => return json!({ "state": "unavailable", "message": reason }),
+    };
+    let request = crate::svelte_preview_audio::PreviewAudioRequest {
+        bgm,
+        start_seconds: state.service.preview_state.current_time_seconds,
+        speed: state.config.playback_speed,
+        speed_mode: state.config.audio_speed_mode,
+        volume: state.config.bgm_volume,
+    };
+    match crate::svelte_preview_audio::PreviewAudio::start(request) {
+        Ok(audio) => {
+            state.preview_audio = Some(audio);
+            json!({ "state": "playing" })
+        }
+        Err(err) => json!({ "state": "unavailable", "message": format!("{err:#}") }),
+    }
+}
+
 /// Native file dialog for a chart path, export output, or engine/resource bundle.
 /// The chosen path never leaves Rust: the WebView receives an opaque token.
 fn pick_path(state: &Arc<Mutex<DesktopUiState>>, id: u64, params: &Value) -> IpcResponse {
@@ -511,6 +575,7 @@ fn load_chart_resources(state: &mut DesktopUiState, id: u64, params: &Value) -> 
     state.config.level = resolved.level_path.clone();
     state.config.engine = resolved.engine_path.clone();
     state.config.resources = candidate.resources.clone();
+    state.chart_bgm = resolved.bgm_path.clone();
     let chart_id = resolved
         .level_path
         .file_name()
@@ -840,9 +905,9 @@ fn submit_export(
     let cleanup_state = Arc::clone(shared);
     let thread_job_id = job_id.clone();
     let thread_control = control.clone();
+    let runner = state_ref.export_runner;
     std::thread::spawn(move || {
-        let result =
-            crate::video_export::export_config_controlled(&config, progress_cb, control.clone());
+        let result = runner(&config, progress_cb, control.clone());
         if let Ok(mut g) = cleanup_state.lock() {
             g.active_exports.remove(&thread_job_id);
         }
@@ -1075,6 +1140,15 @@ pub fn dispatch_ipc_with_sink(
             return IpcResponse::err(req.id, "internal_error", "DesktopUiState lock poisoned")
         }
     };
+    // Any change that makes running preview audio stale stops it first. previewSeek is
+    // deliberately absent: the playback loop seeks every frame, and a user seek always
+    // pauses first (which stops the audio).
+    if matches!(
+        req.method.as_str(),
+        "previewPause" | "previewDispose" | "setSettings" | "applyProfile" | "loadChartResources"
+    ) {
+        guard.preview_audio = None;
+    }
     match req.method.as_str() {
         "getCapabilities" => IpcResponse::success(req.id, desktop_capabilities_json()),
         "getDiagnostics" => IpcResponse::success(
@@ -1137,9 +1211,30 @@ pub fn dispatch_ipc_with_sink(
                 Err(err) => IpcResponse::err(req.id, "invalid_argument", format!("{err:#}")),
             }
         }
-        "previewPlay" => match serde_json::to_value(guard.service.preview_set_playing(true)) {
-            Ok(v) => IpcResponse::success(req.id, v),
-            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+        "previewPlay" => {
+            let snapshot = guard.service.preview_set_playing(true).clone();
+            let audio = if snapshot.playing {
+                start_preview_audio(&mut guard)
+            } else {
+                json!({ "state": "unavailable", "message": "preview is not initialized" })
+            };
+            match serde_json::to_value(snapshot) {
+                Ok(mut v) => {
+                    v["audio"] = audio;
+                    IpcResponse::success(req.id, v)
+                }
+                Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
+            }
+        }
+        "setPreviewAudio" => match req.params.get("enabled").and_then(Value::as_bool) {
+            Some(enabled) => {
+                guard.preview_audio_enabled = enabled;
+                if !enabled {
+                    guard.preview_audio = None;
+                }
+                IpcResponse::success(req.id, json!({ "enabled": enabled }))
+            }
+            None => IpcResponse::err(req.id, "invalid_argument", "enabled must be a boolean"),
         },
         "previewPause" => match serde_json::to_value(guard.service.preview_set_playing(false)) {
             Ok(v) => IpcResponse::success(req.id, v),
@@ -2352,6 +2447,67 @@ mod tests {
         assert!(guard.path_tokens.contains_key(&output_choice));
     }
 
+    static STUB_EXPORT_CALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    /// Export stand-in: counts launches and returns at once, so no encode runs.
+    fn counting_export_stub(
+        _config: &crate::render::RenderConfig,
+        _sink: crate::export_progress::ProgressSink,
+        _control: crate::export_control::ExportControl,
+    ) -> anyhow::Result<()> {
+        STUB_EXPORT_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    #[test]
+    fn successful_submit_consumes_the_output_choice() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (dir, state) = test_service();
+        let level = dir.path().join("level.json");
+        std::fs::write(&level, b"{}").expect("write level");
+        {
+            let mut guard = state.lock().unwrap();
+            guard.config.level = level.clone();
+            guard.config.engine = dir.path().join("engine");
+            guard.config.resources = dir.path().join("resources");
+            guard.export_runner = counting_export_stub;
+        }
+        let token = {
+            let mut guard = state.lock().unwrap();
+            let token = guard.issue_token(dir.path().join("out.mp4"));
+            guard.output_tokens.insert(token.clone());
+            token
+        };
+        let params = format!(r#"{{"output":{{"kind":"path_token","token":"{token}"}}}}"#);
+        let before = STUB_EXPORT_CALLS.load(SeqCst);
+
+        // A successful submission launches the (stubbed) export once and consumes the choice.
+        let submitted = ipc(&state, 100, "submitExport", &params);
+        assert!(submitted.ok, "submit failed: {:?}", submitted.error);
+        {
+            let guard = state.lock().unwrap();
+            assert!(!guard.output_tokens.contains(&token));
+            assert!(!guard.path_tokens.contains_key(&token));
+        }
+        // The runner executes on a background thread; wait (bounded) for its launch.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while STUB_EXPORT_CALLS.load(SeqCst) < before + 1 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(STUB_EXPORT_CALLS.load(SeqCst), before + 1);
+
+        // Reusing the consumed token is refused, so no second export starts without a new dialog.
+        let reused = ipc(&state, 101, "submitExport", &params);
+        assert!(!reused.ok);
+        assert_eq!(
+            reused.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(STUB_EXPORT_CALLS.load(SeqCst), before + 1);
+    }
+
     static STUB_ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static STUB_RELEASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -2646,6 +2802,103 @@ mod tests {
         assert_eq!(
             replay_pick.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn replay_overlay_style_controls_persist_and_reject_out_of_range() {
+        let (_dir, state) = test_service();
+        let set = ipc(
+            &state,
+            120,
+            "setReplayTouch",
+            r#"{"opacity":0.25,"radius":40.5,"thickness":6}"#,
+        );
+        assert!(set.ok, "{:?}", set.error);
+        {
+            let guard = state.lock().unwrap();
+            assert_eq!(guard.config.replay_touch.opacity, 0.25);
+            assert_eq!(guard.config.replay_touch.radius, 40.5);
+            assert_eq!(guard.config.replay_touch.thickness, 6.0);
+        }
+        // Each out-of-range value is refused and leaves every stored value unchanged.
+        for (id, params) in [
+            (121, r#"{"opacity":1.5}"#),
+            (122, r#"{"opacity":-0.1}"#),
+            (123, r#"{"radius":0}"#),
+            (124, r#"{"radius":2000}"#),
+            (125, r#"{"thickness":0}"#),
+            (126, r#"{"thickness":300}"#),
+            (127, r#"{"radius":"big"}"#),
+        ] {
+            let rejected = ipc(&state, id, "setReplayTouch", params);
+            assert!(!rejected.ok, "{params} was accepted");
+            assert_eq!(
+                rejected.error.as_ref().map(|e| e.code),
+                Some("invalid_argument"),
+                "{params}"
+            );
+        }
+        let guard = state.lock().unwrap();
+        assert_eq!(guard.config.replay_touch.opacity, 0.25);
+        assert_eq!(guard.config.replay_touch.radius, 40.5);
+        assert_eq!(guard.config.replay_touch.thickness, 6.0);
+    }
+
+    #[test]
+    fn preview_audio_is_best_effort_and_reports_why_it_is_not_playing() {
+        let (dir, state) = test_service();
+        let init = ipc(
+            &state,
+            130,
+            "previewInit",
+            r#"{"width":320,"height":180,"initialTimeSeconds":1.0}"#,
+        );
+        assert!(init.ok, "{:?}", init.error);
+
+        // Type errors are refused before any state changes.
+        let bad = ipc(&state, 131, "setPreviewAudio", r#"{"enabled":"yes"}"#);
+        assert_eq!(bad.error.as_ref().map(|e| e.code), Some("invalid_argument"));
+
+        // Turned off: play still works, audio reports "off".
+        let off = ipc(&state, 132, "setPreviewAudio", r#"{"enabled":false}"#);
+        assert!(off.ok);
+        let played = ipc(&state, 133, "previewPlay", "{}");
+        assert!(played.ok, "{:?}", played.error);
+        let result = played.result.clone().expect("result");
+        assert_eq!(result["playing"], json!(true));
+        assert_eq!(result["audio"]["state"], json!("off"));
+        ipc(&state, 134, "previewPause", "{}");
+
+        // Enabled, but the chart has no background music: reported, playback continues.
+        ipc(&state, 135, "setPreviewAudio", r#"{"enabled":true}"#);
+        let no_bgm = ipc(&state, 136, "previewPlay", "{}");
+        let result = no_bgm.result.clone().expect("result");
+        assert_eq!(result["playing"], json!(true));
+        assert_eq!(result["audio"]["state"], json!("unavailable"));
+        assert_eq!(
+            result["audio"]["message"],
+            json!("this chart has no background music file")
+        );
+        ipc(&state, 137, "previewPause", "{}");
+
+        // A BGM path that does not exist is refused by the native check, not by the device.
+        state.lock().unwrap().chart_bgm = Some(dir.path().join("missing-bgm.mp3"));
+        let missing = ipc(&state, 138, "previewPlay", "{}");
+        let result = missing.result.clone().expect("result");
+        assert_eq!(result["audio"]["state"], json!("unavailable"));
+        assert!(result["audio"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("background music file not found")));
+        assert!(state.lock().unwrap().preview_audio.is_none());
+
+        // Muted speed mode is its own reason.
+        state.lock().unwrap().config.audio_speed_mode =
+            crate::export_timeline::AudioSpeedMode::Mute;
+        let muted = ipc(&state, 139, "previewPlay", "{}");
+        assert_eq!(
+            muted.result.as_ref().map(|r| r["audio"]["message"].clone()),
+            Some(json!("audio speed mode is mute"))
         );
     }
 

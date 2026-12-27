@@ -1155,6 +1155,8 @@ Verified only by `svelte_ui::` 22/22, `npm --prefix web test` 263/263 and
 real-time playback, replay opacity/radius controls, moving the remaining
 `playbackConfig` fields to the shared schema.
 
+Svelte desktop follow-up 2 (2026-12-27, headless): (a) `docs/RENDERER_UI_FEATURE_PARITY.md` Svelte cells corrected; §23 is the authoritative shell inventory. (b) BGM-only preview audio (`src/svelte_preview_audio.rs`, `setPreviewAudio`, `previewPlay.audio`) implemented and unit/IPC tested; sound effects, sample-clocked playback and audio sync are not verified and no audio was heard. (c) Replay opacity, radius and thickness controls added in the shell; native range checks tested. (d) `submitExport` output-token consumption on success is tested with an injected export runner (`DesktopUiState::export_runner`); no encode runs. Verified: `cargo test --features svelte-ui --lib svelte_` 31/31, `npm --prefix web test` 264/264, `npm --prefix web run check` 0 errors. Not run: any WebView, window, real audio output or shell export. Preview audio and real-time playback rows above stay OWNER_VERIFICATION_REQUIRED until heard and seen in a real session.
+
 Owner confirmation 2026-12-27: attempt Windows and Linux certification wherever
 reasonably possible. If it cannot be completed, `owner_certification_waiver` is
 explicitly authorized for v1.2.0 without further approval. Document the exact

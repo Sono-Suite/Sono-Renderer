@@ -14,7 +14,8 @@ import {
   isTrustedDesktopOrigin,
   parseDesktopIpcMessage,
   type DesktopIpcRequest,
-  type DesktopIpcTransport
+  type DesktopIpcTransport,
+  type DesktopPreviewPlayState
 } from '../src/lib/renderer/desktop-adapter.ts';
 import type { ChartPresentationConfig } from '../src/lib/renderer/chart-presentation.ts';
 
@@ -368,6 +369,39 @@ test('desktop setReplayTouch forwards tokens, clears on null and rejects browser
     (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
   );
   assert.equal(sent.length, 3);
+  adapter.dispose();
+});
+
+test('desktop setPreviewAudio sends only a boolean and previewPlay returns the audio outcome', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const off = adapter.setPreviewAudio(false);
+  assert.equal(sent[0].method, 'setPreviewAudio');
+  assert.deepEqual(sent[0].params, { enabled: false });
+  replyOk(adapter, sent[0].id, { enabled: false });
+  await off;
+
+  await assert.rejects(
+    adapter.setPreviewAudio('yes' as unknown as boolean),
+    (err: unknown) => isApiError(err) && err.code === 'invalid_argument'
+  );
+  assert.equal(sent.length, 1, 'a non-boolean must not reach the native shell');
+
+  const played = adapter.previewPlay();
+  assert.equal(sent[1].method, 'previewPlay');
+  replyOk(adapter, sent[1].id, {
+    initialized: true,
+    playing: true,
+    stage: 'gameplay',
+    currentTimeSeconds: 1,
+    width: 320,
+    height: 180,
+    audio: { state: 'unavailable', message: 'this chart has no background music file' }
+  });
+  const state = await played;
+  assert.equal(state.playing, true);
+  assert.deepEqual((state as DesktopPreviewPlayState).audio, { state: 'unavailable', message: 'this chart has no background music file' });
   adapter.dispose();
 });
 

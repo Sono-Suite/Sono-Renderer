@@ -160,6 +160,16 @@ export interface DesktopChartBundle {
   skinName?: string;
 }
 
+/** Preview-audio outcome reported by `previewPlay`; playback continues when audio is not playing. */
+export interface DesktopPreviewAudioStatus {
+  state: 'playing' | 'off' | 'unavailable';
+  /** Why audio is off or unavailable (for example "this chart has no background music file"). */
+  message?: string;
+}
+
+/** `previewPlay` result: the preview state plus the background-music preview outcome. */
+export type DesktopPreviewPlayState = PreviewState & { audio?: DesktopPreviewAudioStatus };
+
 /**
  * Replay-touch overlay settings for `setReplayTouch`. `replayPath` is a
  * `pickPath('replay')` handle; `null` clears the replay file. Omitted fields
@@ -198,12 +208,15 @@ export interface DesktopAcquiredChart {
   metadataOverrides?: unknown;
 }
 
-export interface DesktopRendererAdapter extends RendererBackendAdapter {
+export interface DesktopRendererAdapter extends Omit<RendererBackendAdapter, 'previewPlay'> {
+  /** Returns the shared preview state plus the background-music preview outcome. */
+  previewPlay(): Promise<DesktopPreviewPlayState>;
   loadChartResources(bundle: DesktopChartBundle): Promise<ChartLoadResult>;
   acquireChart(request: DesktopAcquireChartRequest): Promise<DesktopAcquiredChart>;
   submitExport(request: ExportSubmitRequest): Promise<{ jobId: ExportJobId }>;
   pickPath(purpose: DesktopPickPurpose): Promise<DesktopPathPick>;
   setReplayTouch(config: DesktopReplayTouchConfig): Promise<void>;
+  setPreviewAudio(enabled: boolean): Promise<void>;
   applyProfile(id: string): Promise<void>;
   requestInterfaceSwitch(target: DesktopInterfaceTarget): Promise<void>;
   restartApplication(): Promise<void>;
@@ -606,8 +619,14 @@ export function createDesktopRendererAdapter(
     async previewInit(opts: PreviewInitOptions) {
       return call<PreviewState>('previewInit', opts);
     },
+    async setPreviewAudio(enabled: boolean) {
+      if (typeof enabled !== 'boolean') {
+        throw createApiError('invalid_argument', 'enabled must be a boolean', true);
+      }
+      await call<{ enabled: boolean }>('setPreviewAudio', { enabled });
+    },
     async previewPlay() {
-      return call<PreviewState>('previewPlay');
+      return call<DesktopPreviewPlayState>('previewPlay');
     },
     async previewPause() {
       return call<PreviewState>('previewPause');

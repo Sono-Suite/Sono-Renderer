@@ -16,6 +16,8 @@ pub mod media_audio;
 pub mod replay_touch;
 pub mod subtitles;
 #[cfg(feature = "svelte-ui")]
+pub mod svelte_preview_audio;
+#[cfg(feature = "svelte-ui")]
 pub mod svelte_ui;
 pub mod tempo_analysis;
 pub mod timeline_playback;

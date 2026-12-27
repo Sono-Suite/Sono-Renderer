@@ -12,6 +12,7 @@
     createDesktopRendererAdapter,
     type DesktopPathHandle,
     type DesktopPickPurpose,
+    type DesktopPreviewAudioStatus,
     type DesktopRendererAdapter,
     type DesktopReplayTouchConfig
   } from '$lib/renderer/desktop-adapter';
@@ -65,9 +66,9 @@
     'Applying a profile does not re-read the controls on this panel',
     'Automatic chart duration (enter the export duration manually)',
     'Music, MV, and background in preview (export uses native defaults)',
-    'Preview audio',
+    'Preview audio plays background music only (no sound effects), starts from the preview position and is not locked to frames',
     'Browser codecs (WebCodecs / ffmpeg pipelines)',
-    'Real-time playback'
+    'Real-time playback: preview frames are paced by rendering, not by a sample clock'
   ];
 
   let adapter: DesktopRendererAdapter | undefined;
@@ -92,6 +93,8 @@
   let presentation = $state<ChartPresentationConfig>(defaultChartPresentationConfig());
   let replayFile = $state<DesktopPathHandle | null>(null);
   let replayEnabled = $state(false);
+  let previewAudioEnabled = $state(true);
+  let previewAudioNote = $state('');
   let watermarkEnabled = $state(true);
   // The desktop shell offers the same three official modes as the native GUI; custom-only is not a choice here.
   let watermarkMode = $state<'default' | 'custom_with_default' | 'none'>('default');
@@ -288,6 +291,24 @@
     await saveReplay({ enabled: true, replayPath: handle });
   }
 
+  async function setPreviewAudioEnabled(enabled: boolean) {
+    error = '';
+    previewAudioEnabled = enabled;
+    try {
+      await requireAdapter().setPreviewAudio(enabled);
+      if (!enabled) previewAudioNote = '';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  /** Human-readable outcome of the background-music preview; empty while audio is playing. */
+  function previewAudioNoteOf(audio: DesktopPreviewAudioStatus | undefined): string {
+    if (!audio || audio.state === 'playing') return '';
+    if (audio.state === 'off') return '';
+    return audio.message ? `Preview audio not playing: ${audio.message}.` : 'Preview audio not playing.';
+  }
+
   async function clearReplay() {
     replayFile = null;
     replayEnabled = false;
@@ -410,7 +431,8 @@
     playing = true;
     error = '';
     try {
-      await requireAdapter().previewPlay();
+      const playResult = await requireAdapter().previewPlay();
+      previewAudioNote = previewAudioNoteOf(playResult.audio);
       // Position comes from the wall clock, so slow native renders skip frames
       // rather than lagging; renders are paced to the preview frame interval.
       const origin = timeSeconds;
@@ -587,7 +609,14 @@
         <input type="number" min="0.1" step="0.5" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={durationSeconds} disabled={playing} />
       </label>
       <span class="text-sm tabular-nums">{timeSeconds.toFixed(2)} s</span>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={previewAudioEnabled} disabled={!connected} onchange={(event) => setPreviewAudioEnabled((event.currentTarget as HTMLInputElement).checked)} />
+        Preview audio (background music)
+      </label>
     </div>
+    {#if previewAudioNote}
+      <p class="text-sm text-amber-700 dark:text-amber-400" role="status">{previewAudioNote}</p>
+    {/if}
     <input type="range" class="w-full" min="0" max={durationSeconds} step="0.01" value={timeSeconds} disabled={!previewReady || playing} aria-label="Seek" oninput={(event) => seek(Number((event.currentTarget as HTMLInputElement).value))} />
   </section>
 
@@ -641,6 +670,20 @@
       <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={chooseReplay} disabled={!connected}>Replay file…</button>
       <span>{replayFile?.label ?? 'no replay file'}</span>
       <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={clearReplay} disabled={!replayFile}>Clear replay</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 text-sm" aria-label="Replay overlay style">
+      <label class="flex items-center gap-1">
+        Opacity (0–1)
+        <input type="number" min="0" max="1" step="0.05" value={0.65} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ opacity: Number((event.currentTarget as HTMLInputElement).value) })} />
+      </label>
+      <label class="flex items-center gap-1">
+        Radius (px)
+        <input type="number" min="0.1" max="1024" step="0.5" value={28} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ radius: Number((event.currentTarget as HTMLInputElement).value) })} />
+      </label>
+      <label class="flex items-center gap-1">
+        Thickness (px)
+        <input type="number" min="0.1" max="256" step="0.5" value={4} class="w-20 rounded border px-2 py-1 text-slate-900" disabled={!connected} onchange={(event) => saveReplay({ thickness: Number((event.currentTarget as HTMLInputElement).value) })} />
+      </label>
     </div>
     <label class="flex items-center gap-2 text-sm">
       <span>Watermark</span>
