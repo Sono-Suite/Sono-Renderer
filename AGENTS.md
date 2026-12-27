@@ -197,6 +197,31 @@ same quota refresh schedule.
   When all authorized work finishes, cancel all remaining schedules, confirm all
   workers have exited, preserve final commits/docs, and report completion.
 
+## Test artifacts and temporary directories (permanent)
+
+Applies to isolated tests, exploratory runs, browser automation, benchmarks and
+temporary build environments. Include it in every worker brief.
+
+- Use a uniquely identified, isolated temporary directory per run, and track the
+  files, directories and subprocesses it creates.
+- Remove disposable artifacts after success, failure, cancellation or timeout,
+  using RAII, `finally`, context managers or equivalents. Stop subprocesses and
+  release file handles before removing directories.
+- Detect abandoned directories from interrupted runs and remove them only once
+  confirmed as test-owned and inactive.
+- Retaining artifacts is an explicit option, disabled by default. On failure,
+  prefer keeping the relevant diagnostics over the whole workspace.
+- Do not duplicate large build caches, engine resources or media fixtures
+  without need.
+- Keep compact reports, regression evidence, benchmark results, certification
+  records and explicitly retained diagnostics.
+- Automatic cleanup never deletes owner files, original fixtures, golden
+  references, private research records, active worker directories or shared
+  build caches. In `TestingSuite/`, only explicitly designated test-owned
+  temporary subdirectories may be removed.
+- Record disk usage for unusually large test campaigns and investigate
+  unexpected growth.
+
 ## VM compatibility maintenance
 
 For a new Sonolus release, follow "Updating compatibility for new Sonolus

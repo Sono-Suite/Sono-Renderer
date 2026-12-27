@@ -1605,6 +1605,19 @@ worker limits are unchanged.
 | VM-INV-04 | Aggregate statistics are derived from rows, not hand-kept fields. | IN_PROGRESS |
 | VM-INV-05 | Automated consistency checks in CI prevent contradictory classifications. Phase 1 work; not a publication gate. | IN_PROGRESS |
 
+## Owner amendment 2026-12-27: test artifact cleanup
+
+Permanent policy in AGENTS.md. Not a publication gate.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| ART-01 | Each run uses a unique isolated temporary directory and tracks its files and subprocesses. | NOT_YET_IMPLEMENTED |
+| ART-02 | Disposable artifacts are removed after success, failure, cancellation and timeout, with handles and subprocesses closed first. | NOT_YET_IMPLEMENTED |
+| ART-03 | Confirmed abandoned test directories from interrupted runs are detected and removed; owner files, fixtures, goldens, research records, active worker directories and shared caches never are; in TestingSuite only designated test-owned subdirectories. | NOT_YET_IMPLEMENTED |
+| ART-04 | An explicit retain-artifacts option exists, off by default; reports, evidence, benchmark and certification records and retained diagnostics are preserved. | NOT_YET_IMPLEMENTED |
+| ART-05 | Existing test infrastructure is audited and corrected, with regression tests for cleanup after success, failure and cancellation. | NOT_YET_IMPLEMENTED |
+| ART-06 | Disk usage of unusually large test campaigns is recorded and unexpected growth investigated; large caches and fixtures are not duplicated without need. | NOT_YET_IMPLEMENTED |
+
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
 Supersedes the three- and five-worker statements and temporary exceptions above.
