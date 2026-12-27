@@ -46,10 +46,10 @@ const server = createServer((request, response) => {
       const start = match && match[1] ? Number(match[1]) : 0;
       const end = match && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1;
       const slice = bytes.subarray(start, end + 1);
-      response.writeHead(206, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Length': slice.length });
+      response.writeHead(206, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Length': slice.length });
       return response.end(slice);
     }
-    response.writeHead(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Length': bytes.length });
+    response.writeHead(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Length': bytes.length });
     return response.end(bytes);
   }
   if (pathname === '/__export__/test.js') return send('text/javascript', readFileSync(path.join(output, 'export-verification.js')));
@@ -180,7 +180,7 @@ try {
         };
         for (let i = 0; i < 80; i++) { if (await decodeEval('typeof exportTest !== "undefined"')) break; await delay(150); }
         await decodeEval('exportTest.then(value=>globalThis.exportTest=value)');
-        result.browserDecode = await decodeEval(`exportTest.verifyDecode(${JSON.stringify(`${origin}/__export__/artifact`)}, ${JSON.stringify(Boolean(benchmarkSettings.hud))})`);
+        result.browserDecode = await decodeEval(`exportTest.verifyDecode(${JSON.stringify(`${origin}/__export__/artifact?case=${encodeURIComponent(test.name)}`)}, ${JSON.stringify(Boolean(benchmarkSettings.hud))})`);
       } finally {
         decodeSocket?.close();
         pendingDecodeArtifact = undefined;
