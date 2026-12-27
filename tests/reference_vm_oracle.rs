@@ -13,6 +13,15 @@ use renderer::watch::EngineNode;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "reference_vm/effects.rs"]
+mod effects;
+#[path = "reference_vm/random.rs"]
+mod random;
+#[path = "reference_vm/streams_loops.rs"]
+mod streams_loops;
+#[path = "reference_vm/time_beat.rs"]
+mod time_beat;
+
 const DEFAULT_MAX_EVALUATIONS: usize = 100_000;
 const DEFAULT_MAX_DEPTH: usize = 2048;
 const I64_UPPER_BOUND_EXCLUSIVE: f64 = 9_223_372_036_854_775_808.0;
@@ -93,6 +102,29 @@ enum RefEffect {
         archetype_id: f64,
         data: Vec<f64>,
     },
+    LoopedPlay {
+        instance_id: i64,
+        clip_id: f64,
+        start_time: Option<f64>,
+    },
+    LoopedStop {
+        loop_id: f64,
+        end_time: Option<f64>,
+    },
+    ParticleSpawn {
+        instance_id: i64,
+        effect_id: f64,
+        corners: [[f64; 2]; 4],
+        duration: f64,
+        looped: f64,
+    },
+    ParticleMove {
+        instance_id: f64,
+        corners: [[f64; 2]; 4],
+    },
+    ParticleDestroy {
+        instance_id: f64,
+    },
 }
 
 /// Independent, spec-oriented reference interpreter for Sonolus Watch nodes.
@@ -110,6 +142,16 @@ struct RefVm<'a> {
     skin_sprites: BTreeSet<u32>,
     effect_clips: BTreeSet<u32>,
     particle_effects: BTreeSet<u32>,
+    /// xorshift32 state for Random/RandomInteger (ASSUMED initial state).
+    random_state: u32,
+    /// Host-provided BPM changes as (beat, bpm), sorted by beat.
+    bpm_changes: Vec<(f64, f64)>,
+    /// Host-provided time-scale changes as (beat, scale), sorted by beat.
+    timescale_changes: Vec<(f64, f64)>,
+    /// Host-provided stream tables: id -> sorted (key, value) pairs.
+    host_streams: BTreeMap<i64, Vec<(f64, f64)>>,
+    next_loop_instance: i64,
+    next_particle_instance: i64,
 }
 
 impl<'a> RefVm<'a> {
@@ -128,6 +170,12 @@ impl<'a> RefVm<'a> {
             skin_sprites: BTreeSet::new(),
             effect_clips: BTreeSet::new(),
             particle_effects: BTreeSet::new(),
+            random_state: random::ASSUMED_INITIAL_STATE,
+            bpm_changes: Vec::new(),
+            timescale_changes: Vec::new(),
+            host_streams: BTreeMap::new(),
+            next_loop_instance: effects::ASSUMED_FIRST_INSTANCE_ID,
+            next_particle_instance: effects::ASSUMED_FIRST_INSTANCE_ID,
         }
     }
 
@@ -1110,6 +1158,27 @@ impl<'a> RefVm<'a> {
                 let fp = to_i64(self.eval_arg(index, 0)?)?;
                 self.set_stack_frame_pointer(fp);
                 0.0
+            }
+
+            // ---------------- Random, time/beat, streams, loops, particles (VM-1 P2-P5) ----------------
+            "Random" | "RandomInteger" => random::eval(self, index, func)?,
+            "BeatToTime"
+            | "BeatToStartingTime"
+            | "BeatToBPM"
+            | "BeatToStartingBeat"
+            | "TimeToScaledTime"
+            | "TimeToTimeScale"
+            | "TimeToStartingTime"
+            | "TimeToStartingScaledTime" => time_beat::eval(self, index, func)?,
+            "StreamHas" | "StreamGetValue" | "StreamGetPreviousKey" | "StreamGetNextKey" => {
+                streams_loops::eval_stream(self, index, func)?
+            }
+            "JumpLoop" => streams_loops::eval_jump_loop(self, index)?,
+            "PlayLooped" | "PlayLoopedScheduled" | "StopLooped" | "StopLoopedScheduled" => {
+                effects::eval_looped(self, index, func)?
+            }
+            "SpawnParticleEffect" | "MoveParticleEffect" | "DestroyParticleEffect" => {
+                effects::eval_particle(self, index, func)?
             }
 
             // ---------------- Easing curves (36 ops) ----------------

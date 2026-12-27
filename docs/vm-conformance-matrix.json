@@ -216,17 +216,17 @@
     "src/sono_gcc/codegen.rs:96"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:510",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:104",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(5)",
     "tests/m0.rs(1)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -243,17 +243,17 @@
     "src/sono_gcc/codegen.rs:97"
    ],
    "wasm_jit": "absent",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:105",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(5)",
     "tests/m0.rs(3)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent"
@@ -271,17 +271,17 @@
     "src/sono_gcc/codegen.rs:98"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:490",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:100",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(5)",
     "tests/m0.rs(3)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -299,17 +299,17 @@
     "src/sono_gcc/codegen.rs:99"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:489",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:99",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(5)",
     "tests/m0.rs(1)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -766,7 +766,7 @@
     "src/sono_gcc/codegen.rs:111"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:488",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:113",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(1)",
     "tests/m0.rs(5)",
@@ -774,10 +774,10 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-particle-host-lifecycle.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument layout (11/9/1 operands, BL/TL/TR/BR corner pairs) from pinned contract; instance-id origin ASSUMED; unknown effect ids unspecified",
+   "notes": "RefVm records ParticleSpawn/ParticleMove/ParticleDestroy (VM-1 P5 partial). Differential vs WatchVm: spawn corner order and duration/loop fields.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -888,7 +888,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): pinned contract gives geometry and arity range [14,17] but not the operand layout in repository evidence; pre-0.7.0 control-point formula unknown.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -915,7 +915,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [16,19]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -942,7 +942,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -969,7 +969,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [16,19]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -995,7 +995,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question, watch-draw-contract.json); operand layout not in repository evidence.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -1022,7 +1022,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question); operand layout not in repository evidence.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -1691,7 +1691,7 @@
     "src/sono_gcc/codegen.rs:129"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:757",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/streams_loops.rs (eval_jump_loop)",
    "tests_mentioning": [
     "src/runtime/tests/control_flow.rs(5)",
     "tests/m0.rs(2)",
@@ -1699,10 +1699,10 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-jump-loop.json): execute branch 0, follow results, return last result or 0.",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: branch-selection contract from pinned page; unmatched, fractional, NaN and infinite selectors return 0 without running another branch; Break interaction follows Execute convention (ASSUMPTION)",
+   "notes": "RefVm implemented (VM-1 P4). Differential vs WatchVm passes for nested branches and fractional selector.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -1945,7 +1945,7 @@
     "src/sono_gcc/codegen.rs:130"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:487",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:104",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(1)",
     "tests/m0.rs(2)",
@@ -1953,10 +1953,10 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-particle-host-lifecycle.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument layout (11/9/1 operands, BL/TL/TR/BR corner pairs) from pinned contract; instance-id origin ASSUMED; unknown effect ids unspecified",
+   "notes": "RefVm records ParticleSpawn/ParticleMove/ParticleDestroy (VM-1 P5 partial). Differential vs WatchVm: spawn corner order and duration/loop fields.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -2142,17 +2142,17 @@
     "src/sono_gcc/codegen.rs:133"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:481",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:40",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(3)",
     "tests/m0.rs(1)",
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-audio-functions.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument order and return values from pinned contract; instance-id origin is an ASSUMPTION (compared by first-appearance order); 0.5 s lead and audio offset are host timing rules, not reference-checked",
+   "notes": "RefVm records LoopedPlay/LoopedStop effects (VM-1 P5 partial). Differential vs WatchVm: scheduled records and immediate instance order.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -2169,7 +2169,7 @@
     "src/sono_gcc/codegen.rs:134"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:482",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:52",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(3)",
     "tests/m0.rs(8)",
@@ -2177,10 +2177,10 @@
     "src/runtime.rs(3)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-audio-functions.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument order and return values from pinned contract; instance-id origin is an ASSUMPTION (compared by first-appearance order); 0.5 s lead and audio offset are host timing rules, not reference-checked",
+   "notes": "RefVm records LoopedPlay/LoopedStop effects (VM-1 P5 partial). Differential vs WatchVm: scheduled records and immediate instance order.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3183,7 +3183,7 @@
     "src/sono_gcc/codegen.rs:161"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:486",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:90",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(1)",
     "tests/m0.rs(6)",
@@ -3191,10 +3191,10 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-particle-host-lifecycle.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument layout (11/9/1 operands, BL/TL/TR/BR corner pairs) from pinned contract; instance-id origin ASSUMED; unknown effect ids unspecified",
+   "notes": "RefVm records ParticleSpawn/ParticleMove/ParticleDestroy (VM-1 P5 partial). Differential vs WatchVm: spawn corner order and duration/loop fields.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3211,17 +3211,17 @@
     "src/sono_gcc/codegen.rs:162"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:483",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:64",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(2)",
     "tests/m0.rs(1)",
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-audio-functions.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument order and return values from pinned contract; instance-id origin is an ASSUMPTION (compared by first-appearance order); 0.5 s lead and audio offset are host timing rules, not reference-checked",
+   "notes": "RefVm records LoopedPlay/LoopedStop effects (VM-1 P5 partial). Differential vs WatchVm: scheduled records and immediate instance order.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3238,7 +3238,7 @@
     "src/sono_gcc/codegen.rs:163"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:484",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/effects.rs:73",
    "tests_mentioning": [
     "src/runtime/tests/host_and_draw.rs(2)",
     "tests/m0.rs(4)",
@@ -3246,10 +3246,10 @@
     "src/runtime.rs(3)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (pinned in watch-audio-functions.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: argument order and return values from pinned contract; instance-id origin is an ASSUMPTION (compared by first-appearance order); 0.5 s lead and audio offset are host timing rules, not reference-checked",
+   "notes": "RefVm records LoopedPlay/LoopedStop effects (VM-1 P5 partial). Differential vs WatchVm: scheduled records and immediate instance order.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3266,17 +3266,17 @@
     "src/sono_gcc/codegen.rs:164"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:501",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/streams_loops.rs:86",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(8)",
     "tests/m0.rs(2)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
+   "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3293,17 +3293,17 @@
     "src/sono_gcc/codegen.rs:165"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:502",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/streams_loops.rs:85",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(7)",
     "tests/m0.rs(2)",
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
+   "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3320,17 +3320,17 @@
     "src/sono_gcc/codegen.rs:166"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:503",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/streams_loops.rs:84",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(9)",
     "tests/m0.rs(2)",
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
+   "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3347,17 +3347,17 @@
     "src/sono_gcc/codegen.rs:167"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:500",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/streams_loops.rs:83",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(4)",
     "tests/m0.rs(2)",
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
+   "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3597,17 +3597,17 @@
     "src/sono_gcc/codegen.rs:172"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:493",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:106",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(3)",
     "tests/m0.rs(1)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3624,17 +3624,17 @@
     "src/sono_gcc/codegen.rs:173"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:495",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:122",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(3)",
     "tests/m0.rs(3)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3651,17 +3651,17 @@
     "src/sono_gcc/codegen.rs:174"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:494",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:116",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(3)",
     "tests/m0.rs(3)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3679,17 +3679,17 @@
     "src/sono_gcc/codegen.rs:175"
    ],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:496",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/time_beat.rs:110",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(3)",
     "tests/m0.rs(1)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
+   "expected_semantics": "Engine Specs contract (one argument; BPM/timescale change active at that beat or time; versionless pages).",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "",
+   "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+   "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
    "coverage_gap": [
     "Testing VM missing"
    ]
@@ -3815,16 +3815,16 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:504",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/random.rs:69",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(7)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "v1.1.5 compatibility research",
+   "expected_semantics": "Engine Specs contract (inclusive interval, two arguments; pinned in watch-random.json). Sequence not specified.",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "v1.1.5 xorshift32; RefVm MISSING, native implemented (src/runtime.rs:1737)",
+   "testing_vm_expected_values_independent": "partial: interval shape [min,max] and bound-conversion expectations only; PRNG seed and mapping are ASSUMPTIONS, no sequence expectation; differential property-only vs WatchVm",
+   "notes": "RefVm implemented (VM-1 P2) with xorshift32 stepping (13,17,5) from the cited 1.1.5 evidence; initial state and float mapping are ASSUMPTIONS (tests/reference_vm/random.rs). Reversed/non-finite bounds unspecified: reference errors, not compared to production.",
    "coverage_gap": [
     "Testing VM missing",
     "sono_gcc absent"
@@ -3841,16 +3841,16 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:505",
-   "testing_vm": "missing",
+   "testing_vm": "tests/reference_vm/random.rs:79",
    "tests_mentioning": [
     "src/runtime/tests/memory_and_policy.rs(8)",
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "v1.1.5 compatibility research",
+   "expected_semantics": "Engine Specs contract (half-open integer interval, two arguments; pinned). Fractional bounds truncated toward zero per 1.1.4 static inspection.",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "v1.1.5 xorshift32 + saturating conversion / +Inf->i32::MIN; RefVm MISSING, native implemented (src/runtime.rs:1756)",
+   "testing_vm_expected_values_independent": "partial: half-open [min,max) shape and trunc-toward-zero bound conversion (saturating conversion evidence, 1.1.4 static); PRNG sequence ASSUMED; differential property-only",
+   "notes": "RefVm implemented (VM-1 P2). Non-finite and empty ranges are unspecified: reference errors. The \"+Inf -> i32::MIN\" note in CONFORMANCE conflicts with ordinary saturating conversion saturation (+Inf -> INT32_MAX) and must be confirmed before any non-finite expectation is written.",
    "coverage_gap": [
     "Testing VM missing",
     "sono_gcc absent"
@@ -5115,7 +5115,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "native-only (src/runtime.rs:917,2603); absent from op_policy inventory and WASM JIT; official status unverified",
+   "notes": "Not implemented: code-only name (native interpreter, no op_policy literal, no WASM JIT); official status unverified (watch-add-life-scheduled.json is PARTIAL). Owner decision 3 applies.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -5136,7 +5136,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "found only in WASM JIT (watch_wasm_jit.rs:491) and host bridge; not in native dispatch or op_policy",
+   "notes": "Not implemented: code-only name (WASM JIT and host bridge only); not an established official instruction. Owner decision 3 applies.",
    "coverage_gap": [
     "Testing VM missing",
     "sono_gcc absent",
@@ -5157,7 +5157,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "found only in WASM JIT (watch_wasm_jit.rs:492); not in native dispatch or op_policy",
+   "notes": "Not implemented: code-only name (WASM JIT and host bridge only); not an established official instruction. Owner decision 3 applies.",
    "coverage_gap": [
     "Testing VM missing",
     "sono_gcc absent",

@@ -1,6 +1,6 @@
 # VM Conformance Audit (Phase 1: Testing VM)
 
-Status: **AUDIT ONLY, read-only evidence collection.** No source, test, benchmark, cargo, or git writes were performed. Owned artifacts: this file and `docs/vm-conformance-matrix.json`.
+Status: Section 1–10 are the **original read-only audit** (no source, test, benchmark, cargo, or git writes). Section 11 records the **later Testing VM extension** (VM-1 plan packages P2–P5, partial). Owned artifacts: this file and `docs/vm-conformance-matrix.json`.
 
 Spec target: **Sonolus 1.1.5** (owner correction). v1.1.4 is historical comparison only and does not define correctness.
 
@@ -27,8 +27,8 @@ Companion matrix: [`docs/vm-conformance-matrix.json`](vm-conformance-matrix.json
 | WASM JIT host/bridge or literal arm present | 152 (absent: 39, see §5; includes literal-search misses and code-only names) |
 | sono_gcc literal arm present | 126 |
 | Compiled graph explicit mapping (`watch_op_from_name`) | 91 explicit; the rest fall to `WatchOp::Generic` (`compiled_graph.rs:223`) |
-| Testing VM (`RefVm`) implemented | **160** |
-| Testing VM missing | **31** |
+| Testing VM (`RefVm`) implemented | **160** at audit time; **182** after §11 |
+| Testing VM missing | **31** at audit time; **9** after §11 |
 | Official entries with no quoted-name test mention | 2 (`BeatToStartingScaledTime`, `BeatToTimeScale`) |
 
 Counts are literal-search based and should be re-verified by a compiled/test run in Phase 2; they are not runtime evidence.
@@ -54,13 +54,13 @@ Counts are literal-search based and should be re-verified by a compiled/test run
 | Watch no-ops `StreamSet`, `ExportValue` | implemented | match v1.1.5 compatibility research (return 0.0, evaluate operands) |
 | Debug / resource queries | implemented | empty resource sets only in default `WatchVm` |
 | Draw / Play / PlayScheduled / Spawn | implemented as `RefEffect` recording | no differential against `WatchVm` (public API limits) |
-| **Random, RandomInteger** | **missing** | native implements xorshift32 per 1.1.5 evidence (`src/runtime.rs:1737, 1756`) |
-| **TimeTo*, BeatTo*** (incl. code-only `BeatToStartingScaledTime`, `BeatToTimeScale`) | **missing** | need BPM/timescale tables |
-| **Stream{Has,GetValue,GetNextKey,GetPreviousKey}** | **missing** | need stream tables |
-| **PlayLooped*, StopLooped*, JumpLoop** | **missing** | |
-| **DrawCurved\*** (6 variants) | **missing** | |
-| **Spawn/Move/DestroyParticleEffect** | **missing** | |
-| **AddLifeScheduled** (code-only) | **missing** | native-only; official status unverified |
+| **Random, RandomInteger** | implemented after §11 (P2), sequence assumed | interval/bound evidence only; PRNG seed and mapping are assumptions |
+| **TimeTo*, BeatTo*** (six of eight; code-only `BeatToStartingScaledTime`, `BeatToTimeScale` still **missing**) | implemented after §11 (P3) | explicit host maps; time-0 anchor and boundary convention assumed |
+| **Stream{Has,GetValue,GetNextKey,GetPreviousKey}** | implemented after §11 (P4) | host-injected stream tables |
+| **PlayLooped*, StopLooped*, JumpLoop** | implemented after §11 (P4/P5) | instance-id origin assumed |
+| **DrawCurved\*** (6 variants) | **still missing** (§11) | operand layout not in repository evidence |
+| **Spawn/Move/DestroyParticleEffect** | implemented after §11 (P5) | instance-id origin assumed |
+| **AddLifeScheduled** (code-only) | **still missing** (§11) | native-only; official status unverified |
 | Experimental 91 | **missing** | none in RefVm |
 
 Note: a literal-arm search initially reported `IncrementPostPointed`, `DecrementPrePointed` and `IncrementPreShifted` as missing; they are implemented in multi-line arms of `RefVm` and are corrected in the JSON.
@@ -157,3 +157,44 @@ Owner decisions required before implementation:
 - No runtime or client evidence: 1.1.5 findings are compatibility research.
 - Literal-arm search is approximate; the JSON records hand corrections.
 - The audit did not trace the `WatchOp::Generic` fallback in `compiled_graph.rs`.
+
+## 11. Testing VM extension log (VM-1 plan packages P2–P5, partial)
+
+Status: **partial.** 22 of the 31 missing official instructions now have RefVm implementations and tests. The 9 remaining are listed below with reasons. No production file was changed. No new VM instruction was added. No owner decision was resolved. The P0 wiki pin was **not** performed in this step: expectations come from the pinned Engine Specs contracts already recorded under `artifacts/conformance/` (summarised in the cited JSON files), not from a fresh fetch.
+
+**Test result:** `cargo test --test reference_vm_oracle` → **49 passed, 0 failed, 0 ignored** (24 pre-existing `#[test]` functions + 25 new). New modules are declared with `#[path]` from `tests/reference_vm_oracle.rs`: `tests/reference_vm/random.rs` (5 tests), `time_beat.rs` (7), `streams_loops.rs` (8), `effects.rs` (5).
+
+**Implemented (22):**
+
+| Plan package | Instructions | Module | Differential vs WatchVm |
+| --- | --- | --- | --- |
+| P2 | `Random`, `RandomInteger` | `random.rs` | property-only (shape, integrality, bound truncation); sequences not compared |
+| P3 | `BeatToTime`, `BeatToStartingTime`, `BeatToBPM`, `BeatToStartingBeat`, `TimeToScaledTime`, `TimeToStartingScaledTime`, `TimeToStartingTime`, `TimeToTimeScale` | `time_beat.rs` | exact (after mapping fixture) |
+| P4 | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | `streams_loops.rs` | exact |
+| P4/P5 | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled` | `effects.rs` | scheduled records and immediate instance order |
+| P5 (partial) | `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | `effects.rs` | spawn corner order, duration and loop fields |
+
+**Still missing (9) and why:**
+
+- `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`: the pinned contracts give geometry and arity ranges, but the operand layout is not in repository evidence (`artifacts/conformance/watch-draw-contract.json`). Pre-0.7.0 control-point behaviour is also unknown.
+- `AddLifeScheduled`: code-only name (native interpreter; no `op_policy` literal; no WASM JIT). Official status unverified (owner decision 3).
+- `BeatToStartingScaledTime`, `BeatToTimeScale`: code-only names (WASM JIT and host bridge only). Not an established official instruction (owner decision 3).
+
+**Assumptions used (none is established by repository evidence; each is marked in the test file that uses it):**
+
+- xorshift32 stepping with shifts (13, 17, 5); initial state `0x2545F491`; unit mapping `x / 2^32`; `Random(min,min)` consumes a generator step.
+- Time 0 is anchored at the first BPM change; scaled time is anchored at 0 with scale 1 before the first time-scale change; a query exactly at a change boundary belongs to the new segment.
+- Instance identifiers for looped audio and particle effects start at 1; tests compare them only by first-appearance order.
+- `StreamGetValue` interpolation is linear. Stream tables are host-injected data, because `StreamSet` is a no-op in 1.1.5.
+- `JumpLoop` stops on a Break signal the way `Execute` does.
+
+**Divergences found:** none. All 22 new differential comparisons agree with WatchVm, so no test is `#[ignore]`d. One mismatch appeared during development: `TimeToScaledTime(1.0)` differed (RefVm 1.0, WatchVm 0.5). It was a fixture error. The host keeps one scaled-time anchor per time-scale change, and the fixture had supplied only `(0, 0)`. The fixture was corrected, and the expectation was not changed.
+
+**Evidence inconsistencies to resolve (not decided here):**
+
+1. `artifacts/conformance/watch-random.json` (checked 2026-12-06) describes a SplitMix64 generator as the current implementation. The current `src/runtime.rs` comment, `docs/CONFORMANCE.md` and this audit (§2–§8) describe xorshift32 (Unity.Mathematics). The JSON is stale, or the code changed. RefVm follows the xorshift32 claim, and no sequence is compared.
+2. `docs/CONFORMANCE.md` and §8 record "`+Inf -> i32::MIN`". This needed re-checking; until then RefVm treated non-finite `RandomInteger` bounds as unspecified.
+3. `Draw`: the pinned Draw page (and the 1.1.2 release note) document optional `z2`–`z4`, but `RefVm` requires exactly 11 operands. This may be a stale RefVm arity. It is outside this step's scope and was not changed; it needs an owner or follow-up decision.
+4. `docs/REFERENCE_VM.md` still describes the pre-1.1.5 denied-write behaviour and the old missing-instruction list. It is not among this step's owned files and was not edited.
+
+**Owner decisions still open (§9):** 1 (wiki pin), 2 (Bounce easing), 3 (`BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`) and 4 (`easing.rs` tests). Decision 3 gates the three code-only names above.
