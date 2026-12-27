@@ -5,6 +5,8 @@ export interface SiteRoutingConfig {
   basePath?: string;
 }
 
+const LOCAL_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]', 'sono.localhost'];
+
 const hostList = (hosts: string) => hosts.split(',').map((host) => host.trim().toLowerCase()).filter(Boolean);
 
 // Pure helper shared by universal rerouting and its tests. URL.hostname excludes ports.
@@ -16,7 +18,9 @@ export function resolveSitePath(url: URL, config: SiteRoutingConfig): string | u
     throw new Error('Personal and Sonolus hostname lists must not overlap.');
   }
   let site: SiteRoutingConfig['localSite'];
-  if (['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
+  // `sono.localhost` is the host WebView2 (Windows) assigns to the desktop shell's
+  // `sono://localhost` custom protocol; it is local, never a public site host.
+  if (LOCAL_HOSTNAMES.includes(hostname)) {
     site = config.localSite;
   } else if (personal.includes(hostname)) {
     site = 'personal';

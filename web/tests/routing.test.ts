@@ -40,3 +40,27 @@ test('rejects ambiguous host assignments', () => {
     ...config, sonolusHosts: 'nexint.ca'
   }), /must not overlap/);
 });
+
+test('serves the desktop shell host (WebView2 sono.localhost) as local without a 404 reroute', () => {
+  assert.equal(resolveSitePath(new URL('http://sono.localhost/renderer'), config), '/_site/renderer');
+  assert.equal(resolveSitePath(new URL('http://sono.localhost/'), config), '/_site');
+  assert.equal(
+    resolveSitePath(new URL('http://sono.localhost/renderer'), { ...config, localSite: 'sonolus' }),
+    '/_site/renderer'
+  );
+  assert.equal(
+    resolveSitePath(new URL('http://sono.localhost/server/renderer'), { ...config, basePath: '/server' }),
+    '/server/_site/renderer'
+  );
+});
+
+test('desktop shell renderer route is not double-prefixed', () => {
+  // The desktop shell starts at `/renderer` (not `/_site/renderer`); the reroute adds
+  // exactly one `/_site` prefix, so the router sees the existing `/_site/renderer` page.
+  assert.equal(resolveSitePath(new URL('sono://localhost/renderer'), config), '/_site/renderer');
+});
+
+test('keeps public hostnames unchanged: sono.localhost does not alter other hosts', () => {
+  assert.equal(resolveSitePath(new URL('https://sono.nexint.ca/renderer'), config), '/_site/renderer');
+  assert.equal(resolveSitePath(new URL('https://unexpected.localhost/'), config), '/_site/unknown-host');
+});
