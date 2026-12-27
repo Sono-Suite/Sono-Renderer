@@ -132,3 +132,8 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   Testing VM agreement, duplicated algorithms or expectations copied from
   production do not count. Downgrade unsupported entries. Most arithmetic and
   trigonometry entries cite only mathematics, so check them against the binary.
+- Owner clarification 2026-12-27: performance and VM work run now, not after
+  release (tracker). This overrides any "non-gating, run later" reading of the
+  critical path. Next free slots, in order: Firefox export timing instrumentation
+  (first performance step; measure only when the host is quiet), then application
+  defects AUD-008/011/012, then the next VM gaps from the 30-entry re-audit.

@@ -1360,3 +1360,12 @@ is declared complete (CA-10-15).
 - The CI classifier tests (`scripts/test_classify_change.py`) were not run.
 - The fixture-dependent tests (SIGNAL, Horizon, Next RUSH) were not run.
 - Owner-run items are in `docs/OWNER_VERIFICATION_GUIDE.md`. None were performed.
+
+## Owner clarification 2026-12-27: non-blocking does not mean deferred
+
+Performance and VM work stay active v1.2.0 workstreams: keep implementing,
+auditing, benchmarking and verifying them, and make reasonable efforts to finish
+everything achievable before publication. The non-blocking policy only prevents
+indefinite delay from unavailable hardware, unresolved external evidence,
+environment limits or impractical verification. Unfinished requirements stay
+listed explicitly and are carried forward. No new release gates.
