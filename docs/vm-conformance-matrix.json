@@ -36,7 +36,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Abs"
    ],
    "evidence_assumptions": [],
@@ -86,7 +86,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Add"
    ],
    "evidence_assumptions": [
@@ -98,8 +98,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Add.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "IEEE single add incl. signed zero, NaN, Inf (IEEE only; binary-established op, not literal-tested)",
-    "remaining_limitations": "Variadic fold order and single-argument behaviour are not established: Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded. Interpret confirms binary-op arithmetic in single only.",
+    "edge_cases_covered": "IEEE single add incl. signed zero, NaN, Inf (IEEE only; statically established op, not literal-tested)",
+    "remaining_limitations": "Variadic fold order and single-argument behaviour are not established: Arity and variadic folding: see maintainer research record (not published). operation confirms binary-op arithmetic in single only.",
     "exact_sources": [
      "maintainer research record (not published), entry Add"
     ]
@@ -137,7 +137,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-not.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -173,12 +173,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFDF8"
+    "maintainer research record (not published), entry Arccos"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -189,8 +188,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFDF8"
+     "maintainer research record (not published), entry Arccos"
     ]
    }
   },
@@ -224,12 +222,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFE00"
+    "maintainer research record (not published), entry Arcsin"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -240,8 +237,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFE00"
+     "maintainer research record (not published), entry Arcsin"
     ]
    }
   },
@@ -275,12 +271,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFE08"
+    "maintainer research record (not published), entry Arctan"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -291,8 +286,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFE08"
+     "maintainer research record (not published), entry Arctan"
     ]
    }
   },
@@ -325,7 +319,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-arctan2.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -361,7 +355,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-beat-time-conversions.json)",
-    "1.1.5 static: BPMUtils.txt GetBPMChange; not-found path returns zero-filled BPMChange"
+    "1.1.5 compatibility research: GetBPMChange; not-found path returns zero-filled BPMChange"
    ],
    "evidence_assumptions": [
     "boundary predicate partly decoded",
@@ -399,7 +393,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-beat-time-conversions.json)",
-    "1.1.5 static: BPMUtils.txt GetBPMChange; not-found path returns zero-filled BPMChange"
+    "1.1.5 compatibility research: GetBPMChange; not-found path returns zero-filled BPMChange"
    ],
    "evidence_assumptions": [
     "boundary predicate partly decoded",
@@ -436,7 +430,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-beat-time-conversions.json)",
-    "1.1.5 static: BPMUtils.txt GetBPMChange (last change with start <= beat)"
+    "1.1.5 compatibility research: GetBPMChange (last change with start <= beat)"
    ],
    "evidence_assumptions": [
     "boundary predicate and time anchor as BeatToTime"
@@ -473,7 +467,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official Engine Specs contract (artifacts/conformance/watch-beat-time-conversions.json)",
-    "1.1.5 static: ContextUtils.txt InitializeBPMChanges (60.0 constant; double accumulation of segment times)"
+    "1.1.5 compatibility research: InitializeBPMChanges (60.0 constant; double accumulation of segment times)"
    ],
    "evidence_assumptions": [
     "time 0 anchored at the first change (initial accumulator not decoded)",
@@ -584,7 +578,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Ceil"
    ],
    "evidence_assumptions": [],
@@ -630,7 +624,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-clamp.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -700,12 +694,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFDD8"
+    "maintainer research record (not published), entry Cos"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -716,8 +709,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFDD8"
+     "maintainer research record (not published), entry Cos"
     ]
    }
   },
@@ -750,12 +742,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFDE8"
+    "maintainer research record (not published), entry Cosh"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -766,8 +757,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFDE8"
+     "maintainer research record (not published), entry Cosh"
     ]
    }
   },
@@ -872,7 +862,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-angle-conversion.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -1152,7 +1142,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-variadic-arithmetic.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -1220,8 +1210,8 @@
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Draw/Play/Spawn pages as recorded in artifacts/conformance/watch-draw-contract.json and watch-audio-functions.json",
-    "1.1.5 static: Functions/Draw.txt Compile operand counts 11 and 14"
+    "official Draw/Play/Spawn pages as recorded in maintainer research record (not published) and watch-audio-functions.json",
+    "1.1.5 compatibility research: Compile operand counts 11 and 14"
    ],
    "evidence_assumptions": [
     "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
@@ -1367,7 +1357,7 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "no Testing VM expectations",
-   "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question, watch-draw-contract.json); operand layout not in repository evidence.",
+   "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question, maintainer research record (not published)); operand layout not in repository evidence.",
    "coverage_gap": [
     "Testing VM missing",
     "WASM JIT absent",
@@ -1437,7 +1427,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs COMPARISONS table (literal)",
     "maintainer research record (not published), entry Equal"
    ],
@@ -1448,8 +1438,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Equal.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; signed zeros (literal at 0,0); NaN and Inf binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; signed zeros (literal at 0,0); NaN and Inf statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs COMPARISONS table (literal)",
      "maintainer research record (not published), entry Equal"
@@ -1556,7 +1546,7 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "1.1.5 static: LevelWatchContext.txt StreamSet no-op returning 0.0 (artifacts/conformance/watch-stream-set.json, watch-export-value.json)",
+    "1.1.5 compatibility research: StreamSet no-op returning 0.0 (artifacts/conformance/watch-stream-set.json, watch-export-value.json)",
     "maintainer research record (not published), entry ExportValue"
    ],
    "evidence_assumptions": [
@@ -1569,7 +1559,7 @@
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry ExportValue.",
     "observed_official_client_runtime": "none recorded",
     "edge_cases_covered": "no observable effect; +Inf index -> INT_MIN in the callee argument (not observable)",
-    "remaining_limitations": "Return value not established by the Interpret (no push). Production comment asserts a push that the binary does not show. Possible divergence, unresolved; no official text recorded for ExportValue.",
+    "remaining_limitations": "Return value not established by the operation (no push). Production comment asserts a push that the compatibility research does not show. Possible divergence, unresolved; no official text recorded for ExportValue.",
     "exact_sources": [
      "maintainer research record (not published), entry ExportValue"
     ]
@@ -1605,7 +1595,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Floor"
    ],
    "evidence_assumptions": [],
@@ -1646,16 +1636,15 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "audited 2026-12-27: Differential only. Expected formula in RefVm (v - v.floor()) was changed on 2026-12-27 together with production from x - trunc(x), so until that date both sides shared the same convention; no literal assertion exists.",
-   "notes": "1.1.5 raw: Frac(x) = x - floor(x), so Frac(-3.75) = 0.25. Production and RefVm previously used x - trunc(x); fixed 2026-12-27 (production correctness, shared).",
+   "notes": "1.1.5 low-level: Frac(x) = x - floor(x), so Frac(-3.75) = 0.25. Production and RefVm previously used x - trunc(x); fixed 2026-12-27 (production correctness, shared).",
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "compatibility research record (not published)",
-    "compatibility research record (not published)"
+    "maintainer research record (not published), entry Frac"
    ],
    "evidence_assumptions": [
     "standard-mode operands are Single-valued; the f64 computation is exact for Single inputs",
-    "x - floor(x) with fsub, not fractional-part library routine"
+    "x - floor(x) with single-precision operation, not fractional-part library routine"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -1664,7 +1653,7 @@
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Frac.",
     "observed_official_client_runtime": "none recorded",
     "edge_cases_covered": "negative inputs; +-0 -> +-0 (x - floor(x) with x=-0 gives +0); Inf/NaN -> NaN",
-    "remaining_limitations": "Earlier independence was claimed from a convention shared with production; now binary-evidenced but still RefVm-only. Downgraded.",
+    "remaining_limitations": "Earlier independence was claimed from a convention shared with production; now statically evidenced but still RefVm-only. Downgraded.",
     "exact_sources": [
      "maintainer research record (not published), entry Frac"
     ]
@@ -1809,7 +1798,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs (literal)",
     "maintainer research record (not published), entry Greater"
    ],
@@ -1820,8 +1809,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Greater.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; literal Greater(3,2)=1, (1,2)=0, (0,0)=0; NaN binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; literal Greater(3,2)=1, (1,2)=0, (0,0)=0; NaN statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs (literal)",
      "maintainer research record (not published), entry Greater"
@@ -1860,7 +1849,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs (literal)",
     "maintainer research record (not published), entry GreaterOr"
    ],
@@ -1871,8 +1860,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry GreaterOr.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; literal GreaterOr(2,2)=1, (1,2)=0, (0,0)=1; NaN binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; literal GreaterOr(2,2)=1, (1,2)=0, (0,0)=1; NaN statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs (literal)",
      "maintainer research record (not published), entry GreaterOr"
@@ -2260,13 +2249,12 @@
    "evidence": "independent",
    "evidence_sources": [
     "artifacts/conformance/watch-judgment.json (contract outstanding)",
-    "compatibility research record (not published)",
     "src/runtime/tests/control_flow.rs judge tests (literal)",
     "maintainer research record (not published), entry Judge"
    ],
    "evidence_assumptions": [
-    "source-first stack order is the interpreter convention, not shown by the function bytes",
-    "source-first stack order inferred from the pop mapping, not from Functions/Judge.txt Compile"
+    "source-first stack order is the interpreter convention, not shown by the function evidence",
+    "source-first stack order inferred from the operand-order evidence, not from compile-side source"
    ],
    "independence_audit_2026_12_27": {
     "classification": "independent",
@@ -2274,8 +2262,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Judge.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "inclusive boundaries; precedence 1>2>3; miss; NaN (binary-established, not literal-tested)",
-    "remaining_limitations": "Single rounding of the operands and of d is binary-established but only RefVm/differential-tested. Source-first order follows the pop mapping; compile-side argument push order not decoded. Functions/Judge.txt not read.",
+    "edge_cases_covered": "inclusive boundaries; precedence 1>2>3; miss; NaN (statically established, not literal-tested)",
+    "remaining_limitations": "Single rounding of the operands and of d is statically established but only RefVm/differential-tested. Source-first order follows the operand-order evidence; compile-side argument push order not decoded. compile-side source not read.",
     "exact_sources": [
      "src/runtime/tests/control_flow.rs judge tests (literal)",
      "maintainer research record (not published), entry Judge"
@@ -2302,20 +2290,18 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "audited 2026-12-27: src/runtime/tests/control_flow.rs judge_simple_matches_judge_with_symmetric_windows: literal distance table, expected 0/1/2/3, cross-checked against literal Judge windows.",
-   "notes": "Argument order and inclusive boundaries confirmed from raw. Single rounding of operands and difference added to production and RefVm (2026-12-27): with source 1+2^-23 and target 2^-24, d rounds to 1.0 in Single and is Perfect for max1 = 1.0.",
+   "notes": "Argument order and inclusive boundaries confirmed from compatibility research. Single rounding of operands and difference added to production and RefVm (2026-12-27): with source 1+2^-23 and target 2^-24, d rounds to 1.0 in Single and is Perfect for max1 = 1.0.",
    "coverage_gap": [
     "WASM JIT absent",
     "sono_gcc absent"
    ],
    "evidence": "independent",
    "evidence_sources": [
-    "compatibility research record (not published)",
-    "Sonolus 1.1.5 raw JudgeSimple.Execute: d = source - target in Single; 1 if -max1 <= d <= max1, else 2 if -max2 <= d <= max2, else 3 if -max3 <= d <= max3, else 0; bounds inclusive; NaN gives 0",
     "src/runtime/tests/control_flow.rs (literal)",
     "maintainer research record (not published), entry JudgeSimple"
    ],
    "evidence_assumptions": [
-    "source-first stack order inferred from the pop mapping"
+    "source-first stack order inferred from the operand-order evidence"
    ],
    "independence_audit_2026_12_27": {
     "classification": "independent",
@@ -2323,8 +2309,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry JudgeSimple.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "symmetric inclusive windows; precedence; miss; NaN (binary-established, not literal-tested)",
-    "remaining_limitations": "Single rounding of d is binary-established but only RefVm/differential-tested (2026-12-27 edit). Compile-side push order not decoded (Functions/JudgeSimple.txt not read).",
+    "edge_cases_covered": "symmetric inclusive windows; precedence; miss; NaN (statically established, not literal-tested)",
+    "remaining_limitations": "Single rounding of d is statically established but only RefVm/differential-tested (2026-12-27 edit). compile-side-side push order not decoded (compile-side source not read).",
     "exact_sources": [
      "src/runtime/tests/control_flow.rs (literal)",
      "maintainer research record (not published), entry JudgeSimple"
@@ -2400,7 +2386,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-interpolation.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -2435,7 +2421,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-interpolation.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -2474,7 +2460,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs (literal)",
     "maintainer research record (not published), entry Less"
    ],
@@ -2485,8 +2471,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Less.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; literal Less(2,3)=1, (2,1)=0, (0,0)=0; NaN binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; literal Less(2,3)=1, (2,1)=0, (0,0)=0; NaN statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs (literal)",
      "maintainer research record (not published), entry Less"
@@ -2523,7 +2509,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs (literal)",
     "maintainer research record (not published), entry LessOr"
    ],
@@ -2534,8 +2520,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry LessOr.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; literal LessOr(2,2)=1, (2,1)=0, (0,0)=1; NaN binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; literal LessOr(2,2)=1, (2,1)=0, (0,0)=1; NaN statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs (literal)",
      "maintainer research record (not published), entry LessOr"
@@ -2606,7 +2592,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-min-max.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -2642,7 +2628,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-min-max.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -2752,7 +2738,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Multiply"
    ],
    "evidence_assumptions": [
@@ -2801,7 +2787,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Negate"
    ],
    "evidence_assumptions": [],
@@ -2848,7 +2834,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Not"
    ],
    "evidence_assumptions": [],
@@ -2895,7 +2881,7 @@
    "evidence": "independent",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "src/runtime/tests/math_ops.rs COMPARISONS table (literal)",
     "maintainer research record (not published), entry NotEqual"
    ],
@@ -2906,8 +2892,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry NotEqual.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "ordered finite; literal NotEqual(2,2)=0, (1,2)=1; NaN binary-established only",
-    "remaining_limitations": "NaN/Inf not literal-tested; Interpret fixes the pop count; variadic folding happens in Functions/<Op>.txt Compile, which was not decoded.",
+    "edge_cases_covered": "ordered finite; literal NotEqual(2,2)=0, (1,2)=1; NaN statically established only",
+    "remaining_limitations": "NaN/Inf not literal-tested; Arity and variadic folding: see maintainer research record (not published).",
     "exact_sources": [
      "src/runtime/tests/math_ops.rs COMPARISONS table (literal)",
      "maintainer research record (not published), entry NotEqual"
@@ -2946,7 +2932,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-not.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -2979,8 +2965,8 @@
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Draw/Play/Spawn pages as recorded in artifacts/conformance/watch-draw-contract.json and watch-audio-functions.json",
-    "1.1.5 static: Functions/Draw.txt Compile operand counts 11 and 14"
+    "official Draw/Play/Spawn pages as recorded in maintainer research record (not published) and watch-audio-functions.json",
+    "1.1.5 compatibility research: Compile operand counts 11 and 14"
    ],
    "evidence_assumptions": [
     "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
@@ -3015,7 +3001,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official play-looped: returns a unique looping-instance identifier (watch-audio-functions.json)",
-    "1.1.5 static: LevelWatchContext.txt PlayLooped returns its value (allocation not decoded)"
+    "1.1.5 compatibility research: PlayLooped returns its value (allocation not decoded)"
    ],
    "evidence_assumptions": [
     "instance identifiers start at 1 (assumption; official origin unspecified)",
@@ -3053,7 +3039,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official play-looped-scheduled (watch-audio-functions.json; 0.5 s lead)",
-    "1.1.5 static: LevelWatchContext.txt PlayLoopedScheduled"
+    "1.1.5 compatibility research: PlayLoopedScheduled"
    ],
    "evidence_assumptions": [
     "identifier origin as PlayLooped",
@@ -3088,8 +3074,8 @@
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Draw/Play/Spawn pages as recorded in artifacts/conformance/watch-draw-contract.json and watch-audio-functions.json",
-    "1.1.5 static: Functions/Draw.txt Compile operand counts 11 and 14"
+    "official Draw/Play/Spawn pages as recorded in maintainer research record (not published) and watch-audio-functions.json",
+    "1.1.5 compatibility research: Compile operand counts 11 and 14"
    ],
    "evidence_assumptions": [
     "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
@@ -3126,7 +3112,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-power.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -3161,7 +3147,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-angle-conversion.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -3233,7 +3219,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-remap.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -3268,7 +3254,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-remap.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -3845,7 +3831,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "operation sequence changed (Optimize)",
+   "v114_to_v115": "possibly changed; unverified",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [],
@@ -4211,23 +4197,22 @@
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
-   "testing_vm_expected_values_independent": "audited 2026-12-27: Differential only; the expected convention was earlier signum (shared with production) and was changed on 2026-12-27 to the binary convention, with no literal assertion.",
-   "notes": "1.1.5 raw: Sign(+-0) = 0 and Sign(NaN) = 0. Production (runtime.rs interpreter and compiled, sono_gcc, watch_wasm_jit) and RefVm previously used signum (+-0 -> +-1, NaN -> NaN); fixed 2026-12-27 (production correctness, shared).",
+   "testing_vm_expected_values_independent": "audited 2026-12-27: Differential only; the expected convention was earlier signum (shared with production) and was changed on 2026-12-27 to the static-evidence convention, with no literal assertion.",
+   "notes": "1.1.5 low-level: Sign(+-0) = 0 and Sign(NaN) = 0. Production (runtime.rs interpreter and compiled, sono_gcc, watch_wasm_jit) and RefVm previously used signum (+-0 -> +-1, NaN -> NaN); fixed 2026-12-27 (production correctness, shared).",
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "compatibility research record (not published)",
-    "compatibility research record (not published)"
+    "maintainer research record (not published), entry Sign"
    ],
    "evidence_assumptions": [],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
-    "independent_expected_value_construction": "Differential only; the expected convention was earlier signum (shared with production) and was changed on 2026-12-27 to the binary convention, with no literal assertion.",
+    "independent_expected_value_construction": "Differential only; the expected convention was earlier signum (shared with production) and was changed on 2026-12-27 to the static-evidence convention, with no literal assertion.",
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Sign.",
     "observed_official_client_runtime": "none recorded",
     "edge_cases_covered": "+-0 -> 0 (not signum's +-1); NaN -> 0; +-Inf -> +-1",
-    "remaining_limitations": "Earlier shared convention (signum) was production-derived until 2026-12-27; now binary-evidenced but RefVm-only. Downgraded.",
+    "remaining_limitations": "Earlier shared convention (signum) was production-derived until 2026-12-27; now statically evidenced but RefVm-only. Downgraded.",
     "exact_sources": [
      "maintainer research record (not published), entry Sign"
     ]
@@ -4263,12 +4248,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFDE0"
+    "maintainer research record (not published), entry Sin"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -4279,8 +4263,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFDE0"
+     "maintainer research record (not published), entry Sin"
     ]
    }
   },
@@ -4313,12 +4296,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFE18"
+    "maintainer research record (not published), entry Sinh"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -4329,8 +4311,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFE18"
+     "maintainer research record (not published), entry Sinh"
     ]
    }
   },
@@ -4361,8 +4342,8 @@
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Draw/Play/Spawn pages as recorded in artifacts/conformance/watch-draw-contract.json and watch-audio-functions.json",
-    "1.1.5 static: Functions/Draw.txt Compile operand counts 11 and 14"
+    "official Draw/Play/Spawn pages as recorded in maintainer research record (not published) and watch-audio-functions.json",
+    "1.1.5 compatibility research: Compile operand counts 11 and 14"
    ],
    "evidence_assumptions": [
     "RefEffect record shape is RefVm's own; absent z2-z4 reuse z1 (production policy, not official)"
@@ -4496,7 +4477,7 @@
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in maintainer research record (not published)).",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
    "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
@@ -4505,8 +4486,8 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official stream-get-next-key (watch-stream-queries.json)",
-    "1.1.4 native static: strict greater-than"
+    "official stream-get-next-key (maintainer research record, not published)",
+    "1.1.4 compatibility research: strict greater-than"
    ],
    "evidence_assumptions": [
     "strict neighbour rule from 1.1.4 static only"
@@ -4532,7 +4513,7 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in maintainer research record (not published)).",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
    "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
@@ -4541,7 +4522,7 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official stream-get-previous-key (watch-stream-queries.json)",
+    "official stream-get-previous-key (maintainer research record, not published)",
     "1.1.4 compatibility research (): strict less-than"
    ],
    "evidence_assumptions": [
@@ -4568,7 +4549,7 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in maintainer research record (not published)).",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
    "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
@@ -4577,13 +4558,13 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official stream-get-value: interpolated between keys; endpoints outside the range (watch-stream-queries.json)",
+    "official stream-get-value: interpolated between keys; endpoints outside the range (maintainer research record, not published)",
     "1.1.4 compatibility research ()",
-    "1.1.5 static: StreamGetKey/StreamGetValue raw float2 loads (no interpolation in those helpers)"
+    "1.1.5 compatibility research: StreamGetKey/StreamGetValue plain float2 loads (no interpolation in those helpers)"
    ],
    "evidence_assumptions": [
-    "linear formula for interior keys: official text gives no formula; 1.1.4 native static supports linear",
-    "empty stream returns 0 (1.1.4 native static)"
+    "linear formula for interior keys: official text gives no formula; 1.1.4 compatibility research supports linear",
+    "empty stream returns 0 (1.1.4 compatibility research)"
    ],
    "evidence_note": "1.1.5 interpolation formula not decoded.",
    "evidence_batch": "newest-22 (2026-12-27 review)"
@@ -4607,7 +4588,7 @@
     "src/runtime.rs(2)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in watch-stream-queries.json).",
+   "expected_semantics": "Engine Specs contract (id and key; documented lookup results; pinned in maintainer research record (not published)).",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: lookup semantics from documented contract plus 1.1.4 static StreamGetValue endpoints; stream tables are host-injected; NaN keys unspecified (reference errors); differential vs WatchVm context.streams",
    "notes": "RefVm implemented (VM-1 P4). Linear interpolation is the standard reading of \"interpolated\" (no formula in pinned pages). Stream tables are host data, not StreamSet (no-op in 1.1.5).",
@@ -4616,11 +4597,11 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Engine Specs stream-has (artifacts/conformance/watch-stream-queries.json)",
-    "1.1.5 static: LevelWatchContext.txt StreamGet uses TryGetValue on the id"
+    "official Engine Specs stream-has (maintainer research record, not published)",
+    "1.1.5 compatibility research: StreamGet uses TryGetValue on the id"
    ],
    "evidence_assumptions": [
-    "float key equality (1.1.4 native static only)",
+    "float key equality (1.1.4 compatibility research)",
     "host-injected stream tables (StreamSet is a no-op in 1.1.5)"
    ],
    "evidence_batch": "newest-22 (2026-12-27 review)"
@@ -4657,7 +4638,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Subtract"
    ],
    "evidence_assumptions": [
@@ -4670,7 +4651,7 @@
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Subtract.",
     "observed_official_client_runtime": "none recorded",
     "edge_cases_covered": "single subtract; signed zero and NaN not literal-tested",
-    "remaining_limitations": "Operand order depends on push order (inferred from Judge pop mapping); variadic fold not decoded. differential vs RefVm/WatchVm only.",
+    "remaining_limitations": "Operand order depends on push order (inferred from Judge operand-order evidence); variadic fold not decoded. differential vs RefVm/WatchVm only.",
     "exact_sources": [
      "maintainer research record (not published), entry Subtract"
     ]
@@ -4766,16 +4747,16 @@
    "expected_semantics": "v1.1.5 compatibility research",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "audited 2026-12-27: Differential only (differential_stream_set_export_value_debug_and_has_resources: RefVm returns 0.0). No literal assertion.",
-   "notes": "v1.1.5 no-op returning 0.0 (LevelWatchContext.StreamSet); RefVm matches",
+   "notes": "v1.1.5 no-op returning 0.0 (StreamSet); RefVm matches",
    "coverage_gap": [
     "WASM JIT absent",
     "sono_gcc absent"
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "1.1.5 static: LevelWatchContext.txt StreamSet no-op returning 0.0 (artifacts/conformance/watch-stream-set.json, watch-export-value.json)",
+    "1.1.5 compatibility research: StreamSet no-op returning 0.0 (artifacts/conformance/watch-stream-set.json, watch-export-value.json)",
     "artifacts/conformance/watch-stream-set.json (wiki, versionless)",
-    "artifacts/conformance/watch-stream-set.json (wiki, versionless)"
+    "maintainer research record (not published), entry StreamSet"
    ],
    "evidence_assumptions": [
     "versionless wiki return value applies to 1.1.5"
@@ -4787,10 +4768,10 @@
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry StreamSet.",
     "observed_official_client_runtime": "none recorded",
     "edge_cases_covered": "operands are evaluated; no memory mutation",
-    "remaining_limitations": "The 0-return is not established by the Interpret (no push). Versionless wiki text (accessed 2026-12-06) says return 0 (artifacts/conformance/watch-stream-set.json). Whether Functions/StreamSet.txt Compile emits a constant 0 was not decoded. Possible divergence, unresolved.",
+    "remaining_limitations": "The 0-return is not established by the operation (no push). Versionless wiki text (accessed 2026-12-06) says return 0 (artifacts/conformance/watch-stream-set.json). Whether compile-side source emits a constant 0 was not decoded. Possible divergence, unresolved.",
     "exact_sources": [
      "artifacts/conformance/watch-stream-set.json (wiki, versionless)",
-     "artifacts/conformance/watch-stream-set.json (wiki, versionless)"
+     "maintainer research record (not published), entry StreamSet"
     ]
    }
   },
@@ -4817,7 +4798,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "operation sequence changed (Compile)",
+   "v114_to_v115": "possibly changed; unverified",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [],
@@ -4895,12 +4876,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFE20"
+    "maintainer research record (not published), entry Tan"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -4911,8 +4891,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFE20"
+     "maintainer research record (not published), entry Tan"
     ]
    }
   },
@@ -4945,12 +4924,11 @@
    "evidence_sources": [
     "mathematical definition; RefVm uses Rust std f64 (not production libm), so agreement is not shared-numeric evidence",
     "bit-exactness across libm implementations is not established",
-    "compatibility research record (not published)",
-    "GOT 0x50EFE28"
+    "maintainer research record (not published), entry Tanh"
    ],
    "evidence_assumptions": [
     "in-domain values only; out-of-domain results follow IEEE (unpinned)",
-    "libm function identity established by GOT symbol; bit-exactness not"
+    "libm function identity established by resolved library symbol; bit-exactness not"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -4961,8 +4939,7 @@
     "edge_cases_covered": "domain-restricted values; NaN/Inf propagation through libm (not decoded per function)",
     "remaining_limitations": "The official client uses the device (Android bionic) libm in double precision, then rounds to single. This audit did not pin the libm build, so last-bit values are not established. Test references use Rust std f64, which is a different libm.",
     "exact_sources": [
-     "compatibility research record (not published)",
-     "GOT 0x50EFE28"
+     "maintainer research record (not published), entry Tanh"
     ]
    }
   },
@@ -4996,7 +4973,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-time-scale-conversions.json)",
-    "1.1.5 static: TimeScaleUtils.txt not-found default (scale 1.0f, anchor 0); LevelWatchContext.txt GetScaledTime -> TimeToScaledTime.Execute"
+    "1.1.5 compatibility research: not-found default (scale 1.0f, anchor 0); GetScaledTime -> TimeToScaledTime"
    ],
    "evidence_assumptions": [
     "scale-change beat->time conversion through the BPM map (InitializeTimeScaleChanges not fully decoded)",
@@ -5034,7 +5011,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-time-scale-conversions.json)",
-    "1.1.5 static: TimeScaleUtils.txt; GetScaledTime"
+    "1.1.5 compatibility research: ; GetScaledTime"
    ],
    "evidence_assumptions": [
     "scaled-time integration between change points",
@@ -5071,7 +5048,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-time-scale-conversions.json)",
-    "1.1.5 static: TimeScaleUtils.txt not-found default (StartingTime 0)"
+    "1.1.5 compatibility research: not-found default (StartingTime 0)"
    ],
    "evidence_assumptions": [
     "boundary convention; BPM-map conversion"
@@ -5108,7 +5085,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "official contract (watch-time-scale-conversions.json)",
-    "1.1.5 static: TimeScaleUtils.txt not-found default"
+    "1.1.5 compatibility research: not-found default"
    ],
    "evidence_assumptions": [
     "boundary convention; BPM-map conversion of change beats"
@@ -5143,11 +5120,11 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "IEEE-754 binary32 arithmetic (mathematical definition; no Sonolus-specific text needed)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)",
+    "maintainer research record (not published) (Watch values are binary32)",
     "maintainer research record (not published), entry Trunc"
    ],
    "evidence_assumptions": [
-    "modf exact for representable inputs"
+    "library routine exact for representable inputs"
    ],
    "independence_audit_2026_12_27": {
     "classification": "partly-assumed",
@@ -5155,8 +5132,8 @@
     "official_documentation": "no pinned official documentation in repository",
     "official_1_1_5_static_evidence": "compatibility research recorded in the maintainer research record (not published), entry Trunc.",
     "observed_official_client_runtime": "none recorded",
-    "edge_cases_covered": "truncation toward zero; +-0, +-Inf, NaN via modf; -2.5 -> -2",
-    "remaining_limitations": "Relies on the device libm modf (not pinned). differential vs RefVm/WatchVm only.",
+    "edge_cases_covered": "truncation toward zero; +-0, +-Inf, NaN via library routine; -2.5 -> -2",
+    "remaining_limitations": "Relies on the device libm library routine (not pinned). differential vs RefVm/WatchVm only.",
     "exact_sources": [
      "maintainer research record (not published), entry Trunc"
     ]
@@ -5185,14 +5162,14 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "operation sequence changed (Optimize)",
+   "v114_to_v115": "possibly changed; unverified",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-unlerp.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -5228,7 +5205,7 @@
    "evidence": "partly-assumed",
    "evidence_sources": [
     "artifacts/conformance/watch-unlerp.json (official contract as recorded there)",
-    "artifacts/conformance/watch-single-precision.json (Watch values are binary32)"
+    "maintainer research record (not published) (Watch values are binary32)"
    ],
    "evidence_assumptions": [
     "operator or formula convention and edge cases (zero divisor, NaN, ties, argument order) are not pinned by the cited pages"
@@ -5286,7 +5263,7 @@
     "src/runtime.rs(1)"
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
-   "expected_semantics": "Engine Specs contract (inclusive interval, two arguments; pinned in watch-random.json). Sequence not specified.",
+   "expected_semantics": "Engine Specs contract (inclusive interval, two arguments; pinned in maintainer research record (not published)). Sequence not specified.",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: interval shape [min,max] and bound-conversion expectations only; PRNG seed and mapping are ASSUMPTIONS, no sequence expectation; differential property-only vs WatchVm",
    "notes": "RefVm implemented (VM-1 P2) with xorshift32 stepping (13,17,5) from the cited 1.1.5 evidence; initial state and float mapping are ASSUMPTIONS (tests/reference_vm/random.rs). Reversed/non-finite bounds unspecified: reference errors, not compared to production.",
@@ -5296,15 +5273,15 @@
    ],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "official Engine Specs random: inclusive [min,max] (artifacts/conformance/watch-random.json)",
+    "official Engine Specs random: inclusive [min,max] (maintainer research record, not published)",
     "1.1.5 compatibility research: interpretation (saturating conversion bound conversion)",
-    "1.1.5 static: LevelWatchContext.txt GetRandom (0x3F800000 mantissa construction, span*u+min)",
+    "1.1.5 compatibility research: Random (mantissa construction, span*u+min)",
     "1.1.5 compatibility research: Random: sample is the pre-step state; a 23-bit field into 0x3F800000; (max-min)*u+min in Single; no clamp"
    ],
    "evidence_assumptions": [
-    "PRNG seed: 1.1.5 seeds each state from UnityEngine.Random.value (ContextUtils.InitializeRandoms); no fixed seed is established"
+    "PRNG seed: 1.1.5 seeds each state from the engine random source (ContextUtils.InitializeRandoms); no fixed seed is established"
    ],
-   "evidence_note": "Sequences are not compared. artifacts/conformance/watch-random.json (2026-12-06) is stale: it describes SplitMix64 and a 0x6a09e667f3bcc909 seed.",
+   "evidence_note": "Sequences are not compared. maintainer research record (not published) (2026-12-06) is stale: it describes SplitMix64 and a 0x6a09e667f3bcc909 seed.",
    "evidence_batch": "newest-22 (2026-12-27 review)"
   },
   {
@@ -5336,14 +5313,14 @@
    "evidence_sources": [
     "official Engine Specs random-integer: half-open [min,max)",
     "1.1.5 compatibility research: a +Inf bound gives int32 minimum",
-    "1.1.5 static: LevelWatchContext.txt GetRandomInteger (64-bit multiply, bits 32.. , mask 0x7FFFFFFF, + min)",
+    "1.1.5 compatibility research: multiply-high offset plus min",
     "saturating conversion: truncates toward zero, saturates overflow, NaN -> 0",
     "1.1.5 compatibility research: no lo<hi check; the integer result is converted to Single",
     "1.1.5 compatibility research: span = max - min (32-bit), offset = (pre-step state * span) >> 32, no 0x7FFFFFFF mask, result = min + offset (32-bit)",
     "1.1.5 compatibility research: saturating conversion per bound, +Inf selects 0x80000000, NaN -> 0 (saturating conversion; NaN is unequal to +Inf)"
    ],
    "evidence_assumptions": [
-    "PRNG seed: 1.1.5 seeds each state from UnityEngine.Random.value (ContextUtils.InitializeRandoms); no fixed seed is established"
+    "PRNG seed: 1.1.5 seeds each state from the engine random source (ContextUtils.InitializeRandoms); no fixed seed is established"
    ],
    "evidence_note": "Empty ranges wrap (no check in 1.1.5). +Inf -> i32::MIN is supported by the select pattern (not a live differential). The earlier audit note about saturating conversion +Inf was an overstatement: ordinary saturating conversion saturates to INT32_MAX.",
    "evidence_batch": "newest-22 (2026-12-27 review)"
@@ -5366,7 +5343,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5378,7 +5355,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5399,7 +5376,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5411,7 +5388,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5432,7 +5409,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5444,7 +5421,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5465,7 +5442,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5477,7 +5454,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5498,7 +5475,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5510,7 +5487,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5531,7 +5508,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5543,7 +5520,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5564,7 +5541,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5576,7 +5553,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5597,7 +5574,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5609,7 +5586,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5630,7 +5607,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5642,7 +5619,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5663,7 +5640,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5675,7 +5652,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5696,7 +5673,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5708,7 +5685,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5729,7 +5706,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5741,7 +5718,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5762,7 +5739,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5774,7 +5751,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5797,7 +5774,7 @@
    ],
    "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
-   "v114_to_v115": "stack ABI partially verified (17 methods identical); full ABI open",
+   "v114_to_v115": "stack layout partly verified; full layout open",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
    "notes": "",
    "coverage_gap": [
@@ -5809,7 +5786,7 @@
     "artifacts/conformance/watch-stack-*.json; 1.1.5 compatibility research: 17 normalized stack-container methods identical (maintainer research record, not published)"
    ],
    "evidence_assumptions": [
-    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 ABI"
+    "fixed block 10000 slots 4094/4095 derived from the v1.1.4 stack layout"
    ]
   },
   {
@@ -5822,7 +5799,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "src/runtime/tests/math_ops.rs(2)",
     "tests/m0.rs(1)"
@@ -5855,7 +5832,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:207",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(2)"
    ],
@@ -5887,7 +5864,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:211",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -5919,7 +5896,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -5951,7 +5928,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -5983,7 +5960,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6015,7 +5992,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6047,7 +6024,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6079,7 +6056,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6111,7 +6088,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6143,7 +6120,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:208",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(2)"
    ],
@@ -6175,7 +6152,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:212",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6207,7 +6184,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6239,7 +6216,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6271,7 +6248,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6303,7 +6280,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6335,7 +6312,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6367,7 +6344,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6399,7 +6376,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:516",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6431,7 +6408,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:209",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:512",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(3)"
    ],
@@ -6463,7 +6440,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:213",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:513",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6495,7 +6472,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:514",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6527,7 +6504,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:515",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6559,7 +6536,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:517",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6591,7 +6568,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:518",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6623,7 +6600,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:519",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6655,7 +6632,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6687,7 +6664,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6720,7 +6697,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:210",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(2)"
    ],
@@ -6753,7 +6730,7 @@
    "compiled_graph": "src/runtime/compiled_graph.rs:214",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6786,7 +6763,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6819,7 +6796,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6852,7 +6829,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6885,7 +6862,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6918,7 +6895,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -6951,7 +6928,7 @@
    "compiled_graph": "not explicit (falls to WatchOp::Generic)",
    "sono_gcc": [],
    "wasm_jit": "web/crates/renderer-core/src/watch_wasm_jit.rs:520 (id 34 host bridge)",
-   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix arm, ref_ease)",
+   "testing_vm": "tests/reference_vm_oracle.rs:1116 (prefix match, ref_ease)",
    "tests_mentioning": [
     "tests/m0.rs(1)"
    ],
@@ -8735,10 +8712,10 @@
    ]
   }
  ],
- "native_note": "Multi-line match arms and prefix dispatch (Ease*, Increment*/Decrement*) were not captured by the literal-arm regex; corrected by hand where noted.",
+ "native_note": "Multi-line match arms and prefix dispatch (Ease*, Increment*/Decrement*) were not captured by the literal-match regex; corrected by hand where noted.",
  "evidence_legend": {
   "independent": "Expected value fixed by an official contract or by 1.1.5 compatibility research verified against a recorded source, AND asserted by a literal expectation in the repository, not derived from production, from the Testing VM's duplicated algorithm, or from production-behaviour conventions; edge cases covered or listed as limitations. Pure mathematics, Testing VM / production agreement, and differential-only checks do not qualify. Audit 2026-12-27 (docs/VM_CONFORMANCE_AUDIT.md §15): 8 of 30 retained.",
-  "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (§15) are here when the binary evidences semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
+  "partly-assumed": "Some observable behaviour is evidenced, but a convention, boundary, seed, origin or edge case is an assumption. Entries downgraded on 2026-12-27 (§15) are here when the compatibility research supports the semantics but expectations are differential-only, a libm/return convention is unestablished, or a shared convention was previously production-derived.",
   "production-derived": "Expected value is taken from production behaviour or a convention shared with production; agreement is not conformance evidence."
  },
  "evidence_counts_official_implemented": {
@@ -8748,58 +8725,108 @@
  },
  "evidence_counts_official_missing": 9,
  "counts_scope": "counts.official_inventory = inventory entries; evidence_counts_* count only Testing VM implemented entries (see docs/VM_CONFORMANCE_AUDIT.md section 12)",
- "binary_inventory_b0": {
-   "batch": "B0 inventory reconciliation (VM-BIN-01)",
-   "status": "partial: class-dump reconciliation done; authoritative count NOT established",
+ "semantic_inventory_b0": {
+  "batch": "B0 inventory reconciliation (VM-BIN-01)",
+  "status": "see maintainer research record (not published)",
+  "matrix_entries": 191,
+  "instruction_catalog_entries": 194,
+  "function_catalog_entries": 193,
+  "name_catalog_strings_found": "reconciled by names only; type-name attribution not performed",
+  "node_level_candidates_outside_matrix": {
+   "Paint": "catalog entries; not in the 191 catalog",
+   "Print": "catalog entries; not in the 191 catalog",
+   "MapId": "catalog entry only; semantics unchecked"
+  },
+  "internal_instruction_classes_not_nodes": [
+   "Push",
+   "Push0",
+   "PushInt",
+   "Pop",
+   "Get0",
+   "Set0",
+   "Set0D",
+   "SetD",
+   "Jump",
+   "JumpIfEqual",
+   "JumpIfFalse",
+   "JumpIfTrue",
+   "JumpTable",
+   "BlockEnter",
+   "BlockLeave"
+  ],
+  "non_runtime_catalog_classes": [
+   "Constant",
+   "FunctionUtils"
+  ],
+  "control_flow_nodes_without_instruction_class": [
+   "And",
+   "Or",
+   "Execute",
+   "Execute0",
+   "If",
+   "Switch",
+   "SwitchInteger",
+   "SwitchIntegerWithDefault",
+   "SwitchWithDefault",
+   "While",
+   "DoWhile",
+   "Block",
+   "JumpLoop"
+  ],
+  "matrix_entries_without_catalog_entry": [
+   "BeatToStartingScaledTime",
+   "BeatToTimeScale"
+  ],
+  "script": "retained in the maintainer research record (not published)"
+ },
+ "semantic_inventory_b0_final": {
+  "batch": "B0 final reconciliation (VM-BIN-01)",
+  "status": "see maintainer research record (not published)",
+  "function_enum_members": 192,
+  "function_enum_members_excluding_Constant": 191,
+  "authoritative_operation_count_proposed": 191,
+  "reconciliation": {
    "matrix_entries": 191,
-   "instruction_class_dumps": 194,
-   "function_class_dumps": 193,
-   "metadata_namespace_strings_found": "Sonolus.Runtimes.Instructions and Sonolus.Runtimes.Functions each once; type-name attribution needs a full research metadata parser (not done)",
-   "node_level_candidates_outside_matrix": {
-    "Paint": "Function and Instruction dumps; not in the 191 catalog",
-    "Print": "Function and Instruction dumps; not in the 191 catalog",
-    "MapId": "Instruction dump only; semantics unchecked"
-   },
-   "machine_level_instruction_classes_not_nodes": [
-    "Push",
-    "Push0",
-    "PushInt",
-    "Pop",
-    "Get0",
-    "Set0",
-    "Set0D",
-    "SetD",
-    "Jump",
-    "JumpIfEqual",
-    "JumpIfFalse",
-    "JumpIfTrue",
-    "JumpTable",
-    "BlockEnter",
-    "BlockLeave"
+   "matrix_entries_in_enum": 189,
+   "enum_not_in_matrix": [
+    "Constant (literal node, not an operation)",
+    "Paint",
+    "Print"
    ],
-   "non_runtime_dump_classes": [
-    "Constant",
-    "FunctionUtils"
-   ],
-   "control_flow_nodes_without_instruction_class": [
-    "And",
-    "Or",
-    "Execute",
-    "Execute0",
-    "If",
-    "Switch",
-    "SwitchInteger",
-    "SwitchIntegerWithDefault",
-    "SwitchWithDefault",
-    "While",
-    "DoWhile",
-    "Block",
-    "JumpLoop"
-   ],
-   "matrix_entries_without_any_dump": [
+   "matrix_not_in_enum_proposed_removal": [
     "BeatToStartingScaledTime",
     "BeatToTimeScale"
    ],
-   "script": "scripts/research/inventory_reconcile.py"
-  }
+   "proposed_authoritative_set": "matrix minus BeatToStartingScaledTime and BeatToTimeScale, plus Paint and Print = 191 operations"
+  },
+  "instruction_catalog_entries": {
+   "total": 194,
+   "machine_level_not_in_enum": 18,
+   "matches_matrix": 176
+  },
+  "function_catalog_entries": {
+   "total": 193,
+   "equals": "enum 192 + FunctionUtils (helper, not a Function)"
+  },
+  "control_flow_nodes_in_enum": [
+   "Execute",
+   "Execute0",
+   "If",
+   "Switch",
+   "SwitchWithDefault",
+   "SwitchInteger",
+   "SwitchIntegerWithDefault",
+   "While",
+   "DoWhile",
+   "JumpLoop",
+   "Block",
+   "And",
+   "Or",
+   "Break"
+  ],
+  "MapId": "not in the function listing; internal instruction only, not a client function (semantics unchecked)",
+  "client_name_acceptance": "names accepted by the client are the enum names (loader mapping not decoded; proposed)",
+  "script": "internal reconciliation (not published)",
+  "enum_source": "see maintainer research record (not published)"
+ }
 }

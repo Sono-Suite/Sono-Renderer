@@ -159,8 +159,7 @@ impl ReplayTouchTrack {
 
     /// Decode Sonolus 1.1.5 Replay Data JSON (`playArea` + `touches`).
     ///
-    /// Layout, taken from the 1.1.5 `ReplaySystem.CreateTouches` and
-    /// `ReplayTouchesSystem` compatibility research:
+    /// Layout for 1.1.5, established by compatibility research:
     /// - `l[i]` is the number of samples in stroke `i`;
     /// - `t`, `x`, `y` concatenate the samples of all strokes, delta-encoded
     ///   with the running value reset at the start of each stroke;

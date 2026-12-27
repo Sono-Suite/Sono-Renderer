@@ -588,7 +588,7 @@ impl<'a> RefVm<'a> {
                     "Trunc" => v.trunc(),
                     // Sonolus v1.1.5 Frac: x - floor(x).
                     "Frac" => v - v.floor(),
-                    // Sonolus v1.1.5 Sign: (x > 0) - (x < 0); zero and NaN give 0 (Instructions.Sign).
+                    // Sonolus v1.1.5 Sign: (x > 0) - (x < 0); zero and NaN give 0.
                     "Sign" => {
                         if v > 0.0 {
                             1.0

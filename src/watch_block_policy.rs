@@ -15,7 +15,7 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         // Read-only for every callback.
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
         // Preprocess-only blocks in Sonolus v1.1.5 Watch mode.
-        // `4004` (Entity Input, `IsEntityInputWritable` at LevelWatchContext+885)
+        // `4004` (Entity Input)
         // is set only during preprocessing;
         // InitializeJob, UpdateSequentialJob, UpdateParallelJob, TerminateJob,
         // and early update leave it false, and the writable-range table
@@ -121,7 +121,7 @@ mod tests {
             (4001, &[Preprocess as u8]),
             (4002, &[Preprocess as u8, UpdateSequential as u8]),
             (4003, &[]),
-            // Sonolus v1.1.5 Watch mode sets IsEntityInputWritable (ctx+885)
+            // Sonolus v1.1.5 Watch mode enables the Entity Input write flag
             // only during preprocessing;
             // InitializeJob, UpdateSequentialJob, UpdateParallelJob,
             // TerminateJob, and EarlyUpdateJob leave it false.

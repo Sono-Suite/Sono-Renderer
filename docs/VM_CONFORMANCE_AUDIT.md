@@ -12,7 +12,7 @@ Companion matrix: [`docs/vm-conformance-matrix.json`](vm-conformance-matrix.json
 - Production paths inventoried: native interpreter `src/runtime.rs` (+ `src/runtime/*.rs`), compiled graph `src/runtime/compiled_graph.rs`, Sono-GCC `src/sono_gcc/*.rs`, browser Watch-to-WASM JIT `web/crates/renderer-core/src/watch_wasm_jit.rs`.
 - Experimental VM: `src/experimental_vm/*.rs` (registry, dispatch, bulk, bezier, integer, linalg, scalar_math, memory, tests).
 - Official inventory: `src/runtime/op_policy.rs::watch_operation_implementation` literal names (152) + the 36 generated `Ease*` names + three further names found only in code (`AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`) = **191**, which matches the "current 191-name inventory" cited in `docs/CONFORMANCE.md:47`. The three extra names are not in `op_policy`'s literal list and are not in `RefVm`.
-- Matrix generation: a scratchpad script (`matrix.py`, not committed) searched for quoted names and arms. Literal-arm detection missed multi-line match arms and prefix dispatch (`name.starts_with`); those were corrected by hand and are flagged in the JSON (`native_note`). Treat per-line citations as approximate (±a few lines).
+- Matrix generation: a scratchpad script (`matrix.py`, not committed) searched for quoted names and match cases. Literal-match detection missed multi-line match arms and prefix dispatch (`name.starts_with`); those were corrected by hand and are flagged in the JSON (`native_note`). Treat per-line citations as approximate (±a few lines).
 - No Sonolus wiki text is pinned in the repository. `docs/CONFORMANCE.md` and `docs/REFERENCE_VM.md` cite wiki URLs, but the wiki was **not fetched** in this audit. Per-instruction expected semantics are therefore marked `uncertain` unless the value is established by 1.1.5 compatibility research or by an explicit RefVm test rationale. This is a real limitation, not a verified result.
 
 ## 2. Inventory counts
@@ -49,8 +49,8 @@ Counts are literal-search based and should be re-verified by a compiled/test run
 | Control flow | implemented | `Break(count, value)` unwind; `Switch*`; `While`/`DoWhile` |
 | Memory direct/shifted/pointed | implemented | denied-write behaviour is **outdated** (§6.1) |
 | Judgment | implemented | `Judge` arg order and boundary inclusion not verified against spec |
-| Easing (36) | implemented via prefix arm `ref_ease` | Bounce family not in official 36 and not in RefVm |
-| Stack (14) | implemented | layout `fp=4094, sp=4095` from archived v1.1.4 ABI; v1.1.5 only partly verified |
+| Easing (36) | implemented via prefix match `ref_ease` | Bounce family not in official 36 and not in RefVm |
+| Stack (14) | implemented | layout `fp=4094, sp=4095` from archived v1.1.4 stack layout; v1.1.5 only partly verified |
 | Watch no-ops `StreamSet`, `ExportValue` | implemented | match v1.1.5 compatibility research (return 0.0, evaluate operands) |
 | Debug / resource queries | implemented | empty resource sets only in default `WatchVm` |
 | Draw / Play / PlayScheduled / Spawn | implemented as `RefEffect` recording | no differential against `WatchVm` (public API limits) |
@@ -63,7 +63,7 @@ Counts are literal-search based and should be re-verified by a compiled/test run
 | **AddLifeScheduled** (code-only) | **still missing** (§11) | native-only; official status unverified |
 | Experimental 91 | **missing** | none in RefVm |
 
-Note: a literal-arm search initially reported `IncrementPostPointed`, `DecrementPrePointed` and `IncrementPreShifted` as missing; they are implemented in multi-line arms of `RefVm` and are corrected in the JSON.
+Note: a literal-match search initially reported `IncrementPostPointed`, `DecrementPrePointed` and `IncrementPreShifted` as missing; they are implemented in multi-line arms of `RefVm` and are corrected in the JSON.
 
 ## 4. Gaps ranked by risk
 
@@ -72,7 +72,7 @@ Note: a literal-arm search initially reported `IncrementPostPointed`, `Decrement
 3. **Time/beat conversions** (`TimeTo*`, `BeatTo*`): 8 of 191 entries, no RefVm coverage, and two of them exist only in WASM JIT plus the host bridge.
 4. **Stream operations** (`StreamHas`, `StreamGet*`): no RefVm coverage; semantics depend on stream tables.
 5. **Looped audio and curved drawing**: effect-level recording missing in RefVm; geometry of `DrawCurved*` unverified.
-6. **Stack ABI**: the layout is v1.1.4-derived. v1.1.5 comparison covered 17 selected methods only.
+6. **Stack layout**: the layout is v1.1.4-derived. v1.1.5 comparison covered 17 selected methods only.
 7. **Easing Bounce family**: present in WASM JIT (`watch_wasm_jit.rs:521`, id 34) but not native, not RefVm, and not in the official 36 list. Parity gap or spec omission; unresolved.
 8. **Experimental 91**: no Testing VM, 48 untested by name.
 
@@ -93,7 +93,7 @@ Note: a literal-arm search initially reported `IncrementPostPointed`, `Decrement
 7. **`BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`** (suspected inventory gap): present in code but absent from the `op_policy` literal list. Either the inventory is incomplete, or these are non-official extensions. The "191 official" claim depends on them.
 8. **`Mod` on signed zero and NaN**: formula matches 1.1.5 evidence; edge behaviour (signed zero result, NaN propagation) is not tested in RefVm beyond the special-float test.
 9. **Easing outside [0,1]**: RefVm does not clamp; behaviour in the 1.1.5 client is unverified.
-10. **Stack pointer/frame layout** (suspected v1.1.4-era assumption): fixed block 10000 slots 4094/4095 derived from the archived v1.1.4 ABI. Only 17 normalized methods were compared for 1.1.5.
+10. **Stack pointer/frame layout** (suspected v1.1.4-era assumption): fixed block 10000 slots 4094/4095 derived from the archived v1.1.4 stack layout. 1.1.5 is only partly verified.
 
 ## 7. Independence assessment
 
@@ -112,19 +112,15 @@ Evidence about how independent the Testing VM is from production:
 
 Source: compatibility research (detailed records are maintained in the local TestingSuite workspace and are not public). No runtime evidence (no Android device run; CONFORMANCE states this).
 
-- **Added or changed types**: `EngineWatchData` gains `EntityMemoryLength=64`, `EntityDataLength=32`, `EntitySharedMemoryLength=32` in 1.1.5 (absent in 1.1.4). Renderer defaults match; serializer and allocation behaviour unverified.
-- **Watch function types**: 193 in both versions, same names. 376 of 403 compared methods have identical normalized streams; **3 operation-sequence changes**: `SetPower.Optimize`, `SwitchIntegerWithDefault.Compile`, `Unlerp.Optimize`. These are the only function-level changes with changed operation sequences; **none of the three is a RefVm semantic test target yet**, and each needs a per-behaviour check.
-- **Semantic fixes adopted from 1.1.5 evidence (commit `5d14c16`)**: `EntityInput` preprocess-only; `Set` denied write silent skip; `StreamSet` no-op returning 0.0; `ExportValue` no-op; `Mod` exact binary32 `fmodf` formula; `Random`/`RandomInteger` xorshift32 with `saturating conversion` / `+Inf → i32::MIN`. Production implements these; RefVm implements `StreamSet`, `ExportValue`, and `Mod`, but **not** `Random`/`RandomInteger`, and **still encodes the pre-1.1.5 denied-write behaviour**.
-- **Stack ABI**: 17 selected `UnsafeStack`/`Node`/`UnsafeChunk` methods identical. Not proof of full ABI. Stack remains partially verified; the docs still describe it as v1.1.4 ABI.
-- **LevelWatchContext** block read/write range and constructor/dispose differ in operation sequence; context offsets shifted (+848 → +864 in one range path). Block-range semantics for 1.1.5 are not fully mapped.
-- **Callback ordering**: `LifetimeSystem.Prepare` changed operation sequence; callback scheduling order is **not established as unchanged**.
-- **Audio, particle and render systems**: `AudioSystem` Start/Stop/Dispose, `ParticleCpuSystem`/`ParticleGpuSystem` Prepare/Run/Dispose, `RenderSystem` ctor differ. Outside the Watch VM instruction set, but relevant to `Play*`, `Spawn*ParticleEffect`.
+- **Engine data:** `EngineWatchData` gains `EntityMemoryLength=64`, `EntityDataLength=32`, `EntitySharedMemoryLength=32` in 1.1.5. Renderer defaults match; serializer and allocation behaviour unverified.
+- **Semantic fixes adopted for 1.1.5 (commit `5d14c16`)**: `EntityInput` preprocess-only; `Set` denied write silent skip; `StreamSet` no-op returning 0.0; `ExportValue` no-op; `Mod` exact binary32 `fmodf` formula; `Random`/`RandomInteger` xorshift32 with saturating bound conversion (`+Inf → i32::MIN`). Production implements these; RefVm implements `StreamSet`, `ExportValue`, and `Mod`, but **not** `Random`/`RandomInteger`, and **still encodes the pre-1.1.5 denied-write behaviour**.
+- **Not established as unchanged:** stack layout, block-range semantics, callback scheduling order, and audio, particle and render lifecycle behaviour.
 - **Outdated v1.1.4 assumptions identified** (requiring update, not yet changed):
   - `tests/reference_vm_oracle.rs` denied-write behaviour (§6.1).
   - `docs/REFERENCE_VM.md` header: "Target behavior: Sonolus 1.1.5", but the stack and denied-write sections reflect older behaviour.
   - `docs/CONFORMANCE.md` stack row: "follows the archived v1.1.4 stack layout".
   - Stack layout constants in `RefVm` (`STACK_*`) and the native stack path.
-  - Optimisation passes: `SetPower`, `SwitchIntegerWithDefault`, and `Unlerp` operation sequences changed in 1.1.5; any compiled or fused path built from the v1.1.4 sequences is unverified against 1.1.5.
+  - Optimisation passes: compiled or fused paths based on v1.1.4 behaviour are unverified against 1.1.5.
   - Experimental registry: no explicit collision test against official 1.1.5 names beyond the name check here.
 - **Unverified for 1.1.5**: the full set of `Ease*` names (Bounce family), `BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`, and time/stream tables.
 
@@ -134,7 +130,7 @@ Each package is one independent worker. File ownership is exclusive per package;
 
 - **P0 — Spec pin (no code)**: fetch wiki Watch function and block pages for every name in the matrix; store the pinned text under `docs/` as an authoritative spec snapshot (new file, owned by P0). Resolve §6.2–§6.7 against it. Owner: docs/spec only.
 - **P1 — Denied-write and memory semantics**: update `RefVm` denied-write to silent skip per 1.1.5; add tests for `Set*`, `Inc/Dec*`, `Copy`, `Get` out-of-range. Files: `tests/reference_vm_oracle.rs` (memory section only), `docs/REFERENCE_VM.md`.
-- **P2 — Random and PRNG**: implement `Random`, `RandomInteger` in `RefVm` from the 1.1.5 xorshift32 evidence; add seeded vectors derived from the binary evidence. Files: `tests/reference_vm_oracle.rs` (new `random` module or appended section), `docs/REFERENCE_VM.md`.
+- **P2 — Random and PRNG**: implement `Random`, `RandomInteger` in `RefVm` from the 1.1.5 xorshift32 evidence; add seeded vectors derived from the compatibility research. Files: `tests/reference_vm_oracle.rs` (new `random` module or appended section), `docs/REFERENCE_VM.md`.
 - **P3 — Time and beat conversions**: implement `TimeTo*`, `BeatTo*` with explicit BPM/timescale inputs; decide on `BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled` after P0. Files: new `tests/reference_vm/time_beat.rs` (new file) plus registry lines in `reference_vm_oracle.rs`.
 - **P4 — Streams and loops**: `StreamHas`, `StreamGet*`, `PlayLooped*`, `StopLooped*`, `JumpLoop`. Files: new `tests/reference_vm/streams.rs`, `tests/reference_vm/loops.rs`.
 - **P5 — Curved draw and particle effects**: `DrawCurved*`, `Spawn/Move/DestroyParticleEffect`, `SpawnParticleEffect` as effect records. Files: new `tests/reference_vm/effects.rs`.
@@ -155,7 +151,7 @@ Owner decisions required before implementation:
 - No cargo run: no test was executed; all results are static source reading and literal searches.
 - No wiki fetch: expected semantics are not spec-verified.
 - No runtime or client evidence: 1.1.5 findings are compatibility research.
-- Literal-arm search is approximate; the JSON records hand corrections.
+- Literal search is approximate; the JSON records hand corrections.
 - The audit did not trace the `WatchOp::Generic` fallback in `compiled_graph.rs`.
 
 ## 11. Testing VM extension log (VM-1 plan packages P2–P5, partial)
@@ -178,7 +174,7 @@ Status: **partial.** 22 of the 31 missing official instructions now have RefVm i
 
 **Still missing (9) and why:**
 
-- `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`: the pinned contracts give geometry and arity ranges, but the operand layout is not in repository evidence (`artifacts/conformance/watch-draw-contract.json`). Pre-0.7.0 control-point behaviour is also unknown.
+- `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`: the pinned contracts give geometry and arity ranges, but the operand layout is not in repository evidence (maintainer research record, not published). Pre-0.7.0 control-point behaviour is also unknown.
 - `AddLifeScheduled`: code-only name (native interpreter; no `op_policy` literal; no WASM JIT). Official status unverified (owner decision 3).
 - `BeatToStartingScaledTime`, `BeatToTimeScale`: code-only names (WASM JIT and host bridge only). Not an established official instruction (owner decision 3).
 
@@ -188,13 +184,13 @@ Status: **partial.** 22 of the 31 missing official instructions now have RefVm i
 - Time 0 is anchored at the first BPM change; scaled time is anchored at 0 with scale 1 before the first time-scale change; a query exactly at a change boundary belongs to the new segment.
 - Instance identifiers for looped audio and particle effects start at 1; tests compare them only by first-appearance order.
 - `StreamGetValue` interpolation is linear. Stream tables are host-injected data, because `StreamSet` is a no-op in 1.1.5.
-- `JumpLoop` stops on a Break signal the way `Execute` does.
+- `JumpLoop` stops on a Break signal the way the production interpreter does.
 
 **Divergences found:** none. All 22 new differential comparisons agree with WatchVm, so no test is `#[ignore]`d. One mismatch appeared during development: `TimeToScaledTime(1.0)` differed (RefVm 1.0, WatchVm 0.5). It was a fixture error. The host keeps one scaled-time anchor per time-scale change, and the fixture had supplied only `(0, 0)`. The fixture was corrected, and the expectation was not changed.
 
 **Evidence inconsistencies to resolve (not decided here):**
 
-1. `artifacts/conformance/watch-random.json` (checked 2026-12-06) describes a SplitMix64 generator as the current implementation. The current `src/runtime.rs` comment, `docs/CONFORMANCE.md` and this audit (§2–§8) describe xorshift32 (Unity.Mathematics). The JSON is stale, or the code changed. RefVm follows the xorshift32 claim, and no sequence is compared.
+1. maintainer research record (not published) (checked 2026-12-06) describes a SplitMix64 generator as the current implementation. The current `src/runtime.rs` comment, `docs/CONFORMANCE.md` and this audit (§2–§8) describe xorshift32. The JSON is stale, or the code changed. RefVm follows the xorshift32 claim, and no sequence is compared.
 2. `docs/CONFORMANCE.md` and §8 record "`+Inf -> i32::MIN`". This needed re-checking; until then RefVm treated non-finite `RandomInteger` bounds as unspecified.
 3. `Draw`: the pinned Draw page (and the 1.1.2 release note) document optional `z2`–`z4`, but `RefVm` requires exactly 11 operands. This may be a stale RefVm arity. It is outside this step's scope and was not changed; it needs an owner or follow-up decision.
 4. `docs/REFERENCE_VM.md` still describes the pre-1.1.5 denied-write behaviour and the old missing-instruction list. It is not among this step's owned files and was not edited.
@@ -253,27 +249,27 @@ The newest 22 are all `partly-assumed`; none is `independent`.
 Evidence source for 1.1.5 was compatibility research (maintainer research record, not published). Only high-level observations are recorded here.
 
 - **xorshift32 constants (13, 17, 5):** consistent with the established three-step shift-xor on a 32-bit state; the seed remains unestablished.
-- **Seed `0x2545F491`: not established, and removed as evidence.** `ContextUtils.txt` `InitializeRandoms` seeds each random state from `UnityEngine.Random.value * 2^32` (`Random.get_value`, `0x4F800000`, `FCVTZU`). So 1.1.5 has no fixed seed in the repository evidence. RefVm keeps the constant as `random::TEST_FIXTURE_STATE`, which is a fixture only. Consequence: no official sequence can be asserted from repository evidence.
+- **Seed `0x2545F491`: not established, and removed as evidence.** The random-state initialisation seeds each state from the engine random source scaled by 2^32. So 1.1.5 has no fixed seed in the repository evidence. RefVm keeps the constant as `random::TEST_FIXTURE_STATE`, which is a fixture only. Consequence: no official sequence can be asserted from repository evidence.
 - **Unit mapping:** RefVm used `x / 2^32`. 1.1.5 `Random` uses the float mantissa construction (`0x3F800000` OR a field, minus `1.0`), then `span * u + min` in Single precision. RefVm was changed to this (2026-12-27).
 - **`RandomInteger` mapping:** `span = max - min` (32-bit), multiply-high offset plus `min`, with no empty-range check. RefVm was changed to this (previously `floor(u * span)` with a rejection of empty ranges). A 31-bit mask first recorded here was later withdrawn.
-- **Time origin:** `ContextUtils.txt` `InitializeBPMChanges` accumulates segment times in double precision with the constant 60.0. The initial accumulator is not decoded, so the origin at the first change is `partly-assumed`.
-- **Time-scale defaults:** `TimeScaleUtils.txt` not-found path returns start 0, scale 1.0 and scaled start 0. `BPMUtils.txt` not-found path returns a zero-filled change. RefVm now uses these defaults for the not-found cases (previously errors). Boundary predicates are only partly decoded.
-- **Boundary handling:** a beat or time exactly on a change belongs to the new segment in RefVm. The FCMP predicate is partly decoded, so this is `partly-assumed`.
+- **Time origin:** The time-origin initialisation accumulates segment times in double precision with the constant 60.0. The initial accumulator is not established, so the origin at the first change is `partly-assumed`.
+- **Time-scale defaults:** The time-scale not-found path returns start 0, scale 1.0 and scaled start 0. The BPM not-found path returns a zero-filled change. RefVm now uses these defaults for the not-found cases (previously errors). Boundary predicates are only partly established.
+- **Boundary handling:** a beat or time exactly on a change belongs to the new segment in RefVm. The FCMP predicate is partly established, so this is `partly-assumed`.
 - **Instance identifiers:** official pages say "unique" and, for `SpawnParticleEffect`, "numeric handle origin is unspecified". RefVm starts at 1; that is an assumption and a production-derived habit. Not established.
 - **Interpolation:** the official `StreamGetValue` page says "interpolated value between two keys". Compatibility research on Sonolus 1.1.4 shows linear interpolation for interior keys. The 1.1.5 key and value helpers are plain loads, and the search helper is not established. Linear is `partly-assumed` for 1.1.5.
 
 ### 12.3 Owner-listed inconsistencies: resolutions
 
 1. **`+Inf` bound result.** Resolved: `+Inf` gives `i32::MIN` (a special case, not ordinary saturation). RefVm now returns `i32::MIN` for `+Inf`, saturates `-Inf` to `i32::MIN`, and rejects NaN (not fully established). **Divergence:** production rejects non-finite `RandomInteger` bounds (`src/runtime.rs` `random_integer_bound`). Not changed here.
-2. **`Draw` optional z2–z4 arity.** Resolved: the 1.1.5 `Functions/Draw.txt` Compile path carries operand counts 11 and 14, and the official Draw page documents optional z2–z4. RefVm accepts 11 or 14 (`z2..z4` map to TL, TR, BR). Counts 12 and 13 fail closed (unspecified). Production already accepts 11 or 14 (`src/runtime.rs` Draw arm). Absent z2–z4 reuse z1 in both (production policy; the official text does not state it).
-3. **Stale `artifacts/conformance/watch-random.json`.** Resolved as stale. It was checked on 2026-12-06 and records SplitMix64, a default seed `0x6a09e667f3bcc909` and "approximate" status. Current production (`src/runtime.rs` `next_unity_random_u32`) and CONFORMANCE both use xorshift32 with the 1.1.5 mappings. That artifact is outside this step's owned files and was **not edited**. Recommended: its owner should publish a refreshed artifact that records the 1.1.5 xorshift32 and mantissa evidence and the seeding finding above.
+2. **`Draw` optional z2–z4 arity.** Resolved: the 1.1.5 `Draw` definition carries operand counts 11 and 14, and the official Draw page documents optional z2–z4. RefVm accepts 11 or 14 (`z2..z4` map to TL, TR, BR). Counts 12 and 13 fail closed (unspecified). Production already accepts 11 or 14 (`src/runtime.rs` Draw match). Absent z2–z4 reuse z1 in both (production policy; the official text does not state it).
+3. **Stale research record (not published).** Resolved as stale. It was checked on 2026-12-06 and records SplitMix64, a default seed `0x6a09e667f3bcc909` and "approximate" status. Current production (`src/runtime.rs` `next_unity_random_u32`) and CONFORMANCE both use xorshift32 with the 1.1.5 mappings. That artifact is outside this step's owned files and was **not edited**. Recommended: its owner should publish a refreshed artifact that records the 1.1.5 xorshift32 and mantissa evidence and the seeding finding above.
 4. **Stale `docs/REFERENCE_VM.md`.** Updated: inventory, evidence classes, Random/time/stream/loop/effect status, Draw arity, and the open denied-write divergence.
 
 ### 12.4 Testing VM changes (classification per addendum §4)
 
 | Class | Change | Files | Regression coverage |
 | --- | --- | --- | --- |
-| Testing VM correctness | `Random`: mantissa unit mapping (1.1.5 `GetRandom`); fixture seed renamed `TEST_FIXTURE_STATE` | `tests/reference_vm/random.rs`, `tests/reference_vm_oracle.rs` | `ref_random_mapping_matches_decoded_1_1_5_constructions`, interval tests |
+| Testing VM correctness | `Random`: mantissa unit mapping (1.1.5 `Random`); fixture seed renamed `TEST_FIXTURE_STATE` | `tests/reference_vm/random.rs`, `tests/reference_vm_oracle.rs` | `ref_random_mapping_matches_established_1_1_5_behaviour`, interval tests |
 | Testing VM correctness | `RandomInteger`: multiply-high offset with 31-bit mask, wrapping span (no empty-range error), Single result (Single conversion), `+Inf` select, NaN rejected | `tests/reference_vm/random.rs` | `ref_random_integer_infinite_bounds_follow_established_behaviour`, `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected` |
 | Testing VM correctness | `Draw`: accept 11 or 14 operands; per-corner z depths | `tests/reference_vm_oracle.rs` | `ref_vm_draw_optional_z_arity_and_corner_depths` |
 | Testing VM correctness | Time/beat not-found defaults (`BeatToBPM`, `BeatToStartingBeat` → 0.0; `TimeTo*` → scale 1.0, anchor 0) | `tests/reference_vm/time_beat.rs` | `ref_beat_to_bpm_and_starting_anchors`, `ref_time_to_time_scale_and_starting_values` |
@@ -283,9 +279,9 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 
 ### 12.5 Divergences from production (reported, not changed)
 
-- `RandomInteger` non-finite bounds: production rejects; RefVm (1.1.5 decoded select) returns `i32::MIN` for `+Inf`.
+- `RandomInteger` non-finite bounds: production rejects; RefVm (1.1.5 established select) returns `i32::MIN` for `+Inf`.
 - `RandomInteger` mask: production has no `0x7FFFFFFF` mask (RefVm has it, from compatibility research). Affects spans of 2^31 or more only.
-- `Random`: production clamps the result to `[min, max]`; the decoded 1.1.5 path shows no clamp (rounding only).
+- `Random`: production clamps the result to `[min, max]`; the established 1.1.5 path shows no clamp (rounding only).
 - `RandomInteger` empty ranges: production wraps like RefVm now does.
 - Time/beat not-found: RefVm now follows the 1.1.5 default paths. Production behaviour for `TimeToTimeScale`, `BeatToBPM` before the first change was not re-checked in this step.
 - Denied `Set` writes: production follows 1.1.5 (silent skip). RefVm **still** returns an error (outdated; open, not changed in this step; see `docs/REFERENCE_VM.md`).
@@ -294,23 +290,23 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 
 - `DrawCurved*` (6), `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`: unchanged; owner decision 3 and a `DrawCurved*` operand source are still needed.
 - Denied-write RefVm update (§6.1, §8) and the 1.1.5 `Set` static re-check.
-- Raw-byte confirmation of the `RandomInteger` mask and of the `GetRandom` bit field.
+- Confirmation of the `Random` mantissa mapping by observed runtime behaviour.
 - P0 wiki pin (owner decision 1) and Bounce easing (decision 2) are unchanged.
 - Random sequences are not comparable with any official client; only shape and mapping are testable.
 - Test status: see the run recorded in §12.7.
 
-## 13. Raw-byte settlement and production corrections (2026-12-27)
+## 13. Low-level settlement and production corrections (2026-12-27)
 
 Scope: the RandomInteger mask, Random clamp and bound conversion, the denied `Set` write, `Sign`, `Frac`, `Judge` and `JudgeSimple`. Evidence: compatibility research (maintainer research record, not published). Only behaviour is recorded here.
 
-### 13.1 Settled by raw bytes
+### 13.1 Settled by compatibility research
 
-| Item | Raw 1.1.5 (address) | Resolution |
+| Item | Low-level 1.1.5 evidence | Resolution |
 | --- | --- | --- |
 | `RandomInteger` mask | No mask applies | No mask. RefVm was changed; production already matched. |
-| `RandomInteger` xorshift triple | `eor`/`lsl #13`, `lsr #17`, `lsl #5` in both `GetRandom` and `GetRandomInteger` | Triple (13, 17, 5) is independent. The seed remains unestablished. |
+| `RandomInteger` xorshift triple | Shift-xor steps of 13, 17 and 5 for both functions | Triple (13, 17, 5) is independent. The seed remains unestablished. |
 | Sample word | Both functions use the state loaded before the step. | RefVm used the post-step word; fixed to pre-step. Production already did this. |
-| `Random` unit and mapping | `bfxil #9,#23` into `0x3F800000`, then `(max-min)*u + min` in Single, no clamp | Mapping confirmed. The production clamp is a no-op for Single bounds (proved: a rounded sum cannot exceed a Single maximum; 300,000 samples showed no overshoot). Left unchanged. |
+| `Random` unit and mapping | a 23-bit field inserted into `0x3F800000`, then `(max-min)*u + min` in Single, no clamp | Mapping confirmed. The production clamp is a no-op for Single bounds (proved: a rounded sum cannot exceed a Single maximum; 300,000 samples showed no overshoot). Left unchanged. |
 | `RandomInteger` bounds | Saturating conversion per bound; +Inf gives int32 minimum; NaN -> 0 | Production already matches (no rejection). The old claim that production rejects these bounds was wrong. RefVm now also gives NaN -> 0. |
 | Denied `Set` | The write is skipped and the value is returned | Silent skip. RefVm fixed; production already matched. |
 | `Sign` | Sign interpretation: compare with 0, select 1/0 and -1/0, then subtract = (x>0) - (x<0) | Zero (either sign) and NaN give 0. Production was `signum` (+-0 -> +-1, NaN -> NaN): **production correctness fix**. |
@@ -326,7 +322,7 @@ Scope: the RandomInteger mask, Random clamp and bound conversion, the denied `Se
 | Production correctness (shared) | `Frac`: x - floor(x) | interpreter, compiled graph, Sono-GCC, WASM JIT (`f32.floor`) | `src/runtime/tests/math_ops.rs` `frac_returns_fractional_parts_for_positive_and_negative_finite_values` |
 | Production correctness | `Judge`/`JudgeSimple`: Single rounding of operands and difference (standard mode; fp64 experimental memory unchanged) | interpreter only (Judge is not compiled, JIT or Sono-GCC) | `judge_simple_rounds_operands_and_difference_to_single`, `judge_rounds_operands_and_difference_to_single` |
 | Testing VM correctness | denied `Set`/counter writes are silent skips | `tests/reference_vm_oracle.rs` | `ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5` |
-| Testing VM correctness | `RandomInteger`: no mask; NaN -> 0; pre-step sample; `Random` pre-step sample | `tests/reference_vm/random.rs` | `ref_random_mapping_matches_decoded_1_1_5_constructions`, `ref_random_integer_large_span_keeps_bit_31_of_the_offset`, `ref_random_integer_empty_ranges_wrap_and_nan_is_zero` |
+| Testing VM correctness | `RandomInteger`: no mask; NaN -> 0; pre-step sample; `Random` pre-step sample | `tests/reference_vm/random.rs` | `ref_random_mapping_matches_established_1_1_5_behaviour`, `ref_random_integer_large_span_keeps_bit_31_of_the_offset`, `ref_random_integer_empty_ranges_wrap_and_nan_is_zero` |
 | Testing VM correctness | `Sign`, `Frac`, `Judge` operand rounding | `tests/reference_vm_oracle.rs` | existing `differential_nan_inf_signed_zero_graphs` and Judge tests |
 | Shared (docs) | matrix evidence classes, REFERENCE_VM.md, this section | docs | n/a |
 
@@ -345,83 +341,64 @@ Implemented official entries (182): **independent 30** (was 26; added `Sign`, `F
 
 `cargo test --test reference_vm_oracle --target-dir target/ref-vm-oracle`: **52 passed, 0 failed, 0 ignored** (49 before this review, plus `ref_vm_draw_optional_z_arity_and_corner_depths`, `ref_random_mapping_matches_established_1_1_5_behaviour` and `ref_random_integer_infinite_bounds_follow_established_behaviour`; the empty-range test was rewritten as `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected`). Run on the final sources. The library build was briefly broken by another worker's in-progress `src/config_profiles.rs` edit; this run was after that was fixed. Not run: any production or WASM test (out of scope).
 
-## 14. Binary provenance correction (2026-12-27)
+## 14. Evidence provenance (2026-12-27)
 
 Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository. The evidence behind sections 12 and 13 was re-checked against the official 1.1.5 release. This does not change any evidence class and does not cover client runtime behaviour.
 
 ## 15. Independence audit of the 30 entries previously marked independent (2026-12-27)
 
-Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-
-## 15. Independence audit of the 30 `independent` entries (2026-12-27)
-
-Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+Scope: the 30 official entries that were marked independent before this audit. Method: the test expectations were reviewed against the available compatibility research. Supporting evidence is held privately and is not reproduced here.
 
 ### 15.1 What "independent" now requires
 
 An entry is `independent` only when all three hold:
 
 1. **Official source.** The semantic is fixed by a citable official source. No official documentation is pinned in the repository for these operations, so the source is compatibility research from the 1.1.5 client, recorded in the restricted research record.
-2. **Literal expectation.** The test expectation is a value written by hand from item 1. It is not computed by `RefVm`, not by `WatchVm`, not by a copy of production's helpers (`f32_boundary` and `math_mod_f32` are duplicates), and not by a convention that production shared before the 2026-12-27 corrections.
+2. **Literal expectation.** The test expectation is a value written by hand from item 1. It is not computed by the Testing VM, not by the production runtime, not by a copy of production's helpers, and not by a convention that production shared before the 2026-12-27 corrections.
 3. **Edge cases.** Each edge case claimed is literal-tested or listed as a limitation.
 
-Not counted as evidence: pure IEEE or mathematical results (they do not establish Sonolus behaviour), `RefVm`/`WatchVm` agreement, expectations changed in production and `RefVm` together, and observed official-client behaviour (none is recorded in the repository for any of the 30).
+Not counted as evidence: pure mathematical results (they do not establish client behaviour), Testing VM and production agreement, expectations changed in production and the Testing VM together, and observed official-client runtime behaviour (none is recorded in the repository for any of the 30).
 
-`partly-assumed` means binary or documentation evidence exists, but an expectation is differential-only, or a convention (libm build, return value, variadic fold) is not established. `production-derived` means the expectation comes from production behaviour; none remains after this audit.
+`partly-assumed` means static or documentation evidence exists, but an expectation is differential-only, or a convention (library build, return value, variadic fold) is not established. `production-derived` means the expectation comes from production behaviour; none remains after this audit.
 
 ### 15.2 Result
 
-- **Independent: 8** (was 30): `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr` (literal tables in `math_ops.rs`; binary NaN and 0/1 conventions match), `Judge`, `JudgeSimple` (literal window tables in `control_flow.rs`; binary order, inclusive windows and NaN→0 match).
-- **Partly-assumed: 22** (152 previously partly-assumed, plus 22 downgraded from independent = 174): 
-  - Differential-only, binary-evidenced: `Abs`, `Add`, `Subtract`, `Multiply`, `Negate`, `Not`, `Floor`, `Ceil`, `Trunc`.
-  - Previously shared with production, now binary-evidenced but still RefVm-only: `Frac` (was `x - trunc(x)`) and `Sign` (was `signum`), both corrected on 2026-12-27.
-  - Libm-dependent: `Sin`, `Cos`, `Tan`, `Arcsin`, `Arccos`, `Arctan`, `Sinh`, `Cosh`, `Tanh`. The binary computes the function in double with the device libm, then rounds to single. That libm build is not pinned, and the test references are Rust `f64`.
-  - Return value unestablished: `StreamSet`, `ExportValue` (see 15.4).
+- **Independent: 8** (was 30): `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr` (literal tables; the 0/1 result convention and NaN behaviour match the compatibility research), `Judge`, `JudgeSimple` (literal window tables; window order, inclusive bounds and NaN behaviour match).
+- **Partly-assumed: 22**: differential-only entries with compatibility research (`Abs`, `Add`, `Subtract`, `Multiply`, `Negate`, `Not`, `Floor`, `Ceil`, `Trunc`); `Frac` and `Sign`, whose expectations were previously shared with production and were corrected on 2026-12-27 (now matched to compatibility research, still differential-only); the nine trigonometric and hyperbolic functions, which use the device math library in double precision (its build is not pinned); and `StreamSet` and `ExportValue` (return value; see 15.4).
 - **Production-derived: 0.**
-- Counts updated in the matrix (`evidence_counts_official_implemented`: independent 8, partly-assumed 174, production-derived 0; implemented total 182).
+- Matrix counts: independent 8, partly-assumed 174, production-derived 0 (implemented total 182).
 
 ### 15.3 Behaviour established from compatibility research
 
-- **Operand stack.** The pop helper 0x4064EE0 (→ 0x3741D38) reads a single from a LIFO float stack; the first pop is the last-pushed operand. The Judge and JudgeSimple mappings show that the first argument is pushed first.
-- Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+- Operands are taken last-pushed first. Argument order therefore follows the order of the argument list.
+- Binary arithmetic is single precision. Unary operations, `Floor`, `Ceil`, `Frac`, `Trunc` and `Sign` follow the conventions recorded in the matrix; `Sign` gives 0 for zero and NaN.
+- Comparisons give 1 or 0, and NaN gives 0 for all ordering forms; `NotEqual` gives 1 for NaN.
+- `Judge` and `JudgeSimple` use single-precision differences, inclusive windows in precedence order, and 0 for a miss or NaN.
+- `StreamSet` and `ExportValue` evaluate their operands and produce no effect in 1.1.5.
 
 ### 15.4 Production discrepancies (reported, not changed)
 
-- **No confirmed value discrepancy** in the 30 ops. `Frac`, `Sign`, `Judge`, `JudgeSimple`, the comparisons, `Not`, `Floor`, `Ceil` and `Trunc` match the binary.
-- **Unresolved, possible divergence:** `StreamSet` and `ExportValue`. Production returns and pushes 0.0 (`src/runtime.rs` ~1803–1826). The official Interpret pushes nothing. Whether the compile side emits a constant 0 was not decoded (`Functions/StreamSet.txt`, `Functions/ExportValue.txt`).
-- **Not measured:** trig last-bit differences. Production uses host Rust `f64` methods; the official client uses the device libm.
+- No confirmed value discrepancy in the 30 operations for the interpreter.
+- `StreamSet` and `ExportValue`: the compiled form pushes 0 after the operation, so the 0 return is consistent with the compatibility research. Closed as no divergence.
+- Trigonometric results may differ in the last bit from the device math library; not measured.
 
 ### 15.5 Not established
 
-- Variadic fold order and arity for `Add`, `Subtract`, `Multiply` (`Functions/*.txt` Compile not decoded).
-- Compile-side argument push order (inferred from the pop mapping).
-- Single rounding of the difference in Judge/JudgeSimple: binary-established, differential-tested only.
-- Literal coverage of NaN and ±Inf for the comparisons, and of signed zero for `Floor`, `Ceil`, `Trunc`.
-- FPCR flush-to-zero state of the official runtime (subnormal behaviour).
-- The libm build used by the official client (trig bit-exactness).
-- Official client runtime behaviour for any of the 30: none recorded.
-- Return value of `StreamSet` and `ExportValue` (15.4).
+- Zero-argument behaviour of the variadic operations.
+- Literal coverage of NaN and infinite inputs for the comparisons, and of signed zero for `Floor`, `Ceil` and `Trunc`.
+- Subnormal behaviour of the official runtime.
+- The math library build used by the official client.
+- Official-client runtime behaviour for any of the 30 (none recorded).
 
-## 16. Binary-level investigation progress (VM-BIN-01..12)
+### 16. Progress (VM compatibility investigation)
 
-Scope extension approved 2026-12-27 (tracker VM-BIN in docs/CAMPAIGN_TRACKER.md). Batches: B0 inventory; B1 the 30 entries; B2 scalar/math; B3 easing; B4 memory and Set-family; B5 control flow and stack; B6 random, judge, time, beat, timescale, streams; B7 draw, particle, audio, spawn, debug, export; B8 the rest, including the nine not in the Testing VM. Evidence kinds are kept separate: mathematics, documentation, static binary, runtime (none). Classifications are proposals until Sonnet reviews them.
+Batches: B0 inventory; B1 the 30 entries; B2 scalar and math; B3 easing; B4 memory and Set-family operations; B5 control flow and stack; B6 random, judge, time, beat, timescale and streams; B7 draw, particle, audio, spawn, debug and export; B8 the remaining operations.
 
-| Batch | Done | Total | Status | Open items |
-| --- | --- | --- | --- | --- |
-| Compatibility research (details not public) | | | | |
-| B1 the 30 | 30 | 30 | Classified in §15 (8 independent, 22 partly-assumed). Per-backend comparison only partly done: interpreter (runtime.rs) checked by reading for most ops; compiled graph, Sono-GCC and WASM JIT not compared. | Compiled/Sono-GCC/WASM comparison for the 30; Functions/*.txt Compile for variadic order. |
-| B2-B8 | 0 | remaining | Not started. | Per batch. |
+| Batch | Done | Total | Status |
+| --- | --- | --- | --- |
+| B0 inventory | closed | 192 client enum members; 191 matrix entries | Proposed authoritative set: 191 operations (enum minus `Constant`, minus `BeatToStartingScaledTime` and `BeatToTimeScale`, plus `Paint` and `Print`). Pending review. |
+| B1 the 30 | 30 | 30 | Classified in section 15. Per-backend comparison partly done (interpreter checked; compiled graph, Sono-GCC and WASM JIT pending). |
+| B2 scalar and math | 0 | remaining | Not started. |
+| B3-B8 | 0 | remaining | Not started. |
 
-Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-- Machine-level classes with no node meaning: Push, Push0, PushInt, Pop, Get0, Set0, Set0D, SetD, Jump, JumpIfEqual, JumpIfFalse, JumpIfTrue, JumpTable, BlockEnter, BlockLeave.
-- Non-runtime dump classes: Constant, FunctionUtils.
-- Node-level candidates outside the 191 catalog: Paint, Print (both Function and Instruction dumps), MapId (Instruction dump only).
-- Control-flow nodes with no Instruction class (compiled to jumps): And, Or, Execute, Execute0, If, Switch, SwitchInteger, SwitchIntegerWithDefault, SwitchWithDefault, While, DoWhile, Block, JumpLoop.
-- Catalog entries with no dump: BeatToStartingScaledTime, BeatToTimeScale.
-
-Matrix field: `binary_inventory_b0`. Helper findings table: to be added in B2.
-
-### 16.1 B0 and B2 follow-up (2026-12-27)
-
-- Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-- Not done: variadic order and arity for Add/Subtract/Multiply (Functions/Add.txt Compile); the compiled-graph, Sono-GCC and WASM JIT comparisons for B1; any B2 scalar entry.
+Open items: per-backend comparison for B1 and B2; zero-argument behaviour of the variadic operations (proposed: production should match the client decision, to be reviewed); Set-family per-variant analysis (B4).

@@ -68,7 +68,7 @@ Durations (owner decision 2026-12-27): an enabled intro defaults to `5.0 s` and 
 | Final black fade | `3891..3935` / `271..315` | `4.517..5.250` | Black overlay opacity `0.0 → 1.0` |
 | Final black hold | `3891..4000` / `271..380` | `4.517..6.333` | Held at `1.0` through end of ending |
 
-When no AP video frame is decoded (non-AP fallback or live preview without video decode), `render_results_frame` / `renderResultsFrameToCanvas` draws only the minimal centered status banner (`ALL PERFECT` / `FULL COMBO` / `STAGE CLEAR`) over the 50%-dimmed frame.
+When no AP video frame is established (non-AP fallback or live preview without video decode), `render_results_frame` / `renderResultsFrameToCanvas` draws only the minimal centered status banner (`ALL PERFECT` / `FULL COMBO` / `STAGE CLEAR`) over the 50%-dimmed frame.
 
 ## 4. Typography (`Noto Sans JP` Variable Font) & Caching
 

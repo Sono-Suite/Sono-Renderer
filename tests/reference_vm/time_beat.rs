@@ -18,14 +18,14 @@
 //! - a query exactly at a change boundary belongs to the new segment.
 //!
 //! Evidence revision (2026-12-27), 1.1.5 compatibility research (maintained in the local TestingSuite workspace):
-//! - `Utils/BPMUtils.txt` `GetBPMChange`: when no change is found the return path
+//! - BPM lookup: when no change is found the return path
 //!   yields a zero-filled `BPMChange`, so `BeatToBPM` and `BeatToStartingBeat`
 //!   return `0.0` before the first change (previously an error here).
-//! - `Utils/TimeScaleUtils.txt` `GetTimeScaleChange`: the not-found path returns
+//! - Time-scale lookup: the not-found path returns
 //!   `StartingTime = 0`, `TimeScale = 0x3F800000` (1.0f), `StartingScaledTime = 0`,
 //!   so `TimeTo*` functions use scale 1 and anchor 0 before the first change.
-//! - `ContextUtils.txt` `InitializeBPMChanges`: segment times are accumulated in
-//!   double precision with the constant 60.0 (`0x404E0000` high word), supporting
+//! - Time origin: segment times are accumulated in
+//!   double precision with the constant 60.0, supporting
 //!   `60 / BPM` seconds per beat. The initial accumulator is not decoded.
 //! `BeatToTime` and `BeatToStartingTime` before the first change remain errors
 //! (the zero-BPM division path is not established).
@@ -136,12 +136,12 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
         }
         "TimeToTimeScale" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
-            // Not-found path of GetTimeScaleChange: scale 1.0 (1.1.5 static).
+            // Not-found path of the time-scale lookup: scale 1.0 (1.1.5 compatibility research).
             Ok(active_scale(&times, x).map_or(1.0, |(_, s)| s))
         }
         "TimeToStartingTime" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
-            // Not-found path of GetTimeScaleChange: StartingTime 0 (1.1.5 static).
+            // Not-found path of the time-scale lookup: StartingTime 0 (1.1.5 compatibility research).
             Ok(active_scale(&times, x).map_or(0.0, |(t, _)| t))
         }
         "TimeToStartingScaledTime" => {

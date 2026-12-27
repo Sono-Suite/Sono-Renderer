@@ -452,7 +452,7 @@ impl<'a> WatchVm<'a> {
         Ok(())
     }
 
-    /// Advance the `Unity.Mathematics.Random` xorshift32 state used by Sonolus
+    /// Advance the xorshift32 state used by Sonolus
     /// v1.1.5 `Random` and
     /// `RandomInteger`, returning the
     /// pre-step state word used by the caller.
@@ -1311,9 +1311,8 @@ impl<'a> WatchVm<'a> {
             watch_single(value)
         };
         // Enforce the official Watch write-access table before modifying the
-        // Established by compatibility research.
-        // Established by compatibility research.
-        // `LevelWatchContext.GetBlockWritableRange`: when the
+        // memory overlay. Verified against Sonolus v1.1.5 Watch semantics
+        // (write-access table): when the
         // writable range is 0 (denied), the write is silently skipped and the
         // caller still returns the assigned/computed value.
         if watch_block_write_allowed(block, self.context.lifecycle_stage) == Some(false) {
@@ -1801,7 +1800,7 @@ impl<'a> WatchVm<'a> {
                 }
             }
             "StreamSet" => {
-                // Sonolus v1.1.5 LevelWatchContext.StreamSet (LevelWatchContext.txt:8577)
+                // Sonolus v1.1.5 `StreamSet` semantics
                 // is a no-op; operands are evaluated for side effects
                 // three operands and returns without mutating Watch streams.
                 if count != 3 {
@@ -1813,7 +1812,7 @@ impl<'a> WatchVm<'a> {
                 Ok(0.0)
             }
             "ExportValue" => {
-                // Sonolus v1.1.5 LevelWatchContext.ExportValue is a no-op; the
+                // Sonolus v1.1.5 `ExportValue` is a no-op; the
                 // compiled instruction evaluates both operands and pushes 0.
                 if count != 2 {
                     bail!("ExportValue requires exactly two arguments, got {count}");
@@ -2957,7 +2956,7 @@ impl<'a> WatchVm<'a> {
                 if count != expected_count {
                     bail!("{name} requires exactly {expected_count} arguments, got {count}");
                 }
-                // Sonolus 1.1.5 Judge/JudgeSimple.Execute take Single operands and
+                // Sonolus 1.1.5 `Judge`/`JudgeSimple` take Single operands and
                 // subtract them in single precision. Standard mode rounds operands and
                 // the difference to Single; fp64 experimental memory keeps f64.
                 let single = !self.experimental_mode.uses_fp64_memory();
@@ -3010,7 +3009,7 @@ impl<'a> WatchVm<'a> {
                     "Trunc" => trunc(value),
                     // Sonolus 1.1.5 `Frac`: floor, then x - floor(x).
                     "Frac" => value - value.floor(),
-                    // Sonolus 1.1.5 Instructions.Sign: (x > 0) - (x < 0); zero and NaN give 0.
+                    // Sonolus 1.1.5 `Sign`: (x > 0) - (x < 0); zero and NaN give 0.
                     "Sign" => {
                         if value > 0.0 {
                             1.0

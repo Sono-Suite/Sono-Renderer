@@ -73,7 +73,7 @@
                             }
                         ],
     "current_verification":  {
-                                 "evidence":  "watch-stack-abi-reconciliation-20261213.json",
+                                 "evidence":  "maintainer research record (not published)",
                                  "command":  "cargo test --locked --lib stack_ -- --nocapture",
                                  "windows_native":  "6 passed, 0 failed",
                                  "windows_renderer_core":  "6 passed, 0 failed",

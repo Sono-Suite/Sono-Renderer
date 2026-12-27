@@ -8,10 +8,9 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
 ## Purpose & Baseline
 
 - **Baseline revision:** `e19098cb082be4444445ef1024bf2dacca9dd17d5`
-- **Target behavior:** Sonolus 1.1.5 Watch. compatibility research comes from the local
-  1.1.5 inspection corpus (`TestingSuite/Sonolus Inspection/1.1.5`) and the
-  recorded contracts in `artifacts/conformance/`; no proprietary or compatibility research
-  code is committed.
+- **Target behavior:** Sonolus 1.1.5 Watch. Additional compatibility research, detailed investigation records and supporting
+  evidence are maintained in the local TestingSuite workspace and are not included
+  in the public repository; recorded contracts are in `artifacts/conformance/`; no proprietary client code is committed.
 - **Zero production overhead:** lives strictly in `tests/` as a Cargo
   integration test with zero new dependencies and no changes to `src/`.
 - **Evidence classes:** every implemented instruction is classified in
@@ -48,10 +47,10 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
   `Break`, `DebugLog`, `DebugPause`, `Draw`, `Play`, and `Spawn`.
 - **Stack layout:** block `10000` slots `4094` (frame pointer) and `4095`
   (stack pointer), growing downward from `4093`. Derived from the archived
-  v1.1.4 ABI; only 17 methods were compared for 1.1.5.
+  v1.1.4 stack layout; 1.1.5 is only partly verified.
 - **Random state:** xorshift32 (shifts 13, 17, 5) with a test-only fixture
   seed (`random::TEST_FIXTURE_STATE`). The 1.1.5 client seeds each state from
-  `UnityEngine.Random.value`, so no official seed exists to copy.
+  the engine random source, so no official seed exists to copy.
 - **Fail-closed:** unsupported or unknown opcodes return `Err(...)` rather than
   silently returning `0.0`.
 
@@ -130,18 +129,16 @@ entry node, and exact value or memory-slot bit divergence.
 
 Resolved on evidence, with the sources in the matrix:
 
-- **`RandomInteger` +Inf:** the 1.1.5 `Functions/RandomInteger.txt` Interpret path
-  selects `0x80000000` around the `saturating conversion` conversion when the bound is `+Inf`.
-  Ordinary `saturating conversion` saturates to `INT32_MAX`, so the minimum comes from the select,
-  not from the conversion. RefVm returns `i32::MIN` for `+Inf`, saturates `-Inf`,
-  and converts NaN to 0 (saturating conversion; NaN is unequal to +Inf, so the select keeps the conversion). Updated 2026-12-27 from the raw bytes.
-- **`Draw` arity:** the 1.1.5 `Functions/Draw.txt` Compile path carries operand
-  counts 11 and 14. RefVm accepts 11 or 14. Counts 12 and 13 are rejected.
-- **`Random` mapping and seed:** the 1.1.5 `GetRandom` path maps state to `[0,1)`
-  with `0x3F800000` plus a field and `- 1.0`, not `x / 2^32`. The seed comes from
-  `UnityEngine.Random.value` in `ContextUtils.InitializeRandoms`, so the old fixed
+- **`RandomInteger` +Inf:** an infinite upper conversion is special-cased: `+Inf`
+  gives `i32::MIN` rather than saturating to `INT32_MAX`. RefVm returns `i32::MIN`
+  for `+Inf`, saturates `-Inf`, and converts NaN to 0. Updated 2026-12-27 from
+  compatibility research.
+- **`Draw` arity:** 1.1.5 `Draw` takes 11 or 14 operands. RefVm accepts 11 or 14. Counts 12 and 13 are rejected.
+- **`Random` mapping and seed:** 1.1.5 `Random` maps state to `[0,1)`
+  through the float mantissa construction, not `x / 2^32`. The seed comes from
+  the engine random source during state initialisation, so the old fixed
   seed is a test fixture only.
-- **Time/beat not-found paths:** the 1.1.5 `BPMUtils` and `TimeScaleUtils` not-found
+- **Time/beat not-found paths:** the 1.1.5 BPM and time-scale not-found
   returns are zero-BPM and scale-1.0 defaults. RefVm returns those values.
 
 ## How to Run
@@ -164,24 +161,23 @@ contending with another build's target directory, pass
 - `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
   integer without specifying tie-breaking).
 - **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is
-  Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-: the range check precedes `BlockWrite`). RefVm now skips silently;
+  a silent skip that still returns the assigned value. RefVm now skips silently;
   production already did. Only Temporary Memory overflow is still an error.
 - **`RandomInteger` mask (resolved 2026-12-27):** the compatibility research shows a `0x7FFFFFFF` AND
   after the shift, but the compatibility research for `RandomInteger` has no AND.
-  The raw bytes are authoritative: no mask. RefVm and production agree.
-- **`Random` sample (resolved 2026-12-27):** both `GetRandom` and `GetRandomInteger`
+  The compatibility research is authoritative: no mask. RefVm and production agree.
+- **`Random` sample (resolved 2026-12-27):** both `Random` and `RandomInteger`
   use the pre-step state word; RefVm previously used the post-step word. No clamp in
-  the raw path; production's clamp is a no-op for Single bounds (not changed).
+  the low-level path; production's clamp is a no-op for Single bounds (not changed).
 - **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
-  `UnityEngine.Random.value`, so no fixed reference sequence is established.
-  `artifacts/conformance/watch-random.json` is stale (it describes SplitMix64).
+  the engine random source, so no fixed reference sequence is established.
+  maintainer research record (not published) is stale (it describes SplitMix64).
 - **Draw optional depths:** absent z2-z4 reuse z1. The official page does not state this.
 - **Stack layout:** v1.1.4-derived (see Architecture).
-- **`Sign` and `Frac` (resolved 2026-12-27, production correctness):** raw 1.1.5 gives
+- **`Sign` and `Frac` (resolved 2026-12-27, production correctness):** 1.1.5 compatibility research gives
   `Sign` = (x>0) - (x<0), so zero and NaN give 0, and `Frac` = x - floor(x).
   Production and every backend changed to match; RefVm too.
-- **`JudgeSimple` (resolved 2026-12-27):** raw gives inclusive `-max <= source - target <= max`
+- **`JudgeSimple` (resolved 2026-12-27):** compatibility research gives inclusive `-max <= source - target <= max`
   tiers 1/2/3 and 0 on a miss, with Single operands. Production and RefVm now round
   operands and the difference to Single (standard mode).
 - **`Judge` (resolved 2026-12-27):** the compatibility research for `Judge` confirms the inclusive
@@ -212,3 +208,56 @@ never change its expected behavior merely to match production. Preserve
 historical version evidence, keep compatibility research distinct from observed
 official-client runtime behavior, and record provenance accurately. Do not
 publish or bundle official client code or proprietary client contents.
+
+## Compatibility maintenance for new Sonolus releases
+
+When a new Sonolus version is released:
+
+1. **Acquire:** obtain the official release artifact, verify its version, provenance and cryptographic hash, and record them.
+2. **Investigate:** establish changes to official VM semantics: new, removed or modified operations, and behavioural differences from the previously supported version.
+3. **Update the Testing VM:** implement established behavioural changes independently, update the conformance matrix, and add regression tests with independently justified expected results.
+4. **Regression-test production:** run differential tests against every applicable production VM backend, investigate divergences, and implement necessary compatibility fixes.
+5. **Validate:** run real-chart integration tests, rendering regressions and relevant performance benchmarks.
+6. **Record:** update supported-version declarations, evidence classifications and known limitations.
+
+Reuse previous analysis and unchanged semantic evidence where equivalence has been established. The Testing VM remains an independent, correctness-first reference; its expected behaviour is never changed merely to match production output. Historical version evidence is preserved, and compatibility research is kept distinct from observed official-client runtime behaviour. Detailed research records are kept outside the tracked repository under the repository's documentation policy.
+
+## Testing VM protection
+
+Standing maintenance policy; it adds no release gate. The Testing VM puts
+correctness, independence, readability and stability ahead of performance and is
+not optimized for execution speed. This supersedes earlier wording that invited
+efficiency improvements to it.
+
+Protection applies instruction by instruction, to entries classed `independent`
+in `docs/vm-conformance-matrix.json`, for the Sonolus version they were verified
+against. Incomplete and partly verified instructions stay open to investigation
+and correction under the authorized VM work.
+
+The Testing VM is a reference for real, version-specific Sonolus behavior, not
+only for the published specification. When the official specification and the
+established behavior of the corresponding official release disagree, the
+application's behavior takes precedence, and the discrepancy is recorded with its
+sources and affected versions. Prefer direct official-client runtime observation
+where practical and label it separately from other evidence. Investigate
+ambiguous behavior before changing semantics, and do not apply newer behavior to
+earlier versions. Production backends conform to the established,
+version-specific Testing VM behavior.
+
+For a protected instruction:
+
+- Do not change its reference behavior without explicit owner authorization.
+- Do not change it merely to match production or to resolve a failing
+  differential test. Investigate the production divergence against the
+  established reference first.
+- A proposed semantic correction needs independently justified evidence.
+- Keep version-specific behavior when adding support for a newer release.
+- Additional regression tests and non-semantic test infrastructure changes are
+  allowed when the established behavior is preserved.
+
+Record each authorized semantic change below with its justification, affected
+versions and regression coverage.
+
+| Date | Instruction | Versions | Change and justification | Regression coverage |
+| --- | --- | --- | --- | --- |
+| (none) | | | | |

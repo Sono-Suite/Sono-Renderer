@@ -273,7 +273,7 @@ The result is only for the Firefox version you run; record it.
 **Acceptance source:** FP-6-11 (exercise replay visualization where genuine
 compatible data is available), CA-7-04.
 
-**Status:** OWNER_VERIFICATION_REQUIRED. No genuine replay file has been decoded.
+**Status:** OWNER_VERIFICATION_REQUIRED. No genuine replay file has been established.
 [CONFORMANCE.md](CONFORMANCE.md) (around lines 142-145) records that the JSON
 key spelling against a client file, the replay time origin relative to chart
 time, the Watch target rect, and the touch-display motion delta are not
@@ -406,7 +406,7 @@ after both real reports pass. If certification cannot be completed, you may set
 `owner_certification_waiver=true`; the workflow then warns and records the
 release as unverified. The tracker says this waiver is authorised for v1.2.0.
 Disclose it in the release notes. A waived release is never reported as
-certified. Publication is a manual owner decision.
+certified. v1.2.0 publication is pre-authorized ([GOAL.md](GOAL.md)).
 
 **Logs:** `target/test-harness/windows.json` and `linux.json`, and the console
 output of each command.

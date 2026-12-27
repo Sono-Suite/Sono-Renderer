@@ -24,7 +24,7 @@
 - **MV decode→CPU→WASM→CPU→GPU round-trip**: Decoded WebCodecs `VideoSample` frames are read back via `OffscreenCanvas` 2D `getImageData()`, copied into WASM (`rgba.to_vec()`), brightness-scaled in `f64` on CPU, copied back out via `texture_bytes()` (`to_vec()`), and re-uploaded to WebGPU via `writeTexture()`.
 - **No double-buffered readback or encoder pipelining**: One `readback` buffer per `WebGpuRenderer` and periodic `await video.flush()` stalls in `worker-export.ts`.
 - **No `wasm-opt` / `simd128` build step**: `build-renderer-wasm.mjs` runs `cargo build` + `wasm-bindgen` directly without `wasm-opt` or SIMD/bulk-memory flags.
-- **No Sono-GCC in browser**: `web/crates/renderer-core/src/sono_gcc.rs` is a stub; Watch VM always executes via the interpreter ([sono_gcc.rs](file:///c:/Users/Admin/Documents/GitHub/Sono-Renderer/web/crates/renderer-core/src/sono_gcc.rs#L16-L95)).
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
 - **In-memory FFmpeg WASM duplication**: `ffmpegExport()` buffers full input video, full raw PCM, full output container, and a second normalized MP4 `BufferTarget` in JS/MEMFS simultaneously.
 
 ---
@@ -182,10 +182,10 @@
 - **Risk / parity notes**: Low. Re-index whenever `presentation_revision` changes.
 - **How to verify**: Unit test texture ID mapping and MV frame upload after presentation reload.
 
-#### P2.3 Persistent IndexedDB/OPFS cache for prepared/decoded assets
+#### P2.3 Persistent IndexedDB/OPFS cache for prepared/established assets
 - **Where**: `bundled-assets.ts` ([bundled-assets.ts](file:///c:/Users/Admin/Documents/GitHub/Sono-Renderer/web/src/lib/renderer/bundled-assets.ts#L3)), `BrowserPresentation::prepare()` ([browser_presentation.rs](file:///c:/Users/Admin/Documents/GitHub/Sono-Renderer/web/crates/renderer-core/src/browser_presentation.rs#L222-L264)).
 - **Current cost**: `CacheStorage` caches only raw compressed `.zip`/`.scp` bytes. Every page reload re-extracts ZIP archives, re-decodes PNGs, and re-runs `imageops::resize(..., FilterType::Triangle)` inside WASM. Also `fetchVerifiedArchive()` copies `bytes.slice(0)` when writing to `CacheStorage` ([bundled-assets.ts](file:///c:/Users/Admin/Documents/GitHub/Sono-Renderer/web/src/lib/renderer/bundled-assets.ts#L362)).
-- **Proposed change**: Optionally persist decoded presentation/skin bitmaps (keyed by archive SHA-256 + max dimension + schema version) in OPFS or IndexedDB so cold starts skip PNG decoding and resizing. (Note: native `Sono-GCC` compiled-region caching in `sono_gcc.rs` remains desktop-only.)
+- **Proposed change**: Optionally persist established presentation/skin bitmaps (keyed by archive SHA-256 + max dimension + schema version) in OPFS or IndexedDB so cold starts skip PNG decoding and resizing. (Note: native `Sono-GCC` compiled-region caching in `sono_gcc.rs` remains desktop-only.)
 - **Bottleneck targeted**: Cold-start time-to-first-frame.
 - **Risk / parity notes**: Low; must include strict SHA-256 + format version keying and graceful fallback if storage quota is unavailable.
 - **How to verify**: Measure cold vs warm reload initialization time with identical rendered frame output.
@@ -237,4 +237,4 @@ Never break any of the following during optimization work:
 3. **Slice 3 — Double-buffered readback & WASM build flags (P0.3 + P0.6)**: Implement 2-slot `readback[2]` overlap for readback/parity paths and enable `wasm-opt -O3` in CI.
 4. **Slice 4 — Binary draw ABI & MV GPU path (P1.1 + P1.2 + P2.2)**: Replace `gpu_frame_json()` with flat `Float32Array` view upload; import MV frames directly onto WebGPU with shader brightness scaling; replace O(n) texture ID scans.
 5. **Slice 5 — Blur shader & FFmpeg memory (P1.3 + P1.5 + P1.4)**: Optimize `ui-effect.wgsl` blur taps/resolution with strict parity checks; reduce FFmpeg WASM MEMFS/ArrayBuffer duplication; add `PACK_RGB_SHADER` only if readback remains hot.
-6. **Slice 6 — Persistent decoded cache (P2.3)** and optional fragment profiling (**P2.4**).
+6. **Slice 6 — Persistent established cache (P2.3)** and optional fragment profiling (**P2.4**).

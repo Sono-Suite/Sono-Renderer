@@ -2,14 +2,14 @@
 //!
 //! Evidence used for the expected behaviour:
 //! - Official Engine Specs contracts recorded in
-//!   `artifacts/conformance/watch-stream-queries.json`: `StreamHas`,
+//!   maintainer research record (not published): `StreamHas`,
 //!   `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey` take an id and a
 //!   key. `StreamHas` returns 1 if the key exists and 0 otherwise. `StreamGetValue`
 //!   returns the first value before the first key, the last value after the last
 //!   key, the interpolated value between two keys, or 0 otherwise. The previous and
 //!   next key queries return the neighbouring stored key if one exists, and the
 //!   query key otherwise.
-//! - Static 1.1.4 AArch64 inspection (`StreamGetValue`) for the empty-stream return
+//! - Compatibility research on Sonolus 1.1.4 (`StreamGetValue`) for the empty-stream return
 //!   of 0 and the endpoint behaviour (recorded in the same artifact; not a live
 //!   differential).
 //! - `JumpLoop` contract from `artifacts/conformance/watch-jump-loop.json`: execute

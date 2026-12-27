@@ -588,7 +588,7 @@ mod ui_configuration_tests {
         runtime.preprocess().unwrap();
         let messages = messages.lock().unwrap();
         // StreamSet is a proven no-op in Sonolus v1.1.5 Watch mode
-        // (LevelWatchContext.txt:8577) and emits no approximation warning.
+        // and emits no approximation warning.
         assert_eq!(messages.len(), 2);
         assert!(messages
             .iter()
@@ -823,7 +823,7 @@ mod ui_configuration_tests {
 
         // Verified against Sonolus v1.1.5 Watch semantics for denied writes
         // (write-access table): a denied write
-        // skips BlockWrite without throwing and leaves Level Memory untouched.
+        // skips the write without throwing and leaves Level Memory untouched.
         assert!(runtime.frame(0.0).is_ok());
         assert_eq!(runtime.global_memory.get(2000, 0), 0.0);
     }

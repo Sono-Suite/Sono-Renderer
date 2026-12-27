@@ -357,8 +357,7 @@ mod watch_frac_tests {
 
         assert_eq!(vm.execute(1).unwrap(), 0.75);
         assert_eq!(vm.execute(3).unwrap(), 0.0);
-        // Established by compatibility research.
-        //), so negative inputs keep a non-negative fractional part.
+        // Sonolus 1.1.5 Frac is x - floor(x), so negative inputs keep a non-negative fractional part.
         assert_eq!(vm.execute(5).unwrap(), 0.25);
     }
 

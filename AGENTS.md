@@ -4,27 +4,30 @@ Preserve the project disclosure and acknowledgements in the root `README.md`
 verbatim during documentation edits. Do not edit the root `LICENSE`.
 
 Sono-Renderer targets Sonolus 1.1.5 Watch behavior on Windows, Linux, and
-browsers and entered maintenance mode after v1.0.3. Read [the current scope
-and maintenance goal](docs/GOAL.md) first. Active authoritative references are
-`docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `docs/CONFORMANCE.md`,
-`docs/USAGE.md`, `docs/OPERATIONS.md`, and `docs/MAINTENANCE.md`.
-Historical records in `docs/archive/` are non-authoritative; do not resume
-their goals.
+browsers. Read [the campaign objective](docs/GOAL.md) first, then
+[the continuation record](docs/CONTINUATION.md). The maintenance-only scope
+after v1.0.3 is superseded by the v1.2.0 and v1.2.1 campaigns. Active
+authoritative references are `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`,
+`docs/CONFORMANCE.md`, `docs/USAGE.md`, `docs/OPERATIONS.md`, and
+`docs/MAINTENANCE.md`. Historical records in `docs/archive/` are
+non-authoritative; do not resume their goals.
 
 ## Orchestration
 
-Orchestrate with up to 4 active parallel subagents with non-overlapping file
-ownership (reusing workers for related follow-ups, keeping reports concise, and
-avoiding duplicate investigations). Run read-only research, audits, and design
-subagents concurrently with builds and benchmarks whenever practical (avoid
-CPU-intensive parallel builds during quiet-host benchmarks). For Codex, Astra
-orchestrates and Luna is the primary worker. If the platform lacks those named
-agents, use its available equivalent without inventing capabilities.
+Haiku-first: subagents (Haiku) are the primary workers, with **at most 3 active**
+at once and non-overlapping file ownership. The orchestrator reviews actual
+changes, integrates and owns Git and release; it implements only when a worker
+fails or cannot run, or delegation costs more than the fix. Reuse workers for
+related follow-ups, keep reports concise, and do not stop running workers to get
+under the limit. Avoid CPU-intensive parallel builds during quiet-host
+benchmarks. For Codex, Astra orchestrates and Luna is the primary worker; other
+platforms use their available equivalent.
 
 ## Scope and safeguards
 
-Do not treat archived requirements as authorization. Obtain separate owner
-authorization for implementation beyond maintenance scope. Preserve Watch
+Do not treat archived requirements as authorization. Implement the scope in
+`docs/GOAL.md`; obtain owner authorization for anything listed there as
+requiring approval or outside that scope. Preserve Watch
 semantics, Sonolus 1.1.5 compatibility decisions, saved profiles, public
 interfaces, deterministic CPU rendering, GPU tolerances, and native/browser
 support. Preserve these four core engineering invariants:
@@ -78,7 +81,8 @@ batch related changes, avoid repeat work for unchanged components, preserve
 substantive release coverage, and distinguish infrastructure failure from
 product failure. Never conceal a failed test or publish a release without
 authorization. Preview publication must remain explicit and source-validated;
-stable releases are manual owner decisions. Keep third-party provenance and
+stable releases are owner decisions. v1.2.0
+publication is already authorized; v1.2.1 publication needs separate approval. Keep third-party provenance and
 `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
 
 Supported native/web Rust workspace commands and validation tiers are in
@@ -86,6 +90,9 @@ Supported native/web Rust workspace commands and validation tiers are in
 has been running for more than 1 hour without a known cause, investigate why.
 
 ## Quota-Aware Agent Orchestration and Scheduled Resumption
+
+Scheduled resumption is enabled for the current campaign; see
+`docs/CONTINUATION.md`. Each agent platform manages only its own timers.
 
 When starting a new project, ask the owner whether quota-aware scheduled
 resumption should be enabled and what refresh interval applies before creating
@@ -150,3 +157,35 @@ same quota refresh schedule.
 
 For a new Sonolus release, follow "Updating compatibility for new Sonolus
 releases" in `docs/REFERENCE_VM.md`.
+
+## Testing VM protection
+
+The Testing VM puts correctness, independence, readability and stability ahead of
+performance; do not optimize it for speed. An instruction independently verified
+against a supported Sonolus version is protected reference behavior: do not change
+it without explicit owner authorization, and never to match production or to make
+a differential test pass. See "Testing VM protection" in `docs/REFERENCE_VM.md`.
+
+Where the official specification and the established behavior of the
+corresponding official release disagree, the Testing VM follows the application's
+behavior for that version (see `docs/REFERENCE_VM.md`); changing protected
+semantics still needs owner authorization.
+
+## Production VM optimization
+
+Testing VM protection does not restrict production optimization. Substantial
+internal changes to production backends are authorized and encouraged within the
+current campaign when profiling and reproducible benchmarks justify them:
+dispatch, specialization and fusion; constant folding and redundant work; memory
+layout and allocation; semantically safe SIMD and parallelism; compiled graph,
+Sono-GCC and Watch-to-WASM JIT; caching, checkpoints and startup; native and
+browser-specific paths. Earlier minimal-change limits apply to correctness fixes
+only, not to measured performance work.
+
+Architecture boundaries, floating-point requirements, draw order, compatibility
+and experimental-mode isolation still apply. For each optimization: baseline,
+identify the bottleneck, implement, run independent reference, differential and
+integration tests, benchmark again under comparable conditions, and keep only
+what both kinds of evidence support. Never weaken the Testing VM, expected
+results or tolerances; existing authorized exceptions are not broadened. No new
+VM instructions or unrelated features.

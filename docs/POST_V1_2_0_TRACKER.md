@@ -4,6 +4,13 @@
 no repository audit has been made, and no baseline has been recorded. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
 
+## Carried forward from v1.2.0
+
+Unfinished VM and performance requirements from
+[CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) join this campaign at activation with
+their priority and evidence. The stopping point is a verified, unpublished
+release candidate ([GOAL.md](GOAL.md)).
+
 ## Owner amendment 2026-12-27: designated v1.2.1
 
 The campaign tracked here is the **v1.2.1 development campaign**. All fourteen feature

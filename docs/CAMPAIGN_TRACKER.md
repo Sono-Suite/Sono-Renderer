@@ -4,6 +4,10 @@ Branch policy: **`dev` only** until comprehensive final acceptance passes. Autho
 
 ## Mandatory Recovery Watchdog
 
+> The timer recorded below belongs to the Gemini/Antigravity watchdog, which is
+> independent. Claude Code does not create, change or cancel it. Claude Code
+> recovery is described in [CONTINUATION.md](CONTINUATION.md).
+
 Maintain exactly one pending recovery watchdog throughout the active campaign.
 
 Upon every scheduled wakeup, immediately schedule and verify a replacement wakeup five hours from the current time before beginning any recovery, investigation, implementation, testing, or worker dispatch.
@@ -18,6 +22,8 @@ Record the current timer ID and expected UTC wakeup below. Update these values w
 Cancel and remove the watchdog only after successful publication and verification of v1.2.0.
 
 Quota exhaustion is not campaign completion.
+
+> **Superseded 2026-12-27:** at most three Haiku workers; see [GOAL.md](GOAL.md).
 
 Execution policy: **Concurrent dependency-aware scheduling** (max 5 active Helium workers, non-overlapping file ownership, continuous acceptance verification). Phases remain organizational categories, not serial barriers.
 
@@ -141,6 +147,10 @@ Preserve existing verification evidence when correcting an overstated status. Re
 
 ## Final Release Gate — v1.2.0
 
+> **Superseded 2026-12-27:** publication is pre-authorized and incomplete
+> verification does not block it (see the publication and non-blocking
+> amendments below). Achievable work still continues.
+
 Release authorization is conditional upon comprehensive acceptance of all mandatory campaign requirements.
 
 Before releasing:
@@ -188,7 +198,8 @@ This section is newer than the dated notes in the rows above. Historical rows an
 The post-v1.2.0 feature campaign is registered separately and is
 `BLOCKED_PENDING_RELEASE`: see [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)
 and [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md). No work on it
-is authorized until its activation gate is satisfied.
+is authorized until its activation gate is satisfied. Activation is automatic
+after verified v1.2.0 publication.
 
 ## v1.2.0 scope amendment: frontend parity and usability (owner, 2026-12-27)
 
@@ -373,7 +384,7 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | FP-8-01 | This amendment concerns parity and usability for existing Sono-Renderer functionality. | STANDING_CONSTRAINT | — |
 | FP-8-02 | Do not prematurely implement the 14-feature post-v1.2.0 campaign. | STANDING_CONSTRAINT | — |
 | FP-8-03 | Preserve existing experimental classifications, architectural invariants, owner-approved waivers and permanent exclusions. | STANDING_CONSTRAINT | — |
-| FP-8-04 | Do not commit, push, modify tags or publish releases without owner authorization. | STANDING_CONSTRAINT | — |
+| FP-8-04 | Do not commit, push, modify tags or publish releases without owner authorization. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
 | FP-8-05 | Full applicable frontend feature parity, improved browser usability and a genuinely functional experimental Svelte desktop GUI are now part of the v1.2.0 acceptance gate. | NOT_YET_IMPLEMENTED | gate open until FP-2 to FP-6 close |
 | FP-8-06 | Register these requirements, integrate them into the current execution queue and continue working. | VERIFIED | registered and queued in this tracker |
 
@@ -635,13 +646,17 @@ changes still need explicit owner authorization. Findings are recorded in
 
 ### 9. Release authorization boundary
 
+> **Superseded 2026-12-27** by the automatic publication amendment below, for
+> v1.2.0 only: CA-9-01, CA-9-04, CA-9-05 and FP-8-04. v1.2.1 still needs
+> separate publication approval.
+
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
-| CA-9-01 | Authorization to push `dev` and integrate into `main` is not authorization to publish a release. | STANDING_CONSTRAINT | — |
+| CA-9-01 | Authorization to push `dev` and integrate into `main` is not authorization to publish a release. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
 | CA-9-02 | The existing unpublished v1.2.0 tag may point to an outdated commit. | PARTIALLY_VERIFIED | tag exists per tracker line 170; commit relation not checked |
 | CA-9-03 | Report its relationship to the final accepted commit. | NOT_YET_IMPLEMENTED | — |
-| CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | STANDING_CONSTRAINT | — |
-| CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | NOT_YET_IMPLEMENTED | — |
+| CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
+| CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | SUPERSEDED (was NOT_YET_IMPLEMENTED) | — |
 | CA-9-06 | The post-v1.2.0 campaign remains blocked until official publication and asset verification are complete. | STANDING_CONSTRAINT | — |
 
 ### 10. Final acceptance report
@@ -719,7 +734,7 @@ and performance acceptance must both pass.
 | VM-1-22 | Establish comprehensive instruction-level tests with independently justified expected results. | PARTIALLY_VERIFIED — instruction-level tests exist for 182 entries |
 | VM-1-23 | Include normal cases, boundary cases, exceptional cases, stateful sequences and nested expressions. | NOT_YET_IMPLEMENTED |
 | VM-1-24 | The Testing VM must not be considered complete simply because it agrees with the production VM. | STANDING_CONSTRAINT |
-| VM-1-25 | The Testing VM should prioritize transparency, correctness and reproducibility. Improve its execution efficiency where practical, but do not sacrifice its independence or clarity to match production VM throughput. | STANDING_CONSTRAINT |
+| VM-1-25 | The Testing VM should prioritize transparency, correctness and reproducibility. Its independence and clarity take precedence over throughput. The former "improve execution efficiency" wording is superseded by the Testing VM protection policy (the Testing VM is not optimised for speed; see docs/REFERENCE_VM.md). | STANDING_CONSTRAINT |
 
 ### 2. Establish VM performance baselines
 
@@ -1077,7 +1092,7 @@ performance campaign (see `PERFORMANCE_LEDGER.md`). The worker cap is now 3.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-V-01 | Sonolus v1.1.5, not v1.1.4, is the authoritative target of the whole VM workstream; v1.1.4 is historical compatibility only and never defines correctness or optimization acceptance. | PARTIALLY_VERIFIED — target declared in audit header; v1.1.4 ABI remains in stack layout |
+| VM-V-01 | Sonolus v1.1.5, not v1.1.4, is the authoritative target of the whole VM workstream; v1.1.4 is historical compatibility only and never defines correctness or optimization acceptance. | PARTIALLY_VERIFIED — target declared in audit header; v1.1.4 stack layout remains in stack layout |
 | VM-V-02 | The Testing VM is audited against the complete v1.1.5 instruction set and runtime semantics. | PARTIALLY_VERIFIED — 17 stack methods and 3 changed sequences checked; not full set |
 | VM-V-03 | v1.1.4 to v1.1.5 differences are established from authoritative evidence: added instructions, changed semantics, memory behavior and callback requirements. A version identifier change is not evidence. | PARTIALLY_VERIFIED — maintainer research record (not published); official package record (official SHA-256 2b469e01...) |
 | VM-V-04 | Outdated v1.1.4 assumptions are identified in production and reference implementations, fixtures, registries, optimization passes and documentation. | PARTIALLY_VERIFIED — audit sections 6 and 8 |
@@ -1158,6 +1173,19 @@ First pass (2026-12-27): 84 unreferenced scratch outputs in `target/` (106 MB),
 `scripts/__pycache__/`, 21 superseded incremental cache directories (17.6 GiB);
 ignore rules for Python bytecode added.
 
+## Owner amendment: production VM optimization policy
+
+Registered in AGENTS.md ("Production VM optimization"). Testing VM protection
+(docs/REFERENCE_VM.md) does not restrict production optimization. Measured
+production performance work is authorized and encouraged: dispatch, specialization,
+fusion, constant folding, memory layout, allocation, semantically safe SIMD and
+parallelism, compiled graph, Sono-GCC, Watch-to-WASM JIT, caching and native or
+browser paths. Each optimization needs a baseline, a bottleneck, reference,
+differential and integration tests, and repeated benchmarks. Correctness,
+determinism, tolerances, draw order, compatibility and experimental isolation
+stay in force. No new VM instructions. Earlier minimal-change limits apply to
+correctness fixes only and are superseded for measured performance work.
+
 ## Owner amendment 2026-12-27: VM modification scope
 
 Supersedes conflicting restrictions on Testing VM changes and targeted
@@ -1172,7 +1200,8 @@ unrelated architectural expansion and does not change the release policy.
   assumptions.
 - Production VMs (native interpreter and compiled, browser/WASM interpreter,
   Sono-GCC, Watch-to-WASM JIT, additive and full experimental modes): minimal
-  targeted fixes for a demonstrated missing feature, incorrect behavior,
+  targeted fixes (this limit applies to correctness fixes only; superseded for
+  measured performance work by the Production VM optimization policy) for a demonstrated missing feature, incorrect behavior,
   discrepancy or compatibility defect. Fix every affected backend with
   differential regression coverage. No broad rewrites, speculative expansion or
   new experimental instructions without separate authorization.
@@ -1299,13 +1328,10 @@ evidence and no recorded procedure default to `NOT_YET_IMPLEMENTED`.
    real MV exports at five aspect ratios. The 2026-12-26 maintenance table says
    "No live MV export". One of them must be corrected. Status stays
    `PARTIALLY_VERIFIED`.
-3. Stale references to deleted artifacts. The owner deleted the mislabeled
-   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-   `docs/CONFORMANCE.md` still cite these paths. Re-point them to the retained
-   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-   Historical 1.1.4 comparisons are labelled as not 1.1.5 evidence. Retained
-   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-   cites only the official dump.
+3. Stale references to removed supporting records. Some documents still cite
+   paths to research files that were removed from the tracked tree. Re-point them
+   to the retained private record. Historical comparisons are labelled as not
+   1.1.5 evidence.
 4. Worker cap: FP-7-03, CA-7-12 and VM-CI-02 say five. The owner amendment of
    2026-12-27 sets three. Three applies.
 5. Superseded rules: FP-8-04 (no commit or push) is superseded by CA-1-01 and
@@ -1330,7 +1356,7 @@ evidence and no recorded procedure default to `NOT_YET_IMPLEMENTED`.
 | WP-6 Browser and parity | `web/src/routes/(site)/_site/renderer/+page.svelte`, `ExperimentsPanel.svelte`, `web/src/lib/renderer/settings-schema.ts` | FP-2-*, FP-3-*, FP-5-02, FP-5-04, FP-5-07, CA-7-09 | Usability items (FP-3-03, 05, 08, 10, 12–16); settings adoption (FP-5-02) |
 | WP-7 Testing VM | `tests/reference_vm_oracle.rs`, `tests/reference_vm/`, `docs/VM_CONFORMANCE_AUDIT.md`, `docs/vm-conformance-matrix.json`, `docs/REFERENCE_VM.md` | VM-1-*, VM-4-*, VM-5-*, VM-AC-01..03 | Update the RefVm denied-write behavior to the 1.1.5 silent skip (audit section 6.1). Implement the 9 missing official instructions. Begin experimental coverage (0/91). Label independent versus production-derived expectations |
 | WP-8 Provenance docs | `docs/VM_CONFORMANCE_AUDIT.md`, `docs/CONFORMANCE.md` (stale paths only) | VM-V-03, VM-V-04, VM-V-08, VM-10-33 | Re-point deleted paths as in Correction 3 |
-| WP-9 Production VM | `src/runtime.rs`, `src/runtime/*.rs`, `src/sono_gcc/*`, `web/crates/renderer-core/src/watch_wasm_jit.rs` | VM-3-*, VM-6-*, VM-V-05, VM-V-06 | Targeted fixes only. Check the Bounce easing gap (WASM-only) and the Sign/Frac conventions against evidence |
+| WP-9 Production VM | `src/runtime.rs`, `src/runtime/*.rs`, `src/sono_gcc/*`, `web/crates/renderer-core/src/watch_wasm_jit.rs` | VM-3-*, VM-6-*, VM-V-05, VM-V-06 | Targeted fixes for correctness; measured performance work is governed by the Production VM optimization policy. Check the Bounce easing gap (WASM-only) and the Sign/Frac conventions against evidence |
 | WP-10 Performance | `docs/PERFORMANCE_LEDGER.md` hypotheses P1–P5 and B1–B5; `scripts/benchmark_*` | VM-2-*, VM-7-*, VM-8-*, VM-10-13..32, CA-7-02 | No timing until a quiet host is available (guide H). Serialize with WP-1 WASM builds |
 | WP-11 Owner verification | `docs/OWNER_VERIFICATION_GUIDE.md` (items A–K) | FP-4-08..18, FP-6-01..14, CA-3-33, CA-3-60/61/64/66/72, VM-8-02, VM-8-19 | Owner runs. Not a release blocker |
 | WP-12 Documentation | `docs/CAMPAIGN_TRACKER.md`, `docs/CONTINUATION.md`, `docs/COMPATIBILITY_MATRIX.md`, `docs/OPERATIONS.md` (release notes), `docs/RENDERER_UI_FEATURE_PARITY.md` (FP-1-07..14 fields), `docs/APPLICATION_AUDIT.md` (AUD-001 conflict) | PUB-04, CA-7-11, CA-8-08, CA-10-* | Reconcile after WP-1..4 land |
@@ -1370,11 +1396,11 @@ indefinite delay from unavailable hardware, unresolved external evidence,
 environment limits or impractical verification. Unfinished requirements stay
 listed explicitly and are carried forward. No new release gates.
 
-## Owner amendment 2026-12-27: binary-level semantic investigation of all official instructions
+## Owner amendment 2026-12-27: semantic verification of all official instructions
 
 Extends the 30-entry evidence re-audit to the whole official Sonolus 1.1.5 set,
-inside the existing VM campaign. Source: official 1.1.5
-behaviour. Compatibility research is not runtime verification. Non-blocking under the release
+inside the existing VM campaign. Source: the verified official 1.1.5 (17) package
+only. compatibility research is not runtime verification. Non-blocking under the release
 policy, but not deferred; no new release gate. Worker conclusions are not
 accepted until Sonnet has reviewed them.
 
@@ -1382,16 +1408,33 @@ accepted until Sonnet has reviewed them.
 | --- | --- | --- |
 | VM-BIN-01 | Establish the authoritative official instruction inventory from the 1.1.5 release and reconcile it with the project's 191 entries. | NOT_YET_IMPLEMENTED |
 | VM-BIN-02 | Complete the re-audit of the 30 entries previously marked independent. | NOT_YET_IMPLEMENTED — in progress |
-| VM-BIN-03 | Investigate every other official instruction with the same method, including the nine missing from the Testing VM. | NOT_YET_IMPLEMENTED |
+| VM-BIN-03 | Verify every other official instruction with the same semantic verification method, including the nine missing from the Testing VM. | NOT_YET_IMPLEMENTED |
 | VM-BIN-04 | Investigate each Set-family variant individually; shared evidence only where the shared implementation is demonstrated. | NOT_YET_IMPLEMENTED |
-| VM-BIN-05 | Trace the relevant Interpret, Execute, compile and dispatch paths, helpers, indirect calls, GOT entries, library symbols and execution-context implementations needed to establish semantics. | NOT_YET_IMPLEMENTED |
+| VM-BIN-05 | Verify the semantics of the relevant instruction paths, helpers and execution-context behaviour needed to establish semantics. | NOT_YET_IMPLEMENTED |
 | VM-BIN-06 | Establish evaluation order, arity, precision, memory behavior, side effects, return values, exceptional inputs and mode-specific behavior. | NOT_YET_IMPLEMENTED |
-| VM-BIN-07 | Record structured per-instruction evidence, addresses, helpers, findings, assumptions, limitations and classification in the matrix; separate mathematical, documentation, static binary and runtime evidence. | NOT_YET_IMPLEMENTED |
+| VM-BIN-07 | Record structured per-instruction evidence, helpers, findings, assumptions, limitations and classification in the matrix; separate mathematical, documentation, compatibility-research and runtime evidence. | NOT_YET_IMPLEMENTED |
 | VM-BIN-08 | Compare each finding with the Testing VM and every applicable production backend. | NOT_YET_IMPLEMENTED |
 | VM-BIN-09 | Extend the Testing VM and add independently justified regression tests. | NOT_YET_IMPLEMENTED |
 | VM-BIN-10 | Correct demonstrated production divergences across affected backends within existing VM authorization, determinism and performance requirements. | NOT_YET_IMPLEMENTED |
 | VM-BIN-11 | Sonnet reviews semantic conclusions and accepts each evidence classification. | STANDING_CONSTRAINT |
-| VM-BIN-12 | Work in logical family batches with durable incremental records; reuse scripts, address maps and helper findings. | STANDING_CONSTRAINT |
+| VM-BIN-12 | Work in logical family batches with durable incremental records; reuse internal verification records and helper findings. | STANDING_CONSTRAINT |
+| VM-BIN-13 | Consult official specifications, release notes and repositories per instruction; keep a local source index with URLs, versions, retrieval dates and snapshots; record specification discrepancies. Official application behaviour takes precedence. | NOT_YET_IMPLEMENTED |
+| DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets and third-party attribution. | NOT_YET_IMPLEMENTED — in progress |
 
-Scope is
+first; other architectures only to resolve a specific uncertainty. Scope is
 VM compatibility and interoperability, not other client functionality.
+
+## Owner amendment 2026-12-27: authoritative objective
+
+[GOAL.md](GOAL.md) holds the single campaign objective, approval boundaries and
+execution policy. This tracker holds acceptance rows and is subordinate to it.
+
+- Superseded: maintenance-only scope; "optimization is not a standing
+  objective"; minimal-change limits as applied to measured production
+  optimization (they still apply to correctness fixes); the five-worker limit.
+- v1.2.0 publication is authorized; v1.2.1 publication needs separate approval.
+- DOC-DISC-01 authorization includes correcting history, tags and release
+  descriptions. Published release assets, manifests and checksums are not
+  changed, and third-party attribution is preserved.
+- VM and performance work is actively pursued before publication, is not a new
+  gate, and carries into v1.2.1 with priority and evidence if unfinished.

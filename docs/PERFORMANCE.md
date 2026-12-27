@@ -136,10 +136,10 @@ them would require separately authorized cross-API resource/format and
 synchronization work, not just selecting an FFmpeg encoder.
 
 For controlled quality comparisons, both encoders received the same first
-three seconds decoded from the x264 in-app output above. This is a second
+three seconds established from the x264 in-app output above. This is a second
 generation, not the original lossless RGB frames. Four runs per setting were
 made; the first is warm-up. PSNR, SSIM and VMAF are single measurements of
-iteration 1 against that decoded source, not estimates of perceptual quality
+iteration 1 against that established source, not estimates of perceptual quality
 against the original chart. Video-only file sizes include container overhead.
 
 | Case | x264 options; median seconds / bytes / PSNR / SSIM / VMAF | NVENC options; median seconds / bytes / PSNR / SSIM / VMAF |
@@ -262,7 +262,7 @@ audio/UI choices, warm-up and output destination belong with every result.
   bounded deferred readback slots. GPU submission, wait, mapping and CPU
   unpack are distinct costs; none was measured here. CPU output and established
   GPU tolerances remain correctness references.
-- **Audio and export:** [audio.rs](../src/audio.rs) caches decoded SFX and
+- **Audio and export:** [audio.rs](../src/audio.rs) caches established SFX and
   mixes PCM; [video_export.rs](../src/video_export.rs) supports a bounded
   Watch/render pipeline and records producer/consumer waits. Pipeline stage
   durations overlap and must not be added as wall time. The profiler in
@@ -329,7 +329,7 @@ export, and do not establish an end-to-end speedup ceiling. See
 `gpu-stage-statistics.json`, `gpu-timestamp-statistics.json`, and corresponding
 patches and logs for full distributions and reproduction details.
 
-A separate FFmpeg-only experiment decoded a common 600-frame source to RGB
+A separate FFmpeg-only experiment established a common 600-frame source to RGB
 and piped it to consumers. Median elapsed was 3.009 s for a null consumer,
 4.505 s for x264, and 3.509 s for NVENC. This includes source decoding,
 conversion and transport and is not a pure encoder or pipe measurement. The
@@ -403,7 +403,7 @@ interleaved baseline/candidate pairs with one warmup and three measured
 throughput increased from 274.5 to 285.9 frames/s (about 4.1%) on this one
 fixture; pair-to-pair variation is material and this does not establish a
 300 fps result. All eight exports passed browser decode and seek. One full
-baseline/candidate pair had identical FFmpeg-decoded video frame hashes and
+baseline/candidate pair had identical FFmpeg-established video frame hashes and
 audio hashes, 2,400 frames at 60 fps, 40-second audio/video durations and zero
 start offsets. Cancellation followed by restart passed in the browser harness.
 The bounded event wait was retained in `worker-export.ts`; it does not change
@@ -417,7 +417,7 @@ from 1.08 to 1.21 GB for baseline and 1.07 to 1.11 GB for candidate; sampling
 was infrequent and does not establish the true process peak or VRAM usage. The
 observed video queue maximum was seven in both cases. The event wait always
 rechecks after at most 10 ms even if no dequeue event is delivered. Firefox 162
-also completed and browser-decoded a 120-frame 1080p60 WebM/Opus export with
+also completed and browser-established a 120-frame 1080p60 WebM/Opus export with
 the candidate and CPU rendering; the local MP4/AAC case reported that the
 audio encoder was unavailable. This is a compatibility check, not a WebGPU
 performance result. See `browser-firefox-event/`.
@@ -503,7 +503,7 @@ identical SHA-256 hashes per chart. The prototype was reverted from
 - `rgb24` + `-vf format=yuv420p` null: `1.829 s` (`164.0 fps`).
 - Baseline `h264_nvenc p4` (`-vf format=yuv420p`): `2.144 s` (`139.9 fps`).
 - Baseline + `-filter_threads 8 -threads 8`: `1.954 s` (`153.5 fps`, **+9.7%**,
-  decoded RGB `max_diff = 0`, bit-exact).
+  established RGB `max_diff = 0`, bit-exact).
 - `-gpu 0` (RTX 3070) `2.110 s` versus `-gpu 1` (RTX 3050) `2.078 s`
   (within noise, both `max_diff = 0`); `-preset p1` `2.166 s` (`max_diff = 61`).
 - `rgba` inputs were strictly slower (`2.359 s` sws null, `2.515–2.529 s`
@@ -541,7 +541,7 @@ timeout reported `["loadstart","stalled"]`, `readyState: 0`, `networkState: 2`
 on an MP4 that passed `ffprobe` and full `ffmpeg` decode. A paired Edge test of
 `fastStart: 'fragmented'` versus `'in-memory'` for `BufferTarget`
 (`browser-faststart-paired/summary.json`, 3 interleaved pairs of Horizon 2,400f)
-matched decoded video/audio SHA-256 identically, but `in-memory` did **not**
+matched established video/audio SHA-256 identically, but `in-memory` did **not**
 eliminate the timeout (`fragmented`: `19.8 s` timeout, `12.6 s` pass, `17.9 s`
 timeout; `in-memory`: `12.9 s` pass, `12.5 s` pass, `18.7 s` timeout). Across
 all 14 Edge runs in this session, **6/6 fast runs (`12.5–13.7 s`) passed** and

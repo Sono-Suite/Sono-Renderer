@@ -14,7 +14,7 @@ pub(super) fn random_integer_bound(value: f64) -> i32 {
 }
 
 pub(super) fn stack_integer(value: f64) -> i32 {
-    // The inspected Sonolus interpreter stores Stack values as binary32 and
+    // Sonolus stores Stack values as binary32 and converts them with a
     // saturating truncation toward zero;
     // invalid/out-of-range inputs produce the signed integer indefinite value.
     let value = value as f32;
@@ -29,7 +29,7 @@ pub(super) fn approximate_operation_warning(name: &str) -> Option<(&'static str,
     match name {
         "Random" | "RandomInteger" => Some((
             "random",
-            "Compatibility warning: This engine uses Random/RandomInteger. Sono-Renderer matches Sonolus v1.1.5 Unity.Mathematics.Random xorshift32 stepping, but uses a deterministic renderer seed instead of UnityEngine.Random.value.",
+            "Compatibility warning: This engine uses Random/RandomInteger. Sono-Renderer matches Sonolus v1.1.5 xorshift32 stepping, but uses a deterministic renderer seed instead of a per-run random seed.",
         )),
         "StackInit"
         | "StackEnter"

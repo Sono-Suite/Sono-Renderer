@@ -6,45 +6,36 @@
 //! - `Random(min,max)` returns a value in the inclusive interval `[min,max]`;
 //!   `RandomInteger(min,max)` returns an integer in the half-open `[min,max)`.
 //!   Both take exactly two arguments. Source: Engine Specs pages pinned in
-//!   `artifacts/conformance/watch-random.json`.
+//!   maintainer research record (not published).
 //!
-//! Established by compatibility research.
-//! Established by compatibility research.
-//! - `GetRandom` and `GetRandomInteger` load the 32-bit state
-//!   word first and use that pre-step word for the sample. The step is
-//!   `x ^= x << 13; x ^= x >> 17; x ^= x << 5`, stored back. The triple is confirmed.
-//! - `Random` unit sample: `0x3F800000` with `bfxil ... #9, #23` from the sample, so
-//!   `u = asfloat(0x3F800000 | (sample >> 9)) - 1.0`; then `(max - min) * u + min` in
-//!   Single precision, with no clamp.
-//! - `GetRandomInteger`: `span = max - min` (32-bit), `offset = (sample * span) >> 32`
-//!   (`umull` then `lsr #32`), `result = min + offset` (32-bit). There is NO
-//! Established by compatibility research.
-//! Established by compatibility research.
-//! Established by compatibility research.
-//!: each bound is `saturating conversion` (truncate, saturate, NaN -> 0), and +Inf
-//!   selects `0x80000000` through `FCMP`/`CSEL`. NaN is not equal to +Inf, so NaN -> 0.
+//! INDEPENDENT (1.1.5 compatibility research, semantic verification; supporting
+//! evidence is maintained in the local TestingSuite workspace and is not published):
+//! - `Random` and `RandomInteger` use the 32-bit state word loaded before the
+//!   step as the sample. The step is `x ^= x << 13; x ^= x >> 17; x ^= x << 5`,
+//!   stored back. The triple is confirmed.
+//! - `Random` unit sample: `u = asfloat(0x3F800000 | (sample >> 9)) - 1.0`; then
+//!   `(max - min) * u + min` in Single precision, with no clamp.
+//! - `RandomInteger`: `span = max - min` (32-bit), `offset = (sample * span) >> 32`,
+//!   `result = min + offset` (32-bit). No `0x7FFFFFFF` mask is part of the verified semantics.
+//! - `RandomInteger` bound conversion: each bound uses a saturating truncation
+//!   (NaN -> 0), and +Inf selects int32 minimum. NaN is not equal to +Inf, so NaN -> 0.
 //!   -Inf saturates to int32 minimum.
 //! - The result is converted to Single.
 //!
-//! PARTLY-ASSUMED (1.1.5 static):
-//! - Per-context state selection (`LevelWatchContext` offsets 860/928 pick a state
-//!   from a per-thread pool). RefVm keeps one state per run.
+//! PARTLY-ASSUMED (1.1.5 compatibility research):
+//! - Per-context state selection is not modelled; RefVm keeps one state per run.
 //!
 //! NOT ESTABLISHED (rejected as evidence):
-//! - Seed. `ContextUtils.InitializeRandoms` seeds each random state from
-//!   `UnityEngine.Random.value * 2^32` (`Random.get_value`, `0x4F800000`,
-//!   `FCVTZU`), so 1.1.5 has no fixed, repository-visible seed. The `TEST_FIXTURE_STATE`
+//! - Seed. 1.1.5 has no fixed, repository-visible seed. The `TEST_FIXTURE_STATE`
 //!   below is a test fixture that makes RefVm runs repeatable. It is not an official
 //!   value and no sequence-level expectation is asserted.
-//! - Per-context state selection (`LevelWatchContext` offsets 860/928 pick a state
-//!   from a per-thread pool). RefVm keeps one state per run.
 //!
 //! - `RandomInteger` has no empty-range check in 1.1.5 (the span is a wrapping
 //!   32-bit difference) and the integer result is converted to Single.
 //!
 //! PRODUCTION-DERIVED (policy, not official):
-//! - `Random` with non-finite or reversed bounds returns an error. 1.1.5 does not
-//!   show a check in the decoded path, so this is unspecified and RefVm fails closed.
+//! - `Random` with non-finite or reversed bounds returns an error. No 1.1.5 check
+//!   is established, so this is unspecified and RefVm fails closed.
 //!   Production shares this policy.
 
 use super::*;
@@ -63,22 +54,22 @@ pub(super) fn xorshift32_step(state: &mut u32) -> u32 {
     x
 }
 
-/// Returns the pre-step state word and advances the generator. 1.1.5 `GetRandom` and
-/// `GetRandomInteger` both derive the sample from the word loaded before the xorshift step.
+/// Returns the pre-step state word and advances the generator. 1.1.5 `Random` and
+/// `RandomInteger` both derive the sample from the word loaded before the xorshift step.
 fn take_sample(vm: &mut RefVm<'_>) -> u32 {
     let sample = vm.random_state;
     xorshift32_step(&mut vm.random_state);
     sample
 }
 
-/// `Random` unit sample, following the 1.1.5 `GetRandom` mantissa construction:
+/// `Random` unit sample, following the 1.1.5 `Random` mantissa construction:
 /// `asfloat(0x3F800000 | (sample >> 9)) - 1.0`, which lies in `[0, 1)`.
 fn unit_sample_mantissa(vm: &mut RefVm<'_>) -> f32 {
     let bits = 0x3F80_0000_u32 | (take_sample(vm) >> 9);
     f32::from_bits(bits) - 1.0
 }
 
-/// Bound conversion for `RandomInteger`, from the 1.1.5 Interpret evidence above.
+/// Bound conversion for `RandomInteger`, from the 1.1.5 semantics above.
 /// `+Inf` selects int32 minimum; every other value is converted with a saturating truncation
 /// (truncate toward zero, saturate, NaN -> 0).
 fn bound_to_i32(value: f64) -> i32 {
@@ -115,7 +106,7 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
         "RandomInteger" => {
             let lo = bound_to_i32(lo);
             let hi = bound_to_i32(hi);
-            // 1.1.5 raw: neither path checks lo < hi. The span is the 32-bit wrapping
+            // 1.1.5 semantics: neither path checks lo < hi. The span is the 32-bit wrapping
             // difference, so lo == hi yields lo and lo > hi wraps. The offset is bits 32..
             // of sample * span with no mask, and the 32-bit sum with lo is converted to
             // Single.
@@ -289,14 +280,14 @@ mod tests {
     }
 
     #[test]
-    fn ref_random_mapping_matches_decoded_1_1_5_constructions() {
+    fn ref_random_mapping_matches_established_1_1_5_behaviour() {
         // Self-consistency of the decoded formulas for a known state.
         let state0 = 0x0123_4567_u32;
         let mut expected_state = state0;
         let step = xorshift32_step(&mut expected_state);
 
         // Random(0,1): u = asfloat(0x3F800000 | (sample >> 9)) - 1.0 with the PRE-step sample
-        // (1.1.5 GetRandom loads the word before the xorshift step), result = span * u + min.
+        // (1.1.5 Random uses the word before the xorshift step), result = span * u + min.
         let (nodes, entry) = binary_graph("Random", 0.0, 1.0);
         let mut r = RefVm::new(&nodes);
         r.random_state = state0;
@@ -323,7 +314,7 @@ mod tests {
     #[test]
     fn ref_random_integer_large_span_keeps_bit_31_of_the_offset() {
         // Span 4e9 (fits 32 bits). With sample 0xFFFF_FFFF the offset is about 4e9 >= 2^31.
-        // Raw 1.1.5 has no 0x7FFFFFFF mask, so bit 31 survives into the result.
+        // 1.1.5 has no 0x7FFFFFFF mask, so bit 31 survives into the result.
         let (nodes, entry) = binary_graph("RandomInteger", -2_000_000_000.0, 2_000_000_000.0);
         let mut r = RefVm::new(&nodes);
         r.random_state = 0xFFFF_FFFF;
@@ -358,7 +349,7 @@ mod tests {
 
     #[test]
     fn differential_random_and_random_integer_properties() {
-        // Sequences are not compared (1.1.5 seeds from UnityEngine.Random; no fixed
+        // Sequences are not compared (1.1.5 seeding is not established; no fixed
         // sequence is established). Only interval shape, integrality and bound conversion.
         for (func, lo, hi) in [
             ("Random", 0.0, 1.0),

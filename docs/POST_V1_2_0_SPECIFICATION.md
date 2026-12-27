@@ -1,17 +1,23 @@
 # Post-v1.2.0 specification
 
-**Status: `BLOCKED_PENDING_RELEASE`.** Owner-approved roadmap, registered
-2026-12-27. Nothing here is authorized for implementation, prototyping,
-campaign-specific benchmarking or worker assignment until the activation gate
-is satisfied. Progress is tracked in
+**Status: `BLOCKED_PENDING_RELEASE`.** Owner-approved roadmap for v1.2.1,
+registered 2026-12-27 and subordinate to [GOAL.md](GOAL.md). Implementation,
+prototyping and feature benchmarking start only after the activation gate, which
+then opens automatically. Progress is tracked in
 [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md).
+
+The campaign ends at a verified, **unpublished** v1.2.1 release candidate;
+publishing it needs separate owner authorization. Unfinished v1.2.0 VM and
+performance requirements carry into this campaign with their priority and
+evidence. Recovery follows [CONTINUATION.md](CONTINUATION.md); any watchdog text
+below applies to whichever platform runs the campaign, using only its own timer.
 
 ## Activation gate
 
 All of the following, in addition to the specification's own prerequisites:
 
-1. The current v1.2.0 maintenance, stabilization and performance campaign
-   reaches owner-approved acceptance.
+1. The current v1.2.0 campaign reaches acceptance under the non-blocking
+   verification policy; no further owner confirmation is needed.
 2. Current changes are reviewed and integrated.
 3. The owner authorizes the v1.2.0 release.
 4. The official release workflow completes successfully.

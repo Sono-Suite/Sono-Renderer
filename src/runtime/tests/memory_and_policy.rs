@@ -795,8 +795,8 @@ mod approximate_watch_operation_tests {
 
     #[test]
     fn stream_set_is_a_no_op_in_watch_mode_and_returns_zero() {
-        // Verified against Sonolus v1.1.5 LevelWatchContext.StreamSet
-        // (LevelWatchContext.txt:8577): single `Return` (no-op).
+        // Verified against Sonolus v1.1.5 `StreamSet` semantics
+        // (no-op).
         let mut nodes = Vec::new();
         let set_late = call(&mut nodes, "StreamSet", &[7.0, 3.0, 30.0]);
         let set_early = call(&mut nodes, "StreamSet", &[7.0, 1.0, 10.0]);
@@ -1605,7 +1605,7 @@ mod watch_set_block_access_tests {
                 } else {
                     // Verified against Sonolus v1.1.5 Watch semantics for denied writes
                     // (write-access table): a denied write
-                    // skips BlockWrite without throwing and still returns `value`.
+                    // skips the write without throwing and still returns `value`.
                     assert_eq!(
                         result.unwrap(),
                         VALUE,

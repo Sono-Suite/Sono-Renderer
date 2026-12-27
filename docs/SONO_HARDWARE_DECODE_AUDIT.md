@@ -28,7 +28,7 @@
 - **[Verified]** Seeking uses `-ss <seek> -noaccurate_seek -copyts` where `seek = (timeline.output_to_media(0.0) - 1.0 / fps).max(0.0).min(source_end)`. Original source PTS is retained (never reset to zero).
 - **[Verified]** `use_nv12 = prefer_nv12 && width % 2 == 0 && height % 2 == 0`. Odd-dimension scaled outputs fall back to RGBA.
 - **[Verified]** Current `-vf` chain is either `scale={width}:{height},setsar=1,format=nv12,showinfo` or `setsar=1,format=nv12,showinfo`, piped as `-fps_mode passthrough -f rawvideo -pix_fmt nv12 pipe:1`.
-  - **Key bottleneck:** `showinfo` runs on every decoded frame solely to parse `config in time_base:`, `pts:`, and `duration:` from FFmpeg stderr on a dedicated thread (`sync_channel(8)`).
+  - **Key bottleneck:** `showinfo` runs on every established frame solely to parse `config in time_base:`, `pts:`, and `duration:` from FFmpeg stderr on a dedicated thread (`sync_channel(8)`).
 - **[Verified]** Prefetch thread (`sono-mv-decode`) reads raw NV12 frames (`w * h * 3 / 2` bytes) into a `sync_channel(4)` bounded queue, with buffer recycling via `recycle_tx`/`recycle_rx` (`sync_channel(8)`). `retire_frame` recycles `Vec<u8>` once `Arc::strong_count == 1` (keeping up to 8 retired `Arc<MvFrame>` references).
 - **[Verified]** Color metadata (`MvColorMatrix`: `Bt601=0`, `Bt709=1`, `Bt2020=2`, plus `full_range: bool`) is derived once at open time from `ffprobe`. Default fallback when `color_space` is absent is `Bt709` if `height >= 720`, else `Bt601`.
 - **[Verified]** Monotonic watch-time selection (`at_watch_time`) holds `current` and `next` `TimedFrame`s, advancing only when `next.media_pts <= time + 1e-9`. A 24/30 FPS MV rendered at 60 FPS naturally reuses the same `Arc<MvFrame>` and `AtlasIdentity::Streaming(generation)`.
@@ -76,7 +76,7 @@
 ### Zero-Copy `ID3D12Resource` Interop with `wgpu 30` / `wgpu-hal::dx12`
 - **[Verified]** `wgpu-hal 30.0.1` (`dx12`) is already used in `src/nvenc_d3d12.rs` to extract raw `ID3D12Device`, `ID3D12CommandQueue`, and `ID3D12Resource` via `as_hal::<wgpu_hal::api::Dx12>()`.
 - **[Theoretical / Requires Prototype Verification]** For incoming GPU-resident NV12 textures:
-  - **Preferred safe path:** Issue a D3D12 `CopyTextureRegion` on the shared `ID3D12CommandQueue` (waiting on the decoder's `ID3D12Fence` first) from the decoded NV12 subresource into **two WGPU-owned persistent textures** (`R8Unorm` Y plane + `Rg8Unorm` UV plane), instead of wrapping external DPB reference surfaces directly as long-lived `wgpu::Texture`s.
+  - **Preferred safe path:** Issue a D3D12 `CopyTextureRegion` on the shared `ID3D12CommandQueue` (waiting on the decoder's `ID3D12Fence` first) from the established NV12 subresource into **two WGPU-owned persistent textures** (`R8Unorm` Y plane + `Rg8Unorm` UV plane), instead of wrapping external DPB reference surfaces directly as long-lived `wgpu::Texture`s.
   - **Why:**
     1. Immediately releases the decoder's DPB reference surface once the GPU copy fence completes.
     2. Avoids `wgpu` resource-state tracking mismatches on externally mutated `ID3D12Resource`s.
