@@ -2,6 +2,13 @@
 
 #[path = "watch_runtime/bindings.rs"]
 mod bindings;
+// Native offline seeking keeps its own cache; only the browser renderer uses this store.
+#[allow(dead_code)]
+#[path = "watch_runtime/checkpoint.rs"]
+pub(crate) mod checkpoint;
+#[cfg(test)]
+#[path = "watch_runtime/checkpoint_tests.rs"]
+mod checkpoint_tests;
 #[path = "watch_runtime/parallel.rs"]
 mod parallel;
 #[path = "watch_runtime/profile.rs"]
@@ -319,7 +326,14 @@ pub struct WatchRuntime<'a> {
     sono_gcc_eligible_operations: u64,
     sono_gcc_execution_reported: bool,
     frame_profile: FrameRuntimeProfile,
+    /// Unique per runtime instance; checkpoints restore only into their origin.
+    runtime_instance_id: u64,
+    /// Bumped by every runtime-affecting configuration or resource change.
+    config_epoch: u64,
 }
+
+/// Source of unique [`WatchRuntime`] instance identities.
+static NEXT_RUNTIME_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Deterministic snapshot of all mutable Watch runtime state at a frame boundary.
 /// Enables exact backward/forward seeking from a cached checkpoint without
@@ -327,6 +341,10 @@ pub struct WatchRuntime<'a> {
 #[derive(Clone)]
 #[allow(dead_code)]
 pub(crate) struct WatchRuntimeCheckpoint {
+    runtime_instance_id: u64,
+    config_epoch: u64,
+    /// Byte-accounting hint only: declared entity memory length.
+    entity_memory_length_hint: usize,
     entities: Vec<WatchEntity>,
     global_memory: Memory,
     pending: Vec<usize>,
@@ -349,6 +367,21 @@ pub(crate) struct WatchRuntimeCheckpoint {
     streams: BTreeMap<(i64, i64), Vec<(f64, f64)>>,
     stream_entry_count: usize,
     random_state: u64,
+    entity_data_array: Vec<f64>,
+    entity_shared_memory_array: Vec<f64>,
+    entity_info_array: Vec<f64>,
+    memory_write_origins: BTreeMap<(Option<usize>, i64, usize), crate::runtime::MemoryWriteOrigin>,
+    /// Per-callback context scalars. They are idle at frame boundaries, but
+    /// are captured so restore reproduces the exact context object.
+    callback_name: Option<String>,
+    entity_archetype: Option<String>,
+    callback_node: Option<usize>,
+    lifecycle_stage: Option<u8>,
+    entity_id: Option<usize>,
+    entity_info: Option<[f64; 3]>,
+    has_entity_data: bool,
+    has_entity_shared_memory: bool,
+    entity_data_array_writable: bool,
     experimental_memory: Option<crate::experimental_vm::ExperimentalSnapshot>,
 }
 
@@ -360,6 +393,19 @@ impl WatchRuntime<'static> {
 }
 
 impl<'a> WatchRuntime<'a> {
+    /// Identity of this runtime instance and its current configuration epoch.
+    /// Checkpoints restore only when both still match.
+    #[allow(dead_code)]
+    pub(crate) fn checkpoint_identity(&self) -> (u64, u64) {
+        (self.runtime_instance_id, self.config_epoch)
+    }
+
+    /// Mark every runtime-affecting configuration or resource change so that
+    /// checkpoints captured earlier can no longer be restored.
+    fn bump_config_epoch(&mut self) {
+        self.config_epoch = self.config_epoch.wrapping_add(1);
+    }
+
     #[allow(dead_code)]
     pub(crate) fn capture_checkpoint(&self) -> Result<WatchRuntimeCheckpoint> {
         let runtime_background = *self
@@ -379,7 +425,34 @@ impl<'a> WatchRuntime<'a> {
             .read()
             .map_err(|_| anyhow::anyhow!("stream store lock was poisoned"))?
             .clone();
+        let entity_data_array = self
+            .context
+            .entity_data_array
+            .read()
+            .map_err(|_| anyhow::anyhow!("Entity Data Array lock was poisoned"))?
+            .clone();
+        let entity_shared_memory_array = self
+            .context
+            .entity_shared_memory_array
+            .read()
+            .map_err(|_| anyhow::anyhow!("Entity Shared Memory Array lock was poisoned"))?
+            .clone();
+        let entity_info_array = self
+            .context
+            .entity_info_array
+            .read()
+            .map_err(|_| anyhow::anyhow!("Entity Info Array lock was poisoned"))?
+            .clone();
+        let memory_write_origins = self
+            .context
+            .memory_write_origins
+            .read()
+            .map_err(|_| anyhow::anyhow!("memory write origin lock was poisoned"))?
+            .clone();
         Ok(WatchRuntimeCheckpoint {
+            runtime_instance_id: self.runtime_instance_id,
+            config_epoch: self.config_epoch,
+            entity_memory_length_hint: self.context.entity_memory_length.unwrap_or(0),
             entities: self.entities.clone(),
             global_memory: self.global_memory.clone(),
             pending: self.pending.clone(),
@@ -411,6 +484,19 @@ impl<'a> WatchRuntime<'a> {
                 .context
                 .random_state
                 .load(std::sync::atomic::Ordering::SeqCst),
+            entity_data_array,
+            entity_shared_memory_array,
+            entity_info_array,
+            memory_write_origins,
+            callback_name: self.context.callback_name.clone(),
+            entity_archetype: self.context.entity_archetype.clone(),
+            callback_node: self.context.callback_node,
+            lifecycle_stage: self.context.lifecycle_stage,
+            entity_id: self.context.entity_id,
+            entity_info: self.context.entity_info,
+            has_entity_data: self.context.has_entity_data,
+            has_entity_shared_memory: self.context.has_entity_shared_memory,
+            entity_data_array_writable: self.context.entity_data_array_writable,
             experimental_memory: self
                 .experimental_memory
                 .as_deref()
@@ -418,8 +504,23 @@ impl<'a> WatchRuntime<'a> {
         })
     }
 
+    /// Restore a checkpoint captured by this runtime instance. Seeking must use
+    /// [`Self::restore_seek_checkpoint`], which also enforces the epoch.
+    /// Restore for playback seeking. Refuses checkpoints captured before any
+    /// runtime-affecting configuration or resource change.
+    #[allow(dead_code)]
+    pub(crate) fn restore_seek_checkpoint(&mut self, cp: &WatchRuntimeCheckpoint) -> Result<()> {
+        if cp.config_epoch != self.config_epoch {
+            bail!("Watch checkpoint was captured before a runtime configuration change");
+        }
+        self.restore_checkpoint(cp)
+    }
+
     #[allow(dead_code)]
     pub(crate) fn restore_checkpoint(&mut self, cp: &WatchRuntimeCheckpoint) -> Result<()> {
+        if cp.runtime_instance_id != self.runtime_instance_id {
+            bail!("Watch checkpoint belongs to a different runtime instance");
+        }
         self.entities = cp.entities.clone();
         self.global_memory = cp.global_memory.clone();
         self.pending = cp.pending.clone();
@@ -463,6 +564,39 @@ impl<'a> WatchRuntime<'a> {
         self.context
             .random_state
             .store(cp.random_state, std::sync::atomic::Ordering::SeqCst);
+        *self
+            .context
+            .entity_data_array
+            .write()
+            .map_err(|_| anyhow::anyhow!("Entity Data Array lock was poisoned"))? =
+            cp.entity_data_array.clone();
+        *self
+            .context
+            .entity_shared_memory_array
+            .write()
+            .map_err(|_| anyhow::anyhow!("Entity Shared Memory Array lock was poisoned"))? =
+            cp.entity_shared_memory_array.clone();
+        *self
+            .context
+            .entity_info_array
+            .write()
+            .map_err(|_| anyhow::anyhow!("Entity Info Array lock was poisoned"))? =
+            cp.entity_info_array.clone();
+        *self
+            .context
+            .memory_write_origins
+            .write()
+            .map_err(|_| anyhow::anyhow!("memory write origin lock was poisoned"))? =
+            cp.memory_write_origins.clone();
+        self.context.callback_name = cp.callback_name.clone();
+        self.context.entity_archetype = cp.entity_archetype.clone();
+        self.context.callback_node = cp.callback_node;
+        self.context.lifecycle_stage = cp.lifecycle_stage;
+        self.context.entity_id = cp.entity_id;
+        self.context.entity_info = cp.entity_info;
+        self.context.has_entity_data = cp.has_entity_data;
+        self.context.has_entity_shared_memory = cp.has_entity_shared_memory;
+        self.context.entity_data_array_writable = cp.entity_data_array_writable;
         match &cp.experimental_memory {
             Some(snapshot) => {
                 let mem = self.experimental_memory.get_or_insert_with(|| {
@@ -481,6 +615,7 @@ impl<'a> WatchRuntime<'a> {
     /// callback. The replay payload only supplies immutable stream input;
     /// replay absence leaves the normal Watch context unchanged.
     pub fn set_replay_streams(&mut self, streams: WatchReplayStreams) -> Result<()> {
+        self.bump_config_epoch();
         if self.preprocessed || self.last_frame_time.is_some() {
             bail!("Replay Data must be attached before Watch preprocessing or execution");
         }
@@ -502,11 +637,13 @@ impl<'a> WatchRuntime<'a> {
     /// Select whether underspecified operations use the renderer's documented
     /// approximation or fail before evaluating the operation's arguments.
     pub fn set_compatibility_policy(&mut self, policy: WatchCompatibilityPolicy) {
+        self.bump_config_epoch();
         self.context.compatibility_policy = policy;
     }
 
     /// Set the deterministic random stream seed before any Watch callback.
     pub fn set_random_seed(&mut self, seed: u64) -> Result<()> {
+        self.bump_config_epoch();
         if self.preprocessed || self.last_frame_time.is_some() {
             bail!("Watch random seed must be set before preprocessing or execution");
         }
@@ -527,6 +664,7 @@ impl<'a> WatchRuntime<'a> {
         callback_evaluation_cap: usize,
         runtime_entity_cap: usize,
     ) {
+        self.bump_config_epoch();
         self.compatibility_callback_evaluation_cap = Some(callback_evaluation_cap.max(1));
         self.compatibility_runtime_entity_cap = Some(runtime_entity_cap.max(self.entities.len()));
     }
@@ -558,6 +696,7 @@ impl<'a> WatchRuntime<'a> {
     }
 
     pub fn set_execution_mode(&mut self, mode: WatchExecutionMode) {
+        self.bump_config_epoch();
         self.set_execution_mode_with_compile_policy(mode, true);
     }
 
@@ -578,6 +717,7 @@ impl<'a> WatchRuntime<'a> {
     /// Enables or disables experimental VM mode (GUI toggle). When disabled,
     /// the runtime always stays in [`crate::experimental_vm::RuntimeMode::Strict`].
     pub fn set_experimental_mode_enabled(&mut self, gui_enabled: bool) {
+        self.bump_config_epoch();
         self.set_experimental_mode_enabled_with_env(
             gui_enabled,
             crate::experimental_vm::env_overrides_enabled(),
@@ -589,6 +729,7 @@ impl<'a> WatchRuntime<'a> {
         gui_enabled: bool,
         env_overrides_enabled: bool,
     ) {
+        self.bump_config_epoch();
         self.experimental_gui_enabled = gui_enabled;
         let graph_uses_extended = if gui_enabled && !env_overrides_enabled {
             watch_graph_uses_extended(&self.watch.nodes)
@@ -627,6 +768,7 @@ impl<'a> WatchRuntime<'a> {
         enabled: bool,
         worker_count: Option<usize>,
     ) -> Result<()> {
+        self.bump_config_epoch();
         if worker_count.is_some_and(|count| !(1..=256).contains(&count)) {
             bail!("Watch worker count must be in 1..=256");
         }
@@ -655,6 +797,7 @@ impl<'a> WatchRuntime<'a> {
         mode: WatchExecutionMode,
         compile_on_demand: bool,
     ) {
+        self.bump_config_epoch();
         let mode = if self.runtime_mode != crate::experimental_vm::RuntimeMode::Strict {
             WatchExecutionMode::Interpreter
         } else {
@@ -935,6 +1078,8 @@ impl<'a> WatchRuntime<'a> {
             sono_gcc_eligible_operations: 0,
             sono_gcc_execution_reported: false,
             frame_profile: FrameRuntimeProfile::default(),
+            runtime_instance_id: NEXT_RUNTIME_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
+            config_epoch: 0,
         };
         for index in 0..16 {
             runtime.global_memory.set(
@@ -1057,6 +1202,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Enable a bounded VM trace for exactly one entity callback invocation.
     pub fn set_diagnostic_target(&mut self, target: Option<WatchDiagnosticTarget>) -> Result<()> {
+        self.bump_config_epoch();
         if let Some(target) = target {
             if !(1..=4096).contains(&target.event_capacity) {
                 bail!("diagnostic event capacity must be in 1..=4096");
@@ -1079,20 +1225,24 @@ impl<'a> WatchRuntime<'a> {
 
     /// Capture the evaluated WatchData argument graphs for each executed Draw.
     pub fn set_draw_tracing(&mut self, enabled: bool) {
+        self.bump_config_epoch();
         self.trace_draws = enabled;
     }
 
     pub fn set_profiling(&mut self, enabled: bool) {
+        self.bump_config_epoch();
         self.profiling = enabled;
     }
 
     pub fn set_vm_accounting(&mut self, enabled: bool) {
+        self.bump_config_epoch();
         self.collect_vm_accounting = enabled;
     }
 
     /// Bind only sprites declared by WatchData and present in the selected
     /// skin's SkinData. Engine-local numeric IDs are retained from WatchData.
     pub fn bind_skin_sprite_names(&mut self, present_names: &BTreeSet<String>) -> Result<()> {
+        self.bump_config_epoch();
         let bindings = self
             .watch
             .skin
@@ -1121,6 +1271,7 @@ impl<'a> WatchRuntime<'a> {
     /// selected effect resource. Missing individual clips remain unavailable
     /// to `HasEffectClip` instead of invalidating the resource package.
     pub fn bind_effect_clip_names(&mut self, present_names: &BTreeSet<String>) -> Result<()> {
+        self.bump_config_epoch();
         self.context.effect_clips = bind_named_ids(
             &self.watch.effect,
             "clips",
@@ -1134,6 +1285,7 @@ impl<'a> WatchRuntime<'a> {
     /// the selected particle resource. Missing individual effects remain
     /// unavailable to `HasParticleEffect`.
     pub fn bind_particle_effect_names(&mut self, present_names: &BTreeSet<String>) -> Result<()> {
+        self.bump_config_epoch();
         self.context.particle_effects = bind_named_ids(
             &self.watch.particle,
             "effects",
@@ -1145,6 +1297,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Load the engine's read-only ROM block, encoded as little-endian f32s.
     pub fn bind_engine_rom(&mut self, bytes: &[u8]) -> Result<()> {
+        self.bump_config_epoch();
         if bytes.len() % std::mem::size_of::<f32>() != 0 {
             bail!(
                 "Engine Rom length {} is not a whole number of 32-bit values",
@@ -1162,6 +1315,7 @@ impl<'a> WatchRuntime<'a> {
     /// Populate Level Option using EngineConfiguration defaults. Callers may
     /// override individual slots afterward when a project supplies selections.
     pub fn bind_engine_option_defaults(&mut self, configuration: &Value) -> Result<()> {
+        self.bump_config_epoch();
         let options = configuration
             .get("options")
             .and_then(Value::as_array)
@@ -1177,6 +1331,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Bind EngineConfiguration UI visibility pairs into Runtime UI Configuration.
     pub fn bind_engine_ui_configuration(&mut self, configuration: &Value) -> Result<()> {
+        self.bump_config_epoch();
         let Some(ui) = configuration.get("ui") else {
             return Ok(());
         };
@@ -1216,6 +1371,7 @@ impl<'a> WatchRuntime<'a> {
         configuration: &Value,
         overrides: &[(usize, f64)],
     ) -> Result<()> {
+        self.bump_config_epoch();
         let options = configuration
             .get("options")
             .and_then(Value::as_array)
@@ -1237,6 +1393,7 @@ impl<'a> WatchRuntime<'a> {
 
     /// Supply the output screen aspect ratio consumed by Runtime Environment.
     pub fn set_screen_aspect_ratio(&mut self, aspect_ratio: f64) -> Result<()> {
+        self.bump_config_epoch();
         if !aspect_ratio.is_finite() || aspect_ratio <= 0.0 {
             bail!("screen aspect ratio must be finite and positive");
         }
@@ -1247,6 +1404,7 @@ impl<'a> WatchRuntime<'a> {
     /// Initialize the Runtime Background block from BackgroundData. Watch
     /// preprocess/updateSequential callbacks can subsequently modify it.
     pub fn set_runtime_background_quad(&mut self, quad: [[f64; 2]; 4]) -> Result<()> {
+        self.bump_config_epoch();
         if !quad.iter().flatten().all(|value| value.is_finite()) {
             bail!("Runtime Background quad must contain finite coordinates");
         }

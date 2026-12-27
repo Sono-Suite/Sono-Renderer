@@ -35,6 +35,7 @@ export const renderersession_set_mv_follow_runtime_background: (a: number, b: nu
 export const renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
+export const renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_watermark_enabled: (a: number, b: number) => void;
 export const renderersession_texture_bytes: (a: number, b: number) => [number, number, number, number];
 export const renderersession_texture_info_json: (a: number) => [number, number, number, number];

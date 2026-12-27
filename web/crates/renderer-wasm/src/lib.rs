@@ -109,6 +109,12 @@ impl RendererSession {
             .map_err(js_error)
     }
 
+    pub fn set_watermark_config_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.renderer
+            .set_watermark_config_json(json)
+            .map_err(js_error)
+    }
+
     pub fn presentation_state_json(&self) -> Result<String, JsValue> {
         let state = self.last_packet.as_ref().and_then(|p| p.ui_state.as_ref());
         serde_json::to_string(&state.map(|s| serde_json::json!({ "gameplay": s.gameplay, "time": s.time, "progress": s.progress, "scoring_status": s.scoring_status, "diagnostics": s.scoring_details }))).map_err(js_error)

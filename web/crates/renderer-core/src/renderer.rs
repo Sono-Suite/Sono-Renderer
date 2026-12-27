@@ -6,7 +6,13 @@ use crate::{
         ScheduledLoopedEffectStop,
     },
     skin_render_mode::SkinRenderMode,
-    watch_runtime::{FrameReport, WatchRuntime},
+    watch_runtime::{
+        checkpoint::{
+            WatchCheckpointStore, DEFAULT_CHECKPOINT_INTERVAL_FRAMES, DEFAULT_CHECKPOINT_MAX_BYTES,
+            DEFAULT_CHECKPOINT_MAX_ENTRIES,
+        },
+        FrameReport, WatchRuntime,
+    },
 };
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -83,6 +89,13 @@ pub struct BrowserRenderer {
     runtime_aspect_ratio: Option<f64>,
     runtime_last_frame: Option<u32>,
     runtime_last_time: Option<f64>,
+    /// Exact-frame checkpoints for backward seeks. Valid only while
+    /// `runtime_exact_history` holds (see `evaluate_frame_inner`).
+    checkpoints: WatchCheckpointStore,
+    checkpoint_restores: u64,
+    /// True while every Watch step since the runtime was created came from
+    /// exact frame stepping, so each checkpoint equals a fresh replay prefix.
+    runtime_exact_history: bool,
     option_overrides: Vec<(usize, f64)>,
     last_summary: Option<FrameSummary>,
     last_audio_events: Vec<FrameAudioEvents>,
@@ -98,6 +111,15 @@ pub struct BrowserRenderer {
     skin_rgba_sha1: Option<String>,
     background_rgba_sha1: Option<String>,
     particle_rgba_sha1: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchCheckpointStats {
+    pub entries: usize,
+    pub bytes: usize,
+    pub restores: u64,
+    /// Frame indices of retained checkpoints, ascending.
+    pub frames: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,6 +202,13 @@ impl BrowserRenderer {
             runtime_aspect_ratio: None,
             runtime_last_frame: None,
             runtime_last_time: None,
+            checkpoints: WatchCheckpointStore::new(
+                DEFAULT_CHECKPOINT_INTERVAL_FRAMES,
+                DEFAULT_CHECKPOINT_MAX_ENTRIES,
+                DEFAULT_CHECKPOINT_MAX_BYTES,
+            ),
+            checkpoint_restores: 0,
+            runtime_exact_history: false,
             option_overrides: Vec::new(),
             last_summary: None,
             last_audio_events: Vec::new(),
@@ -380,23 +409,41 @@ impl BrowserRenderer {
             skin_name_override,
             self.bundled_nse_skin.as_ref(),
         )?;
-        self.skin_rgba_sha1 = self.diagnostics_enabled.then(|| sha1_hex(&assets.skin.rgba));
-        self.background_rgba_sha1 = self.diagnostics_enabled.then(|| {
-            assets
-                .background
-                .as_ref()
-                .map(|background| sha1_hex(&background.rgba))
-        }).flatten();
-        self.particle_rgba_sha1 = self.diagnostics_enabled.then(|| {
-            assets
-                .particles
-                .as_ref()
-                .map(|particles| sha1_hex(&particles.rgba))
-        }).flatten();
+        self.skin_rgba_sha1 = self
+            .diagnostics_enabled
+            .then(|| sha1_hex(&assets.skin.rgba));
+        self.background_rgba_sha1 = self
+            .diagnostics_enabled
+            .then(|| {
+                assets
+                    .background
+                    .as_ref()
+                    .map(|background| sha1_hex(&background.rgba))
+            })
+            .flatten();
+        self.particle_rgba_sha1 = self
+            .diagnostics_enabled
+            .then(|| {
+                assets
+                    .particles
+                    .as_ref()
+                    .map(|particles| sha1_hex(&particles.rgba))
+            })
+            .flatten();
         self.assets = Some(assets);
         self.reset_runtime();
         self.last_summary = None;
         Ok(())
+    }
+
+    /// Diagnostic view of the seek checkpoint store for the current runtime.
+    pub fn checkpoint_stats(&self) -> WatchCheckpointStats {
+        WatchCheckpointStats {
+            entries: self.checkpoints.len(),
+            bytes: self.checkpoints.total_bytes(),
+            restores: self.checkpoint_restores,
+            frames: self.checkpoints.frame_indices(),
+        }
     }
 
     pub fn last_summary(&self) -> Option<&FrameSummary> {
@@ -619,14 +666,35 @@ impl BrowserRenderer {
         let time_non_monotonic = self
             .runtime_last_time
             .is_some_and(|last| time_seconds < last);
-        let must_reset = self.runtime.is_none()
+        let exact_backward = exact_frame_stepping
+            && self
+                .runtime_last_frame
+                .is_some_and(|last| frame_index <= last);
+        let config_changed = self.runtime.is_none()
             || (fps_override.is_some() && self.runtime_fps != fps_override)
-            || self.runtime_aspect_ratio != Some(aspect_ratio)
-            || time_non_monotonic
-            || (exact_frame_stepping
-                && self
-                    .runtime_last_frame
-                    .is_some_and(|last| frame_index <= last));
+            || self.runtime_aspect_ratio != Some(aspect_ratio);
+        let mut must_reset = config_changed || time_non_monotonic || exact_backward;
+        // Backward exact seek: restore the nearest earlier checkpoint from the
+        // same runtime history instead of replaying from frame zero. Replay
+        // from zero remains the fallback whenever no checkpoint applies.
+        let mut restored_from: Option<u32> = None;
+        // For exact stepping, `time_non_monotonic` is implied by the backward
+        // frame index, so it does not block restoration here.
+        if exact_backward && !config_changed && self.runtime_exact_history {
+            if let Some(entry) = self.checkpoints.nearest_before(frame_index) {
+                let runtime = self
+                    .runtime
+                    .as_mut()
+                    .context("Watch runtime is unavailable")?;
+                if runtime.restore_seek_checkpoint(entry.runtime()).is_ok() {
+                    restored_from = Some(entry.frame_index());
+                    self.runtime_last_frame = Some(entry.frame_index());
+                    self.runtime_last_time = Some(entry.time_seconds());
+                    self.checkpoint_restores += 1;
+                    must_reset = false;
+                }
+            }
+        }
         if must_reset {
             let runtime = create_runtime(
                 engine,
@@ -641,7 +709,18 @@ impl BrowserRenderer {
             self.runtime_aspect_ratio = Some(aspect_ratio);
             self.runtime_last_frame = None;
             self.runtime_last_time = None;
+            self.checkpoints.clear();
+            self.runtime_exact_history = exact_frame_stepping;
         }
+        if !exact_frame_stepping {
+            // Time-based stepping changes the replay history that checkpoints
+            // describe, so stop using and capturing them for this runtime.
+            self.runtime_exact_history = false;
+            self.checkpoints.clear();
+        }
+        // The audio report keeps only the target frame whenever the replay
+        // does not start from a clean runtime frame, matching a fresh replay.
+        let target_only_audio = must_reset || restored_from.is_some();
 
         let evaluation = (|| {
             let mut report = None;
@@ -655,7 +734,11 @@ impl BrowserRenderer {
                 for index in first_frame..=frame_index {
                     let step_time = f64::from(index) / f64::from(effective_fps);
                     let frame_report = runtime.frame(step_time)?;
-                    if !must_reset || index == frame_index {
+                    if self.runtime_exact_history && self.checkpoints.should_capture(index) {
+                        let checkpoint = runtime.capture_checkpoint()?;
+                        self.checkpoints.insert(index, step_time, checkpoint);
+                    }
+                    if !target_only_audio || index == frame_index {
                         audio_events.push(FrameAudioEvents {
                             frame_index: index,
                             time_seconds: step_time,
@@ -824,26 +907,51 @@ impl BrowserRenderer {
                     || self.presentation.is_none()
             })
             .collect::<Vec<_>>();
-        let particle_draw_components = self.diagnostics_enabled.then(|| crate::particles::hash_particle_draw_components(&packet.particle_draws));
+        let particle_draw_components = self
+            .diagnostics_enabled
+            .then(|| crate::particles::hash_particle_draw_components(&packet.particle_draws));
         self.last_summary = Some(FrameSummary {
             frame_index,
             time_seconds: packet.time_seconds,
             entities: packet.report.runtime_entity_count,
             active_entities: packet.report.active_entity_count,
             skin_draws: packet.display_list.sprites.len(),
-            draw_sha1: self.diagnostics_enabled.then(|| packet.display_list.draw_sha1()).unwrap_or_default(),
+            draw_sha1: self
+                .diagnostics_enabled
+                .then(|| packet.display_list.draw_sha1())
+                .unwrap_or_default(),
             skin_rgba_sha1: self.skin_rgba_sha1.clone().unwrap_or_default(),
             background_rgba_sha1: self.background_rgba_sha1.clone(),
             runtime_skin_transform: packet.runtime_skin_transform,
             runtime_background_quad: packet.runtime_background_quad,
             particle_instances: particle_instances.len(),
-            particle_instance_sha1: if self.diagnostics_enabled { crate::runtime::hash_particle_instances(&particle_instances) } else { String::new() },
+            particle_instance_sha1: if self.diagnostics_enabled {
+                crate::runtime::hash_particle_instances(&particle_instances)
+            } else {
+                String::new()
+            },
             particle_draws: packet.particle_draws.len(),
-            particle_draw_sha1: if self.diagnostics_enabled { crate::particles::hash_particle_draws(&packet.particle_draws) } else { String::new() },
-            particle_draw_corners_sha1: particle_draw_components.as_ref().map(|hashes| hashes.corners_sha1.clone()).unwrap_or_default(),
-            particle_draw_alpha_sha1: particle_draw_components.as_ref().map(|hashes| hashes.alpha_sha1.clone()).unwrap_or_default(),
-            particle_draw_sprite_color_sha1: particle_draw_components.as_ref().map(|hashes| hashes.sprite_color_sha1.clone()).unwrap_or_default(),
-            particle_draw_order_sha1: particle_draw_components.as_ref().map(|hashes| hashes.order_sha1.clone()).unwrap_or_default(),
+            particle_draw_sha1: if self.diagnostics_enabled {
+                crate::particles::hash_particle_draws(&packet.particle_draws)
+            } else {
+                String::new()
+            },
+            particle_draw_corners_sha1: particle_draw_components
+                .as_ref()
+                .map(|hashes| hashes.corners_sha1.clone())
+                .unwrap_or_default(),
+            particle_draw_alpha_sha1: particle_draw_components
+                .as_ref()
+                .map(|hashes| hashes.alpha_sha1.clone())
+                .unwrap_or_default(),
+            particle_draw_sprite_color_sha1: particle_draw_components
+                .as_ref()
+                .map(|hashes| hashes.sprite_color_sha1.clone())
+                .unwrap_or_default(),
+            particle_draw_order_sha1: particle_draw_components
+                .as_ref()
+                .map(|hashes| hashes.order_sha1.clone())
+                .unwrap_or_default(),
             particle_rgba_sha1: self.particle_rgba_sha1.clone(),
             runtime_particle_transform: packet.runtime_particle_transform,
             audio_effect_events: packet.report.audio_events.len()
@@ -1100,7 +1208,10 @@ impl BrowserRenderer {
         }))
     }
 
-    fn find_loaded_watermark_texture_id(&self, tex: &crate::render_ui::UiGpuTexture) -> Option<u32> {
+    fn find_loaded_watermark_texture_id(
+        &self,
+        tex: &crate::render_ui::UiGpuTexture,
+    ) -> Option<u32> {
         let badge = crate::watermark::attribution_badge_bitmap();
         if std::sync::Arc::ptr_eq(&badge.rgba, &tex.rgba) {
             return Some(WATERMARK_TEXTURE_ID);
@@ -1253,6 +1364,8 @@ impl BrowserRenderer {
         self.runtime_aspect_ratio = None;
         self.runtime_last_frame = None;
         self.runtime_last_time = None;
+        self.checkpoints.clear();
+        self.runtime_exact_history = false;
         self.last_audio_events.clear();
     }
 
@@ -1671,7 +1784,10 @@ mod mv_browser_tests {
         assert_eq!(renderer.mv_background_revision, rev_after_first + 1);
 
         let info = renderer.texture_info().unwrap();
-        let mv_info = info.iter().find(|t| t.id == 1).expect("texture id 1 present");
+        let mv_info = info
+            .iter()
+            .find(|t| t.id == 1)
+            .expect("texture id 1 present");
         assert_eq!(mv_info.width, 1920);
         assert_eq!(mv_info.height, 1080);
         assert_eq!(mv_info.revision, rev_after_first + 1);
