@@ -91,7 +91,7 @@ export function createBrowserRendererAdapter(
 ): RendererBackendAdapter {
   const caps: RendererCapabilities = {
     protocolVersion: API_PROTOCOL_VERSION,
-    rendererVersion: options.rendererVersion ?? '1.1.2',
+    rendererVersion: options.rendererVersion ?? '1.2.0',
     platform: 'browser',
     backends: ['cpu', 'webgpu'],
     executionModes: ['interpreter'],

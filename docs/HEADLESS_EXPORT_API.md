@@ -13,7 +13,7 @@ Returns a single JSON object on `stdout`:
 ```json
 {
   "protocol_version": 1,
-  "renderer_version": "1.1.2",
+  "renderer_version": "1.2.0",
   "license": "AGPL-3.0-or-later",
   "license_exceptions": "LICENSE-EXCEPTIONS.md",
   "backends": ["cpu", "wgpu"],

@@ -150,7 +150,7 @@ interface HeadlessPreviewHarness {
 function createHeadlessPreviewHarness(clock: VirtualClock): HeadlessPreviewHarness {
   const caps: RendererCapabilities = {
     protocolVersion: API_PROTOCOL_VERSION,
-    rendererVersion: '1.1.2',
+    rendererVersion: '1.2.0',
     platform: 'browser',
     backends: ['cpu', 'webgpu'],
     executionModes: ['interpreter'],

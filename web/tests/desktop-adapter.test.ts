@@ -75,7 +75,7 @@ test('desktop adapter passes assertCompleteAdapter and correlates out-of-order r
 
   const caps: RendererCapabilities = {
     protocolVersion: API_PROTOCOL_VERSION,
-    rendererVersion: '1.1.2',
+    rendererVersion: '1.2.0',
     platform: 'desktop',
     backends: ['cpu', 'wgpu'],
     executionModes: ['interpreter', 'sono-gcc'],

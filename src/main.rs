@@ -1316,29 +1316,32 @@ impl std::fmt::Display for CliExitError {
 impl std::error::Error for CliExitError {}
 
 fn launch_preferred_ui() -> Result<()> {
-    let force_native = std::env::args_os()
-        .collect::<Vec<_>>()
+    let args: Vec<_> = std::env::args_os().collect();
+    let force_native = args
         .windows(2)
         .any(|w| w[0] == "--ui-mode" && w[1].eq_ignore_ascii_case("native"))
         || std::env::var("SONO_UI_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("native"));
-    if !force_native {
-        let path = renderer::workspace::default_path();
-        if renderer::workspace::WorkspacePreferences::load(&path)
-            .is_ok_and(|p| p.experimental_svelte_ui)
-        {
-            #[cfg(feature = "svelte-ui")]
-            if let Err(err) = renderer::svelte_ui::launch() {
-                eprintln!(
-                    "Warning: experimental Svelte UI failed to initialize ({err:#}); falling back to native egui UI."
-                );
-            } else {
-                return Ok(());
-            }
-            #[cfg(not(feature = "svelte-ui"))]
+    // User-facing activation of the experimental Svelte desktop UI is deferred
+    // in v1.2.0 so saved `experimental_svelte_ui = true` preferences never strand
+    // users on a 404 screen. Maintenance testing requires an explicit override.
+    let explicit_svelte = !force_native
+        && (args
+            .windows(2)
+            .any(|w| w[0] == "--ui-mode" && w[1].eq_ignore_ascii_case("svelte"))
+            || std::env::var("SONO_UI_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("svelte")));
+    if explicit_svelte {
+        #[cfg(feature = "svelte-ui")]
+        if let Err(err) = renderer::svelte_ui::launch() {
             eprintln!(
-                "Warning: experimental Svelte UI is enabled in workspace preferences, but this build was compiled without `--features svelte-ui`; falling back to native egui UI."
+                "Warning: experimental Svelte UI failed to initialize ({err:#}); falling back to native egui UI."
             );
+        } else {
+            return Ok(());
         }
+        #[cfg(not(feature = "svelte-ui"))]
+        eprintln!(
+            "Warning: experimental Svelte UI was requested, but this build was compiled without `--features svelte-ui`; falling back to native egui UI."
+        );
     }
     renderer::gui::launch()
 }

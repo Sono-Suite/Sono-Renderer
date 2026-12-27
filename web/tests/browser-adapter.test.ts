@@ -94,7 +94,7 @@ function sampleConfig(overrides: Partial<RenderConfigPayload> = {}): RenderConfi
 
 test('createBrowserRendererAdapter satisfies complete contract and advertises honest browser capabilities', async () => {
   const { client } = createStubClient();
-  const adapter = createBrowserRendererAdapter(client, { rendererVersion: '1.1.2' });
+  const adapter = createBrowserRendererAdapter(client, { rendererVersion: '1.2.0' });
   assert.doesNotThrow(() => assertCompleteAdapter(adapter));
 
   const caps = await adapter.getCapabilities();

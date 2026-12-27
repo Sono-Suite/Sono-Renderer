@@ -12995,8 +12995,6 @@ impl Desktop {
         ui.heading("Level and media");
         ui.label("Choose a level. Music and MV are optional.");
         ui.add_space(6.0);
-        self.chart_acquisition_ui(ui);
-        ui.add_space(10.0);
         egui::Grid::new("inputs")
             .spacing([12.0, 14.0])
             .show(ui, |ui| {
@@ -16176,41 +16174,17 @@ impl Desktop {
 
     fn experimental_interface_settings_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            let changed = ui
-                .checkbox(
-                    &mut self.workspace_preferences.experimental_svelte_ui,
-                    "Experimental Desktop Interface (Svelte)",
-                )
-                .changed();
-            if changed {
-                self.save_workspace_preferences();
-            }
-            if self.workspace_preferences.experimental_svelte_ui
-                != self.initial_experimental_svelte_ui
-            {
-                ui.colored_label(
-                    egui::Color32::from_rgb(230, 170, 60),
-                    "Restart required to apply interface change.",
-                );
-                if ui.button("Restart Application").clicked() {
-                    let exe = std::env::current_exe();
-                    match exe.and_then(|path| {
-                        let args: Vec<_> = std::env::args_os().skip(1).collect();
-                        std::process::Command::new(path).args(args).spawn()
-                    }) {
-                        Ok(_) => {
-                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        Err(err) => {
-                            self.summary = format!("Failed to restart application: {err}");
-                            self.error = true;
-                        }
-                    }
-                }
-            }
+            let mut disabled_flag = false;
+            ui.add_enabled(
+                false,
+                egui::Checkbox::new(
+                    &mut disabled_flag,
+                    "Experimental Desktop Interface (Svelte — disabled in v1.2.0)",
+                ),
+            );
         });
         ui.small(
-            "If the experimental interface is unavailable or fails to initialize, Sono-Renderer automatically falls back to the native egui interface. Pass --ui-mode native or set SONO_UI_MODE=native to force native mode.",
+            "Deferred to post-v1.2.0 maintenance due to a SvelteKit custom-protocol routing issue (404). Existing saved preferences automatically launch the stable native egui interface. Maintenance override: SONO_UI_MODE=svelte (escape hatch: SONO_UI_MODE=native).",
         );
     }
 
