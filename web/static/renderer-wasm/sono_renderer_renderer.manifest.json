@@ -2,12 +2,12 @@
   "formatVersion": 2,
   "crate": "renderer-wasm",
   "bindgenVersion": "0.2.129",
-  "buildSourceDigest": "af41a6aed07f45213f3aea052de39b543fbe2b94e714b633cbb8087a5f1ddf67",
+  "buildSourceDigest": "721c33383079294fa64e345baa7c4c4185565705541adf4912c1eb1e1c6a21d3",
   "rendererSessionInterfaceDigest": "a05f4f7651d6dc50439fd20c611b880993a8a57069a2d0331ad45a817ad4ab95",
   "artifacts": {
     "sono_renderer_renderer.js": "8d879dd9e0708ed82165f84fcc0fd072a6cb6d12219cd0ee4ecefb61fb07e24d",
     "sono_renderer_renderer.d.ts": "a8072db24375ced72fb5162b88a48ace7eabcd7c49370ad5513ace545f9117bb",
-    "sono_renderer_renderer_bg.wasm": "b543a3e3abfe50952561adf1f1d77d3bbec474af66345e2234fd7ba7f082fe93",
+    "sono_renderer_renderer_bg.wasm": "9f23daba7ad0e835ec374364733aea8c3431c76d5c35c96fb0f6ce8c94778734",
     "sono_renderer_renderer_bg.wasm.d.ts": "62a09ed75e709f15c14c33a0ebdb339c0ebbc17a33627701199e9cd5eaf61f6e"
   }
 }
