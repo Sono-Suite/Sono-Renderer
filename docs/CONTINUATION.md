@@ -44,7 +44,9 @@ only; each needs an independent source before it asserts correctness.
 
 1. Review and upload the repackaged archives; verify downloads and checksums.
 2. VM Phase 1 (VM-SEQ-01): finish B0 to B8 and inventory reconciliation; then
-   strengthen the Testing VM from independent evidence (missing instructions,
+   restructure the VM test infrastructure (VM-TEST-01..14; audit and design
+   first, reviewed before changes) and strengthen the Testing VM from
+   independent evidence (missing instructions,
    VM-REF-01, edge cases, memory, order, side effects, lifecycle, numerics).
 3. VM Phase 2 (VM-SEQ-02): correct production backends; capture visual
    baselines before the first change in behaviour.

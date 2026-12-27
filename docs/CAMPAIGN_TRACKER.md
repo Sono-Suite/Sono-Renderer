@@ -1493,3 +1493,30 @@ unchanged. Completed work is kept.
 Substantive production VM optimization does not start during Phase 1.
 Reproduction tests, evidence collection, baseline measurements and unrelated
 renderer maintenance may run alongside.
+
+## Owner amendment 2026-12-27: VM test infrastructure restructuring
+
+Part of Phase 1 (VM-SEQ-01), done alongside Testing VM verification and before
+substantive production VM optimization; reused in Phases 2 to 4. Not a release
+gate. Substantial changes to test architecture, harnesses, fixtures, adapters,
+reporting and organization are authorized; production interfaces may be adjusted
+minimally to expose testing and instrumentation. Keep valid coverage, unique
+fixtures, golden outputs, evidence and `TestingSuite/`; never drop a failing
+test to pass, weaken expectations or change protected semantics.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-TEST-01 | Audit the existing test infrastructure and record the target architecture and migration decisions before restructuring. | NOT_YET_IMPLEMENTED |
+| VM-TEST-02 | Separate Testing VM with independent expectations and no production helpers for semantic correctness. | NOT_YET_IMPLEMENTED |
+| VM-TEST-03 | Reusable execution adapters for the interpreter, compiled graph, Sono-GCC and Watch-to-WASM JIT. | NOT_YET_IMPLEMENTED |
+| VM-TEST-04 | Report compiled, partial, fallback, unsupported, skipped and failed execution distinctly; compiling successfully is not behavioural verification. | NOT_YET_IMPLEMENTED |
+| VM-TEST-05 | Instruction-level coverage of every official instruction: evaluation order, return values, memory changes, side effects, exceptional values, lifecycle. | NOT_YET_IMPLEMENTED |
+| VM-TEST-06 | Compare complete relevant execution state, not only scalar results. | NOT_YET_IMPLEMENTED |
+| VM-TEST-07 | Differential runs across backends against independent reference expectations. | NOT_YET_IMPLEMENTED |
+| VM-TEST-08 | Deterministic seeded, boundary, nested-expression and overlapping-memory cases with reproducible reduction where practical. | NOT_YET_IMPLEMENTED |
+| VM-TEST-09 | Separate Strict, Additive and FullExperimental verification: official precedence, FP64, cache isolation. | NOT_YET_IMPLEMENTED |
+| VM-TEST-10 | Connect instruction tests to real-engine callbacks, scoring, draw packets and rendered-output regression coverage. | NOT_YET_IMPLEMENTED |
+| VM-TEST-11 | Separate reusable production benchmark infrastructure without timing-based CI failures or effect on reference correctness. | NOT_YET_IMPLEMENTED |
+| VM-TEST-12 | Structured per-instruction, per-backend report distinguishing independent verification, implementation agreement, fallback, unresolved semantics and known discrepancies. | NOT_YET_IMPLEMENTED |
+| VM-TEST-13 | Consolidate duplicated helpers, split oversized test modules, remove obsolete or misleading infrastructure, document ownership. | NOT_YET_IMPLEMENTED |
+| VM-TEST-14 | Document architecture, migration, coverage changes, limitations and failure reproduction commands. | NOT_YET_IMPLEMENTED |
