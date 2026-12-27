@@ -1588,6 +1588,13 @@ worker limits are unchanged.
 | OV-03 | Reopened presentation, replay, Svelte, 4:3 and arbitrary-resolution items are open work. Earlier deferrals do not apply; experimental labels and disabled defaults stay. Svelte activation (FP-4-20) follows successful end-to-end validation. | STANDING_CONSTRAINT |
 | OV-04 | Existing hardware and numerical waivers stay as written and are not extended to other failures. | STANDING_CONSTRAINT |
 
+## Owner clarification 2026-12-27: scope of semantic protection
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-PRO-01 | Protection applies to individually established, independently verified behaviour only; unverified behaviour may be corrected in Phase 1 on reviewed independent evidence, never to match production. | STANDING_CONSTRAINT |
+| VM-PRO-02 | Investigate the read-only block write difference across all affected functions and execution contexts, establish whether it is protected, and seek owner authorization with old and new evidence if it is. | IN_PROGRESS (not protected per matrix; investigation running) |
+
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
 Supersedes the three- and five-worker statements and temporary exceptions above.

@@ -450,6 +450,10 @@ validator (191 rows) but did not re-derive individual rows. The per-operation
 matrix is kept in the local TestingSuite workspace. The official inventory was
 reconciled for this list; categories overlap only where stated.
 
+Correction (same day): the suspected difference in writes to read-only blocks
+without a lifecycle stage is **not** protected behaviour. The affected entries
+are `partly-assumed`; it is under investigation and unchanged.
+
 ### Per-implementation verdicts (instruction level; denominator = 191 official operations)
 
 | Category | Testing VM | Watch interpreter | Compiled graph | Sono-GCC | Watch-to-WASM JIT | Browser WASM runtime |

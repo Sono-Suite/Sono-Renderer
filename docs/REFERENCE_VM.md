@@ -273,6 +273,12 @@ in `docs/vm-conformance-matrix.json`, for the Sonolus version they were verified
 against. Incomplete and partly verified instructions stay open to investigation
 and correction under the authorized VM work.
 
+Protection covers the individually established and verified behaviour, not
+everything an implementation happens to do: an assumed, documented-only or
+provisionally tested behaviour is not protected by being in `RefVm`. Correct it
+only after sufficient independent evidence is established and reviewed, with
+independently derived regression tests, never merely to match production.
+
 The Testing VM is a reference for real, version-specific Sonolus behavior, not
 only for the published specification. When the official specification and the
 established behavior of the corresponding official release disagree, the
