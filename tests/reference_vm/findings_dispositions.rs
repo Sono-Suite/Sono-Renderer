@@ -79,72 +79,72 @@ const NOT_EXECUTABLE_HERE: &[(&str, &str, &str)] = &[
     (
         "B2-D1",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B2-D2",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B2-D3a",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B2-D4",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B2-D5",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B4-DV1",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B4-DV2",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B4-DV3",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B4-DV4",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B4-DV5",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B5-DV1",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B5-DV2",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B5-DV3",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
     (
         "B5-DV4",
         "wasm_jit",
-        "WASM JIT runs only in the browser harness",
+        "WASM JIT: executed by web/scripts/watch-jit-findings-run.mjs; expectations guarded by findings_jit_manifest_matches_testing_vm",
     ),
 ];
 
@@ -543,5 +543,74 @@ fn findings_known_lists_reference_only_registered_cases() {
             "duplicate entry {finding} {backend}"
         );
         assert!(!reason.is_empty());
+    }
+}
+
+/// Findings whose expectations the WASM JIT findings parity module must reproduce. The
+/// manifest written by `emits_findings_parity_test_module` (renderer-core) must cover exactly
+/// the cases of these findings, with the same expected values.
+const JIT_PARITY_SCOPE: &[&str] = &[
+    "B2-D1", "B2-D2", "B2-D3a", "B2-D4", "B2-D5", "B4-DV1", "B4-DV2", "B4-DV3", "B4-DV4", "B4-DV5",
+    "B5-DV1", "B5-DV2", "B5-DV3", "B5-DV4",
+];
+
+fn jit_expected_from_manifest(value: &serde_json::Value) -> f64 {
+    match value {
+        serde_json::Value::Number(n) => n.as_f64().expect("finite manifest number"),
+        serde_json::Value::String(s) => match s.as_str() {
+            "Infinity" => f64::INFINITY,
+            "-Infinity" => f64::NEG_INFINITY,
+            "NaN" => f64::NAN,
+            other => panic!("unknown manifest expected token {other:?}"),
+        },
+        other => panic!("unexpected manifest expected value {other}"),
+    }
+}
+
+/// Guard for the WASM JIT findings parity module: the expected values written into the
+/// manifest must equal the Testing VM expectations here, case by case. Skipped with a visible
+/// record when the manifest has not been emitted (`cargo test -p renderer-core --lib
+/// emits_findings_parity_test_module` from `web/`).
+#[test]
+fn findings_jit_manifest_matches_testing_vm() {
+    let dir = match std::env::var_os("SONO_WATCH_JIT_PARITY_OUT") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/artifacts/native-export-cycle/browser-vm-profile"
+        )),
+    };
+    let path = dir.join("parity-findings-manifest.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!(
+            "SKIPPED findings_jit_manifest_matches_testing_vm: {} not found",
+            path.display()
+        );
+        return;
+    };
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("manifest is JSON");
+    let entries = manifest["cases"].as_array().expect("manifest cases array");
+    let scoped: Vec<Case> = cases()
+        .into_iter()
+        .filter(|c| JIT_PARITY_SCOPE.contains(&c.finding))
+        .collect();
+    assert_eq!(
+        entries.len(),
+        scoped.len(),
+        "manifest case count differs from the Testing VM scope"
+    );
+    for case in &scoped {
+        let entry = entries
+            .iter()
+            .find(|e| e["finding"] == case.finding && e["name"] == case.name.as_str())
+            .unwrap_or_else(|| panic!("[{}] {} missing from manifest", case.finding, case.name));
+        let manifest_expected = jit_expected_from_manifest(&entry["expected"]);
+        assert!(
+            within(manifest_expected, case.expected, 0.0),
+            "[{}] {}: manifest expects {manifest_expected:e}, Testing VM expects {:e}",
+            case.finding,
+            case.name,
+            case.expected
+        );
     }
 }

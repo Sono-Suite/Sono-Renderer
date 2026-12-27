@@ -19,7 +19,9 @@ A route is not execution evidence unless a test or runner case executed it.
 - Sono-GCC routes: direct 80; fallback 111
 - WASM JIT routes: direct 76; host bridge 76; absent 39
 - WASM JIT runner: 39 cases, 9 known divergences, covering 28 operations
-- Operations with a registered known discrepancy: 29
+- WASM JIT findings module (VM-DISP-02): 19 cases, 16 known divergences, covering 17 operations
+- Operations with a registered known discrepancy: 40
+- Mode contracts (VM-TEST-09): 9 tests keeping Strict, Additive and FullExperimental separate
 
 Compiled-graph and Sono-GCC finding-case execution (VM-DISP-02) is in
 `findings_compiled_graph_and_sono_gcc_agree_or_are_known` (tests/reference_vm/backend_runs.rs).
@@ -28,199 +30,199 @@ native callback.
 
 ## Per operation
 
-| Operation | Testing VM | Evidence | Interpreter | Compiled graph | Sono-GCC | WASM JIT route | WASM JIT runner | Known discrepancy | Classification | Coverage gap |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Abs | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Add | executed | partly-assumed | direct | direct | direct | direct | add, dag_outlined | none registered | Testing VM executed; expectation partly assumed | none listed |
-| And | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Arccos | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Arcsin | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Arctan | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Arctan2 | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| BeatToBPM | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| BeatToStartingBeat | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| BeatToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| BeatToTime | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Block | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Break | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Ceil | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Clamp | executed | partly-assumed | direct | direct | direct | direct | clamp_reversed | wasm-jit: clamp_reversed | Testing VM executed; expectation partly assumed | none listed |
-| Copy | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Cos | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Cosh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| DebugLog | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DebugPause | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Degree | executed | partly-assumed | direct | generic-fallback | direct | absent | not run | none registered | Testing VM executed; expectation partly assumed | WASM JIT absent |
-| DecrementPost | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DecrementPostPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DecrementPostShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DecrementPre | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DecrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DecrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DestroyParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Divide | executed | partly-assumed | direct | direct | direct | direct | div_zero | wasm-jit: div_zero | Testing VM executed; expectation partly assumed | none listed |
-| DoWhile | executed | partly-assumed | direct | direct | fallback | direct | dowhile_false | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Draw | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| DrawCurvedB | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DrawCurvedBT | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DrawCurvedL | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DrawCurvedLR | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DrawCurvedR | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| DrawCurvedT | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| Equal | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| Execute | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Execute0 | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| ExportValue | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| Floor | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Frac | executed | partly-assumed | direct | direct | direct | direct | frac_neg | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Get | executed | partly-assumed | direct | direct | fallback | direct | slab_rw, slab_oob | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| GetPointed | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| GetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Greater | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| GreaterOr | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| HasEffectClip | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| HasParticleEffect | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| HasSkinSprite | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| If | executed | partly-assumed | direct | direct | fallback | direct | if_nan | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPost | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPostPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| IncrementPostShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPre | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| IncrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Judge | executed | independent | direct | generic-fallback | fallback | absent | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
-| JudgeSimple | executed | independent | direct | generic-fallback | fallback | absent | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
-| JumpLoop | executed | partly-assumed | direct | direct | fallback | direct | jumploop | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Lerp | executed | partly-assumed | direct | direct | direct | direct | lerp | none registered | Testing VM executed; expectation partly assumed | none listed |
-| LerpClamped | executed | partly-assumed | direct | direct | direct | direct | lerp_clamped | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Less | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| LessOr | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| Log | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Max | executed | partly-assumed | direct | direct | direct | direct | max_nan | wasm-jit: max_nan | Testing VM executed; expectation partly assumed | none listed |
-| Min | executed | partly-assumed | direct | direct | direct | direct | min_nan | wasm-jit: min_nan | Testing VM executed; expectation partly assumed | none listed |
-| Mod | executed | partly-assumed | direct | direct | direct | direct | mod_neg, mod_zero, mod_large_quotient | wasm-jit: mod_large_quotient | Testing VM executed; expectation partly assumed | none listed |
-| MoveParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Multiply | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Negate | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Not | executed | partly-assumed | direct | direct | direct | direct | not_nan | none registered | Testing VM executed; expectation partly assumed | none listed |
-| NotEqual | executed | independent | direct | direct | direct | direct | not run | none registered | independently verified (literal expectation) | none listed |
-| Or | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Play | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| PlayLooped | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| PlayLoopedScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| PlayScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Power | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Radian | executed | partly-assumed | direct | generic-fallback | direct | absent | not run | none registered | Testing VM executed; expectation partly assumed | WASM JIT absent |
-| Rem | executed | partly-assumed | direct | direct | direct | direct | rem_neg, rem_large_quotient | wasm-jit: rem_large_quotient | Testing VM executed; expectation partly assumed | none listed |
-| Remap | executed | partly-assumed | direct | direct | direct | direct | remap, remap_equal_bounds | wasm-jit: remap_equal_bounds | Testing VM executed; expectation partly assumed | none listed |
-| RemapClamped | executed | partly-assumed | direct | direct | direct | direct | remap_clamped | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Round | executed | partly-assumed | direct | direct | direct | direct | round_pos_half, round_neg_half, round_2_5, round_neg_2_5, round_below_half | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Set | executed | partly-assumed | direct | direct | fallback | direct | slab_rw | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetAdd | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetAddPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetAddShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetDivide | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetDividePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetDivideShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetMod | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetModPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetModShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetMultiply | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetMultiplyPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetMultiplyShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetPointed | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetPower | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetPowerPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetPowerShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetRem | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetRemPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetRemShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetSubtract | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetSubtractPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetSubtractShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Sign | executed | partly-assumed | direct | direct | direct | direct | sign_neg, sign_zero, sign_nan | wasm-jit: sign_nan | Testing VM executed; expectation partly assumed | none listed |
-| Sin | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Sinh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Spawn | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SpawnParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StopLooped | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StopLoopedScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StreamGetNextKey | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StreamGetPreviousKey | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StreamGetValue | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StreamHas | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Subtract | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Switch | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SwitchInteger | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StreamSet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SwitchIntegerWithDefault | executed | partly-assumed | direct | direct | fallback | direct | switch_int | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SwitchWithDefault | executed | partly-assumed | direct | direct | fallback | direct | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Tan | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Tanh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| TimeToScaledTime | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| TimeToStartingScaledTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| TimeToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| TimeToTimeScale | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Trunc | executed | partly-assumed | direct | direct | direct | direct | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Unlerp | executed | partly-assumed | direct | direct | direct | direct | unlerp, unlerp_equal_bounds | wasm-jit: unlerp_equal_bounds | Testing VM executed; expectation partly assumed | none listed |
-| UnlerpClamped | executed | partly-assumed | direct | direct | direct | direct | unlerp_clamped | none registered | Testing VM executed; expectation partly assumed | none listed |
-| While | executed | partly-assumed | direct | direct | fallback | direct | while_false | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Random | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| RandomInteger | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| StackInit | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackEnter | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackLeave | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackGrow | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackPush | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackPop | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackGet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackSet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackGetFrame | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackSetFrame | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackGetPointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackSetPointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackGetFramePointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| StackSetFramePointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| EaseInSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseInOutElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| EaseOutInElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| AddLifeScheduled | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| BeatToStartingScaledTime | missing | None | absent | generic-fallback | fallback | host-bridge | not run | none registered | unresolved: no Testing VM expectation | Testing VM missing; sono_gcc absent; no test mentions |
-| BeatToTimeScale | missing | None | absent | generic-fallback | fallback | host-bridge | not run | none registered | unresolved: no Testing VM expectation | Testing VM missing; sono_gcc absent; no test mentions |
+| Operation | Testing VM | Evidence | Interpreter | Compiled graph | Sono-GCC | WASM JIT route | WASM JIT runner | WASM JIT findings | Known discrepancy | Classification | Coverage gap |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Abs | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Add | executed | partly-assumed | direct | direct | direct | direct | add, dag_outlined | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| And | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV1 and_returns_last_operand_value | wasm-jit findings: B5-DV1 and_returns_last_operand_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Arccos | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Arcsin | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Arctan | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Arctan2 | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| BeatToBPM | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| BeatToStartingBeat | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| BeatToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| BeatToTime | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Block | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Break | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Ceil | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Clamp | executed | partly-assumed | direct | direct | direct | direct | clamp_reversed | B2-D4 clamp_reversed_bounds_follow_branch_order | wasm-jit: clamp_reversed; wasm-jit findings: B2-D4 clamp_reversed_bounds_follow_branch_order | Testing VM executed; expectation partly assumed | none listed |
+| Copy | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | B4-DV1 copy_returns_zero_and_copies_range | wasm-jit findings: B4-DV1 copy_returns_zero_and_copies_range | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Cos | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Cosh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| DebugLog | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DebugPause | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Degree | executed | partly-assumed | direct | generic-fallback | direct | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | WASM JIT absent |
+| DecrementPost | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DecrementPostPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DecrementPostShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DecrementPre | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DecrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DecrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DestroyParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Divide | executed | partly-assumed | direct | direct | direct | direct | div_zero | B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive | wasm-jit: div_zero; wasm-jit findings: B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive | Testing VM executed; expectation partly assumed | none listed |
+| DoWhile | executed | partly-assumed | direct | direct | fallback | direct | dowhile_false | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Draw | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| DrawCurvedB | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DrawCurvedBT | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DrawCurvedL | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DrawCurvedLR | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DrawCurvedR | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| DrawCurvedT | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| Equal | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| Execute | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Execute0 | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| ExportValue | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| Floor | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Frac | executed | partly-assumed | direct | direct | direct | direct | frac_neg | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Get | executed | partly-assumed | direct | direct | fallback | direct | slab_rw, slab_oob | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| GetPointed | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| GetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV3 get_shifted_uses_stride | wasm-jit findings: B4-DV3 get_shifted_uses_stride | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Greater | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| GreaterOr | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| HasEffectClip | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| HasParticleEffect | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| HasSkinSprite | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| If | executed | partly-assumed | direct | direct | fallback | direct | if_nan | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPost | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPostPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| IncrementPostShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPre | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| IncrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Judge | executed | independent | direct | generic-fallback | fallback | absent | not run | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
+| JudgeSimple | executed | independent | direct | generic-fallback | fallback | absent | not run | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
+| JumpLoop | executed | partly-assumed | direct | direct | fallback | direct | jumploop | B5-DV3 jumploop_continues_until_last_branch_then_returns_its_result, B5-DV4 jumploop_invalid_selector_returns_zero | wasm-jit findings: B5-DV4 jumploop_invalid_selector_returns_zero | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Lerp | executed | partly-assumed | direct | direct | direct | direct | lerp | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| LerpClamped | executed | partly-assumed | direct | direct | direct | direct | lerp_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Less | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| LessOr | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| Log | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Max | executed | partly-assumed | direct | direct | direct | direct | max_nan | not run | wasm-jit: max_nan | Testing VM executed; expectation partly assumed | none listed |
+| Min | executed | partly-assumed | direct | direct | direct | direct | min_nan | B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand | wasm-jit: min_nan; wasm-jit findings: B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand | Testing VM executed; expectation partly assumed | none listed |
+| Mod | executed | partly-assumed | direct | direct | direct | direct | mod_neg, mod_zero, mod_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | wasm-jit: mod_large_quotient | Testing VM executed; expectation partly assumed | none listed |
+| MoveParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Multiply | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Negate | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Not | executed | partly-assumed | direct | direct | direct | direct | not_nan | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| NotEqual | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
+| Or | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV2 or_returns_first_nonzero_operand | wasm-jit findings: B5-DV2 or_returns_first_nonzero_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Play | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| PlayLooped | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| PlayLoopedScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| PlayScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Power | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Radian | executed | partly-assumed | direct | generic-fallback | direct | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | WASM JIT absent |
+| Rem | executed | partly-assumed | direct | direct | direct | direct | rem_neg, rem_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | wasm-jit: rem_large_quotient | Testing VM executed; expectation partly assumed | none listed |
+| Remap | executed | partly-assumed | direct | direct | direct | direct | remap, remap_equal_bounds | not run | wasm-jit: remap_equal_bounds | Testing VM executed; expectation partly assumed | none listed |
+| RemapClamped | executed | partly-assumed | direct | direct | direct | direct | remap_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Round | executed | partly-assumed | direct | direct | direct | direct | round_pos_half, round_neg_half, round_2_5, round_neg_2_5, round_below_half | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Set | executed | partly-assumed | direct | direct | fallback | direct | slab_rw | B4-DV5 set_add_reads_old_value_before_value_operand | wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetAdd | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV5 set_add_reads_old_value_before_value_operand | wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetAddPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetAddShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetDivide | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetDividePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetDivideShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetMod | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetModPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetModShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetMultiply | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetMultiplyPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetMultiplyShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetPointed | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetPower | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetPowerPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetPowerShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetRem | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetRemPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetRemShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetSubtract | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetSubtractPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SetSubtractShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Sign | executed | partly-assumed | direct | direct | direct | direct | sign_neg, sign_zero, sign_nan | not run | wasm-jit: sign_nan | Testing VM executed; expectation partly assumed | none listed |
+| Sin | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Sinh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Spawn | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SpawnParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StopLooped | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StopLoopedScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StreamGetNextKey | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StreamGetPreviousKey | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StreamGetValue | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StreamHas | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Subtract | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Switch | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SwitchInteger | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StreamSet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| SwitchIntegerWithDefault | executed | partly-assumed | direct | direct | fallback | direct | switch_int | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SwitchWithDefault | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Tan | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Tanh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| TimeToScaledTime | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| TimeToStartingScaledTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| TimeToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| TimeToTimeScale | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Trunc | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Unlerp | executed | partly-assumed | direct | direct | direct | direct | unlerp, unlerp_equal_bounds | B2-D2 unlerp_equal_bounds_gives_positive_infinity | wasm-jit: unlerp_equal_bounds; wasm-jit findings: B2-D2 unlerp_equal_bounds_gives_positive_infinity | Testing VM executed; expectation partly assumed | none listed |
+| UnlerpClamped | executed | partly-assumed | direct | direct | direct | direct | unlerp_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| While | executed | partly-assumed | direct | direct | fallback | direct | while_false | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Random | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| RandomInteger | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| StackInit | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackEnter | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackLeave | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackGrow | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackPush | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackPop | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackGet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackSet | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackGetFrame | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackSetFrame | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackGetPointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackSetPointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackGetFramePointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| StackSetFramePointer | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: non-integer-offset | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| EaseInSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseInOutElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInSine | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInQuad | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInCubic | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInQuart | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInQuint | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInExpo | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInCirc | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInBack | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| EaseOutInElastic | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| AddLifeScheduled | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
+| BeatToStartingScaledTime | missing | None | absent | generic-fallback | fallback | host-bridge | not run | not run | none registered | unresolved: no Testing VM expectation | Testing VM missing; sono_gcc absent; no test mentions |
+| BeatToTimeScale | missing | None | absent | generic-fallback | fallback | host-bridge | not run | not run | none registered | unresolved: no Testing VM expectation | Testing VM missing; sono_gcc absent; no test mentions |
 
 ## Registry of known discrepancies
 
@@ -260,3 +262,42 @@ tests; WASM JIT entries come from the parity runner.
 | wasm-jit | clamp_reversed | runner mismatch against Testing VM expectation | Clamp with reversed bounds |
 | wasm-jit | rem_large_quotient | runner mismatch against Testing VM expectation | Rem with large quotient |
 | wasm-jit | mod_large_quotient | runner mismatch against Testing VM expectation | Mod with large quotient |
+| wasm-jit (findings) | B2-D1 divide_by_zero_positive | findings case disagreement | JIT returns NaN for a zero divisor; the Testing VM expects +Infinity (binary32 IEEE). Same operation as the existing runner's div_zero entry |
+| wasm-jit (findings) | B2-D1 divide_by_zero_negative | findings case disagreement | JIT returns NaN for a zero divisor; the Testing VM expects -Infinity |
+| wasm-jit (findings) | B2-D2 unlerp_equal_bounds_gives_positive_infinity | findings case disagreement | JIT returns NaN for Unlerp with equal bounds; the Testing VM expects +Infinity |
+| wasm-jit (findings) | B2-D3a min_nan_left_returns_other_operand | findings case disagreement | JIT Min returns NaN when the left operand is NaN; the Testing VM ignores the NaN and returns 2 |
+| wasm-jit (findings) | B2-D3a min_nan_right_returns_other_operand | findings case disagreement | JIT Min returns NaN when the right operand is NaN; the Testing VM returns 2 |
+| wasm-jit (findings) | B2-D4 clamp_reversed_bounds_follow_branch_order | findings case disagreement | JIT Clamp with reversed bounds returns 0; the Testing VM follows the branch order and returns the lower argument 10 |
+| wasm-jit (findings) | B4-DV1 copy_returns_zero_and_copies_range | findings case disagreement | JIT lowers Copy to a pass-through of its first operand: no memory is copied and the source block id is returned; the Testing VM returns 0 and copies the range |
+| wasm-jit (findings) | B4-DV2 increment_pre_returns_old_value | findings case disagreement | JIT IncrementPre returns the new value (6); the Testing VM expects the old value (5). Conflicts with the existing runner's inc_pre_post expectation (Pre returns new), which is not a Testing VM expectation |
+| wasm-jit (findings) | B4-DV2 increment_post_returns_new_value | findings case disagreement | JIT IncrementPost returns the old value (5); the Testing VM expects the new value (6). Mirror of increment_pre_returns_old_value |
+| wasm-jit (findings) | B4-DV3 get_shifted_uses_stride | findings case disagreement | JIT lowers GetShifted to host_mem_get_shifted with 3 operands; the stride operand (4th) is not passed. Production (src/runtime.rs) and the Testing VM take 4 operands |
+| wasm-jit (findings) | B4-DV4 set_shifted_writes_value_at_shifted_index | findings case disagreement | JIT lowers SetShifted to host_mem_set_shifted with 4 operands; the value operand (5th) is not passed. Production and the Testing VM take 5 operands |
+| wasm-jit (findings) | B4-DV4 set_add_shifted_reads_value_argument | findings case disagreement | JIT lowers SetAddShifted through the same 3- and 4-operand host bridges; the stride and value operands are not passed |
+| wasm-jit (findings) | B4-DV5 set_add_reads_old_value_before_value_operand | findings case disagreement | JIT reads the old cell after the value operand has run (10 + 10 = 20); the Testing VM reads the old value first (3 + 10 = 13) |
+| wasm-jit (findings) | B5-DV1 and_returns_last_operand_value | findings case disagreement | JIT And lowers to truthiness and returns 1; the Testing VM returns the last operand value 5 |
+| wasm-jit (findings) | B5-DV2 or_returns_first_nonzero_operand | findings case disagreement | JIT Or lowers to truthiness and returns 1; the Testing VM returns the first non-zero operand 3 |
+| wasm-jit (findings) | B5-DV4 jumploop_invalid_selector_returns_zero | findings case disagreement | JIT JumpLoop returns the selector value 7 when no branch matches; the Testing VM returns 0 |
+
+## Mode contracts (VM-TEST-09)
+
+Strict, Additive and FullExperimental are kept separate by literal contracts: the activation
+matrix, official precedence, cache namespaces, Sono-GCC and WASM JIT eligibility and FP64
+storage. The contract tables are in `tests/reference_vm/mode_contracts.rs`; the comparison
+against production `experimental_vm` is in `tests/reference_vm/mode_backends.rs`.
+
+Gaps:
+- Override and Legacy precedence rows: the registry has no Override or Legacy entries
+- Testing VM executes no Additive or FullExperimental instruction (RefVm is Strict-only)
+
+| Test |
+| --- |
+| mode_contracts::literal_strict_reference_rounds_fp64_probe_to_binary32 |
+| mode_contracts::literal_strict_reference_fails_closed_on_non_official_names |
+| mode_backends::literal_activation_matrix_matches_production |
+| mode_backends::literal_official_precedence_matches_production |
+| mode_backends::literal_cache_namespaces_are_fixed_and_distinct |
+| mode_backends::literal_mode_capabilities_match_production |
+| mode_backends::literal_fullexperimental_fp64_storage_keeps_binary64_value |
+| mode_backends::literal_sample_names_are_classified_as_assumed |
+| mode_backends::literal_registry_has_no_override_or_legacy_entries_yet |

@@ -7,6 +7,9 @@ Inputs (all tracked, none hand-kept in this script except the case-to-operation 
   - tests/reference_vm/backend_runs.rs     KNOWN_BACKEND_FINDING_DISCREPANCIES (compiled graph / Sono-GCC)
   - tests/reference_vm/findings_dispositions.rs  KNOWN_INTERPRETER_DISCREPANCIES
   - web/scripts/watch-jit-parity-run.mjs   EXPECTED case names and KNOWN_DIVERGENCES (WASM JIT)
+  - web/scripts/watch-jit-findings-run.mjs KNOWN_DIVERGENCES (WASM JIT findings module, VM-DISP-02)
+  - web/crates/renderer-core/src/watch_wasm_jit.rs  JitFindingCase entries (findings module cases)
+  - tests/reference_vm/mode_contracts.rs, mode_backends.rs  VM-TEST-09 mode test names
 
 Outputs:
   - docs/vm-test-report.json   structured per-operation rows
@@ -29,6 +32,12 @@ MATRIX = ROOT / "docs" / "vm-conformance-matrix.json"
 BACKEND_RUNS = ROOT / "tests" / "reference_vm" / "backend_runs.rs"
 FINDINGS = ROOT / "tests" / "reference_vm" / "findings_dispositions.rs"
 JIT_RUNNER = ROOT / "web" / "scripts" / "watch-jit-parity-run.mjs"
+JIT_FINDINGS_RUNNER = ROOT / "web" / "scripts" / "watch-jit-findings-run.mjs"
+JIT_EMITTER = ROOT / "web" / "crates" / "renderer-core" / "src" / "watch_wasm_jit.rs"
+MODE_SOURCES = [
+    ROOT / "tests" / "reference_vm" / "mode_contracts.rs",
+    ROOT / "tests" / "reference_vm" / "mode_backends.rs",
+]
 OUT_JSON = ROOT / "docs" / "vm-test-report.json"
 OUT_MD = ROOT / "docs" / "VM_TEST_REPORT.md"
 
@@ -76,6 +85,25 @@ RUNNER_CASE_OPS = {
     "mod_large_quotient": ["Mod"],
 }
 
+# Operations exercised by each WASM JIT findings case (finding ID -> matrix names). The
+# cases are the B2-D*, B4-DV* and B5-DV* graphs emitted by `emits_findings_parity_test_module`.
+FINDING_CASE_OPS = {
+    "B2-D1": ["Divide"],
+    "B2-D2": ["Unlerp"],
+    "B2-D3a": ["Min"],
+    "B2-D4": ["Clamp"],
+    "B2-D5": ["Rem", "Mod"],
+    "B4-DV1": ["Copy"],
+    "B4-DV2": ["IncrementPre", "IncrementPost"],
+    "B4-DV3": ["GetShifted"],
+    "B4-DV4": ["SetShifted", "SetAddShifted"],
+    "B4-DV5": ["SetAdd", "Set"],
+    "B5-DV1": ["And"],
+    "B5-DV2": ["Or"],
+    "B5-DV3": ["JumpLoop"],
+    "B5-DV4": ["JumpLoop"],
+}
+
 
 def read(path):
     return path.read_text(encoding="utf-8")
@@ -107,6 +135,35 @@ def jit_known_and_cases(source):
     return cases, known
 
 
+def jit_findings_cases(source):
+    return [
+        (m.group(1), m.group(2))
+        for m in re.finditer(
+            r'JitFindingCase \{\s*finding: "([^"]+)",\s*name: "([^"]+)"', source
+        )
+    ]
+
+
+def jit_findings_known(source):
+    km = re.search(r"const KNOWN_DIVERGENCES = \[(.*?)\n\];", source, re.S)
+    if not km:
+        raise SystemExit("generator: findings KNOWN_DIVERGENCES not found")
+    rows = []
+    for m in re.finditer(
+        r'finding: "([^"]+)",\s*name: "([^"]+)",\s*actual: "([^"]*)",\s*reason: "([^"]*)"',
+        km.group(1),
+    ):
+        rows.append(m.groups())
+    return rows
+
+
+def mode_test_names():
+    names = []
+    for path in MODE_SOURCES:
+        names += [f"{path.stem}::{m}" for m in re.findall(r"#\[test\]\s*fn (\w+)", read(path))]
+    return names
+
+
 def build():
     matrix = json.loads(read(MATRIX))
     rows = matrix["official"]
@@ -121,8 +178,21 @@ def build():
     backend_finding_known = rust_const_tuples(backend_src, "KNOWN_BACKEND_FINDING_DISCREPANCIES")
     interp_known = rust_const_tuples(findings_src, "KNOWN_INTERPRETER_DISCREPANCIES")
     jit_cases, jit_known = jit_known_and_cases(jit_src)
+    findings_cases = jit_findings_cases(read(JIT_EMITTER))
+    findings_known = jit_findings_known(read(JIT_FINDINGS_RUNNER))
+    mode_tests = mode_test_names()
 
     errors = []
+    for finding, name in findings_cases:
+        if finding not in FINDING_CASE_OPS:
+            errors.append(f"findings JIT case {finding} {name} has no operation mapping")
+    for finding, ops in FINDING_CASE_OPS.items():
+        for op in ops:
+            if op not in name_set:
+                errors.append(f"findings JIT finding {finding} maps to unknown operation {op}")
+    for finding, name, _actual, _reason in findings_known:
+        if (finding, name) not in findings_cases:
+            errors.append(f"findings KNOWN_DIVERGENCES entry {finding} {name} has no case")
     unmapped = [c for c in jit_cases if c not in RUNNER_CASE_OPS]
     if unmapped:
         errors.append(f"runner cases without an operation mapping: {unmapped}")
@@ -150,6 +220,12 @@ def build():
         registry.append(("wasm-jit", case, "runner mismatch against Testing VM expectation", reason))
         for op in ops:
             jit_op_discrepancy.setdefault(op, []).append(case)
+
+    jit_findings_op_disc = {}
+    for finding, name, _actual, reason in findings_known:
+        registry.append(("wasm-jit (findings)", f"{finding} {name}", "findings case disagreement", reason))
+        for op in FINDING_CASE_OPS[finding]:
+            jit_findings_op_disc.setdefault(op, []).append(f"{finding} {name}")
 
     arity_ops = {}
     for name, reason in arity_known:
@@ -179,6 +255,8 @@ def build():
             disc.append("wasm-jit: " + ", ".join(sorted(jit_op_discrepancy[name])))
         if name in arity_ops:
             disc.append("interpreter/compiled-graph arity: " + "; ".join(arity_ops[name]))
+        if name in jit_findings_op_disc:
+            disc.append("wasm-jit findings: " + ", ".join(sorted(jit_findings_op_disc[name])))
         out_rows.append(
             {
                 "operation": name,
@@ -192,6 +270,9 @@ def build():
                     "sono_gcc": r.get("sono_gcc_route"),
                     "wasm_jit_route": r.get("wasm_jit_route"),
                     "wasm_jit_runner_cases": jit_ops.get(name, []),
+                    "wasm_jit_findings_cases": sorted(
+                        f"{fn} {c}" for fn, c in findings_cases if name in FINDING_CASE_OPS[fn]
+                    ),
                 },
                 "known_discrepancies": disc,
                 "coverage_gaps": r.get("coverage_gap") or [],
@@ -217,7 +298,13 @@ def build():
         "wasm_jit_runner_cases_total": len(jit_cases),
         "wasm_jit_runner_known_divergences": len(jit_known),
         "operations_with_wasm_jit_runner_case": sum(1 for r in out_rows if r["backends"]["wasm_jit_runner_cases"]),
+        "wasm_jit_findings_cases_total": len(findings_cases),
+        "wasm_jit_findings_known_divergences": len(findings_known),
+        "operations_with_wasm_jit_findings_case": sum(
+            1 for r in out_rows if r["backends"]["wasm_jit_findings_cases"]
+        ),
         "operations_with_known_discrepancy": sum(1 for r in out_rows if r["known_discrepancies"]),
+        "vm_test_09_mode_tests": len(mode_tests),
         "registry_entries": len(registry),
     }
     return {
@@ -229,6 +316,15 @@ def build():
         "registry": [
             {"backend": b, "subject": s, "kind": k, "reason": why} for (b, s, k, why) in registry
         ],
+        "testing_vm_mode_contracts": {
+            "modes": ["Strict", "Additive", "FullExperimental"],
+            "sources": [str(p.relative_to(ROOT)).replace("\\", "/") for p in MODE_SOURCES],
+            "tests": mode_tests,
+            "gaps": [
+                "Override and Legacy precedence rows: the registry has no Override or Legacy entries",
+                "Testing VM executes no Additive or FullExperimental instruction (RefVm is Strict-only)",
+            ],
+        },
     }
 
 
@@ -260,7 +356,9 @@ def render_md(data):
         f"- Sono-GCC routes: direct {s['sono_gcc_direct']}; fallback {s['sono_gcc_fallback']}",
         f"- WASM JIT routes: direct {s['wasm_jit_direct']}; host bridge {s['wasm_jit_host_bridge']}; absent {s['wasm_jit_absent']}",
         f"- WASM JIT runner: {s['wasm_jit_runner_cases_total']} cases, {s['wasm_jit_runner_known_divergences']} known divergences, covering {s['operations_with_wasm_jit_runner_case']} operations",
+        f"- WASM JIT findings module (VM-DISP-02): {s['wasm_jit_findings_cases_total']} cases, {s['wasm_jit_findings_known_divergences']} known divergences, covering {s['operations_with_wasm_jit_findings_case']} operations",
         f"- Operations with a registered known discrepancy: {s['operations_with_known_discrepancy']}",
+        f"- Mode contracts (VM-TEST-09): {s['vm_test_09_mode_tests']} tests keeping Strict, Additive and FullExperimental separate",
         "",
         "Compiled-graph and Sono-GCC finding-case execution (VM-DISP-02) is in",
         "`findings_compiled_graph_and_sono_gcc_agree_or_are_known` (tests/reference_vm/backend_runs.rs).",
@@ -269,12 +367,13 @@ def render_md(data):
         "",
         "## Per operation",
         "",
-        "| Operation | Testing VM | Evidence | Interpreter | Compiled graph | Sono-GCC | WASM JIT route | WASM JIT runner | Known discrepancy | Classification | Coverage gap |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Operation | Testing VM | Evidence | Interpreter | Compiled graph | Sono-GCC | WASM JIT route | WASM JIT runner | WASM JIT findings | Known discrepancy | Classification | Coverage gap |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in data["operations"]:
         b = r["backends"]
         runner = ", ".join(b["wasm_jit_runner_cases"]) if b["wasm_jit_runner_cases"] else "not run"
+        findings = ", ".join(b["wasm_jit_findings_cases"]) if b["wasm_jit_findings_cases"] else "not run"
         lines.append(
             "| "
             + " | ".join(
@@ -288,6 +387,7 @@ def render_md(data):
                     b["sono_gcc"],
                     b["wasm_jit_route"],
                     runner,
+                    findings,
                     "; ".join(r["known_discrepancies"]) or "none registered",
                     r["classification"],
                     "; ".join(r["coverage_gaps"]) or "none listed",
@@ -311,6 +411,21 @@ def render_md(data):
         lines.append(
             f"| {md_escape(e['backend'])} | {md_escape(e['subject'])} | {md_escape(e['kind'])} | {md_escape(e['reason'] or 'see test source')} |"
         )
+    mode = data["testing_vm_mode_contracts"]
+    lines += [
+        "",
+        "## Mode contracts (VM-TEST-09)",
+        "",
+        "Strict, Additive and FullExperimental are kept separate by literal contracts: the activation",
+        "matrix, official precedence, cache namespaces, Sono-GCC and WASM JIT eligibility and FP64",
+        "storage. The contract tables are in `tests/reference_vm/mode_contracts.rs`; the comparison",
+        "against production `experimental_vm` is in `tests/reference_vm/mode_backends.rs`.",
+        "",
+        "Gaps:",
+    ]
+    lines += [f"- {g}" for g in mode["gaps"]]
+    lines += ["", "| Test |", "| --- |"]
+    lines += [f"| {md_escape(name)} |" for name in mode["tests"]]
     lines.append("")
     return "\n".join(lines)
 

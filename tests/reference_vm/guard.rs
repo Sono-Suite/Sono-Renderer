@@ -35,6 +35,10 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         include_str!("streams_loops.rs"),
     ),
     (
+        "tests/reference_vm/mode_contracts.rs",
+        include_str!("mode_contracts.rs"),
+    ),
+    (
         "tests/reference_vm/time_beat.rs",
         include_str!("time_beat.rs"),
     ),

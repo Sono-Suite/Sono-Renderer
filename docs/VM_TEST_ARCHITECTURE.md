@@ -18,7 +18,7 @@ the local TestingSuite workspace and are not part of this repository.
 | Routing and inventory | `tests/vm_matrix_routing.rs`, `docs/vm-conformance-matrix.json`, `scripts/check_vm_matrix.py` | Source-read routes, Sono-GCC eligibility probe, consistency checks | Routes are source-read except the Sono-GCC probe |
 | Direction guard | `scripts/check_reference_direction.py` | Flags tracked text that makes a production backend the semantic authority | Text check only |
 | Generated report | `scripts/generate_vm_test_report.py` → `docs/VM_TEST_REPORT.md`, `docs/vm-test-report.json` | Per-operation, per-backend classification derived from the matrix and the registries | Added in this pass (VM-TEST-12) |
-| WASM JIT parity runner | `web/scripts/watch-jit-parity-run.mjs` | Node runner for the prebuilt `artifacts/native-export-cycle/browser-vm-profile/parity-test.wasm` | Not in CI; the parity module is emitted by a test in `web/crates/renderer-core` |
+| WASM JIT parity runners | `web/scripts/watch-jit-parity-run.mjs` (parity module, 39 cases) and `web/scripts/watch-jit-findings-run.mjs` (findings module, 19 cases) | Node runners for the modules emitted by `emits_live_execution_parity_test_module` and `emits_findings_parity_test_module` in `web/crates/renderer-core/src/watch_wasm_jit.rs` | Both run in the CI fast-check job. The findings runner's known list fails on new or stale entries; the parity runner's list does not |
 | Skip reporting | `tests/support/skip_report.rs` | Visible skip records for missing fixtures or capabilities | Used by the GUI and fixture tests |
 | Benchmarks | `tests/bench_*.rs`, `tests/scoring_state_at_benchmark.rs` | `#[ignore]` release-only measurements | Not run by CI; no reusable benchmark module yet |
 
@@ -84,16 +84,19 @@ Experimental functions (91 registry entries) are outside the official report (VM
 
 ## 5. Limitations
 
-- **WASM JIT finding cases are not executed.** B2-D1..D5, B4-DV1..5 and B5-DV1..4 need a
-  parity module that contains their graph shapes. The only emitter is the fixed graph in
-  `web/crates/renderer-core/src/watch_wasm_jit.rs` (`emits_live_execution_parity_test_module`),
-  which this suite must not edit. The runner's existing roots cover several operations with
-  different operands (for example `rem_large_quotient` is `1e8 rem 3`, not B2-D5). They are not
-  substitutes for the finding cases.
+- **WASM JIT finding cases** (B2-D1..D5, B4-DV1..5, B5-DV1..4) are executed by the findings
+  runner. Their graphs are emitted by `emits_findings_parity_test_module`, and the expected values
+  are checked against this registry by `findings_jit_manifest_matches_testing_vm`. The runner's
+  existing roots cover several operations with different operands (for example
+  `rem_large_quotient` is `1e8 rem 3`, not B2-D5). They are not substitutes for the finding cases.
+  Sixteen JIT results disagree with the Testing VM; they are registered, not fixed (VM-DISP-03).
 - **Evidence.** 8 of 189 executed operations are `independent`; 181 are `partly-assumed`.
   Agreement with `WatchVm` is not independent evidence.
-- **Modes (VM-TEST-09).** No Rust test in `tests/reference_vm` exercises the Strict, Additive or
-  FullExperimental modes. The experimental registry tests live in `src/experimental_vm`.
+- **Modes (VM-TEST-09).** `tests/reference_vm/mode_contracts.rs` holds literal contracts for the
+  activation matrix, official precedence, cache namespaces, compiler eligibility and FP64 storage;
+  `mode_backends.rs` compares production `src/experimental_vm` with them. The Testing VM itself
+  is Strict-only. It executes no Additive or FullExperimental instruction, and the registry has no
+  Override or Legacy entries, so those precedence rules are not exercised.
 - **Real-engine callbacks (VM-TEST-10).** Effect records (draw, play, spawn, debug) are compared
   in `tests/reference_vm/effects.rs`. Scoring and rendered-output tests are separate and not
   driven by Testing VM expectations.
@@ -102,9 +105,9 @@ Experimental functions (91 registry entries) are outside the official report (VM
 - **Unresolved semantics** are not guessed: the 4004 write rule, reads of 4000-4006 at
   `updateSpawn`, the denied-write return value and the random seeding are recorded in the
   reference modules and in `REFERENCE_VM.md`.
-- **CI.** CI runs `reference_vm_oracle`, `vm_matrix_routing`, `check_reference_direction.py`
-  and `check_vm_matrix.py`. It does not run the report check, the WASM JIT runner or the
-  `#[ignore]` benchmarks.
+- **CI.** CI runs `reference_vm_oracle`, `vm_matrix_routing`, `check_reference_direction.py`,
+  `check_vm_matrix.py`, the report check, both WASM JIT parity runners and the manifest guard.
+  It does not run the `#[ignore]` benchmarks.
 
 ## 6. Reproduction
 
@@ -114,6 +117,7 @@ Commands are run from the repository root.
 ```text
 cargo test --locked --test reference_vm_oracle --target-dir target/ref-vm-oracle
 cargo test --locked --test reference_vm_oracle --target-dir target/ref-vm-oracle findings_compiled_graph_and_sono_gcc -- --nocapture
+cargo test --locked --test reference_vm_oracle --target-dir target/ref-vm-oracle mode_
 cargo test --locked --test vm_matrix_routing --target-dir target/ref-vm-oracle
 python scripts/check_vm_matrix.py
 python scripts/check_vm_matrix.py --self-test
@@ -122,6 +126,9 @@ python scripts/generate_vm_test_report.py
 python scripts/generate_vm_test_report.py --check
 cargo fmt --all -- --check
 node web/scripts/watch-jit-parity-run.mjs --require
+cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_findings_parity_test_module
+node web/scripts/watch-jit-findings-run.mjs --require
+cargo test --locked --test reference_vm_oracle --target-dir target/ref-vm-oracle findings_jit_manifest
 ```
 
 The JIT runner needs `artifacts/native-export-cycle/browser-vm-profile/parity-test.wasm`. Rebuild

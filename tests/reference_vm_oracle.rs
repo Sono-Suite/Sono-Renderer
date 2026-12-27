@@ -36,6 +36,10 @@ mod findings_dispositions;
 mod guard;
 #[path = "reference_vm/math_literals.rs"]
 mod math_literals;
+#[path = "reference_vm/mode_backends.rs"]
+mod mode_backends;
+#[path = "reference_vm/mode_contracts.rs"]
+mod mode_contracts;
 #[path = "reference_vm/random.rs"]
 mod random;
 #[path = "reference_vm/streams_loops.rs"]

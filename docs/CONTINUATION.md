@@ -43,15 +43,18 @@ tolerance and waiver scope.
 Phase: VM Phase 1. v1.2.0 only; publication of v1.2.0 is authorized once achievable
 work is done, v1.2.1 and any other release need owner approval.
 
-Active workers (resume with SendMessage, do not duplicate): two, started after
-`129c829b`. VM: reconcile VM-TEST-01..14 with the repository, close small gaps and list
-the confirmed Phase 2 discrepancies (owns `tests/**`, test tooling, the JIT runner).
-Non-VM: Svelte desktop gaps (A4, preview audio, AppService adoption, parity records).
+Active workers (resume with SendMessage, do not duplicate): VM Phase 2 production
+correctness (`src/runtime.rs`, block policy, Sono-GCC, the WASM JIT) and the Svelte
+desktop gaps (`src/svelte_ui.rs`, `src/app_service.rs`, `web/src`).
 
-Open, unassigned: GPU-against-CPU UI compositing in the browser (HUD and blur; the
-native oracle passes), and the 3 px drift of the local desktop reference, which is
-also not comparable as stored (bisect over about 370 commits not run). Runtime
-Environment replay index is now written when replay data is attached.
+Phase judgement (2026-12-27): Phase 1 is complete enough to correct discrepancies that
+have documented expectations. Still open in Phase 1: VM-TEST-10 and VM-TEST-13,
+independent evidence for partly-assumed rows, VM-EX items. The older JIT runner case
+`inc_pre_post` expects the new value from `IncrementPre`; the official pages say the
+old one.
+
+Open, unassigned: GPU-against-CPU UI compositing in the browser and the 3 px drift of
+the local desktop reference.
 
 Since then: safe area supplied (`1e9907e7`, no rendered pixel changed on the frames
 tested; AUD-004 still open), WASM rebuilt, intro stage preview and narrow-width layout

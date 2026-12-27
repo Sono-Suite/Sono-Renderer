@@ -18,8 +18,12 @@
     "wasm_jit_runner_cases_total": 39,
     "wasm_jit_runner_known_divergences": 9,
     "operations_with_wasm_jit_runner_case": 28,
-    "operations_with_known_discrepancy": 29,
-    "registry_entries": 29
+    "wasm_jit_findings_cases_total": 19,
+    "wasm_jit_findings_known_divergences": 16,
+    "operations_with_wasm_jit_findings_case": 17,
+    "operations_with_known_discrepancy": 40,
+    "vm_test_09_mode_tests": 9,
+    "registry_entries": 45
   },
   "operations": [
     {
@@ -33,7 +37,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -53,7 +58,8 @@
         "wasm_jit_runner_cases": [
           "add",
           "dag_outlined"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -72,9 +78,14 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B5-DV1 and_returns_last_operand_value"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B5-DV1 and_returns_last_operand_value"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -93,7 +104,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -113,7 +125,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -133,7 +146,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -153,7 +167,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -172,7 +187,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: no-configured-map"
@@ -196,7 +212,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: no-configured-map"
@@ -221,7 +238,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -242,7 +260,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -268,7 +287,8 @@
         "wasm_jit_runner_cases": [
           "block_break1",
           "block_break2"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -292,7 +312,8 @@
         "wasm_jit_runner_cases": [
           "block_break1",
           "block_break2"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -313,7 +334,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -332,10 +354,14 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "clamp_reversed"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D4 clamp_reversed_bounds_follow_branch_order"
         ]
       },
       "known_discrepancies": [
-        "wasm-jit: clamp_reversed"
+        "wasm-jit: clamp_reversed",
+        "wasm-jit findings: B2-D4 clamp_reversed_bounds_follow_branch_order"
       ],
       "coverage_gaps": [],
       "evidence_assumptions": [
@@ -353,9 +379,14 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B4-DV1 copy_returns_zero_and_copies_range"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV1 copy_returns_zero_and_copies_range"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -374,7 +405,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -394,7 +426,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -414,7 +447,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -435,7 +469,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -456,7 +491,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -477,7 +513,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -498,7 +535,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -520,7 +558,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -541,7 +580,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -562,7 +602,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -584,7 +625,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -605,7 +647,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -630,10 +673,15 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "div_zero"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D1 divide_by_zero_negative",
+          "B2-D1 divide_by_zero_positive"
         ]
       },
       "known_discrepancies": [
-        "wasm-jit: div_zero"
+        "wasm-jit: div_zero",
+        "wasm-jit findings: B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive"
       ],
       "coverage_gaps": [],
       "evidence_assumptions": [
@@ -653,7 +701,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "dowhile_false"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -674,7 +723,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -695,7 +745,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -718,7 +769,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -741,7 +793,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -764,7 +817,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -787,7 +841,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -810,7 +865,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -833,7 +889,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -850,7 +907,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -871,7 +929,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -892,7 +951,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -914,7 +974,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -933,7 +994,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "frac_neg"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -956,7 +1018,8 @@
         "wasm_jit_runner_cases": [
           "slab_rw",
           "slab_oob"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -977,7 +1040,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -998,9 +1062,14 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B4-DV3 get_shifted_uses_stride"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV3 get_shifted_uses_stride"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1019,7 +1088,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1036,7 +1106,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1053,7 +1124,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1074,7 +1146,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1095,7 +1168,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1118,7 +1192,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "if_nan"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1141,9 +1216,15 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "inc_pre_post"
+        ],
+        "wasm_jit_findings_cases": [
+          "B4-DV2 increment_post_returns_new_value",
+          "B4-DV2 increment_pre_returns_old_value"
         ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1162,7 +1243,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1184,7 +1266,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1207,9 +1290,15 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "inc_pre_post"
+        ],
+        "wasm_jit_findings_cases": [
+          "B4-DV2 increment_post_returns_new_value",
+          "B4-DV2 increment_pre_returns_old_value"
         ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1228,7 +1317,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1250,7 +1340,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1271,7 +1362,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1294,7 +1386,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1318,9 +1411,15 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "jumploop"
+        ],
+        "wasm_jit_findings_cases": [
+          "B5-DV3 jumploop_continues_until_last_branch_then_returns_its_result",
+          "B5-DV4 jumploop_invalid_selector_returns_zero"
         ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B5-DV4 jumploop_invalid_selector_returns_zero"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1342,7 +1441,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "lerp"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1363,7 +1463,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "lerp_clamped"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1382,7 +1483,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1399,7 +1501,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1416,7 +1519,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1437,7 +1541,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "max_nan"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "wasm-jit: max_nan"
@@ -1460,10 +1565,15 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "min_nan"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D3a min_nan_left_returns_other_operand",
+          "B2-D3a min_nan_right_returns_other_operand"
         ]
       },
       "known_discrepancies": [
-        "wasm-jit: min_nan"
+        "wasm-jit: min_nan",
+        "wasm-jit findings: B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand"
       ],
       "coverage_gaps": [],
       "evidence_assumptions": [
@@ -1485,6 +1595,10 @@
           "mod_neg",
           "mod_zero",
           "mod_large_quotient"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D5 mod_large_quotient_is_exact",
+          "B2-D5 rem_large_quotient_is_exact"
         ]
       },
       "known_discrepancies": [
@@ -1506,7 +1620,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1527,7 +1642,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1546,7 +1662,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1565,7 +1682,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "not_nan"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1582,7 +1700,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1599,9 +1718,14 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B5-DV2 or_returns_first_nonzero_operand"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B5-DV2 or_returns_first_nonzero_operand"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1620,7 +1744,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -1643,7 +1768,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: instance-id-origin"
@@ -1667,7 +1793,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: instance-id-origin"
@@ -1691,7 +1818,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -1714,7 +1842,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1733,7 +1862,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1757,6 +1887,10 @@
         "wasm_jit_runner_cases": [
           "rem_neg",
           "rem_large_quotient"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D5 mod_large_quotient_is_exact",
+          "B2-D5 rem_large_quotient_is_exact"
         ]
       },
       "known_discrepancies": [
@@ -1781,7 +1915,8 @@
         "wasm_jit_runner_cases": [
           "remap",
           "remap_equal_bounds"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "wasm-jit: remap_equal_bounds"
@@ -1804,7 +1939,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "remap_clamped"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1829,7 +1965,8 @@
           "round_2_5",
           "round_neg_2_5",
           "round_below_half"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -1850,9 +1987,14 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "slab_rw"
+        ],
+        "wasm_jit_findings_cases": [
+          "B4-DV5 set_add_reads_old_value_before_value_operand"
         ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1871,9 +2013,14 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B4-DV5 set_add_reads_old_value_before_value_operand"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1892,7 +2039,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1914,9 +2062,15 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B4-DV4 set_add_shifted_reads_value_argument",
+          "B4-DV4 set_shifted_writes_value_at_shifted_index"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -1935,7 +2089,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1956,7 +2111,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1978,7 +2134,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -1999,7 +2156,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2020,7 +2178,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2042,7 +2201,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2063,7 +2223,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2084,7 +2245,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2106,7 +2268,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2127,7 +2290,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2148,7 +2312,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2169,7 +2334,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2191,7 +2357,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2212,7 +2379,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2233,7 +2401,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2255,7 +2424,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2276,9 +2446,15 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": [
+          "B4-DV4 set_add_shifted_reads_value_argument",
+          "B4-DV4 set_shifted_writes_value_at_shifted_index"
+        ]
       },
-      "known_discrepancies": [],
+      "known_discrepancies": [
+        "wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index"
+      ],
       "coverage_gaps": [
         "sono_gcc absent"
       ],
@@ -2297,7 +2473,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2318,7 +2495,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2340,7 +2518,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2365,7 +2544,8 @@
           "sign_neg",
           "sign_zero",
           "sign_nan"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "wasm-jit: sign_nan"
@@ -2384,7 +2564,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2404,7 +2585,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2424,7 +2606,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -2447,7 +2630,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2469,7 +2653,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -2492,7 +2677,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-id"
@@ -2515,7 +2701,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2536,7 +2723,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2557,7 +2745,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2579,7 +2768,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2601,7 +2791,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2620,7 +2811,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2641,7 +2833,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2662,7 +2855,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2686,7 +2880,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "switch_int"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2707,7 +2902,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2728,7 +2924,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2748,7 +2945,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2768,7 +2966,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: no-configured-map"
@@ -2793,7 +2992,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: no-configured-map"
@@ -2817,7 +3017,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2838,7 +3039,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2859,7 +3061,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "direct",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2881,10 +3084,14 @@
         "wasm_jit_runner_cases": [
           "unlerp",
           "unlerp_equal_bounds"
+        ],
+        "wasm_jit_findings_cases": [
+          "B2-D2 unlerp_equal_bounds_gives_positive_infinity"
         ]
       },
       "known_discrepancies": [
-        "wasm-jit: unlerp_equal_bounds"
+        "wasm-jit: unlerp_equal_bounds",
+        "wasm-jit findings: B2-D2 unlerp_equal_bounds_gives_positive_infinity"
       ],
       "coverage_gaps": [],
       "evidence_assumptions": [
@@ -2904,7 +3111,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "unlerp_clamped"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -2925,7 +3133,8 @@
         "wasm_jit_route": "direct",
         "wasm_jit_runner_cases": [
           "while_false"
-        ]
+        ],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2946,7 +3155,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2967,7 +3177,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -2988,7 +3199,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3010,7 +3222,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3034,7 +3247,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3056,7 +3270,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3080,7 +3295,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3102,7 +3318,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3124,7 +3341,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3148,7 +3366,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3172,7 +3391,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3196,7 +3416,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3220,7 +3441,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3242,7 +3464,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3266,7 +3489,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -3288,7 +3512,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [
         "interpreter/compiled-graph arity: non-integer-offset"
@@ -3312,7 +3537,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3331,7 +3557,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3350,7 +3577,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3369,7 +3597,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3388,7 +3617,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3407,7 +3637,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3426,7 +3657,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3445,7 +3677,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3464,7 +3697,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3483,7 +3717,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3502,7 +3737,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3521,7 +3757,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3540,7 +3777,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3559,7 +3797,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3578,7 +3817,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3597,7 +3837,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3616,7 +3857,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3635,7 +3877,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3654,7 +3897,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3673,7 +3917,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3692,7 +3937,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3711,7 +3957,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3730,7 +3977,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3749,7 +3997,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3768,7 +4017,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3787,7 +4037,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3806,7 +4057,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3825,7 +4077,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3844,7 +4097,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3863,7 +4117,8 @@
         "compiled_graph": "direct",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3882,7 +4137,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3901,7 +4157,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3920,7 +4177,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3939,7 +4197,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3958,7 +4217,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3977,7 +4237,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "direct",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [],
@@ -3996,7 +4257,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "absent",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -4019,7 +4281,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -4040,7 +4303,8 @@
         "compiled_graph": "generic-fallback",
         "sono_gcc": "fallback",
         "wasm_jit_route": "host-bridge",
-        "wasm_jit_runner_cases": []
+        "wasm_jit_runner_cases": [],
+        "wasm_jit_findings_cases": []
       },
       "known_discrepancies": [],
       "coverage_gaps": [
@@ -4225,6 +4489,128 @@
       "subject": "mod_large_quotient",
       "kind": "runner mismatch against Testing VM expectation",
       "reason": "Mod with large quotient"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D1 divide_by_zero_positive",
+      "kind": "findings case disagreement",
+      "reason": "JIT returns NaN for a zero divisor; the Testing VM expects +Infinity (binary32 IEEE). Same operation as the existing runner's div_zero entry"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D1 divide_by_zero_negative",
+      "kind": "findings case disagreement",
+      "reason": "JIT returns NaN for a zero divisor; the Testing VM expects -Infinity"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D2 unlerp_equal_bounds_gives_positive_infinity",
+      "kind": "findings case disagreement",
+      "reason": "JIT returns NaN for Unlerp with equal bounds; the Testing VM expects +Infinity"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D3a min_nan_left_returns_other_operand",
+      "kind": "findings case disagreement",
+      "reason": "JIT Min returns NaN when the left operand is NaN; the Testing VM ignores the NaN and returns 2"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D3a min_nan_right_returns_other_operand",
+      "kind": "findings case disagreement",
+      "reason": "JIT Min returns NaN when the right operand is NaN; the Testing VM returns 2"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B2-D4 clamp_reversed_bounds_follow_branch_order",
+      "kind": "findings case disagreement",
+      "reason": "JIT Clamp with reversed bounds returns 0; the Testing VM follows the branch order and returns the lower argument 10"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV1 copy_returns_zero_and_copies_range",
+      "kind": "findings case disagreement",
+      "reason": "JIT lowers Copy to a pass-through of its first operand: no memory is copied and the source block id is returned; the Testing VM returns 0 and copies the range"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV2 increment_pre_returns_old_value",
+      "kind": "findings case disagreement",
+      "reason": "JIT IncrementPre returns the new value (6); the Testing VM expects the old value (5). Conflicts with the existing runner's inc_pre_post expectation (Pre returns new), which is not a Testing VM expectation"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV2 increment_post_returns_new_value",
+      "kind": "findings case disagreement",
+      "reason": "JIT IncrementPost returns the old value (5); the Testing VM expects the new value (6). Mirror of increment_pre_returns_old_value"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV3 get_shifted_uses_stride",
+      "kind": "findings case disagreement",
+      "reason": "JIT lowers GetShifted to host_mem_get_shifted with 3 operands; the stride operand (4th) is not passed. Production (src/runtime.rs) and the Testing VM take 4 operands"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV4 set_shifted_writes_value_at_shifted_index",
+      "kind": "findings case disagreement",
+      "reason": "JIT lowers SetShifted to host_mem_set_shifted with 4 operands; the value operand (5th) is not passed. Production and the Testing VM take 5 operands"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV4 set_add_shifted_reads_value_argument",
+      "kind": "findings case disagreement",
+      "reason": "JIT lowers SetAddShifted through the same 3- and 4-operand host bridges; the stride and value operands are not passed"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B4-DV5 set_add_reads_old_value_before_value_operand",
+      "kind": "findings case disagreement",
+      "reason": "JIT reads the old cell after the value operand has run (10 + 10 = 20); the Testing VM reads the old value first (3 + 10 = 13)"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B5-DV1 and_returns_last_operand_value",
+      "kind": "findings case disagreement",
+      "reason": "JIT And lowers to truthiness and returns 1; the Testing VM returns the last operand value 5"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B5-DV2 or_returns_first_nonzero_operand",
+      "kind": "findings case disagreement",
+      "reason": "JIT Or lowers to truthiness and returns 1; the Testing VM returns the first non-zero operand 3"
+    },
+    {
+      "backend": "wasm-jit (findings)",
+      "subject": "B5-DV4 jumploop_invalid_selector_returns_zero",
+      "kind": "findings case disagreement",
+      "reason": "JIT JumpLoop returns the selector value 7 when no branch matches; the Testing VM returns 0"
     }
-  ]
+  ],
+  "testing_vm_mode_contracts": {
+    "modes": [
+      "Strict",
+      "Additive",
+      "FullExperimental"
+    ],
+    "sources": [
+      "tests/reference_vm/mode_contracts.rs",
+      "tests/reference_vm/mode_backends.rs"
+    ],
+    "tests": [
+      "mode_contracts::literal_strict_reference_rounds_fp64_probe_to_binary32",
+      "mode_contracts::literal_strict_reference_fails_closed_on_non_official_names",
+      "mode_backends::literal_activation_matrix_matches_production",
+      "mode_backends::literal_official_precedence_matches_production",
+      "mode_backends::literal_cache_namespaces_are_fixed_and_distinct",
+      "mode_backends::literal_mode_capabilities_match_production",
+      "mode_backends::literal_fullexperimental_fp64_storage_keeps_binary64_value",
+      "mode_backends::literal_sample_names_are_classified_as_assumed",
+      "mode_backends::literal_registry_has_no_override_or_legacy_entries_yet"
+    ],
+    "gaps": [
+      "Override and Legacy precedence rows: the registry has no Override or Legacy entries",
+      "Testing VM executes no Additive or FullExperimental instruction (RefVm is Strict-only)"
+    ]
+  }
 }

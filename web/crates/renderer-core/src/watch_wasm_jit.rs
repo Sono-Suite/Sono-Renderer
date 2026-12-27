@@ -2376,4 +2376,355 @@ mod tests {
         );
         std::fs::write(out_dir.join("parity-test.wasm"), &compiled.wasm_bytes).unwrap();
     }
+
+    /// One finding-derived graph for the WASM JIT findings parity module (VM-DISP-02).
+    /// The graph shape mirrors the case of the same name in
+    /// `tests/reference_vm/findings_dispositions.rs`. Seeded memory is written by a `Set`
+    /// prelude wrapped in `Execute`, equivalent to the Testing VM `set_mem` call. The
+    /// expected value is copied from that case; the root-crate guard
+    /// `findings_jit_manifest_matches_testing_vm` fails if the copy drifts.
+    struct JitFindingCase {
+        finding: &'static str,
+        name: &'static str,
+        build: fn(&mut Vec<EngineNode>) -> usize,
+        mem: &'static [(i64, usize, f64)],
+        expected: f64,
+    }
+
+    fn jf_val(nodes: &mut Vec<EngineNode>, value: f64) -> usize {
+        nodes.push(lit(value));
+        nodes.len() - 1
+    }
+
+    fn jf_call(nodes: &mut Vec<EngineNode>, func: &str, args: &[usize]) -> usize {
+        nodes.push(op(func, args.to_vec()));
+        nodes.len() - 1
+    }
+
+    fn jf_zero_over_zero(nodes: &mut Vec<EngineNode>) -> usize {
+        let z = jf_val(nodes, 0.0);
+        jf_call(nodes, "Divide", &[z, z])
+    }
+
+    fn jit_finding_cases() -> Vec<JitFindingCase> {
+        vec![
+            JitFindingCase {
+                finding: "B2-D1",
+                name: "divide_by_zero_positive",
+                build: |n| {
+                    let a = jf_val(n, 1.0);
+                    let b = jf_val(n, 0.0);
+                    jf_call(n, "Divide", &[a, b])
+                },
+                mem: &[],
+                expected: f64::INFINITY,
+            },
+            JitFindingCase {
+                finding: "B2-D1",
+                name: "divide_by_zero_negative",
+                build: |n| {
+                    let a = jf_val(n, -1.0);
+                    let b = jf_val(n, 0.0);
+                    jf_call(n, "Divide", &[a, b])
+                },
+                mem: &[],
+                expected: f64::NEG_INFINITY,
+            },
+            JitFindingCase {
+                finding: "B2-D2",
+                name: "unlerp_equal_bounds_gives_positive_infinity",
+                build: |n| {
+                    let min = jf_val(n, 2.0);
+                    let max = jf_val(n, 2.0);
+                    let value = jf_val(n, 3.0);
+                    jf_call(n, "Unlerp", &[min, max, value])
+                },
+                mem: &[],
+                expected: f64::INFINITY,
+            },
+            JitFindingCase {
+                finding: "B2-D3a",
+                name: "min_nan_left_returns_other_operand",
+                build: |n| {
+                    let nan = jf_zero_over_zero(n);
+                    let two = jf_val(n, 2.0);
+                    jf_call(n, "Min", &[nan, two])
+                },
+                mem: &[],
+                expected: 2.0,
+            },
+            JitFindingCase {
+                finding: "B2-D3a",
+                name: "min_nan_right_returns_other_operand",
+                build: |n| {
+                    let nan = jf_zero_over_zero(n);
+                    let two = jf_val(n, 2.0);
+                    jf_call(n, "Min", &[two, nan])
+                },
+                mem: &[],
+                expected: 2.0,
+            },
+            JitFindingCase {
+                finding: "B2-D4",
+                name: "clamp_reversed_bounds_follow_branch_order",
+                build: |n| {
+                    let x = jf_val(n, 5.0);
+                    let a = jf_val(n, 10.0);
+                    let b = jf_val(n, 0.0);
+                    jf_call(n, "Clamp", &[x, a, b])
+                },
+                mem: &[],
+                expected: 10.0,
+            },
+            JitFindingCase {
+                finding: "B2-D5",
+                name: "rem_large_quotient_is_exact",
+                build: |n| {
+                    let a = jf_val(n, 16777215.0);
+                    let b = jf_val(n, 1.75);
+                    jf_call(n, "Rem", &[a, b])
+                },
+                mem: &[],
+                expected: 0.0,
+            },
+            JitFindingCase {
+                finding: "B2-D5",
+                name: "mod_large_quotient_is_exact",
+                build: |n| {
+                    let a = jf_val(n, 16777215.0);
+                    let b = jf_val(n, 1.75);
+                    jf_call(n, "Mod", &[a, b])
+                },
+                mem: &[],
+                expected: 0.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV1",
+                name: "copy_returns_zero_and_copies_range",
+                build: |n| {
+                    let dst_blk = jf_val(n, 10000.0);
+                    let dst = jf_val(n, 20.0);
+                    let src_blk = jf_val(n, 10000.0);
+                    let src = jf_val(n, 10.0);
+                    let count = jf_val(n, 2.0);
+                    jf_call(n, "Copy", &[src_blk, src, dst_blk, dst, count])
+                },
+                mem: &[(10000, 10, 7.0), (10000, 11, 8.0)],
+                expected: 0.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV2",
+                name: "increment_pre_returns_old_value",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let s = jf_val(n, 7.0);
+                    jf_call(n, "IncrementPre", &[b, s])
+                },
+                mem: &[(10000, 7, 5.0)],
+                expected: 5.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV2",
+                name: "increment_post_returns_new_value",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let s = jf_val(n, 7.0);
+                    jf_call(n, "IncrementPost", &[b, s])
+                },
+                mem: &[(10000, 7, 5.0)],
+                expected: 6.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV3",
+                name: "get_shifted_uses_stride",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let x = jf_val(n, 1.0);
+                    let y = jf_val(n, 2.0);
+                    let s = jf_val(n, 3.0);
+                    jf_call(n, "GetShifted", &[b, x, y, s])
+                },
+                mem: &[(10000, 7, 99.0)],
+                expected: 99.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV4",
+                name: "set_shifted_writes_value_at_shifted_index",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let x = jf_val(n, 1.0);
+                    let y = jf_val(n, 2.0);
+                    let s = jf_val(n, 3.0);
+                    let v = jf_val(n, 42.0);
+                    jf_call(n, "SetShifted", &[b, x, y, s, v])
+                },
+                mem: &[],
+                expected: 42.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV4",
+                name: "set_add_shifted_reads_value_argument",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let x = jf_val(n, 1.0);
+                    let y = jf_val(n, 2.0);
+                    let s = jf_val(n, 3.0);
+                    let v = jf_val(n, 5.0);
+                    jf_call(n, "SetAddShifted", &[b, x, y, s, v])
+                },
+                mem: &[(10000, 7, 10.0)],
+                expected: 15.0,
+            },
+            JitFindingCase {
+                finding: "B4-DV5",
+                name: "set_add_reads_old_value_before_value_operand",
+                build: |n| {
+                    let b = jf_val(n, 10000.0);
+                    let s = jf_val(n, 1.0);
+                    let inner_b = jf_val(n, 10000.0);
+                    let inner_s = jf_val(n, 1.0);
+                    let inner_v = jf_val(n, 10.0);
+                    let inner = jf_call(n, "Set", &[inner_b, inner_s, inner_v]);
+                    jf_call(n, "SetAdd", &[b, s, inner])
+                },
+                mem: &[(10000, 1, 3.0)],
+                expected: 13.0,
+            },
+            JitFindingCase {
+                finding: "B5-DV1",
+                name: "and_returns_last_operand_value",
+                build: |n| {
+                    let a = jf_val(n, 2.0);
+                    let b = jf_val(n, 5.0);
+                    jf_call(n, "And", &[a, b])
+                },
+                mem: &[],
+                expected: 5.0,
+            },
+            JitFindingCase {
+                finding: "B5-DV2",
+                name: "or_returns_first_nonzero_operand",
+                build: |n| {
+                    let a = jf_val(n, 3.0);
+                    let b = jf_val(n, 5.0);
+                    jf_call(n, "Or", &[a, b])
+                },
+                mem: &[],
+                expected: 3.0,
+            },
+            JitFindingCase {
+                finding: "B5-DV3",
+                name: "jumploop_continues_until_last_branch_then_returns_its_result",
+                build: |n| {
+                    let a = jf_val(n, 1.0);
+                    let b = jf_val(n, 2.0);
+                    let c = jf_val(n, 42.0);
+                    jf_call(n, "JumpLoop", &[a, b, c])
+                },
+                mem: &[],
+                expected: 42.0,
+            },
+            JitFindingCase {
+                finding: "B5-DV4",
+                name: "jumploop_invalid_selector_returns_zero",
+                build: |n| {
+                    let a = jf_val(n, 7.0);
+                    let c = jf_val(n, 42.0);
+                    jf_call(n, "JumpLoop", &[a, c])
+                },
+                mem: &[],
+                expected: 0.0,
+            },
+        ]
+    }
+
+    /// JSON form of an expected value: non-finite values are written as strings.
+    fn jit_expected_json(value: f64) -> serde_json::Value {
+        if value.is_nan() {
+            serde_json::json!("NaN")
+        } else if value == f64::INFINITY {
+            serde_json::json!("Infinity")
+        } else if value == f64::NEG_INFINITY {
+            serde_json::json!("-Infinity")
+        } else {
+            serde_json::json!(value)
+        }
+    }
+
+    /// Test-only emitter for the findings parity module and its manifest. It does not change
+    /// the production compiler. Callbacks the JIT cannot compile are recorded in the manifest
+    /// (`compiled: false` with the unsupported op) rather than failing the emitter. The runner
+    /// `web/scripts/watch-jit-findings-run.mjs` reads the manifest. Output directory:
+    /// `SONO_WATCH_JIT_PARITY_OUT` when set, else the same artifact directory as
+    /// `emits_live_execution_parity_test_module`.
+    #[test]
+    fn emits_findings_parity_test_module() {
+        let out_dir = match std::env::var_os("SONO_WATCH_JIT_PARITY_OUT") {
+            Some(dir) => std::path::PathBuf::from(dir),
+            None => std::path::PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../artifacts/native-export-cycle/browser-vm-profile"
+            )),
+        };
+        std::fs::create_dir_all(&out_dir).expect("create parity output directory");
+
+        let cases = jit_finding_cases();
+        let mut nodes = Vec::new();
+        let mut targets = Vec::new();
+        for case in &cases {
+            let root = (case.build)(&mut nodes);
+            let entry = if case.mem.is_empty() {
+                root
+            } else {
+                let mut args = Vec::new();
+                for &(block, index, value) in case.mem {
+                    let b = jf_val(&mut nodes, block as f64);
+                    let s = jf_val(&mut nodes, index as f64);
+                    let v = jf_val(&mut nodes, value);
+                    args.push(jf_call(&mut nodes, "Set", &[b, s, v]));
+                }
+                args.push(root);
+                jf_call(&mut nodes, "Execute", &args)
+            };
+            targets.push((format!("{}::{}", case.finding, case.name), entry));
+        }
+
+        let compiled = compile_targets(&nodes, &targets, CompileMode::PureCompute);
+        assert_eq!(compiled.report.total_callbacks, cases.len());
+        assert_eq!(compiled.report.entries.len(), cases.len());
+        std::fs::write(out_dir.join("parity-findings.wasm"), &compiled.wasm_bytes)
+            .expect("write parity-findings.wasm");
+
+        let manifest_cases: Vec<serde_json::Value> = cases
+            .iter()
+            .zip(&compiled.report.entries)
+            .map(|(case, entry)| {
+                serde_json::json!({
+                    "finding": case.finding,
+                    "name": case.name,
+                    "root": entry.node_index,
+                    "export": entry.export_name,
+                    "compiled": entry.fully_compiled,
+                    "unsupported_op": entry.unsupported_op,
+                    "expected": jit_expected_json(case.expected),
+                    "seed": case.mem.iter().map(|&(b, s, v)| serde_json::json!([b, s, v])).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let manifest = serde_json::json!({
+            "schema": "watch-jit-findings-manifest-v1",
+            "wasm": "parity-findings.wasm",
+            "total_callbacks": compiled.report.total_callbacks,
+            "compiled_callbacks": compiled.report.compiled_callbacks,
+            "cases": manifest_cases,
+        });
+        let mut text = serde_json::to_string_pretty(&manifest).expect("serialize manifest");
+        text.push('\n');
+        std::fs::write(out_dir.join("parity-findings-manifest.json"), text)
+            .expect("write parity-findings-manifest.json");
+        eprintln!(
+            "findings parity module: {}/{} callbacks compiled",
+            compiled.report.compiled_callbacks, compiled.report.total_callbacks
+        );
+    }
 }
