@@ -43,9 +43,12 @@ tolerance and waiver scope.
 Phase: VM Phase 1. v1.2.0 only; publication of v1.2.0 is authorized once achievable
 work is done, v1.2.1 and any other release need owner approval.
 
-Active workers (resume with SendMessage, do not duplicate): VM Phase 2 production
-correctness (`src/runtime.rs`, block policy, Sono-GCC, the WASM JIT) and the Svelte
-desktop gaps (`src/svelte_ui.rs`, `src/app_service.rs`, `web/src`).
+Active workers (resume with SendMessage, do not duplicate):
+
+- `ac0eb70b671e666ca`, VM Phase 2 production correctness, including the possible
+  block 1006 against 1007 defect.
+- `ac2275b4a744f2900`, Svelte desktop: parity records, preview audio (A4), replay
+  overlay controls, output-token success test.
 
 Phase judgement (2026-12-27): Phase 1 is complete enough to correct discrepancies that
 have documented expectations. Still open in Phase 1: VM-TEST-10 and VM-TEST-13,
