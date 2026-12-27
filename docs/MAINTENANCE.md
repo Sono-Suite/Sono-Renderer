@@ -10,7 +10,7 @@ assets.
 
 ## Prioritized backlog
 
-### P1 驕ｯ・ｶ郢晢ｽｻFour-digit combo glow clipping (confirmed cosmetic issue)
+### P1 — Four-digit combo glow clipping (confirmed cosmetic issue)
 
 - **Location/behavior:** custom gameplay HUD composition in
   `src/render_ui.rs` and profile-controlled geometry under `ui-profiles/`;
@@ -26,7 +26,7 @@ assets.
   tolerance checks on native and browser renderer-core. Document intended
   visual difference.
 
-### P1 驕ｯ・ｶ郢晢ｽｻWindows browser temporary-directory cleanup failure (confirmed infrastructure defect)
+### P1 — Windows browser temporary-directory cleanup failure (confirmed infrastructure defect)
 
 - **Location:** `web/scripts/browser-check.mjs`, invoked by
   `renderer:browser-presentation-test` in `.github/workflows/ci.yml` and
@@ -44,7 +44,7 @@ assets.
   blocking; successful test with cleanup-only EPERM is separately reported as
   warning on ephemeral runner; no state leaks across runs.
 
-### P1 驕ｯ・ｶ郢晢ｽｻFour recurring slow audio tests (confirmed cost candidates)
+### P1 — Four recurring slow audio tests (confirmed cost candidates)
 
 The following exact Rust tests have recurring runs above 60 seconds:
 
@@ -66,7 +66,7 @@ measurement target, not proof of redundancy or a defect.
   demonstrate the fast filter excludes only the four named cases, and run all
   four in the complete release suite.
 
-### P2 驕ｯ・ｶ郢晢ｽｻ### P2 — Separate external source and presentation permissions (confirmed legal constraints)
+### P2 — Separate external source and presentation permissions (confirmed legal constraints)
 
 - **Locations:** root and embedded third-party asset terms, `ASSET_LICENSES.md`,
   `assets/presentation-source-manifest.json`, `web/static/presentation/`,
@@ -88,7 +88,7 @@ measurement target, not proof of redundancy or a defect.
   resource terms. Any media replacement requires written rights
   review, new provenance/digest checks, package validation, and owner
   authorization.
-### P2 驕ｯ・ｶ郢晢ｽｻByte-identical tracked files (confirmed, purpose varies)
+### P2 — Byte-identical tracked files (confirmed, purpose varies)
 
 - **Locations to compare:** `assets/`, `web/static/`, generated presentation
   archives, engine/skin bundles, and extracted `third_party/` inputs.
@@ -108,7 +108,7 @@ measurement target, not proof of redundancy or a defect.
   test desktop/browser loading and release packages, and confirm no manifest
   references removed paths.
 
-### P2 驕ｯ・ｶ郢晢ｽｻShared implementation mirrors (confirmed maintenance coupling)
+### P2 — Shared implementation mirrors (confirmed maintenance coupling)
 
 - **Locations:** root Watch/render modules such as `src/watch.rs`,
   `src/watch_runtime.rs`, `src/formats.rs`, `src/particles.rs`,
@@ -124,7 +124,7 @@ measurement target, not proof of redundancy or a defect.
   native and browser renderer-core for shared changes, and compare outputs
   within established CPU/GPU tolerances.
 
-### P3 驕ｯ・ｶ郢晢ｽｻHistorical documentation archival candidates (retrieval-only)
+### P3 — Historical documentation archival candidates (retrieval-only)
 
 The archive index maps 158 original document paths to the validated baseline
 commit. Current local archive copies are ignored and disposable. Additional
@@ -134,7 +134,7 @@ archived from active metrics when their purpose is documented, but fixtures,
 expected outputs, release validation records, manifests, and provenance inputs
 must remain available. No evidence files were deleted in the reset.
 
-### P3 驕ｯ・ｶ郢晢ｽｻOfficial-client runtime verification blocker
+### P3 — Official-client runtime verification blocker
 
 Official-client instrumentation is unavailable to the project owner. This is
 a verification limitation rather than a confirmed implementation defect.

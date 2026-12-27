@@ -1,0 +1,159 @@
+# VM Conformance Audit (Phase 1: Testing VM)
+
+Status: **AUDIT ONLY, read-only evidence collection.** No source, test, benchmark, cargo, or git writes were performed. Owned artifacts: this file and `docs/vm-conformance-matrix.json`.
+
+Spec target: **Sonolus 1.1.5** (owner correction). v1.1.4 is historical comparison only and does not define correctness.
+
+Companion matrix: [`docs/vm-conformance-matrix.json`](vm-conformance-matrix.json) (191 official inventory entries + 91 experimental entries).
+
+## 1. Scope and method
+
+- Testing VM = `RefVm` in `tests/reference_vm_oracle.rs` (2,607 lines, 24 `#[test]` functions), documented in `docs/REFERENCE_VM.md`.
+- Production paths inventoried: native interpreter `src/runtime.rs` (+ `src/runtime/*.rs`), compiled graph `src/runtime/compiled_graph.rs`, Sono-GCC `src/sono_gcc/*.rs`, browser Watch-to-WASM JIT `web/crates/renderer-core/src/watch_wasm_jit.rs`.
+- Experimental VM: `src/experimental_vm/*.rs` (registry, dispatch, bulk, bezier, integer, linalg, scalar_math, memory, tests).
+- Official inventory: `src/runtime/op_policy.rs::watch_operation_implementation` literal names (152) + the 36 generated `Ease*` names + three further names found only in code (`AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`) = **191**, which matches the "current 191-name inventory" cited in `docs/CONFORMANCE.md:47`. The three extra names are not in `op_policy`'s literal list and are not in `RefVm`.
+- Matrix generation: a scratchpad script (`matrix.py`, not committed) searched for quoted names and arms. Literal-arm detection missed multi-line match arms and prefix dispatch (`name.starts_with`); those were corrected by hand and are flagged in the JSON (`native_note`). Treat per-line citations as approximate (±a few lines).
+- No Sonolus wiki text is pinned in the repository. `docs/CONFORMANCE.md` and `docs/REFERENCE_VM.md` cite wiki URLs, but the wiki was **not fetched** in this audit. Per-instruction expected semantics are therefore marked `uncertain` unless the value is established by 1.1.5 compatibility research or by an explicit RefVm test rationale. This is a real limitation, not a verified result.
+
+## 2. Inventory counts
+
+### Official Watch instructions (target 1.1.5)
+
+| Measure | Count |
+| --- | ---: |
+| Official inventory entries | 191 (152 literal + 36 `Ease*` + 3 code-only) |
+| Native interpreter (literal or prefix dispatch) | 189 (missing: `BeatToStartingScaledTime`, `BeatToTimeScale`) |
+| Native interpreter, `AddLifeScheduled` | present (`src/runtime.rs:917, 2603`) |
+| WASM JIT host/bridge or literal arm present | 152 (absent: 39, see §5; includes literal-search misses and code-only names) |
+| sono_gcc literal arm present | 126 |
+| Compiled graph explicit mapping (`watch_op_from_name`) | 91 explicit; the rest fall to `WatchOp::Generic` (`compiled_graph.rs:223`) |
+| Testing VM (`RefVm`) implemented | **160** |
+| Testing VM missing | **31** |
+| Official entries with no quoted-name test mention | 2 (`BeatToStartingScaledTime`, `BeatToTimeScale`) |
+
+Counts are literal-search based and should be re-verified by a compiled/test run in Phase 2; they are not runtime evidence.
+
+### Experimental instructions
+
+- **91 confirmed** (`src/experimental_vm/registry.rs`, 91 unique quoted names; each has a dispatch arm in the experimental dispatch modules).
+- Testing VM coverage: **0 / 91**.
+- 48 of 91 have no quoted-name mention in `src/experimental_vm/tests.rs` (listed in the JSON, `coverage_gap`). Examples: `IsNaN`, `IsFinite`, `IsInfinite`, `SignBit`, `CopySign`, `Expm1`, `Log1p`, `Cbrt`, `RoundEven`, `Saturate`, `Smootherstep`, `Asinh`, `Acosh`, `Atanh`, `Factorial`, `Binomial`, `Vec3Normalize`, `Mat4Mul`, `QuatMul`, `QuatNormalize`, all `Reduce*`, `Bulk{Subtract,Multiply,Divide,Min,Max,Clamp,Lerp}`, `PrefixSum`, `ArrayReverse`.
+- No experimental name collides with an official 1.1.5 name (checked against the `op_policy` literal set). Collision-freedom holds **by name only**; precedence in Additive mode still needs a runtime test.
+
+## 3. Testing VM status by family
+
+| Family | RefVm state | Notes |
+| --- | --- | --- |
+| Scalar arithmetic, comparisons, logic | implemented, differential | f32 boundary folds; `Mod` = `fmodf(fmodf(l,r)+r,r)` (matches 1.1.5 compatibility research) |
+| Math (`Floor`…`Degree`) | implemented | `Round` = ties-away (`f64::round`); `Sign` = `signum` (see §6) |
+| Control flow | implemented | `Break(count, value)` unwind; `Switch*`; `While`/`DoWhile` |
+| Memory direct/shifted/pointed | implemented | denied-write behaviour is **outdated** (§6.1) |
+| Judgment | implemented | `Judge` arg order and boundary inclusion not verified against spec |
+| Easing (36) | implemented via prefix arm `ref_ease` | Bounce family not in official 36 and not in RefVm |
+| Stack (14) | implemented | layout `fp=4094, sp=4095` from archived v1.1.4 ABI; v1.1.5 only partly verified |
+| Watch no-ops `StreamSet`, `ExportValue` | implemented | match v1.1.5 compatibility research (return 0.0, evaluate operands) |
+| Debug / resource queries | implemented | empty resource sets only in default `WatchVm` |
+| Draw / Play / PlayScheduled / Spawn | implemented as `RefEffect` recording | no differential against `WatchVm` (public API limits) |
+| **Random, RandomInteger** | **missing** | native implements xorshift32 per 1.1.5 evidence (`src/runtime.rs:1737, 1756`) |
+| **TimeTo*, BeatTo*** (incl. code-only `BeatToStartingScaledTime`, `BeatToTimeScale`) | **missing** | need BPM/timescale tables |
+| **Stream{Has,GetValue,GetNextKey,GetPreviousKey}** | **missing** | need stream tables |
+| **PlayLooped*, StopLooped*, JumpLoop** | **missing** | |
+| **DrawCurved\*** (6 variants) | **missing** | |
+| **Spawn/Move/DestroyParticleEffect** | **missing** | |
+| **AddLifeScheduled** (code-only) | **missing** | native-only; official status unverified |
+| Experimental 91 | **missing** | none in RefVm |
+
+Note: a literal-arm search initially reported `IncrementPostPointed`, `DecrementPrePointed` and `IncrementPreShifted` as missing; they are implemented in multi-line arms of `RefVm` and are corrected in the JSON.
+
+## 4. Gaps ranked by risk
+
+1. **Random / RandomInteger** (highest): PRNG determinism is a release-visible behaviour; RefVm has zero coverage while native, sono_gcc and WASM implement it. The 1.1.5 compatibility research (xorshift32, saturating conversion, `+Inf → i32::MIN`) is the only spec anchor.
+2. **Denied-write semantics**: RefVm and the 1.1.5 compatibility research disagree (§6.1). Any test pinned to RefVm's current error behaviour is outdated.
+3. **Time/beat conversions** (`TimeTo*`, `BeatTo*`): 8 of 191 entries, no RefVm coverage, and two of them exist only in WASM JIT plus the host bridge.
+4. **Stream operations** (`StreamHas`, `StreamGet*`): no RefVm coverage; semantics depend on stream tables.
+5. **Looped audio and curved drawing**: effect-level recording missing in RefVm; geometry of `DrawCurved*` unverified.
+6. **Stack ABI**: the layout is v1.1.4-derived. v1.1.5 comparison covered 17 selected methods only.
+7. **Easing Bounce family**: present in WASM JIT (`watch_wasm_jit.rs:521`, id 34) but not native, not RefVm, and not in the official 36 list. Parity gap or spec omission; unresolved.
+8. **Experimental 91**: no Testing VM, 48 untested by name.
+
+## 5. Coverage gaps by backend (summary)
+
+- **Native only, no WASM literal found**: `Degree`, `Radian`, `Judge`, `JudgeSimple`, `StreamSet`, `ExportValue`, `SetAddPointed`, `SetDividePointed`, `SetModPointed`, `SetMultiplyPointed`, `SetPowerPointed`, `SetRemPointed`, `SetSubtractPointed`, `IncrementPrePointed`, `IncrementPostPointed`, `DecrementPrePointed`, `DecrementPostPointed`, `BeatToStartingBeat`, `DrawCurved*`, Stack family, `AddLifeScheduled`. Some are likely multi-line arms or handled by a different name in WASM; **verify before concluding** (the JSON marks `Degree`, `Radian`, `Judge`, `JudgeSimple` for verification).
+- **sono_gcc absent**: `DrawCurved*`, `ExportValue`, `Judge`, `JudgeSimple`, `StreamSet`, `Random`, `RandomInteger`, Stack family, `Ease*` (prefix-dispatched; verify).
+- **Compiled graph**: 91 explicit mappings; the remainder fall through `WatchOp::Generic` (`src/runtime/compiled_graph.rs:223`). Whether `Generic` re-enters the native interpreter for every name was not traced; treat as unverified.
+
+## 6. Suspected semantic discrepancies (NOT confirmed)
+
+1. **Denied `Set` write** (suspected, evidence-backed): v1.1.5 compatibility research (see CONFORMANCE) shows a denied write is a silent skip returning `value`. Production matches this (`src/runtime.rs:1317` comment: "the write is silently skipped"). RefVm `set_mem_checked` returns `Err` (`tests/reference_vm_oracle.rs:183-187`) and `ref_vm_lifecycle_write_denials_*` asserts the error path. **RefVm is outdated against 1.1.5.**
+2. **`Sign(0.0)`** (suspected, unverified against spec): `value.signum()` returns `+1.0` for `+0.0` in Rust (native `src/runtime.rs:3007, 4216`; RefVm `tests/reference_vm_oracle.rs` `"Sign" => v.signum()`). A mathematically conventional `sign(0) = 0` is common, but the 1.1.5 wiki text was not fetched, so this may be correct. **Shared assumption, so agreement gives no evidence.**
+3. **`Frac`** (suspected, unverified): RefVm and production use `v - trunc(v)`; `v - floor(v)` is the other common convention. Negative inputs differ. Spec text unknown.
+4. **`Round` tie rule** (documented assumption): ties-away-from-zero. Spec unspecified.
+5. **`Log`** (unverified): natural log assumed; base not pinned.
+6. **Bounce easing** (suspected parity gap): WASM JIT accepts `EaseIn/Out/InOut/OutInBounce`; native and RefVm reject them. Whether Bounce is an official 1.1.5 name is unverified.
+7. **`BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`** (suspected inventory gap): present in code but absent from the `op_policy` literal list. Either the inventory is incomplete, or these are non-official extensions. The "191 official" claim depends on them.
+8. **`Mod` on signed zero and NaN**: formula matches 1.1.5 evidence; edge behaviour (signed zero result, NaN propagation) is not tested in RefVm beyond the special-float test.
+9. **Easing outside [0,1]**: RefVm does not clamp; behaviour in the 1.1.5 client is unverified.
+10. **Stack pointer/frame layout** (suspected v1.1.4-era assumption): fixed block 10000 slots 4094/4095 derived from the archived v1.1.4 ABI. Only 17 normalized methods were compared for 1.1.5.
+
+## 7. Independence assessment
+
+Evidence about how independent the Testing VM is from production:
+
+- **Own implementation, not imported.** `RefVm` imports only `renderer::runtime::WatchVm` (for differential runs), `renderer::watch::EngineNode`, `serde_json`, and standard collections. It does not call `CompiledWatchGraph`, Sono-GCC, the WASM JIT, `Memory::entity_mem`, or internal helpers. The header and `docs/REFERENCE_VM.md` state this.
+- **Duplicated numeric helpers, not shared.** `f32_boundary` and `math_mod_f32` are re-implemented in the test file. Their formulas match production, which is a convergence the audit cannot distinguish from a copied error.
+- **Shared assumptions.** `Sign` via `signum`, `Round` via `f64::round`, `Frac` via `trunc`, and the `Judge` argument convention were chosen independently by both sides, with no spec text pinned. Agreement on these is **not evidence**.
+- **Easing formulas.** `RefVm::ref_ease` and `src/runtime/easing.rs` both implement the standard Penner-style formulas. `easing.rs` also contains its own test-only `reference_*` functions (lines 142–300), which are production-adjacent, not independent. The "36 curves match independent reference vectors" test is therefore not independent of the production file.
+- **Expected values.** Hand-written `ref_vm_*` tests hard-code values such as `Mod(-7,3)=2`, `Rem(-7,3)=-1`, `Set` return value, `Inc/Dec` pre/post. These were justified inline but not against a pinned spec. Differential tests (`differential_*`) compare RefVm to `WatchVm::execute` only, not to compiled, sono_gcc, or WASM.
+- **Error-kind parity** is checked by substring classification of error messages on both sides (`classify_vm_error`), which is weak: both messages come from the same author's vocabulary.
+- **Backend coverage.** `RefVm` is compared only to the native interpreter. Compiled, sono_gcc and WASM JIT are not compared to `RefVm` at all.
+- **Verdict:** RefVm is independent in code structure but not in specification source or in shared numeric conventions. Its tests can detect implementation drift in production; they cannot establish 1.1.5 conformance on their own.
+
+## 8. v1.1.4 → v1.1.5 findings (owner correction)
+
+Source: compatibility research (detailed records are maintained in the local TestingSuite workspace and are not public). No runtime evidence (no Android device run; CONFORMANCE states this).
+
+- **Added or changed types**: `EngineWatchData` gains `EntityMemoryLength=64`, `EntityDataLength=32`, `EntitySharedMemoryLength=32` in 1.1.5 (absent in 1.1.4). Renderer defaults match; serializer and allocation behaviour unverified.
+- **Watch function types**: 193 in both versions, same names. 376 of 403 compared methods have identical normalized streams; **3 operation-sequence changes**: `SetPower.Optimize`, `SwitchIntegerWithDefault.Compile`, `Unlerp.Optimize`. These are the only function-level changes with changed operation sequences; **none of the three is a RefVm semantic test target yet**, and each needs a per-behaviour check.
+- **Semantic fixes adopted from 1.1.5 evidence (commit `5d14c16`)**: `EntityInput` preprocess-only; `Set` denied write silent skip; `StreamSet` no-op returning 0.0; `ExportValue` no-op; `Mod` exact binary32 `fmodf` formula; `Random`/`RandomInteger` xorshift32 with `saturating conversion` / `+Inf → i32::MIN`. Production implements these; RefVm implements `StreamSet`, `ExportValue`, and `Mod`, but **not** `Random`/`RandomInteger`, and **still encodes the pre-1.1.5 denied-write behaviour**.
+- **Stack ABI**: 17 selected `UnsafeStack`/`Node`/`UnsafeChunk` methods identical. Not proof of full ABI. Stack remains partially verified; the docs still describe it as v1.1.4 ABI.
+- **LevelWatchContext** block read/write range and constructor/dispose differ in operation sequence; context offsets shifted (+848 → +864 in one range path). Block-range semantics for 1.1.5 are not fully mapped.
+- **Callback ordering**: `LifetimeSystem.Prepare` changed operation sequence; callback scheduling order is **not established as unchanged**.
+- **Audio, particle and render systems**: `AudioSystem` Start/Stop/Dispose, `ParticleCpuSystem`/`ParticleGpuSystem` Prepare/Run/Dispose, `RenderSystem` ctor differ. Outside the Watch VM instruction set, but relevant to `Play*`, `Spawn*ParticleEffect`.
+- **Outdated v1.1.4 assumptions identified** (requiring update, not yet changed):
+  - `tests/reference_vm_oracle.rs` denied-write behaviour (§6.1).
+  - `docs/REFERENCE_VM.md` header: "Target behavior: Sonolus 1.1.5", but the stack and denied-write sections reflect older behaviour.
+  - `docs/CONFORMANCE.md` stack row: "follows the archived v1.1.4 stack layout".
+  - Stack layout constants in `RefVm` (`STACK_*`) and the native stack path.
+  - Optimisation passes: `SetPower`, `SwitchIntegerWithDefault`, and `Unlerp` operation sequences changed in 1.1.5; any compiled or fused path built from the v1.1.4 sequences is unverified against 1.1.5.
+  - Experimental registry: no explicit collision test against official 1.1.5 names beyond the name check here.
+- **Unverified for 1.1.5**: the full set of `Ease*` names (Bounce family), `BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`, and time/stream tables.
+
+## 9. Plan to complete the Testing VM (proposed package split)
+
+Each package is one independent worker. File ownership is exclusive per package; shared-file edits go through package P0 only.
+
+- **P0 — Spec pin (no code)**: fetch wiki Watch function and block pages for every name in the matrix; store the pinned text under `docs/` as an authoritative spec snapshot (new file, owned by P0). Resolve §6.2–§6.7 against it. Owner: docs/spec only.
+- **P1 — Denied-write and memory semantics**: update `RefVm` denied-write to silent skip per 1.1.5; add tests for `Set*`, `Inc/Dec*`, `Copy`, `Get` out-of-range. Files: `tests/reference_vm_oracle.rs` (memory section only), `docs/REFERENCE_VM.md`.
+- **P2 — Random and PRNG**: implement `Random`, `RandomInteger` in `RefVm` from the 1.1.5 xorshift32 evidence; add seeded vectors derived from the binary evidence. Files: `tests/reference_vm_oracle.rs` (new `random` module or appended section), `docs/REFERENCE_VM.md`.
+- **P3 — Time and beat conversions**: implement `TimeTo*`, `BeatTo*` with explicit BPM/timescale inputs; decide on `BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled` after P0. Files: new `tests/reference_vm/time_beat.rs` (new file) plus registry lines in `reference_vm_oracle.rs`.
+- **P4 — Streams and loops**: `StreamHas`, `StreamGet*`, `PlayLooped*`, `StopLooped*`, `JumpLoop`. Files: new `tests/reference_vm/streams.rs`, `tests/reference_vm/loops.rs`.
+- **P5 — Curved draw and particle effects**: `DrawCurved*`, `Spawn/Move/DestroyParticleEffect`, `SpawnParticleEffect` as effect records. Files: new `tests/reference_vm/effects.rs`.
+- **P6 — Numeric edge set**: NaN, ±Inf, signed zero for every math op; `Sign`, `Frac`, `Round`, `Log` resolved by P0; `Judge` boundaries. Files: `tests/reference_vm_oracle.rs` (new `numeric_edges` section), no production edits.
+- **P7 — Cross-backend differential**: extend differential harness to compiled graph, sono_gcc, WASM JIT where runnable on host (native only; WASM requires `npm --prefix web run renderer:wasm`, out of Phase 1). Files: new `tests/reference_vm/backend_diff.rs`.
+- **P8 — Independence hardening**: remove duplicated numeric helpers where a spec-pinned constant exists; remove production-adjacent `reference_*` from `src/runtime/easing.rs` tests only if owner approves (production file owned by P8 only). Files: `src/runtime/easing.rs` tests section (only with owner approval).
+- **P9 — Experimental 91**: per-name RefVm-independent expectations for the 48 uncovered names; collision and precedence tests in Additive mode. Files: `src/experimental_vm/tests.rs` (owned by P9), new `tests/reference_vm/experimental.rs`.
+
+Owner decisions required before implementation:
+
+1. Approve use of the wiki pin (P0) as the authoritative spec snapshot.
+2. Decide whether Bounce easings are official 1.1.5 instructions.
+3. Decide whether `BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled` are official.
+4. Approve editing `src/runtime/easing.rs` tests (P8).
+
+## 10. Limitations of this audit
+
+- No cargo run: no test was executed; all results are static source reading and literal searches.
+- No wiki fetch: expected semantics are not spec-verified.
+- No runtime or client evidence: 1.1.5 findings are compatibility research.
+- Literal-arm search is approximate; the JSON records hand corrections.
+- The audit did not trace the `WatchOp::Generic` fallback in `compiled_graph.rs`.

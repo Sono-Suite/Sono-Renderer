@@ -17,11 +17,11 @@
       "platform": "Windows x86_64",
       "renderer": "CPU + WGPU (dx12, vulkan, gles)",
       "nativeEguiUi": "Runtime verified",
-      "experimentalSvelteUi": "Unit-tested IPC (svelte_ui:: 5/5, --features svelte-ui)",
+      "experimentalSvelteUi": "Unit-tested IPC (svelte_ui:: 8/8, 26 handlers, --features svelte-ui built)",
       "ffmpegMedia": "Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback",
-      "packagingCi": "windows-x86_64 CI 52030022034 PASSED + package-windows.ps1 (live SIGNAL MV Direct NVENC + 4:3 1440x1080 verified)",
+      "packagingCi": "windows-x86_64 CI 52036146197 PASSED (10m44s) + package-windows.ps1 (live SIGNAL MV Direct NVENC, 4:3 1440×1080, full-duration AP audio, 4 arbitrary-res Auto exports verified)",
       "statusCategory": "Hardware verified",
-      "statusDetail": "Runtime & NVIDIA hardware verified (CI 52030022034 PASSED)"
+      "statusDetail": "Runtime & NVIDIA hardware verified"
     },
     {
       "platform": "Linux x86_64",
@@ -29,9 +29,9 @@
       "nativeEguiUi": "CI-verified (ubuntu-24.04)",
       "experimentalSvelteUi": "CI-verified (--features svelte-ui WebKitGTK check passed)",
       "ffmpegMedia": "System ffmpeg/ffprobe on PATH; sw encode",
-      "packagingCi": "linux-x86_64 CI 52036146197 PASSED (8m43s): WebKitGTK svelte-ui check, renderer-core tests, third_party_licenses/ (NotoSansJP-OFL-1.1.txt) & NotoSansJP-VF.ttf packaging smoke test",
+      "packagingCi": "linux-x86_64 CI 52036146197 PASSED (8m43s) (svelte-ui, renderer-core tests, third_party_licenses/ + NotoSansJP-VF.ttf packaging smoke)",
       "statusCategory": "OWNER_WAIVED",
-      "statusDetail": "CI-verified compilation & packaging (CI 52036146197 PASSED in 8m43s); physical Linux desktop GPU runtime OWNER_WAIVED for v1.2.0"
+      "statusDetail": "CI-verified; physical Linux desktop GPU runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "platform": "macOS (Apple Silicon / Intel)",
@@ -39,9 +39,9 @@
       "nativeEguiUi": "Compilation verified (cargo check --locked)",
       "experimentalSvelteUi": "Compilation verified (cargo check --locked --features svelte-ui)",
       "ffmpegMedia": "System ffmpeg expected",
-      "packagingCi": "macos-build CI 52036146197 PASSED on macos-latest: cargo check --locked, cargo check --locked --features svelte-ui, chart_presentation:: smoke test",
+      "packagingCi": "macos-build CI 52036146197 PASSED on macos-latest (cargo check --locked, svelte-ui, chart_presentation:: smoke test)",
       "statusCategory": "OWNER_WAIVED",
-      "statusDetail": "CI-verified compilation & chart_presentation:: smoke test; physical macOS Metal desktop runtime OWNER_WAIVED for v1.2.0"
+      "statusDetail": "Compilation & unit-smoke CI-verified; physical macOS Metal desktop runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "platform": "Browser (Desktop & Mobile)",
@@ -49,9 +49,9 @@
       "nativeEguiUi": null,
       "experimentalSvelteUi": "N/A (native Svelte frontend)",
       "ffmpegMedia": "Browser / WebCodecs / FFmpeg.wasm",
-      "packagingCi": "browser-renderer-wasm + both browser-renderer-production CI 52030022034 jobs PASSED; standalone Node-only npm --prefix web run build",
-      "statusCategory": "Runtime verified",
-      "statusDetail": "Verified (CI 52030022034 PASSED; 119/119 web tests, 364/364 renderer-core, 35/35 bindings; headless live WebGPU capture unavailable)"
+      "packagingCi": "browser-renderer-wasm + both browser-renderer-production CI 52036146197 PASSED; standalone Node-only npm --prefix web run build",
+      "statusCategory": "Verified",
+      "statusDetail": "Verified (138/138 web tests, 364/364 renderer-core, 35/35 bindings, real Chrome Noto Sans JP 800 raster verified; live WebGPU capture in headless sandbox unavailable)"
     },
     {
       "platform": "Native Android APK",
@@ -85,7 +85,7 @@
       "hwVideoEncode": "AMF Unsupported",
       "fallback": "FFmpeg sw encode / RGBA readback",
       "statusCategory": "OWNER_WAIVED",
-      "statusDetail": "Audit & unit-tested logic; physical AMD runtime OWNER_WAIVED for v1.2.0 (owner will verify when AMD hardware becomes available)"
+      "statusDetail": "Audit & unit-tested; physical AMD runtime OWNER_WAIVED for v1.2.0 (owner will verify when hardware is available)"
     },
     {
       "vendor": "Intel Arc / iGPU",
@@ -96,7 +96,7 @@
       "hwVideoEncode": "QSV / VA-API Unsupported",
       "fallback": "FFmpeg sw encode / RGBA readback",
       "statusCategory": "OWNER_WAIVED",
-      "statusDetail": "Audit & unit-tested logic; physical Intel runtime OWNER_WAIVED for v1.2.0"
+      "statusDetail": "Audit & unit-tested; physical Intel runtime OWNER_WAIVED for v1.2.0"
     },
     {
       "vendor": "Linux VA-API",

@@ -1,6 +1,6 @@
 # Architecture
 
-Sono-Renderer 1.0.3 is a native desktop renderer and browser renderer for
+Sono-Renderer 1.2.0 (version per `Cargo.toml`; corrected from 1.0.3 on 2026-12-26) is a native desktop renderer and browser renderer for
 Sonolus 1.1.5 Watch behavior. The native crate is the root Rust package
 (`Cargo.toml`, `src/`). The browser Rust workspace is `web/Cargo.toml`, with
 `web/crates/renderer-core` and `web/crates/renderer-wasm`. The browser UI is

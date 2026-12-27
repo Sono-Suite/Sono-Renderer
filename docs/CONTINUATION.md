@@ -1,0 +1,39 @@
+# v1.2.0 continuation record
+
+Snapshot of 2026-12-27. Check the repository and CI before trusting it.
+
+- Scope and acceptance: `CAMPAIGN_TRACKER.md` (v1.2.0 amendments at the end).
+  Other ledgers: `APPLICATION_AUDIT.md`, `PERFORMANCE_LEDGER.md`,
+  `RENDERER_UI_FEATURE_PARITY.md`.
+- Authorized: commit and push to `dev`; merge to `main` after acceptance; then
+  publish v1.2.0 and start the post-v1.2.0 campaign. No other releases or tags.
+- Pushed code: `dev` at `7116a41` (combo clipping, web fixes, replay decoder,
+  overlay intro/AP timeline); the commit carrying this record holds docs only.
+- Uncommitted, browser parity (finished; 207 web tests and svelte-check passed;
+  five later watermark tests run alone): `+page.svelte`, `ExperimentsPanel.svelte`,
+  `renderer/components/`, browser adapter/client/worker/export, settings schema,
+  replay loading, hardware default, and their tests. Commit together with the
+  Svelte desktop work because `+page.svelte` imports `DesktopRenderer.svelte`.
+  Watermark controls stay disabled until `renderer:wasm` is rebuilt.
+- In progress: browser checkpoint seeking (`src/watch_runtime*`, renderer-core
+  `renderer.rs` and `tests/checkpoint_seek_*`) and Svelte desktop
+  (`src/svelte_ui.rs`, `DesktopRenderer.svelte`, desktop adapter/transport,
+  `docs/EXPERIMENTAL_SVELTE_UI.md`). Unvalidated; after an interruption, inspect
+  the tree and do not assume they completed.
+- Not done: rendered and audio-sync verification of the new AP ending,
+  `CHART_PRESENTATION_SPEC.md` update, Testing VM completion, performance
+  measurements, application audit, egui gaps, cross-frontend acceptance, merge,
+  certification, publication.
+- Leave alone: `web/static/nse/manifest.json`, `scripts/__pycache__/`, and
+  Gemini's campaign and watchdog.
+- Resume with: "Continue the v1.2.0 campaign from docs/CONTINUATION.md."
+- Recovery timer: session-only job `043f39fe`, 2026-12-27 04:03 EST (09:03 UTC).
+- VM semantics/conformance/performance amendment registered (VM-* rows in the tracker); Testing VM audit (Phase 1) assigned first. No VM timing until the host is quiet.
+- Owner, 2026-12-27: worker cap is now 3 (was 5). Do not stop running workers;
+  start a new one only when fewer than 3 are active.
+- The VM workstream adds to, and does not replace, the application-wide
+  performance campaign.
+- VM target is Sonolus v1.1.5 (VM-V-* rows), not v1.1.4.
+- Owner: never take control of keyboard, mouse or foreground desktop without
+  permission. Use headless/background automation; queue foreground-only tests
+  and notify the owner first. Pass this to every worker that launches anything.

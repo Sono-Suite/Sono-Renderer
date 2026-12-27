@@ -63,3 +63,11 @@ Not found locally: What's Up? Pop!.
 ## Before/after results
 
 None yet.
+
+## Scope
+
+Application-wide (owner, 2026-12-27): rendering, GPU use, encoding, decoding,
+audio, resource management, memory, startup, frontend responsiveness and the
+export pipeline. VM benchmarks are coordinated with these and recorded here;
+VM acceptance alone does not complete the performance campaign. Correctness,
+output quality, feature parity and existing performance must be preserved.

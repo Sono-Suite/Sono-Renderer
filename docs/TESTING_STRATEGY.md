@@ -19,12 +19,12 @@ Authoritative summary of Sono-Renderer's four validation tiers, known gaps, and 
 
 ## Current Known Gaps
 
-1. CI `fast-check` skips 4 SFX tests (`.github/workflows/ci.yml:128`); they run only in Windows integration.
-2. `scripts/test-harness.json` has `"golden_manifests": []` — no golden manifest is enrolled yet.
+1. CI `fast-check` skips 4 SFX tests (`.github/workflows/ci.yml:129`, not `:128` as previously cited; re-checked 2026-12-26); they run only in Windows integration.
+2. ~~`scripts/test-harness.json` has `"golden_manifests": []` — no golden manifest is enrolled yet.~~ **Stale; corrected 2026-12-26:** `scripts/test-harness.json` enrolls `tests/golden/presentation-timeline-sync.manifest.json` (the tracker's golden-enrollment row records this as Verified).
 3. Windows CI runs `cargo test --lib` (omitting `--tests` integration suites); Linux CI runs only 3 targeted tests.
 4. `browser-renderer-production` duplicates `npm test && npm run check` across Ubuntu and Windows.
-5. `ParticleBlendMode::Additive` needs pixel-level CPU/GPU parity tests (`src/gpu_render.rs`).
-6. Unified `ChartPresentationConfig` needs real end-to-end MP4 verification (`Intro → Chart → AP Results`).
+5. ~~`ParticleBlendMode::Additive` needs pixel-level CPU/GPU parity tests (`src/gpu_render.rs`).~~ **Partly addressed; corrected 2026-12-26:** a CPU↔GPU additive-particle parity test exists (`src/gpu_render.rs`, `additive_particle_sprites_match_cpu_and_differ_from_normal`). Whether it meets the pixel-level standard for every blend path has not been re-verified.
+6. ~~Unified `ChartPresentationConfig` needs real end-to-end MP4 verification (`Intro → Chart → AP Results`).~~ **Evidence exists; corrected 2026-12-26:** `src/video_export/tests.rs` contains `real_chart_presentation_intro_and_ap_results_export`, recorded in the campaign tracker as passing. Interactive presentation acceptance remains `OWNER_DEFERRED`.
 
 ## Headless GUI Part II — Preview Boogaloo
 

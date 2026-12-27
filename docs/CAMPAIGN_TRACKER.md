@@ -684,3 +684,405 @@ passes, publish v1.2.0 without further authorization.
 | PUB-09 | Published release, all expected assets and integrity checks verified | Planned |
 | PUB-10 | Consolidated v1.2.0 report records commit, tag, workflow runs and assets | Planned |
 | PUB-11 | Post-v1.2.0 campaign then activated without further confirmation: audit all 14 areas, reuse evidence, baseline, implement. Its later releases follow its own specification | Planned |
+
+## v1.2.0 scope amendment: VM semantics, conformance and performance (owner, 2026-12-27)
+
+Each row quotes its acceptance criterion; all are Planned until evidence is
+recorded in `VM_CONFORMANCE_AUDIT.md` or `PERFORMANCE_LEDGER.md`. Correctness
+and performance acceptance must both pass.
+
+### 1. Testing VM completeness and correctness
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-1-01 | This phase must precede substantive production VM conformance conclusions. | Planned |
+| VM-1-02 | Locate and audit the existing Testing VM, reference interpreter, conformance harnesses, instruction registries and associated fixtures. | Planned |
+| VM-1-03 | Establish the exact supported upstream Sonolus specification and instruction set. | Planned |
+| VM-1-04 | Investigate: Missing or partially implemented instructions. | Planned |
+| VM-1-05 | Investigate: Incorrect instruction semantics. | Planned |
+| VM-1-06 | Investigate: Incorrect argument evaluation order. | Planned |
+| VM-1-07 | Investigate: Incorrect arity handling. | Planned |
+| VM-1-08 | Investigate: Memory access and mutation behavior. | Planned |
+| VM-1-09 | Investigate: Entity, shared and runtime memory semantics. | Planned |
+| VM-1-10 | Investigate: Control flow and callback execution. | Planned |
+| VM-1-11 | Investigate: Numerical precision and floating-point behavior. | Planned |
+| VM-1-12 | Investigate: Integer conversion and bitwise semantics. | Planned |
+| VM-1-13 | Investigate: Random number generation and determinism. | Planned |
+| VM-1-14 | Investigate: NaN, infinity, signed zero and exceptional numerical inputs. | Planned |
+| VM-1-15 | Investigate: Boundary conditions and invalid inputs. | Planned |
+| VM-1-16 | Investigate: Engine lifecycle and callback ordering. | Planned |
+| VM-1-17 | Investigate: Observable side effects. | Planned |
+| VM-1-18 | Complete the Testing VM against the applicable official Sonolus specification. | Planned |
+| VM-1-19 | Do not merely copy production VM implementations into the Testing VM. Preserve sufficient implementation independence to detect shared semantic errors. | Planned |
+| VM-1-20 | Use authoritative upstream documentation, available legitimate reference implementations, existing compatibility evidence and reproducible observations to establish expected behavior. | Planned |
+| VM-1-21 | Where semantics remain ambiguous, document the uncertainty instead of inventing behavior. | Planned |
+| VM-1-22 | Establish comprehensive instruction-level tests with independently justified expected results. | Planned |
+| VM-1-23 | Include normal cases, boundary cases, exceptional cases, stateful sequences and nested expressions. | Planned |
+| VM-1-24 | The Testing VM must not be considered complete simply because it agrees with the production VM. | Planned |
+| VM-1-25 | The Testing VM should prioritize transparency, correctness and reproducibility. Improve its execution efficiency where practical, but do not sacrifice its independence or clarity to match production VM throughput. | Planned |
+
+### 2. Establish VM performance baselines
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-2-01 | Before modifying production VM implementations, establish reproducible performance baselines. | Planned |
+| VM-2-02 | Read existing performance documentation, benchmark records, rejected optimization investigations and runtime architecture documentation. | Planned |
+| VM-2-03 | Reuse valid existing benchmark infrastructure. | Planned |
+| VM-2-04 | Record the exact baseline commit, build configuration, compiler version, hardware, runtime mode, engine version, chart identity and resource hashes. | Planned |
+| VM-2-05 | Benchmark applicable execution paths: Testing VM. | Planned |
+| VM-2-06 | Benchmark applicable execution paths: Native strict interpreter. | Planned |
+| VM-2-07 | Benchmark applicable execution paths: Browser/WASM strict interpreter. | Planned |
+| VM-2-08 | Benchmark applicable execution paths: Existing optimized interpreter paths. | Planned |
+| VM-2-09 | Benchmark applicable execution paths: Sono-GCC. | Planned |
+| VM-2-10 | Benchmark applicable execution paths: Watch-to-WASM JIT. | Planned |
+| VM-2-11 | Benchmark applicable execution paths: Additive mode. | Planned |
+| VM-2-12 | Benchmark applicable execution paths: Full Experimental mode. | Planned |
+| VM-2-13 | Benchmark applicable execution paths: Other existing execution backends discovered during the audit. | Planned |
+| VM-2-14 | Use release-optimized builds for production performance comparisons. | Planned |
+| VM-2-15 | Measure both isolated VM execution and representative end-to-end rendering workloads. | Planned |
+| VM-2-16 | Instruction-level microbenchmarks: Measure representative instruction categories: Scalar arithmetic. | Planned |
+| VM-2-17 | Instruction-level microbenchmarks: Measure representative instruction categories: Floating-point operations. | Planned |
+| VM-2-18 | Instruction-level microbenchmarks: Measure representative instruction categories: Mathematical functions. | Planned |
+| VM-2-19 | Instruction-level microbenchmarks: Measure representative instruction categories: Comparisons and conditional expressions. | Planned |
+| VM-2-20 | Instruction-level microbenchmarks: Measure representative instruction categories: Control flow. | Planned |
+| VM-2-21 | Instruction-level microbenchmarks: Measure representative instruction categories: Memory reads and writes. | Planned |
+| VM-2-22 | Instruction-level microbenchmarks: Measure representative instruction categories: Entity and shared memory access. | Planned |
+| VM-2-23 | Instruction-level microbenchmarks: Measure representative instruction categories: Random number generation. | Planned |
+| VM-2-24 | Instruction-level microbenchmarks: Measure representative instruction categories: Integer and bitwise operations. | Planned |
+| VM-2-25 | Instruction-level microbenchmarks: Measure representative instruction categories: Bulk memory operations. | Planned |
+| VM-2-26 | Instruction-level microbenchmarks: Measure representative instruction categories: Array operations and reductions. | Planned |
+| VM-2-27 | Instruction-level microbenchmarks: Measure representative instruction categories: Vector, matrix and quaternion operations. | Planned |
+| VM-2-28 | Instruction-level microbenchmarks: Measure representative instruction categories: Nested expression evaluation. | Planned |
+| VM-2-29 | Instruction-level microbenchmarks: Measure representative instruction categories: Callback dispatch. | Planned |
+| VM-2-30 | Instruction-level microbenchmarks: Ensure benchmarked computations produce observable results and are not eliminated by compiler optimization. | Planned |
+| VM-2-31 | Runtime-level benchmarks: Measure: Instruction dispatch throughput. | Planned |
+| VM-2-32 | Runtime-level benchmarks: Measure: Callback execution throughput. | Planned |
+| VM-2-33 | Runtime-level benchmarks: Measure: Watch evaluation time per frame. | Planned |
+| VM-2-34 | Runtime-level benchmarks: Measure: Entity traversal and active-entity processing. | Planned |
+| VM-2-35 | Runtime-level benchmarks: Measure: Memory allocation and initialization overhead. | Planned |
+| VM-2-36 | Runtime-level benchmarks: Measure: Memory access and cache behavior. | Planned |
+| VM-2-37 | Runtime-level benchmarks: Measure: Runtime initialization. | Planned |
+| VM-2-38 | Runtime-level benchmarks: Measure: Engine loading and compilation. | Planned |
+| VM-2-39 | Runtime-level benchmarks: Measure: Cold-start and warm-cache performance. | Planned |
+| VM-2-40 | Runtime-level benchmarks: Measure: Checkpoint creation and restoration where applicable. | Planned |
+| VM-2-41 | Runtime-level benchmarks: Measure: Seeking and state reconstruction. | Planned |
+| VM-2-42 | Runtime-level benchmarks: Measure: Peak and sustained memory usage. | Planned |
+| VM-2-43 | Runtime-level benchmarks: Measure: JIT compilation overhead. | Planned |
+| VM-2-44 | Runtime-level benchmarks: Measure: JIT break-even points. | Planned |
+| VM-2-45 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: SIGNAL. | Planned |
+| VM-2-46 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: DisplayHolic. | Planned |
+| VM-2-47 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Horizon. | Planned |
+| VM-2-48 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: What's Up? Pop! | Planned |
+| VM-2-49 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Particle-heavy charts. | Planned |
+| VM-2-50 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Entity-heavy charts. | Planned |
+| VM-2-51 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Long-duration charts. | Planned |
+| VM-2-52 | Real-engine benchmarks: Use representative locally available charts and engines, including where available: Charts with substantial callback or memory activity. | Planned |
+| VM-2-53 | Real-engine benchmarks: Include multiple engines where available to avoid optimizing exclusively for NSE or Project SEKAI workloads. | Planned |
+| VM-2-54 | Real-engine benchmarks: Measure: Total execution time. | Planned |
+| VM-2-55 | Real-engine benchmarks: Measure: Simulation and Watch evaluation time. | Planned |
+| VM-2-56 | Real-engine benchmarks: Measure: Render preparation time. | Planned |
+| VM-2-57 | Real-engine benchmarks: Measure: Steady-state frame throughput. | Planned |
+| VM-2-58 | Real-engine benchmarks: Measure: End-to-end export throughput. | Planned |
+| VM-2-59 | Real-engine benchmarks: Measure: Frame-time distributions. | Planned |
+| VM-2-60 | Real-engine benchmarks: Measure: Peak memory usage. | Planned |
+| VM-2-61 | Real-engine benchmarks: Measure: Relevant CPU and GPU utilization. | Planned |
+| VM-2-62 | Real-engine benchmarks: Separate VM costs from rasterization, decoding, encoding and unrelated application overhead. | Planned |
+| VM-2-63 | Real-engine benchmarks: Do not claim a VM performance improvement solely because end-to-end rendering became faster. | Planned |
+
+### 3. Production VM semantic audit
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-3-01 | After establishing the relevant Testing VM semantics and production performance baselines, investigate the production execution paths. | Planned |
+| VM-3-02 | Include: Native strict interpreter. | Planned |
+| VM-3-03 | Include: Browser/WASM strict interpreter. | Planned |
+| VM-3-04 | Include: Existing optimized interpreter paths. | Planned |
+| VM-3-05 | Include: Sono-GCC. | Planned |
+| VM-3-06 | Include: Watch-to-WASM JIT. | Planned |
+| VM-3-07 | Include: Any other existing execution backend discovered during the audit. | Planned |
+| VM-3-08 | Compare each applicable instruction and observable runtime behavior against the validated Testing VM. | Planned |
+| VM-3-09 | Investigate whether optimizations alter: Evaluation order. | Planned |
+| VM-3-10 | Investigate whether optimizations alter: Floating-point results. | Planned |
+| VM-3-11 | Investigate whether optimizations alter: Memory mutation. | Planned |
+| VM-3-12 | Investigate whether optimizations alter: Random state. | Planned |
+| VM-3-13 | Investigate whether optimizations alter: Control flow. | Planned |
+| VM-3-14 | Investigate whether optimizations alter: Callback ordering. | Planned |
+| VM-3-15 | Investigate whether optimizations alter: Scoring. | Planned |
+| VM-3-16 | Investigate whether optimizations alter: Audio event generation. | Planned |
+| VM-3-17 | Investigate whether optimizations alter: Draw packet generation. | Planned |
+| VM-3-18 | Investigate whether optimizations alter: Particle behavior. | Planned |
+| VM-3-19 | Investigate whether optimizations alter: Runtime determinism. | Planned |
+| VM-3-20 | Preserve the pinned libm version, existing numerical correctness requirements and exact rendering order. | Planned |
+| VM-3-21 | Do not introduce unsafe fast-math transformations. | Planned |
+| VM-3-22 | Do not replace optimized production execution paths with slower reference implementations merely to simplify conformance. | Planned |
+
+### 4. Experimental Sono-VM investigation
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-4-01 | Audit all existing 91 experimental instructions and runtime extensions. | Planned |
+| VM-4-02 | Investigate: Instruction registration and dispatch. | Planned |
+| VM-4-03 | Investigate: Arity and argument validation. | Planned |
+| VM-4-04 | Investigate: Numerical behavior. | Planned |
+| VM-4-05 | Investigate: Bulk memory operations. | Planned |
+| VM-4-06 | Investigate: Array operations and reductions. | Planned |
+| VM-4-07 | Investigate: Integer and bitwise operations. | Planned |
+| VM-4-08 | Investigate: Vector, matrix and quaternion operations. | Planned |
+| VM-4-09 | Investigate: FP64 memory behavior. | Planned |
+| VM-4-10 | Investigate: Additive mode. | Planned |
+| VM-4-11 | Investigate: Full Experimental mode. | Planned |
+| VM-4-12 | Investigate: Official instruction precedence. | Planned |
+| VM-4-13 | Investigate: Mode isolation. | Planned |
+| VM-4-14 | Investigate: Cache namespace isolation. | Planned |
+| VM-4-15 | Investigate: Native and browser consistency where supported. | Planned |
+| VM-4-16 | Investigate: Unsupported backend behavior. | Planned |
+| VM-4-17 | Establish explicit semantics for existing experimental instructions where documentation is incomplete. | Planned |
+| VM-4-18 | Create independent reference implementations or independently derived expected-value tests where appropriate. | Planned |
+| VM-4-19 | Investigate whether experimental instructions are actually useful, correctly implemented, internally consistent and computationally efficient. | Planned |
+| VM-4-20 | Where applicable, benchmark experimental instructions against semantically equivalent sequences of official Sonolus instructions. | Planned |
+| VM-4-21 | Compare: Execution time. | Planned |
+| VM-4-22 | Compare: Dispatch overhead. | Planned |
+| VM-4-23 | Compare: Memory traffic. | Planned |
+| VM-4-24 | Compare: Allocation overhead. | Planned |
+| VM-4-25 | Compare: Numerical correctness. | Planned |
+| VM-4-26 | Compare: Scaling with input size. | Planned |
+| VM-4-27 | Compare: Native and browser performance. | Planned |
+| VM-4-28 | Do not assume that a dedicated experimental instruction is faster merely because it replaces multiple standard instructions. | Planned |
+| VM-4-29 | Measure the actual benefit. | Planned |
+| VM-4-30 | Investigate whether enabling experimental runtime modes introduces unnecessary overhead for engines that do not use experimental instructions. | Planned |
+| VM-4-31 | Record defects, redundant functionality, performance concerns and questionable design decisions, but do not remove instructions or redesign execution modes without owner authorization. | Planned |
+| VM-4-32 | Strict mode must remain the default and must not be affected by experimental functionality. | Planned |
+| VM-4-33 | Do not introduce new VM instructions. | Planned |
+| VM-4-34 | Preserve the experimental classification and disabled-by-default policies for Sono-GCC and WASM JIT. | Planned |
+
+### 5. Differential and adversarial testing
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-5-01 | Expand the existing conformance infrastructure to cover: Every applicable official instruction. | Planned |
+| VM-5-02 | Expand the existing conformance infrastructure to cover: Every existing experimental instruction. | Planned |
+| VM-5-03 | Expand the existing conformance infrastructure to cover: Cross-backend differential execution. | Planned |
+| VM-5-04 | Expand the existing conformance infrastructure to cover: Nested expression evaluation. | Planned |
+| VM-5-05 | Expand the existing conformance infrastructure to cover: Stateful instruction sequences. | Planned |
+| VM-5-06 | Expand the existing conformance infrastructure to cover: Memory boundary conditions. | Planned |
+| VM-5-07 | Expand the existing conformance infrastructure to cover: Repeated callback execution. | Planned |
+| VM-5-08 | Expand the existing conformance infrastructure to cover: Deterministic seeded randomized programs. | Planned |
+| VM-5-09 | Expand the existing conformance infrastructure to cover: Numerically difficult inputs. | Planned |
+| VM-5-10 | Expand the existing conformance infrastructure to cover: Optimizer-sensitive expressions. | Planned |
+| VM-5-11 | Expand the existing conformance infrastructure to cover: Real engine callback traces. | Planned |
+| VM-5-12 | Expand the existing conformance infrastructure to cover: Representative real chart execution. | Planned |
+| VM-5-13 | Use bounded, reproducible fuzzing or property-based testing where appropriate. | Planned |
+| VM-5-14 | Record failing seeds, inputs, execution modes and minimal reproductions. | Planned |
+| VM-5-15 | Distinguish: Instruction-level correctness. | Planned |
+| VM-5-16 | Distinguish: Runtime-level correctness. | Planned |
+| VM-5-17 | Distinguish: Engine-level compatibility. | Planned |
+| VM-5-18 | Distinguish: Rendering-level parity. | Planned |
+| VM-5-19 | Distinguish: Performance equivalence. | Planned |
+| VM-5-20 | A successful instruction test alone does not establish complete engine compatibility. | Planned |
+| VM-5-21 | Do not silently widen tolerances, weaken assertions or modify expected outputs merely to make production implementations pass. | Planned |
+| VM-5-22 | Investigate discrepancies before deciding whether the reference implementation, production implementation or test expectation is incorrect. | Planned |
+
+### 6. Defect correction and performance preservation
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-6-01 | You are authorized to correct confirmed VM semantic defects and implement justified VM performance improvements within the current v1.2.0 campaign. | Planned |
+| VM-6-02 | For each meaningful defect or optimization: 1. Establish the intended semantics. | Planned |
+| VM-6-03 | For each meaningful defect or optimization: 2. Reproduce the discrepancy or measured bottleneck. | Planned |
+| VM-6-04 | For each meaningful defect or optimization: 3. Identify the affected execution paths. | Planned |
+| VM-6-05 | For each meaningful defect or optimization: 4. Record the applicable performance baseline. | Planned |
+| VM-6-06 | For each meaningful defect or optimization: 5. Implement the smallest appropriate correction. | Planned |
+| VM-6-07 | For each meaningful defect or optimization: 6. Add regression coverage. | Planned |
+| VM-6-08 | For each meaningful defect or optimization: 7. Verify against the validated Testing VM. | Planned |
+| VM-6-09 | For each meaningful defect or optimization: 8. Verify relevant real-engine behavior. | Planned |
+| VM-6-10 | For each meaningful defect or optimization: 9. Repeat the applicable performance benchmarks. | Planned |
+| VM-6-11 | For each meaningful defect or optimization: 10. Record correctness and performance results. | Planned |
+| VM-6-12 | Investigate existing optimization opportunities involving: Instruction dispatch. | Planned |
+| VM-6-13 | Investigate existing optimization opportunities involving: Expression evaluation. | Planned |
+| VM-6-14 | Investigate existing optimization opportunities involving: Callback execution. | Planned |
+| VM-6-15 | Investigate existing optimization opportunities involving: Memory layout and locality. | Planned |
+| VM-6-16 | Investigate existing optimization opportunities involving: Dense entity memory. | Planned |
+| VM-6-17 | Investigate existing optimization opportunities involving: Allocation reuse. | Planned |
+| VM-6-18 | Investigate existing optimization opportunities involving: Redundant copying. | Planned |
+| VM-6-19 | Investigate existing optimization opportunities involving: Active-entity traversal. | Planned |
+| VM-6-20 | Investigate existing optimization opportunities involving: Repeated expression evaluation. | Planned |
+| VM-6-21 | Investigate existing optimization opportunities involving: Forecast evaluation. | Planned |
+| VM-6-22 | Investigate existing optimization opportunities involving: Runtime initialization. | Planned |
+| VM-6-23 | Investigate existing optimization opportunities involving: Cache behavior. | Planned |
+| VM-6-24 | Investigate existing optimization opportunities involving: Native and WASM execution overhead. | Planned |
+| VM-6-25 | Investigate existing optimization opportunities involving: JIT compilation and execution overhead. | Planned |
+| VM-6-26 | Investigate existing optimization opportunities involving: Safe deterministic parallelism where technically appropriate. | Planned |
+| VM-6-27 | Review historical optimization attempts before proposing changes. | Planned |
+| VM-6-28 | Do not repeat previously rejected optimizations without new evidence or materially different circumstances. | Planned |
+| VM-6-29 | Do not perform speculative VM rewrites. | Planned |
+| VM-6-30 | Preserve existing engine compatibility and distinguish intentional experimental behavior from strict Sonolus semantics. | Planned |
+
+### 7. Performance regression acceptance gate
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-7-01 | Production VM performance must not regress materially as a result of this campaign. | Planned |
+| VM-7-02 | Establish repeatable benchmark conditions and characterize normal measurement variability before defining regression thresholds. | Planned |
+| VM-7-03 | Record thresholds before evaluating candidate changes. | Planned |
+| VM-7-04 | Do not redefine thresholds after observing unfavorable results. | Planned |
+| VM-7-05 | Preserve or improve representative native strict VM throughput. | Planned |
+| VM-7-06 | Preserve or improve representative browser strict VM throughput. | Planned |
+| VM-7-07 | Preserve existing optimized execution paths. | Planned |
+| VM-7-08 | Preserve or improve callback execution performance. | Planned |
+| VM-7-09 | Preserve or improve representative real-engine Watch evaluation performance. | Planned |
+| VM-7-10 | Avoid material increases in startup overhead. | Planned |
+| VM-7-11 | Avoid material increases in memory consumption. | Planned |
+| VM-7-12 | Avoid introducing experimental-mode overhead into strict execution. | Planned |
+| VM-7-13 | Preserve existing end-to-end rendering performance where VM changes affect it. | Planned |
+| VM-7-14 | Evaluate individual representative workloads as well as aggregate results. | Planned |
+| VM-7-15 | An aggregate improvement must not conceal a substantial regression in an individual supported engine, execution backend or common workload. | Planned |
+| VM-7-16 | Where a correctness correction necessarily increases execution cost: Establish why the additional work is required. | Planned |
+| VM-7-17 | Where a correctness correction necessarily increases execution cost: Investigate alternative implementations. | Planned |
+| VM-7-18 | Where a correctness correction necessarily increases execution cost: Recover the lost performance where feasible. | Planned |
+| VM-7-19 | Where a correctness correction necessarily increases execution cost: Measure and document the remaining regression. | Planned |
+| VM-7-20 | Where a correctness correction necessarily increases execution cost: Obtain explicit owner approval before accepting an unavoidable material regression. | Planned |
+| VM-7-21 | Do not preserve an incorrect implementation merely because it is faster. | Planned |
+| VM-7-22 | Do not silently accept slower execution merely because the replacement implementation is easier to maintain. | Planned |
+| VM-7-23 | No material unresolved VM performance regression may be marked accepted without owner authorization. | Planned |
+| VM-7-24 | The Testing VM is a correctness oracle and is not required to match production throughput. Nevertheless, avoid unnecessary inefficiency that would make comprehensive conformance testing impractical. | Planned |
+
+### 8. Benchmark methodology and reproducibility
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-8-01 | Use controlled and reproducible measurements. | Planned |
+| VM-8-02 | Run performance benchmarks on a quiet host. | Planned |
+| VM-8-03 | Do not benchmark while other workers are compiling or performing competing CPU-intensive or GPU-intensive tasks. | Planned |
+| VM-8-04 | Use equivalent build optimization levels. | Planned |
+| VM-8-05 | Use equivalent engine, chart and resource configurations. | Planned |
+| VM-8-06 | Use identical numerical correctness and output quality requirements. | Planned |
+| VM-8-07 | Separate cold-cache and warm-cache measurements. | Planned |
+| VM-8-08 | Separate startup overhead from steady-state execution. | Planned |
+| VM-8-09 | Perform sufficient repetitions to characterize measurement noise. | Planned |
+| VM-8-10 | Report median results and relevant distributions. | Planned |
+| VM-8-11 | Record hardware and software configuration. | Planned |
+| VM-8-12 | Record exact benchmark commands. | Planned |
+| VM-8-13 | Preserve raw measurement results where practical. | Planned |
+| VM-8-14 | Compare against the recorded baseline commit. | Planned |
+| VM-8-15 | Verify that measured workloads actually execute the intended backend. | Planned |
+| VM-8-16 | Do not compare experimental execution paths against deliberately unoptimized strict implementations. | Planned |
+| VM-8-17 | Sono-GCC and WASM JIT must be compared against the current optimized interpreter. | Planned |
+| VM-8-18 | Distinguish compilation overhead from steady-state execution performance. | Planned |
+| VM-8-19 | For browser measurements, distinguish Chromium and Firefox where supported. | Planned |
+| VM-8-20 | Do not attribute browser performance differences to a specific subsystem without profiling evidence. | Planned |
+| VM-8-21 | Do not manufacture improvements through skipped instructions, reduced callback execution, altered numerical precision, omitted side effects, dropped frames or reduced rendering quality. | Planned |
+| VM-8-22 | Use deterministic output comparison alongside performance measurements. | Planned |
+| VM-8-23 | If a benchmark cannot be executed, document the limitation. Do not invent measurements. | Planned |
+
+### 9. Continuous VM performance regression infrastructure
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-9-01 | Integrate VM correctness and performance regression testing into the existing test infrastructure. | Planned |
+| VM-9-02 | Provide: Reusable instruction microbenchmarks. | Planned |
+| VM-9-03 | Provide: Reusable runtime benchmarks. | Planned |
+| VM-9-04 | Provide: Representative real-engine benchmark configurations. | Planned |
+| VM-9-05 | Provide: Machine-readable benchmark output. | Planned |
+| VM-9-06 | Provide: Baseline comparison tooling. | Planned |
+| VM-9-07 | Provide: Clear regression reporting. | Planned |
+| VM-9-08 | Provide: Reproducible benchmark commands. | Planned |
+| VM-9-09 | Provide: Correctness verification associated with benchmark workloads. | Planned |
+| VM-9-10 | Reuse existing infrastructure wherever possible. | Planned |
+| VM-9-11 | Integrate deterministic VM conformance tests into appropriate GitHub Actions workflows. | Planned |
+| VM-9-12 | Use CI performance checks only where the execution environment supports meaningful and sufficiently repeatable comparisons. | Planned |
+| VM-9-13 | Do not introduce flaky release gates based on noisy shared-runner timings. | Planned |
+| VM-9-14 | Where reliable CI timing comparisons are unavailable, use dedicated local benchmark evidence for performance acceptance. | Planned |
+| VM-9-15 | CI should still verify benchmark compilation, execution correctness and output schema compatibility where appropriate. | Planned |
+| VM-9-16 | Do not prematurely implement the separate post-v1.2.0 user-facing benchmark and render comparison feature. This work concerns internal VM development and regression infrastructure. | Planned |
+
+### 10. Documentation and acceptance
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-10-01 | Create `docs/VM_CONFORMANCE_AUDIT.md`, a machine-readable instruction conformance matrix and a dedicated VM performance report. | Planned |
+| VM-10-02 | Integrate relevant findings into the existing performance ledger. | Planned |
+| VM-10-03 | Record, for each instruction: Instruction name and category. | Planned |
+| VM-10-04 | Record, for each instruction: Official or experimental classification. | Planned |
+| VM-10-05 | Record, for each instruction: Applicable specification. | Planned |
+| VM-10-06 | Record, for each instruction: Expected semantics. | Planned |
+| VM-10-07 | Record, for each instruction: Testing VM implementation status. | Planned |
+| VM-10-08 | Record, for each instruction: Native implementation status. | Planned |
+| VM-10-09 | Record, for each instruction: Browser implementation status. | Planned |
+| VM-10-10 | Record, for each instruction: Alternative backend support. | Planned |
+| VM-10-11 | Record, for each instruction: Test coverage. | Planned |
+| VM-10-12 | Record, for each instruction: Verification evidence. | Planned |
+| VM-10-13 | Record, for each instruction: Relevant performance evidence. | Planned |
+| VM-10-14 | Record, for each instruction: Known limitations. | Planned |
+| VM-10-15 | Record, for each instruction: Unresolved discrepancies. | Planned |
+| VM-10-16 | The VM performance report must contain: Baseline commit and configuration. | Planned |
+| VM-10-17 | The VM performance report must contain: Benchmark environment. | Planned |
+| VM-10-18 | The VM performance report must contain: Exact reproduction commands. | Planned |
+| VM-10-19 | The VM performance report must contain: Before-and-after measurements. | Planned |
+| VM-10-20 | The VM performance report must contain: Instruction-level results. | Planned |
+| VM-10-21 | The VM performance report must contain: Runtime-level results. | Planned |
+| VM-10-22 | The VM performance report must contain: Real-engine results. | Planned |
+| VM-10-23 | The VM performance report must contain: Native and browser comparisons. | Planned |
+| VM-10-24 | The VM performance report must contain: Strict and experimental mode comparisons. | Planned |
+| VM-10-25 | The VM performance report must contain: Sono-GCC and WASM JIT comparisons. | Planned |
+| VM-10-26 | The VM performance report must contain: Startup and memory measurements. | Planned |
+| VM-10-27 | The VM performance report must contain: Identified bottlenecks. | Planned |
+| VM-10-28 | The VM performance report must contain: Implemented optimizations. | Planned |
+| VM-10-29 | The VM performance report must contain: Rejected optimizations. | Planned |
+| VM-10-30 | The VM performance report must contain: Remaining performance concerns. | Planned |
+| VM-10-31 | The VM performance report must contain: Measurement uncertainty. | Planned |
+| VM-10-32 | The VM performance report must contain: Any owner-approved unavoidable regressions. | Planned |
+| VM-10-33 | Update existing VM architecture, reference VM, conformance, testing and performance documentation. | Planned |
+| VM-10-34 | Clearly distinguish verified semantics and measured performance from assumptions. | Planned |
+| VM-10-35 | Testing VM completeness and correctness must be evaluated independently of production VM agreement. | Planned |
+| VM-10-36 | Any unresolved specification ambiguity or unavailable reference evidence must be documented explicitly. | Planned |
+
+### CI. Campaign integration
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-CI-01 | Register this workstream in the canonical v1.2.0 campaign tracker with individual correctness and performance acceptance criteria. | Planned |
+| VM-CI-02 | Maintain the existing maximum of five concurrently active Haiku workers. | Planned |
+| VM-CI-03 | Schedule the Testing VM investigation in the next available worker slot. Do not interrupt existing implementation tasks. | Planned |
+| VM-CI-04 | Sonnet must independently review reference semantics, conformance conclusions and performance methodology. | Planned |
+| VM-CI-05 | Once the Testing VM foundation is established, distribute independent production VM and experimental VM investigations across available workers. | Planned |
+| VM-CI-06 | Coordinate performance measurements with the existing native and browser performance workstreams. | Planned |
+| VM-CI-07 | Do not create redundant benchmark systems or competing measurement processes. | Planned |
+| VM-CI-08 | Continue incremental commits to dev and GitHub CI/CD validation. | Planned |
+| VM-CI-09 | Preserve existing hardware waivers, permanent exclusions, experimental policies and automatic v1.2.0 publication requirements. | Planned |
+| VM-CI-10 | This is a correctness, conformance and performance campaign for existing VM functionality, not authorization to develop a new engine ecosystem, compiler architecture or instruction set. | Planned |
+| VM-CI-11 | Do not begin the post-v1.2.0 feature campaign prematurely. | Planned |
+
+### AC. Final acceptance criteria
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-AC-01 | This workstream is complete only when: The Testing VM is complete against the applicable supported specification, with independently justified correctness evidence. | Planned |
+| VM-AC-02 | This workstream is complete only when: All applicable official instructions have documented conformance coverage. | Planned |
+| VM-AC-03 | This workstream is complete only when: All 91 existing experimental instructions have been investigated. | Planned |
+| VM-AC-04 | This workstream is complete only when: Production execution paths have been compared against the validated reference. | Planned |
+| VM-AC-05 | This workstream is complete only when: Confirmed semantic defects have been corrected and regression-tested. | Planned |
+| VM-AC-06 | This workstream is complete only when: Representative real engines and charts have been verified. | Planned |
+| VM-AC-07 | This workstream is complete only when: Existing strict and experimental execution policies remain intact. | Planned |
+| VM-AC-08 | This workstream is complete only when: Reproducible before-and-after performance benchmarks have been completed. | Planned |
+| VM-AC-09 | This workstream is complete only when: No material unapproved production VM performance regressions remain. | Planned |
+| VM-AC-10 | This workstream is complete only when: Relevant CI checks pass. | Planned |
+| VM-AC-11 | This workstream is complete only when: All remaining limitations are accurately documented. | Planned |
+| VM-AC-12 | Correctness and performance acceptance must both be satisfied before declaring the VM workstream complete. | Planned |
+| VM-AC-13 | Register this amendment and continue dependency-aware execution without restarting completed work. | Planned |
+
+Owner note, 2026-12-27: the VM workstream is additive to the application-wide
+performance campaign (see `PERFORMANCE_LEDGER.md`). The worker cap is now 3.
+
+### VM specification target: Sonolus v1.1.5 (owner, 2026-12-27)
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-V-01 | Sonolus v1.1.5, not v1.1.4, is the authoritative target of the whole VM workstream; v1.1.4 is historical compatibility only and never defines correctness or optimization acceptance. | Planned |
+| VM-V-02 | The Testing VM is audited against the complete v1.1.5 instruction set and runtime semantics. | Planned |
+| VM-V-03 | v1.1.4 to v1.1.5 differences are established from authoritative evidence: added instructions, changed semantics, memory behavior and callback requirements. A version identifier change is not evidence. | Planned |
+| VM-V-04 | Outdated v1.1.4 assumptions are identified in production and reference implementations, fixtures, registries, optimization passes and documentation. | Planned |
+| VM-V-05 | Native, browser/WASM, Sono-GCC and Watch-to-WASM JIT preserve applicable v1.1.5 semantics. | Planned |
+| VM-V-06 | Experimental extensions do not conflict with official v1.1.5 instructions; Additive mode keeps official v1.1.5 instruction precedence. | Planned |
+| VM-V-07 | Every VM optimization is designed, implemented and validated against v1.1.5 semantics, with benchmarks exercising representative v1.1.5-compatible workloads. | Planned |
+| VM-V-08 | The conformance matrix and performance reports record the specification version and reference evidence. | Planned |
+| VM-V-09 | Existing supported backward compatibility is preserved. | Planned |
