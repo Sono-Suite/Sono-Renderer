@@ -24,6 +24,16 @@ import {
   defaultChartPresentationConfig,
   type ChartPresentationConfig
 } from '../src/lib/renderer/chart-presentation.ts';
+import {
+  createReplayTouchOverlay,
+  type ReplayTouchTrack
+} from '../src/lib/renderer/replay-touch.ts';
+import {
+  WATERMARK_FONT_WEIGHT,
+  WatermarkTypographyCache,
+  renderWatermarkTextOnContext
+} from '../src/lib/renderer/watermark-typography.ts';
+import { computeAspectLayout, type AspectMode } from '../src/lib/renderer/aspect-mode.ts';
 
 /** Deterministic virtual clock — zero wall-clock timers or sleeps. */
 class VirtualClock {
@@ -504,4 +514,159 @@ test('previewDispose releases resources idempotently and rejects post-dispose op
   ]) {
     await assert.rejects(op, (err: unknown) => isApiError(err) && err.code === 'not_loaded');
   }
+});
+
+test('headless preview controlled-clock playback composites real replay-touch rings deterministically', async () => {
+  const clock = new VirtualClock();
+  const harness = createHeadlessPreviewHarness(clock);
+  const { adapter } = harness;
+  const [w, h] = [160, 120];
+  const track: ReplayTouchTrack = {
+    playArea: { width: 16, height: 9 },
+    touches: [{ startTime: 1.0, lifetime: 1.0, x: 0.0, y: 0.0 }]
+  };
+  const overlay = createReplayTouchOverlay(track, {
+    enabled: true,
+    opacity: 0.65,
+    radius: 28,
+    thickness: 4
+  });
+
+  await adapter.loadChartResources(sampleBundle());
+  await adapter.previewInit({ width: w, height: h, initialTimeSeconds: 0 });
+  const captureWithOverlay = async () => {
+    const frame = await adapter.captureFrame();
+    const rgb = frame.bytes.slice();
+    overlay.applyToRgb24(rgb, w, h, frame.timeSeconds);
+    return { time: frame.timeSeconds, rgb };
+  };
+
+  const ringIdx = (Math.floor(h / 2) * w + (Math.floor(w / 2) + 28)) * 3;
+  const centerIdx = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 3;
+
+  // play -> advance(0.5s) (before touch)
+  await adapter.previewPlay();
+  harness.tick(0.5);
+  const t05 = await captureWithOverlay();
+  assert.equal(t05.time, 0.5);
+  assert.equal(t05.rgb[ringIdx], 0);
+
+  // advance(1.0s) -> t=1.5s (touch active, ring composited, center transparent)
+  harness.tick(1.0);
+  const t15 = await captureWithOverlay();
+  assert.equal(t15.time, 1.5);
+  assert.ok(t15.rgb[ringIdx] > 100 && t15.rgb[ringIdx] < 160);
+  assert.equal(t15.rgb[centerIdx], 0);
+
+  // pause -> advance clock -> time frozen, identical ring pixels
+  await adapter.previewPause();
+  harness.tick(5.0);
+  const t15Paused = await captureWithOverlay();
+  assert.equal(t15Paused.time, 1.5);
+  assert.deepEqual(t15Paused.rgb, t15.rgb);
+
+  // seek past touch -> ring gone, seek back -> bit-identical to t=1.5s
+  await adapter.previewSeek(2.5);
+  const t25 = await captureWithOverlay();
+  assert.equal(t25.rgb[ringIdx], 0);
+
+  await adapter.previewSeek(1.5);
+  const t15Sought = await captureWithOverlay();
+  assert.deepEqual(t15Sought.rgb, t15.rgb);
+});
+
+test('headless preview dynamic watermark updates exercise real WatermarkTypographyCache and renderWatermarkTextOnContext', async () => {
+  const cache = new WatermarkTypographyCache<string>(4);
+  const drawnFonts: string[] = [];
+  const drawnTexts: string[] = [];
+  const mockCtx = {
+    font: '',
+    fillStyle: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    globalAlpha: 1,
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    measureText(text: string) {
+      return { width: text.length * 14 };
+    },
+    fillText(text: string) {
+      drawnFonts.push(mockCtx.font);
+      drawnTexts.push(text);
+    }
+  } as unknown as CanvasRenderingContext2D;
+
+  const renderFor = (text: string, fontSize: number, resScale: number) =>
+    cache.getOrCreate(text, fontSize, resScale, () => {
+      renderWatermarkTextOnContext(mockCtx, Math.round(1280 * resScale), Math.round(720 * resScale), {
+        text,
+        fontSize: fontSize * resScale,
+        opacity: 0.72
+      });
+      return `${text}@${fontSize}@${resScale}`;
+    });
+
+  // Initial miss, repeated identical frame hits cache without redrawing.
+  renderFor('Sono-Renderer', 24, 1.0);
+  renderFor('Sono-Renderer', 24, 1.0);
+  assert.equal(cache.stats().misses, 1);
+  assert.equal(cache.stats().hits, 1);
+  assert.equal(drawnTexts.length, 1);
+  assert.ok(drawnFonts[0].includes(`${WATERMARK_FONT_WEIGHT}`));
+  assert.ok(drawnFonts[0].includes('Noto Sans JP'));
+
+  // Text change invalidates cache.
+  renderFor('テスト', 24, 1.0);
+  assert.equal(cache.stats().misses, 2);
+  assert.equal(drawnTexts.length, 2);
+
+  // Resolution change invalidates cache.
+  renderFor('テスト', 24, 1.5);
+  assert.equal(cache.stats().misses, 3);
+  assert.equal(drawnTexts.length, 3);
+});
+
+test('headless preview switches stages (intro, gameplay, results), aspect modes (16:9, 4:3, auto), and disposes idempotently', async () => {
+  const clock = new VirtualClock();
+  const harness = createHeadlessPreviewHarness(clock);
+  const { adapter } = harness;
+
+  await adapter.loadChartResources(sampleBundle());
+  await adapter.previewInit({ width: 1280, height: 720, stage: 'intro', initialTimeSeconds: 0.5 });
+
+  const aspectModes: readonly AspectMode[] = ['16:9', '4:3', 'auto'];
+  const stageSignatures = new Set<string>();
+
+  for (const mode of aspectModes) {
+    const layout = computeAspectLayout(mode === '4:3' ? 1440 : 1920, 1080, mode);
+    if (mode === 'auto') {
+      assert.equal(layout.autoScaling, true);
+      assert.ok(layout.warning && layout.warning.includes('ULTRA EXPERIMENTAL'));
+    } else if (mode === '4:3') {
+      assert.equal(layout.isFourThree, true);
+      assert.equal(layout.offsetY, 135);
+    } else {
+      assert.equal(layout.isFourThree, false);
+      assert.equal(layout.offsetY, 0);
+    }
+
+    await adapter.previewResize(
+      Math.round(layout.referenceWidth),
+      Math.round(layout.referenceHeight)
+    );
+    for (const stage of ['intro', 'gameplay', 'results'] as const) {
+      await adapter.setPreviewStage(stage);
+      const frame = await adapter.captureFrame();
+      assert.equal(frame.stage, stage);
+      stageSignatures.add(`${mode}:${stage}:${frame.bytes[0]}:${frame.bytes[2]}`);
+    }
+  }
+
+  assert.equal(stageSignatures.size, 9);
+  await adapter.previewDispose();
+  await adapter.previewDispose();
+  assert.equal(harness.disposedCount(), 1);
 });

@@ -2403,6 +2403,13 @@ struct Desktop {
     media_acquisition_error: Option<String>,
     media_acquisition_job: Option<MediaAcquisitionJob>,
     media_acquisition_progress: Arc<Mutex<crate::media_acquisition::AcquisitionProgress>>,
+    chart_acquire_input: String,
+    chart_acquire_status: Option<String>,
+    chart_acquire_in_flight: Option<
+        std::sync::mpsc::Receiver<
+            std::result::Result<crate::app_service::ChartAcquisitionOutcome, String>,
+        >,
+    >,
     preview_time: f64,
     preview_frame: Option<ProgramPreviewFrame>,
     preview_texture: Option<egui::TextureHandle>,
@@ -2758,6 +2765,9 @@ impl Default for Desktop {
             media_acquisition_progress: Arc::new(Mutex::new(
                 crate::media_acquisition::AcquisitionProgress::default(),
             )),
+            chart_acquire_input: String::new(),
+            chart_acquire_status: None,
+            chart_acquire_in_flight: None,
             preview_time: 0.0,
             preview_frame: None,
             preview_texture: None,
@@ -12869,10 +12879,124 @@ impl Desktop {
         }
     }
 
+    fn chart_acquisition_ui(&mut self, ui: &mut egui::Ui) {
+        let busy = self.chart_acquire_in_flight.is_some();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Fetch Chart (ID / URL)");
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut self.chart_acquire_input)
+                    .desired_width(240.0)
+                    .hint_text("sekai-best-123, chcy-abc, …"),
+            );
+            let can_fetch = !busy && !self.chart_acquire_input.trim().is_empty();
+            if ui
+                .add_enabled(
+                    can_fetch,
+                    egui::Button::new(if busy { "Fetching…" } else { "Fetch" }),
+                )
+                .clicked()
+            {
+                let id = self.chart_acquire_input.trim().to_owned();
+                let safe_dir: String = id
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let dest = std::env::temp_dir().join("sono-renderer-charts").join(
+                    if safe_dir.is_empty() {
+                        "chart".to_owned()
+                    } else {
+                        safe_dir
+                    },
+                );
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.chart_acquire_status = Some(format!("Fetching {id}…"));
+                self.chart_acquire_in_flight = Some(rx);
+                std::thread::spawn(move || {
+                    let result = crate::app_service::AppService::open_default()
+                        .and_then(|service| service.acquire_chart(&id, None, &dest, true))
+                        .map_err(|err| format!("{err:#}"));
+                    let _ = tx.send(result);
+                });
+            }
+        });
+        if let Some(status) = &self.chart_acquire_status {
+            ui.small(status);
+        }
+    }
+
+    fn poll_chart_acquisition(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.chart_acquire_in_flight.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(outcome)) => {
+                self.chart_acquire_in_flight = None;
+                let source_name = outcome.source.name.clone();
+                if let Some(paths) = outcome.paths {
+                    self.config.level = paths.level_data_path.clone();
+                    if let Some(bgm) = paths.bgm_path {
+                        self.config.music = Some(bgm);
+                    }
+                    if let Some(cover) = paths.cover_path {
+                        self.config.presentation.metadata_overrides.cover_path = Some(cover);
+                    }
+                }
+                if let Some(overrides) = outcome.metadata_overrides {
+                    if overrides.title.is_some() {
+                        self.config.presentation.metadata_overrides.title = overrides.title;
+                    }
+                    if overrides.artists.is_some() {
+                        self.config.presentation.metadata_overrides.artists = overrides.artists;
+                    }
+                    if overrides.author.is_some() {
+                        self.config.presentation.metadata_overrides.author = overrides.author;
+                    }
+                    if overrides.difficulty.is_some() {
+                        self.config.presentation.metadata_overrides.difficulty =
+                            overrides.difficulty;
+                    }
+                    if overrides.level.is_some() {
+                        self.config.presentation.metadata_overrides.level = overrides.level;
+                    }
+                }
+                let msg = format!("Fetched {} from {source_name}.", outcome.chart_id);
+                self.chart_acquire_status = Some(msg.clone());
+                self.summary = msg;
+                self.error = false;
+            }
+            Ok(Err(err)) => {
+                self.chart_acquire_in_flight = None;
+                let msg = format!("Chart fetch failed: {err}");
+                self.chart_acquire_status = Some(msg.clone());
+                self.summary = msg;
+                self.error = true;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.chart_acquire_in_flight = None;
+                let msg = "Chart fetch worker terminated unexpectedly.".to_owned();
+                self.chart_acquire_status = Some(msg.clone());
+                self.summary = msg;
+                self.error = true;
+            }
+        }
+    }
+
     fn inputs(&mut self, ui: &mut egui::Ui) {
         ui.heading("Level and media");
         ui.label("Choose a level. Music and MV are optional.");
-        ui.add_space(12.0);
+        ui.add_space(6.0);
+        self.chart_acquisition_ui(ui);
+        ui.add_space(10.0);
         egui::Grid::new("inputs")
             .spacing([12.0, 14.0])
             .show(ui, |ui| {
@@ -16274,6 +16398,7 @@ impl eframe::App for Desktop {
         }
         self.poll();
         self.poll_media_acquisition();
+        self.poll_chart_acquisition(ctx);
         self.poll_program_preview();
         self.poll_chart_jobs();
         self.poll_presentation_job(ctx);

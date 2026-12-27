@@ -1654,6 +1654,20 @@ fn run_cli(cli: Cli) -> Result<()> {
             if !json_events {
                 print_notification_diagnostics(&config.notifications);
             }
+            if let Err(err) = renderer::app_service::AppService::open_default()
+                .and_then(|service| service.validate_export(&config))
+            {
+                if json_events {
+                    emit_event(serde_json::json!({
+                        "protocol_version": 1,
+                        "event": "error",
+                        "code": "invalid_config",
+                        "message": err.to_string(),
+                    }));
+                    std::process::exit(2);
+                }
+                return Err(err);
+            }
             if let Err(err) = config.validate_export_inputs() {
                 if json_events {
                     emit_event(serde_json::json!({
