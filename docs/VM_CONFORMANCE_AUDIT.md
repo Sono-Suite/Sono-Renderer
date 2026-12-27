@@ -454,6 +454,14 @@ Correction (same day): the suspected difference in writes to read-only blocks
 without a lifecycle stage is **not** protected behaviour. The affected entries
 are `partly-assumed`; it is under investigation and unchanged.
 
+Second correction: **do not use the compilation coverage figures below for
+Sono-GCC or the WASM JIT.** The reconciled `vm-conformance-matrix.json` records
+80 of 191 names eligible for Sono-GCC by its static classifier (not 44 direct or
+partial), and for the JIT 76 direct, 76 host-bridge and 39 absent by source
+reading. The two records define the classes differently and neither executed
+native Sono-GCC or JIT code; they are to be reconciled in Phase 1. Testing VM
+coverage agrees: 182 executed, 9 missing.
+
 ### Per-implementation verdicts (instruction level; denominator = 191 official operations)
 
 | Category | Testing VM | Watch interpreter | Compiled graph | Sono-GCC | Watch-to-WASM JIT | Browser WASM runtime |

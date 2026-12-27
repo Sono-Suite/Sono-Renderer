@@ -1599,11 +1599,11 @@ worker limits are unchanged.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VM-INV-01 | Implementation coverage in the machine-readable matrix is established by source inspection and executed verification; references, text matches and test mentions prove neither implementation nor correctness. Includes the 61 contradictory Testing VM flags (70 gap flags, 9 missing). | IN_PROGRESS |
-| VM-INV-02 | Available official online documentation is consulted and cited per function; absence of a pinned copy is not a substitute. | IN_PROGRESS |
-| VM-INV-03 | Inventory, coverage, evidence class, direct compilation, fallback and executed test results are reconciled. | IN_PROGRESS |
-| VM-INV-04 | Aggregate statistics are derived from rows, not hand-kept fields. | IN_PROGRESS |
-| VM-INV-05 | Automated consistency checks in CI prevent contradictory classifications. Phase 1 work; not a publication gate. | IN_PROGRESS |
+| VM-INV-01 | Implementation coverage in the machine-readable matrix is established by source inspection and executed verification; references, text matches and test mentions prove neither implementation nor correctness. Includes the 61 contradictory Testing VM flags (70 gap flags, 9 missing). | PARTIALLY_VERIFIED: Testing VM executed for all 191 (182 run, 9 missing); compiled graph and JIT routing source-read, native Sono-GCC unrun |
+| VM-INV-02 | Available official online documentation is consulted and cited per function; absence of a pinned copy is not a substitute. | PARTIALLY_VERIFIED: wiki pages recorded per function (189 read, 2 not found); no version statements |
+| VM-INV-03 | Inventory, coverage, evidence class, direct compilation, fallback and executed test results are reconciled. | PARTIALLY_VERIFIED: JIT and Sono-GCC coverage still differ from the local baseline |
+| VM-INV-04 | Aggregate statistics are derived from rows, not hand-kept fields. | VERIFIED (scripts/check_vm_matrix.py) |
+| VM-INV-05 | Automated consistency checks in CI prevent contradictory classifications. Phase 1 work; not a publication gate. | VERIFIED locally; CI run pending |
 
 ## Owner amendment 2026-12-27: test artifact cleanup
 
