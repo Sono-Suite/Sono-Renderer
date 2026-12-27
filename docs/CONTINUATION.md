@@ -72,6 +72,12 @@ unrelated renderer maintenance may run alongside. These are not release gates.
   certification; matrix reclassification, missing official operations, CI wiring
   for the JIT runner.
 
+**Focus (owner, 2026-12-27):** v1.2.0 only. No workers, implementation,
+prototyping, benchmarking or preparation specifically for v1.2.1, and no repeated
+re-audit of its requirements, until v1.2.0 is published and its assets are
+verified. The recorded specification, carry-forward rules and automatic
+activation stand.
+
 ## Suspended work and how to resume it
 
 Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.
