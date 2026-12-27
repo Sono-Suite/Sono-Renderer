@@ -113,3 +113,11 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
 - Firefox export performance is not yet diagnosed (ledger B1; the Firefox
   harness records no export timing). Performance work starts with adding that
   timing, headless, then measuring on a quiet host.
+- Slot order (owner, 2026-12-27): 1) CI trigger fix; 2) open-criteria
+  reconciliation (update existing trackers, no new tracking system): classify
+  completed / partial / actionable / environment-limited / deferred / waived /
+  excluded from real commits, tests and evidence; group into work packages
+  traceable to original rows; separate implementation from documentation,
+  procedural and verification items; identify the critical path to publication;
+  implementation alone is not verification; no new gates. 3) build information,
+  Svelte remainder, performance.
