@@ -8,6 +8,11 @@ Read in this order: [GOAL.md](GOAL.md) (objective and approval boundaries),
 [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) (acceptance rows). Verify this record
 against the repository and CI before trusting it.
 
+**Scope (owner, 2026-12-27):** v1.2.0 only. After publication and asset
+verification, update the records, mark v1.2.1 deferred, cancel the recovery job
+and stop. If only owner approval or an unavailable outside service remains,
+report it and stop.
+
 ## Semantic authority (read first)
 
 **The production interpreter is not an authoritative semantic reference.** The

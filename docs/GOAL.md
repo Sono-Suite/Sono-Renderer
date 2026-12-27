@@ -23,6 +23,11 @@ resource support.
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the v1.2.1 campaign.
 
+**Owner amendment 2026-12-27 (current session goal):** finish and publish v1.2.0
+only. Verification does not activate v1.2.1 automatically: record it as
+deferred, cancel the recovery job and stop. v1.2.1 waits for a new owner
+instruction.
+
 ## Active v1.2.0 workstreams
 
 Scope and acceptance rows are in [the campaign tracker](CAMPAIGN_TRACKER.md).
