@@ -16219,7 +16219,6 @@ impl Desktop {
         let workflow = self.workspace_preferences.workflow;
         if workflow == Workflow::Settings {
             self.language_selector_ui(ui);
-            self.experimental_interface_settings_ui(ui);
         }
         let pages: &[(usize, &str)] = match workflow {
             Workflow::Production => &[(6, "Queue"), (7, "Render History")],
@@ -17139,6 +17138,13 @@ impl Desktop {
             }
         });
         ui.label(self.app_text("quick.description"));
+        ui.add_space(6.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.strong("Sonolus Chart Acquisition");
+            ui.small("Separate from yt-dlp media download. Enter a prefixed chart ID or a Sonolus level URL (e.g. https://sono.nexint.ca/levels/Signal).");
+            self.chart_acquisition_ui(ui);
+        });
+        ui.add_space(6.0);
         let warning_color = egui::Color32::from_rgb(245, 194, 66);
         if self.config.backend == RenderBackend::Cpu {
             ui.colored_label(

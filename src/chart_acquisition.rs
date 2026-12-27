@@ -126,6 +126,52 @@ pub fn detect_chart_source(chart_id: &str, chart_instance: Option<&str>) -> Opti
     None
 }
 
+/// Parse either a prefixed Sonolus chart ID (e.g. `sekai-best-123`) or a full
+/// Sonolus level URL (e.g. `https://sono.nexint.ca/levels/Signal` or
+/// `https://sono.nexint.ca/sonolus/levels/Signal`) into `(ChartSource, level_name)`.
+pub fn parse_chart_reference(
+    input: &str,
+    chart_instance: Option<&str>,
+) -> Option<(ChartSource, String)> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (is_http, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        (false, r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        (true, r)
+    } else {
+        let source = detect_chart_source(trimmed, chart_instance)?;
+        return Some((source, trimmed.to_owned()));
+    };
+    let rest = rest.split(['?', '#']).next()?.trim_end_matches('/');
+    let (host, path) = rest.split_once('/')?;
+    if host.is_empty() {
+        return None;
+    }
+    let rel = path.strip_prefix("sonolus/").unwrap_or(path);
+    let level_name = rel.strip_prefix("levels/")?.trim_matches('/');
+    if level_name.is_empty() || level_name.contains('/') {
+        return None;
+    }
+    let id = if is_http {
+        "local_server"
+    } else {
+        "custom_server"
+    };
+    Some((
+        ChartSource {
+            id: id.to_owned(),
+            name: host.to_owned(),
+            color_hex: "#339AF0".to_owned(),
+            host: host.to_owned(),
+            status: ServerStatus::Active,
+        },
+        level_name.to_owned(),
+    ))
+}
+
 /// Sonolus Resource Locator (`hash` + `url`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -186,6 +232,7 @@ pub struct LevelInfo {
     pub version: i32,
     pub rating: i32,
     pub cover: Srl,
+    pub bgm: Srl,
     pub data: Srl,
     pub preview: Srl,
     pub use_background: UseItem<BackgroundInfo>,
@@ -405,11 +452,18 @@ pub fn download_chart_bundle(
     let level_data_path = dest_dir.join("level.data");
     write_atomic(&level_data_path, &data_bytes)?;
 
-    let bgm_path = if !info.preview.url.trim().is_empty() {
-        let url = join_sonolus_url(&base, &info.preview.url);
+    let audio_srl = if !info.bgm.url.trim().is_empty() {
+        Some((&info.bgm, "level BGM audio"))
+    } else if !info.preview.url.trim().is_empty() {
+        Some((&info.preview, "level preview audio"))
+    } else {
+        None
+    };
+    let bgm_path = if let Some((srl, label)) = audio_srl {
+        let url = join_sonolus_url(&base, &srl.url);
         validate_http_url(&url)?;
         let bytes = download_bytes_curl(&url, MAX_AUDIO_BYTES, timeout_secs)?;
-        verify_sha1_if_present(&bytes, &info.preview.hash, "level preview audio")?;
+        verify_sha1_if_present(&bytes, &srl.hash, label)?;
         let path = dest_dir.join("bgm.mp3");
         write_atomic(&path, &bytes)?;
         Some(path)
@@ -704,5 +758,56 @@ mod tests {
         };
         assert!(download_chart_bundle(&source, &info, dir.path(), 5).is_err());
         assert!(!dir.path().join("level.data").exists());
+    }
+
+    #[test]
+    fn parse_chart_reference_handles_full_sonolus_urls() {
+        let (src, name) = parse_chart_reference("https://sono.nexint.ca/levels/Signal", None)
+            .expect("should parse custom level URL");
+        assert_eq!(src.host, "sono.nexint.ca");
+        assert_eq!(name, "Signal");
+        assert_eq!(
+            level_info_url(&src, &name),
+            "https://sono.nexint.ca/sonolus/levels/Signal"
+        );
+
+        let (src2, name2) =
+            parse_chart_reference("https://sono.nexint.ca/sonolus/levels/Signal/", None)
+                .expect("should parse /sonolus/levels URL");
+        assert_eq!(src2.host, "sono.nexint.ca");
+        assert_eq!(name2, "Signal");
+
+        let (src3, name3) =
+            parse_chart_reference("sekai-best-123", None).expect("prefixed ID still works");
+        assert_eq!(src3.id, "sekai_best");
+        assert_eq!(name3, "sekai-best-123");
+
+        assert!(parse_chart_reference("https://sono.nexint.ca/levels/", None).is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "live network test against https://sono.nexint.ca/levels/Signal"]
+    fn live_acquire_signal_from_nexint() {
+        let (src, name) =
+            parse_chart_reference("https://sono.nexint.ca/levels/Signal", None).expect("parse URL");
+        let info = fetch_level_info(&src, &name, 30).expect("fetch LevelInfo from sono.nexint.ca");
+        assert_eq!(info.title, "Signal");
+        assert_eq!(info.artists, "VirtualCQP");
+        assert_eq!(info.rating, 29);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = download_chart_bundle(&src, &info, dir.path(), 60).expect("download bundle");
+        assert!(paths.level_data_path.is_file());
+        assert!(paths.bgm_path.as_ref().is_some_and(|p| p.is_file()));
+        assert!(paths.cover_path.as_ref().is_some_and(|p| p.is_file()));
+        println!(
+            "LIVE SIGNAL ACQUIRED: title={} artists={} rating={} data={} bgm={:?} cover={:?}",
+            info.title,
+            info.artists,
+            info.rating,
+            paths.level_data_path.display(),
+            paths.bgm_path,
+            paths.cover_path
+        );
     }
 }

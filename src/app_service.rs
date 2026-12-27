@@ -6,7 +6,7 @@
 
 use crate::{
     chart_acquisition::{
-        detect_chart_source, download_chart_bundle, fetch_level_info, level_info_url,
+        download_chart_bundle, fetch_level_info, level_info_url, parse_chart_reference,
         to_metadata_overrides, AcquiredChartPaths, ChartSource,
     },
     chart_presentation::ChartMetadataOverrides,
@@ -213,13 +213,13 @@ impl AppService {
         if trimmed.is_empty() {
             bail!("chartId must be a non-empty string");
         }
-        let Some(source) = detect_chart_source(trimmed, instance_override) else {
-            bail!("unrecognized chart source prefix for '{trimmed}'");
+        let Some((source, level_name)) = parse_chart_reference(trimmed, instance_override) else {
+            bail!("unrecognized chart source prefix or URL for '{trimmed}'");
         };
-        let info_url = level_info_url(&source, trimmed);
+        let info_url = level_info_url(&source, &level_name);
         if !fetch {
             return Ok(ChartAcquisitionOutcome {
-                chart_id: trimmed.to_owned(),
+                chart_id: level_name,
                 source,
                 level_info_url: info_url,
                 fetched: false,
@@ -227,12 +227,12 @@ impl AppService {
                 metadata_overrides: None,
             });
         }
-        let info = fetch_level_info(&source, trimmed, 60)?;
+        let info = fetch_level_info(&source, &level_name, 60)?;
         let paths = download_chart_bundle(&source, &info, dest_dir, 120)?;
         let mut metadata_overrides = to_metadata_overrides(&info);
         metadata_overrides.cover_path = paths.cover_path.clone();
         Ok(ChartAcquisitionOutcome {
-            chart_id: trimmed.to_owned(),
+            chart_id: level_name,
             source,
             level_info_url: info_url,
             fetched: true,

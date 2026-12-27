@@ -3,7 +3,7 @@ use super::*;
 impl Desktop {
     pub(super) fn experiments_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Experiments");
-        ui.label("Opt-in experimental features. All experimental flags default to off unless explicitly enabled.");
+        ui.label("Opt-in experimental features default to off. Legacy performance toggles (packed GPU readback and multithreaded FFmpeg filter graphs) default to on for compatibility.");
 
         ui.separator();
         ui.heading("EXPERIMENTAL — Application Interface (Restart required)");
