@@ -61,3 +61,7 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   origin, boundary, instance ids, interpolation are suspect).
 - Owner, 2026-12-27: build-resource, process-ownership and recovery amendment
   (end of CAMPAIGN_TRACKER.md). Put it in every worker brief.
+- Cleanup is periodic (tracker). Open items: flaky typography cache test on
+  Windows CI; browser `setPresentation` passes intro duration as legacy duration
+  (`browser-adapter.ts:261,:275`); AP ending audio ~6 ms early (cause unknown);
+  hung checkpoint test PID 14296 awaits owner.

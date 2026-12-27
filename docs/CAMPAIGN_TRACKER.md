@@ -1145,3 +1145,15 @@ Applies to Sonnet and all workers, this campaign and the next.
   bounded waits. An achievable test is not "unavailable" because its first run
   hit an infrastructure problem.
 - Existing input and foreground restrictions and the three-worker cap stand.
+
+## Owner assignment 2026-12-27: periodic repository cleanup
+
+Standing maintenance: remove only individually identified, confirmed obsolete
+artifacts after checking processes, assignments and references. Never touch
+`TestingSuite/`, active test suites, golden references, fixtures, benchmark
+inputs, acceptance evidence, continuation records, owner files or useful build
+caches. No `git clean -fdx` or blanket deletion.
+
+First pass (2026-12-27): 84 unreferenced scratch outputs in `target/` (106 MB),
+`scripts/__pycache__/`, 21 superseded incremental cache directories (17.6 GiB);
+ignore rules for Python bytecode added.
