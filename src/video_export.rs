@@ -3153,9 +3153,9 @@ fn audio_map_args_with_ending_audio(
     ]
 }
 
-/// Visible ALL PERFECT ending frames: the `.object` AP ending ends at object frame
-/// `380` (relative to `3620`), so a longer configured ending is black hold after it
-/// and the AP MP4 / audio are never read past that point.
+// Visible ALL PERFECT ending frames: the `.object` AP ending ends at object frame
+// `380` (relative to `3620`), so a longer configured ending is black hold after it
+// and the AP MP4 / audio are never read past that point.
 /// `atempo` chain (with a trailing comma) that stretches the AP ending audio by
 /// `time_scale` without changing pitch. Empty for the reference length. One
 /// `atempo` instance accepts 0.5 to 100, so larger changes are chained.

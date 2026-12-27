@@ -216,22 +216,6 @@ pub fn unmult_blend_rgb24(dst: &mut [u8], src: &[u8]) {
     }
 }
 
-/// Deterministic per-channel RGB24 screen blend for compositing `assets/ap.mp4`
-/// over the dimmed results frame (`screen(d, s) = 1 - (1 - d) * (1 - s)`).
-pub fn screen_blend_rgb24(dst: &mut [u8], src: &[u8], opacity: f64) {
-    let op = opacity.clamp(0.0, 1.0);
-    if op <= 0.0 {
-        return;
-    }
-    for (d, s) in dst.iter_mut().zip(src.iter()) {
-        let dn = f64::from(*d) / 255.0;
-        let sn = f64::from(*s) / 255.0;
-        let screened = 1.0 - (1.0 - dn) * (1.0 - sn);
-        let out = dn + (screened - dn) * op;
-        *d = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
-}
-
 /// Dim an RGB24 buffer in-place by blending toward `tint` at `opacity`.
 fn dim_rgb24(rgb: &mut [u8], tint: [u8; 3], opacity: f64) {
     let a = opacity.clamp(0.0, 1.0);
@@ -1082,7 +1066,7 @@ pub fn ending_time_scale(total_seconds: f64) -> f64 {
 /// The custom AP results dashboard (score panel, judgment grid, song info card,
 /// placeholder jacket, and provenance badge) has been removed. When
 /// `ap_video_active` is `true`, only the `Sono-Overlay` 50% dim is applied so
-/// `assets/ap.mp4` / `assets/ap_43.mp4` can be screen-blended cleanly on top.
+/// `assets/ap.mp4` / `assets/ap_43.mp4` can be unmult-blended cleanly on top.
 /// When `ap_video_active` is `false` (non-AP fallback or preview without video
 /// decode), a minimal centered status banner is drawn over the dimmed frame.
 #[allow(clippy::too_many_arguments)]
@@ -1321,23 +1305,6 @@ mod tests {
     }
 
     #[test]
-    fn screen_blend_rgb24_matches_exact_formula() {
-        let base = vec![0u8, 128, 255];
-        let src = vec![100u8, 128, 200];
-
-        let mut out0 = base.clone();
-        screen_blend_rgb24(&mut out0, &src, 0.0);
-        assert_eq!(out0, base);
-
-        let mut out1 = base.clone();
-        screen_blend_rgb24(&mut out1, &src, 1.0);
-        // 0 screen 100 = 100; 128 screen 128 = ~192; 255 screen 200 = 255.
-        assert_eq!(out1[0], 100);
-        assert!(out1[1].abs_diff(192) <= 1);
-        assert_eq!(out1[2], 255);
-    }
-
-    #[test]
     fn intro_and_ap_ending_render_over_frozen_gameplay_frames() {
         let cfg = sample_config();
         let meta = sample_metadata();
@@ -1366,7 +1333,7 @@ mod tests {
             let ap_frame = vec![80u8; (w * h * 3) as usize];
             let mut ended = frozen_base.clone();
             render_ap_ending_frame(&mut ended, &ap_frame, 0.50);
-            // 120 dimmed 50% -> 60; 60 screen 80 = 255 * (1 - (1 - 60/255)*(1 - 80/255)) = 121.
+            // 120 dimmed 50% -> 60; unmult with alpha 80: 80 + 60 * (255 - 80) / 255 = 121.
             assert!(ended[0].abs_diff(121) <= 1);
             assert_ne!(ended, frozen_base);
         }
@@ -1658,6 +1625,19 @@ mod tests {
         let mut out = vec![90, 160, 30];
         unmult_blend_rgb24(&mut out, &[255, 0, 0]);
         assert_eq!(out, [255, 0, 0]);
+    }
+
+    #[test]
+    fn ap_ending_timeline_frame_matches_unmult_formula_exactly() {
+        // Frozen gameplay 200 -> 50% dim -> 100; AP pixel [200, 100, 0] has
+        // alpha 200, so out = src + dst * 55 / 255 (rounded): 100 * 55 / 255 = 22.
+        let frozen = vec![200_u8; 3];
+        let ap = vec![200_u8, 100, 0];
+        let mut out = frozen.clone();
+        render_ap_ending_timeline_frame(&mut out, &ap, 0, 30, 380.0 / 60.0);
+        assert_eq!(out, [222, 122, 22]);
+        // Screen would give [222, 161, 100]; the green channel must differ.
+        assert_ne!(out[1], 161);
     }
 
     #[test]

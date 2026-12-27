@@ -111,11 +111,11 @@ export function introObjectSeconds(localSeconds: number, totalSeconds: number): 
   return localSeconds * (OVERLAY_INTRO_DURATION_SECS / totalSeconds);
 }
 
-/** Visible AP ending frames at `fps`: `ceil(380 * fps / 60)` (mirrors Rust `ap_ending_hold_frames`). */
 /** Default stage lengths: the 5 s intro and the 380-frame AP ending at 60 FPS. */
 export const OVERLAY_INTRO_REFERENCE_SECONDS = 5;
 export const OVERLAY_ENDING_REFERENCE_SECONDS = 380 / 60;
 
+/** Visible AP ending frames at `fps`: `ceil(380 * fps / 60)` (mirrors Rust `ap_ending_hold_frames`). */
 export function apEndingHoldFrames(fps: number): number {
   const rate = Number.isFinite(fps) && fps >= 1 ? fps : 1;
   return Math.ceil((OVERLAY_ENDING_HOLD_END_FRAME * rate) / OVERLAY_OBJECT_FPS);
