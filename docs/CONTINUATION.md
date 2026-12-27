@@ -78,6 +78,12 @@ re-audit of its requirements, until v1.2.0 is published and its assets are
 verified. The recorded specification, carry-forward rules and automatic
 activation stand.
 
+**Note for the cleanup audit:** Sono-GCC leaves `sono-renderer-gcc-*`
+directories in the temporary folder when a library stays loaded (about 97 found);
+cover it under ART-02/03. Open VM items: JIT execution needs a native-testable
+export under `web/`; interpreter and Testing VM differ on 20 operations for
+inputs the documentation does not specify (recorded in the test's known list).
+
 ## Suspended work and how to resume it
 
 Local records live in the Git-ignored `TestingSuite/vm-research/` workspace.
