@@ -180,7 +180,8 @@ mod tests {
         vm.execute(entry)
     }
 
-    /// Production value of `func(x)` under the equivalent host maps. The
+    /// Production consistency value (not an expected value) of `func(x)` under the
+    /// equivalent host maps. The
     /// time-scale changes are converted to times (0, 1, 4 s). The host keeps one
     /// scaled-time anchor per change, integrated by hand: S(0)=0, S(1)=1, S(4)=2.5.
     fn prod_unary(func: &str, x: f64) -> Result<f64, String> {

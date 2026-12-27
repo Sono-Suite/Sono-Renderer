@@ -129,7 +129,7 @@ pub struct RenderDiagnosticRecord {
 }
 
 impl RenderDiagnosticRecord {
-    /// Attach compatibility warnings emitted by the authoritative WatchVm for
+    /// Attach compatibility warnings emitted by the production WatchVm for
     /// this render attempt. These are observed events, not analyzer guesses.
     pub(crate) fn append_watch_compatibility_warnings(
         &mut self,
@@ -146,7 +146,7 @@ impl RenderDiagnosticRecord {
                 "watch_compatibility_approximation",
                 summary,
                 vec![
-                    "Observed during authoritative WatchVm execution".into(),
+                    "Observed during production WatchVm execution".into(),
                     "Exact Sonolus client parity is unverified".into(),
                 ],
             ));

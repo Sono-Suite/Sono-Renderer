@@ -4,10 +4,11 @@
 //! (`src/runtime.rs`, lines 2665–3015) before the dense `entity_mem` slab migration
 //! (`ENTITY_MEMORY_BLOCK = 4000`, `DENSE_ENTITY_MEM_CAP = 4096`).
 //!
-//! Correctness authority hierarchy:
+//! Correctness evidence hierarchy. The Testing VM and official sources are the
+//! semantic reference; items 3 to 5 are production consistency references only:
 //! 1. Official Sonolus specification (`wiki.sonolus.com`).
 //! 2. Verified official Sonolus runtime behavior.
-//! 3. This legacy `BTreeMap` oracle + authoritative `WatchVm::eval`.
+//! 3. This legacy `BTreeMap` oracle + `WatchVm::eval` (consistency reference).
 //! 4. Optimized dense-slab `Memory`.
 //! 5. Sono-GCC and WASM JIT execution paths.
 //!

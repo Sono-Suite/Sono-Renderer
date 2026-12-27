@@ -1207,7 +1207,7 @@ enum RegressionAction {
         /// Optional WIDTHxHEIGHT checkpoint resolution; repeat for responsive layouts.
         #[arg(long = "resolution", action = clap::ArgAction::Append, value_parser = parse_regression_resolution)]
         resolutions: Vec<[u32; 2]>,
-        /// Capture matched Sono VM and Sono-GCC paths. VM remains the semantic oracle.
+        /// Capture matched production Sono VM and Sono-GCC paths for a consistency comparison (not a semantic check).
         #[arg(long)]
         compare_vm_gcc: bool,
         /// Number of measured checkpoint timing observations (1..=5).

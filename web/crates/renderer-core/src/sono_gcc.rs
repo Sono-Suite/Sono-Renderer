@@ -1,6 +1,7 @@
 //! Browser build adapter for the desktop-only Sono-GCC native compiler.
 //!
-//! The Watch interpreter remains authoritative. Compiled native regions are
+//! The Watch interpreter is the production fallback and a consistency reference,
+//! not a semantic authority. Compiled native regions are
 //! unavailable in this portable crate and are never replaced with simulated
 //! results.
 

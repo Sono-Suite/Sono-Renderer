@@ -945,7 +945,7 @@ fn native_regions_use_watch_vm_for_dynamic_get_addresses() {
 
 #[cfg(windows)]
 #[test]
-fn phase2_math_and_all_36_easings_match_authoritative_interpreter() {
+fn phase2_math_and_all_36_easings_match_interpreter_consistency() {
     let mut nodes: Vec<EngineNode> = serde_json::from_value(json!([
         {"value":7777}, {"value":0}, {"func":"Get", "args":[0,1]}, // 2: x
         {"value":1}, {"func":"Get", "args":[0,3]},                  // 4: a

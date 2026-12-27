@@ -646,7 +646,7 @@ mod watch_spawn_function_tests {
     }
 
     #[test]
-    fn eval_compiled_matches_authoritative_interpreter_on_adversarial_ops() {
+    fn eval_compiled_matches_interpreter_consistency_on_adversarial_ops() {
         use crate::runtime::CompiledWatchGraph;
         let raw_cases = vec![
             // Divide by zero -> +inf
@@ -688,7 +688,7 @@ mod watch_spawn_function_tests {
             let entry = nodes.len() - 1;
             let compiled_graph = CompiledWatchGraph::compile(&nodes);
 
-            // Authoritative non-compiled interpreter oracle.
+            // Production consistency reference: non-compiled interpreter (not a semantic authority).
             let mut ref_vm = WatchVm::new(&nodes);
             ref_vm.compiled_graph = None;
             let ref_res = ref_vm.execute(entry);

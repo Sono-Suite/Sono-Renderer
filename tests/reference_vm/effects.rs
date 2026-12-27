@@ -266,6 +266,7 @@ mod tests {
 
     #[test]
     fn differential_looped_audio_matches_watchvm_up_to_instance_ids() {
+        // Production consistency check: WatchVm agreement is not independent evidence.
         let mut g = Graph::new();
         let entry = looped_sequence(&mut g);
         let nodes = g.nodes;
@@ -325,6 +326,7 @@ mod tests {
 
     #[test]
     fn differential_particle_effect_records_match_watchvm() {
+        // Production consistency check: WatchVm agreement is not independent evidence.
         let mut spawn_vals = vec![7.0];
         spawn_vals.extend_from_slice(&CORNERS);
         spawn_vals.extend_from_slice(&[2.5, 0.0]);

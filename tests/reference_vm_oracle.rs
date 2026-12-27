@@ -5,8 +5,9 @@
 //! internal memory/numeric helpers). It implements a minimal, readable,
 //! spec-oriented `RefVm` with plain `BTreeMap<(i64, usize), f64>` memory,
 //! explicit evaluation/depth/block accounting, and a recorded side-effect log,
-//! then cross-checks results against the public `renderer::runtime::WatchVm`
-//! API.
+//! then compares results with the public `renderer::runtime::WatchVm` API.
+//! That comparison is a production consistency check only: `WatchVm` output is
+//! never used as an expected value, and agreement is not independent evidence.
 
 use renderer::runtime::WatchVm;
 use renderer::watch::EngineNode;
@@ -1048,7 +1049,7 @@ impl<'a> RefVm<'a> {
                 // Official Draw page: id, four corners, z1, alpha, optional z2-z4.
                 // 1.1.5 Compile (static) carries operand counts 11 and 14. Counts 12
                 // and 13 are unspecified and fail closed. Absent z2-z4 reuse z1 (policy
-                // matching production; ASSUMPTION, not official).
+                // that production also follows; ASSUMPTION, not official, not independent).
                 if count != 11 && count != 14 {
                     return Err(format!("Draw expects 11 or 14 args, got {count}"));
                 }
@@ -1740,7 +1741,8 @@ fn ref_vm_eval_limit_exhaustion_and_unsupported_op_error() {
 }
 
 // =========================================================================
-// 2. Differential parity tests: RefVm vs public renderer::runtime::WatchVm
+// 2. Production consistency tests: RefVm vs public renderer::runtime::WatchVm
+// (agreement is not independent evidence; see docs/REFERENCE_VM.md)
 // =========================================================================
 
 #[test]

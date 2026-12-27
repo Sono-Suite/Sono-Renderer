@@ -1,6 +1,7 @@
 //! Opt-in native execution for strict Watch scalar regions.
 //!
-//! WatchVm remains authoritative. Direct native scalar operations are
+//! WatchVm::eval is the production fallback and a consistency reference, not a
+//! semantic authority. Direct native scalar operations are
 //! surrounded by ordered VM-evaluated scalar cuts for runtime, memory, control,
 //! and effectful nodes; the resulting `f64` values cross into native parents.
 //! Those cuts do not reimplement the VM operation or call back from native code.

@@ -22,7 +22,8 @@
 //! standard reading of "interpolated"; the pinned pages do not give a formula.
 //!
 //! Unspecified cases (NaN keys, non-integer stream ids) are errors and are not
-//! compared against production.
+//! compared against production. Production comparisons in this file are
+//! consistency checks only; WatchVm output is never the expected value.
 
 use super::*;
 
@@ -138,7 +139,7 @@ mod tests {
         vm.execute(entry)
     }
 
-    /// Production result for `func(7, key)` with the same stream.
+    /// Production consistency value (not an expected value) for `func(7, key)`.
     fn prod_stream(func: &str, key: f64) -> Result<f64, String> {
         let mut g = Graph::new();
         let id = g.val(7.0);
@@ -282,6 +283,8 @@ mod tests {
         let r = RefVm::new(&nodes).execute(entry).unwrap();
         let p = WatchVm::new(&nodes).execute(entry).unwrap();
         assert_f64_same_value(p, r, "JumpLoop fractional selector");
+        // Evidence gap: the expected 0 is production-derived (matrix class
+        // production-derived), not independent evidence.
         assert_eq!(r, 0.0);
     }
 }

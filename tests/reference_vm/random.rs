@@ -33,10 +33,10 @@
 //! - `RandomInteger` has no empty-range check in 1.1.5 (the span is a wrapping
 //!   32-bit difference) and the integer result is converted to Single.
 //!
-//! PRODUCTION-DERIVED (policy, not official):
+//! UNSPECIFIED POLICY (not official; not independent evidence):
 //! - `Random` with non-finite or reversed bounds returns an error. No 1.1.5 check
 //!   is established, so this is unspecified and RefVm fails closed.
-//!   Production shares this policy.
+//!   Production agreeing with this policy is a consistency observation only.
 
 use super::*;
 
@@ -185,7 +185,8 @@ mod tests {
             let entry = g.call("Random", &vals);
             assert!(RefVm::new(&g.nodes).execute(entry).is_err());
         }
-        // Reversed bounds are unspecified: RefVm reports an error, and so does production.
+        // Reversed bounds are unspecified: RefVm fails closed (policy). The WatchVm
+        // assertion is a production consistency check, not an expected value.
         let (nodes, entry) = binary_graph("Random", 1.0, 0.0);
         assert!(RefVm::new(&nodes).execute(entry).is_err());
         assert!(WatchVm::new(&nodes).execute(entry).is_err());
@@ -205,7 +206,8 @@ mod tests {
         }
         // Every value in the half-open range is reachable over many draws.
         assert_eq!(seen, (-2..3).collect::<BTreeSet<i64>>());
-        // Production uses the same bound conversion: its values stay in [-2,3).
+        // Production consistency check (not an expected value): WatchVm values also
+        // stay in [-2,3).
         let mut p = WatchVm::new(&nodes);
         for _ in 0..256 {
             let v = p.execute(entry).unwrap();
