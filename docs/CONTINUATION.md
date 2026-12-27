@@ -33,6 +33,31 @@ current policy in every worker brief anyway.
 - `web/static/nse/manifest.json` belongs to the owner: never commit or revert it.
   Leave `scripts/__pycache__/` alone.
 
+## Current state (2026-12-27 10:45Z; supersedes older statements below)
+
+Phase: VM Phase 1. v1.2.0 only; publication of v1.2.0 is authorized once achievable
+work is done, v1.2.1 and any other release need owner approval.
+
+Active workers (resume with SendMessage, do not duplicate):
+
+- `abcf334fcfc09ad37`, native: AUD-015 export watermark ignored (first), 1:1 AUTO badge
+  clip, MV chroma parity, AP ending transition. Owns `src/video_export*`, `offline.rs`,
+  `gpu_render.rs`, `render.rs`; its edits are uncommitted.
+- `a0e72cb2159af89bc`, browser: 2935 pixel mismatch, validate-video MAE 5.44 against 5,
+  layout and backward-seek checks, preview intro/results. Owns `web/`.
+
+Outstanding VM findings:
+
+- Entity Input writes: wiki (followed by the Testing VM, documentation-supported) against
+  the official compiler (preprocess only). Needs an application observation.
+- Reads of 4000-4006 at `updateSpawn`: official pages disagree; the Testing VM rejects them.
+- Phase 2: production write policy lacks 1006 and 4106; 4004 differs from the wiki.
+- Also open: B4-DV6 (no-stage writes), Arctan2 wording, unofficial IDs 1007 and 4104,
+  144 assumed matrix rows not yet compared with documentation, JIT finding execution.
+
+Next: review and commit the two workers' results; continue the documentation comparison
+of assumed rows; check CI; then the remaining v1.2.0 list below.
+
 ## Delegation
 
 Haiku-first, non-overlapping file ownership, Sonnet reviews, integrates and owns
@@ -62,9 +87,7 @@ unrelated renderer maintenance may run alongside. These are not release gates.
 - CI now runs the Testing VM oracle and reports skipped fixture tests; the WASM
   JIT executes under `web/scripts/watch-jit-parity-run.mjs` (30 of 39 match).
 - Testing VM baseline: `VM_CONFORMANCE_AUDIT.md` section 16.
-- Running (five): release archives, native frame and audio verification, browser
-  presentation forwarding with headless browser checks (non-VM); read-only write
-  investigation (VM-PRO-02) and backend adapters with composition tests (VM).
+- Release archives, read-only write investigation and backend adapters are finished.
 - Finished: browser usability, headless protocol and Ctrl+C audit, comparison
   baseline, Testing VM guard and state comparison, research batch A.
 - Added: B1-B8 finding register (VM-DISP-01, VM slot).
@@ -235,12 +258,14 @@ verified, unpublished release candidate.
 
 ## Recovery
 
-Resumed 2026-12-27. One one-shot Claude Code timer is pending: `af2d980e`,
-2026-12-27T13:53Z. It exists only while its session is open; if the session has
-ended, the owner starts a new one and says "Continue the campaign from
-docs/CONTINUATION.md." Three workers were dispatched: authority correction, test
-infrastructure (first stages) and release archive preparation (local only). The
-owner also authorized two extra read-only workers (instruction consistency and
-Testing VM semantic baseline); that allowance expires when both finish, and the
-limit returns to three. The timer in the tracker header belongs to Gemini's independent watchdog; do not
-create, change or cancel it.
+Exactly one recovery job: Claude Code session cron `7cd1facd` (`8,23,38,53 9,10 27 12 *`,
+local time UTC-05:00). First firing 2026-12-27 09:12 local (14:12Z), then about every
+15 minutes until about 11:00 local, in case the allowance resets later than the
+estimated 09:06 local (14:06Z). The first successful wakeup deletes it and creates one
+successor about 301 minutes later. It replaced `af2d980e` (08:53 local, too early).
+
+It is session-only: it needs this Claude Code session and VS Code to stay open and the
+PC to stay on. If the session ends, the owner starts a new one and says "Continue the
+campaign from docs/CONTINUATION.md." Delivery check: probe `6d43f057`, 05:34 local;
+result: pending. Delivery after real quota exhaustion has not been observed.
+The Gemini watchdog is independent; do not create, change or cancel it.

@@ -67,10 +67,8 @@ fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<bool> {
     use RefStage::*;
     match block {
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
-        // 1006 (Runtime UI Configuration) and 4106 (Entity Life Array): official
-        // preprocess-only, added 2026-12-27 (tests/reference_vm/block_write_permissions.rs).
-        // 4004 (Entity Input) stays here pending its unresolved conflict with the official
-        // table (docs/REFERENCE_VM.md, Evidence Review); do not change it on the docs alone.
+        // Official Watch block pages; literal table and provenance in
+        // tests/reference_vm/block_write_permissions.rs.
         1000
         | 1005
         | 1006
@@ -78,15 +76,22 @@ fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<bool> {
         | 2001
         | 2003..=2005
         | 4001
-        | 4004..=4006
+        | 4005..=4006
         | 4101
         | 4104..=4106
         | 5000..=5001 => Some(stage == Preprocess),
         1002..=1004 | 2000 | 4002 | 4102 => Some(matches!(stage, Preprocess | UpdateSequential)),
-        4000 => Some(stage != UpdateSpawn),
+        4000 | 4004 => Some(stage != UpdateSpawn),
         10000 => Some(true),
         _ => None,
     }
+}
+
+/// Read cells on which the official Watch pages disagree: the overview read table denies
+/// these entity blocks at `updateSpawn`, while each block's own page allows the read. Every
+/// other documented block and stage is readable according to both.
+fn ref_block_read_unresolved(block: i64, stage: RefStage) -> bool {
+    stage == RefStage::UpdateSpawn && matches!(block, 4000..=4006)
 }
 
 /// Recorded observable side effects produced during `RefVm` execution.
@@ -335,6 +340,19 @@ impl<'a> RefVm<'a> {
         value
     }
 
+    /// Instruction-level read. Under an enforced lifecycle stage, a read whose permission is
+    /// unresolved fails closed, so that no expectation can depend on either answer.
+    fn read_mem(&mut self, block: i64, slot: usize) -> Result<f64, String> {
+        if let Some(stage) = self.lifecycle_stage {
+            if ref_block_read_unresolved(block, stage) {
+                return Err(format!(
+                    "read permission for block {block} at {stage:?} is unresolved"
+                ));
+            }
+        }
+        Ok(self.get_mem(block, slot))
+    }
+
     fn execute(&mut self, entry: usize) -> Result<f64, String> {
         self.evaluations = 0;
         self.depth = 0;
@@ -411,24 +429,24 @@ impl<'a> RefVm<'a> {
         block_v: f64,
         idx_v: f64,
         offset: f64,
-    ) -> (Option<(i64, usize)>, bool) {
+    ) -> Result<(Option<(i64, usize)>, bool), String> {
         let base_block = to_i64(block_v).ok();
         let slot0 = to_usize(idx_v).ok();
         let target_block_f = match (base_block, slot0) {
-            (Some(b), Some(s)) => self.get_mem(b, s),
+            (Some(b), Some(s)) => self.read_mem(b, s)?,
             _ => 0.0,
         };
         let slot1 = to_usize(idx_v + 1.0).ok();
         let target_base_f = match (base_block, slot1) {
-            (Some(b), Some(s)) => self.get_mem(b, s),
+            (Some(b), Some(s)) => self.read_mem(b, s)?,
             _ => 0.0,
         };
         let target_block = to_i64(target_block_f).ok();
         let target_index = to_usize(target_base_f + offset).ok();
-        match (target_block, target_index) {
+        Ok(match (target_block, target_index) {
             (Some(b), Some(s)) => (Some((b, s)), true),
             _ => (None, false),
-        }
+        })
     }
 
     fn apply_compound_op(op: &str, old: f64, rhs: f64) -> Result<f64, String> {
@@ -808,7 +826,7 @@ impl<'a> RefVm<'a> {
                 let block_v = self.eval_arg(index, 0)?;
                 let slot_v = self.eval_arg(index, 1)?;
                 match (to_i64(block_v).ok(), to_usize(slot_v).ok()) {
-                    (Some(b), Some(s)) => self.get_mem(b, s),
+                    (Some(b), Some(s)) => self.read_mem(b, s)?,
                     _ => 0.0,
                 }
             }
@@ -820,7 +838,7 @@ impl<'a> RefVm<'a> {
                 let stride = self.eval_arg(index, 3)?;
                 let idx_v = x + y * stride;
                 match (to_i64(block_v).ok(), to_usize(idx_v).ok()) {
-                    (Some(b), Some(s)) => self.get_mem(b, s),
+                    (Some(b), Some(s)) => self.read_mem(b, s)?,
                     _ => 0.0,
                 }
             }
@@ -834,9 +852,9 @@ impl<'a> RefVm<'a> {
                 for i in 3..count {
                     self.eval_arg(index, i)?;
                 }
-                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset);
+                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset)?;
                 match addr {
-                    Some((b, s)) => self.get_mem(b, s),
+                    Some((b, s)) => self.read_mem(b, s)?,
                     None => 0.0,
                 }
             }
@@ -849,7 +867,10 @@ impl<'a> RefVm<'a> {
                 let old = if func == "Set" {
                     0.0
                 } else {
-                    slot.map_or(0.0, |s| self.get_mem(block, s))
+                    match slot {
+                        Some(s) => self.read_mem(block, s)?,
+                        None => 0.0,
+                    }
                 };
                 let rhs = self.eval_arg(index, 2)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
@@ -873,7 +894,10 @@ impl<'a> RefVm<'a> {
                 let old = if func == "SetShifted" {
                     0.0
                 } else {
-                    slot.map_or(0.0, |s| self.get_mem(block, s))
+                    match slot {
+                        Some(s) => self.read_mem(block, s)?,
+                        None => 0.0,
+                    }
                 };
                 let rhs = self.eval_arg(index, 4)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
@@ -892,11 +916,14 @@ impl<'a> RefVm<'a> {
                 let block_v = self.eval_arg(index, 0)?;
                 let ptr_idx = self.eval_arg(index, 1)?;
                 let offset = self.eval_arg(index, 2)?;
-                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset);
+                let (addr, _) = self.resolve_pointed(block_v, ptr_idx, offset)?;
                 let old = if func == "SetPointed" {
                     0.0
                 } else {
-                    addr.map_or(0.0, |(b, s)| self.get_mem(b, s))
+                    match addr {
+                        Some((b, s)) => self.read_mem(b, s)?,
+                        None => 0.0,
+                    }
                 };
                 let rhs = self.eval_arg(index, 3)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
@@ -923,13 +950,16 @@ impl<'a> RefVm<'a> {
                     let block_v = self.eval_arg(index, 0)?;
                     let ptr_idx = self.eval_arg(index, 1)?;
                     let offset = self.eval_arg(index, 2)?;
-                    self.resolve_pointed(block_v, ptr_idx, offset).0
+                    self.resolve_pointed(block_v, ptr_idx, offset)?.0
                 } else {
                     let block = to_i64(self.eval_arg(index, 0)?)?;
                     let slot = to_usize_for_block(block, self.eval_arg(index, 1)?)?;
                     slot.map(|s| (block, s))
                 };
-                let old = addr.map_or(0.0, |(b, s)| self.get_mem(b, s));
+                let old = match addr {
+                    Some((b, s)) => self.read_mem(b, s)?,
+                    None => 0.0,
+                };
                 let delta = if func.starts_with("Increment") {
                     1.0
                 } else {
@@ -960,7 +990,10 @@ impl<'a> RefVm<'a> {
                 let y = self.eval_arg(index, 2)?;
                 let stride = self.eval_arg(index, 3)?;
                 let slot = to_usize_for_block(block, x + y * stride)?;
-                let old = slot.map_or(0.0, |s| self.get_mem(block, s));
+                let old = match slot {
+                    Some(s) => self.read_mem(block, s)?,
+                    None => 0.0,
+                };
                 let delta = if func.starts_with("Increment") {
                     1.0
                 } else {
@@ -1023,7 +1056,7 @@ impl<'a> RefVm<'a> {
                 let len = to_usize(self.eval_arg(index, 4)?)?;
                 let mut snapshot = Vec::with_capacity(len);
                 for offset in 0..len {
-                    snapshot.push(self.get_mem(src_block, src_idx + offset));
+                    snapshot.push(self.read_mem(src_block, src_idx + offset)?);
                 }
                 for (offset, value) in snapshot.into_iter().enumerate() {
                     if self.lifecycle_stage.is_some() {
@@ -2607,7 +2640,9 @@ fn ref_vm_deterministic_external_effect_recording() {
 fn ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5() {
     let mut g = Graph::new();
     let rom_blk = g.val(3000.0);
-    let ent_blk = g.val(4000.0);
+    // Entity Data: write denied outside preprocess, read permitted in this stage by both
+    // official sources. (Entity Memory at updateSpawn has a disputed read permission.)
+    let ent_blk = g.val(4001.0);
     let tmp_blk = g.val(10000.0);
     let s0 = g.val(0.0);
     let s1 = g.val(1.0);
@@ -2633,8 +2668,8 @@ fn ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5() {
     let inc_pt = g.call("IncrementPrePointed", &[tmp_blk, ptr_slot, ptr_off]);
     let dec_pt = g.call("DecrementPostPointed", &[tmp_blk, ptr_slot, ptr_off]);
 
-    let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateSpawn);
-    vm.set_mem(TEMP_BLOCK, 10, 4000.0);
+    let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateParallel);
+    vm.set_mem(TEMP_BLOCK, 10, 4001.0);
     vm.set_mem(TEMP_BLOCK, 11, 2.0);
 
     for (name, entry) in [
@@ -2666,12 +2701,12 @@ fn ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5() {
             assert_eq!(value, 5.0, "SetAdd yields old + rhs even when skipped");
         }
     }
-    assert_eq!(vm.memory.get(&(4000, 0)), None);
-    assert_eq!(vm.memory.get(&(4000, 3)), None);
+    assert_eq!(vm.memory.get(&(4001, 0)), None);
+    assert_eq!(vm.memory.get(&(4001, 3)), None);
     assert_eq!(vm.memory.get(&(3000, 0)), None);
     assert!(!vm.effects.iter().any(|e| matches!(
         e,
-        RefEffect::MemoryWrite { block, .. } if *block == 3000 || *block == 4000
+        RefEffect::MemoryWrite { block, .. } if *block == 3000 || *block == 4001
     )));
 }
 

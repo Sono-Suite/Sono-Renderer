@@ -193,23 +193,25 @@ contending with another build's target directory, pass
   writes when no stage is enforced. The interpreter denies writes to read-only blocks
   in the same case. Whether an official callback can run with no stage is not
   established, so RefVm is not changed here. This needs review before any change.
-- **Entity Input (4004) stage writability (open conflict):** the official Entity Input page
-  (<https://wiki.sonolus.com/engine-specs/watch-blocks/entity-input>, accessed 2026-12-27) marks writes allowed at
-  every stage except `updateSpawn`. RefVm (`ref_block_write_allowed`, group `4004..=4006`) allows them at
-  `preprocess` only. The compatibility research records give no per-stage evidence for this block, and
-  the stated preprocess-only claim has no recorded evidence behind it. Per the Testing VM protection rules
-  the RefVm value is not protected, but the documented and recorded evidence do not agree, so it is left
-  unchanged. Open: needs independent per-stage evidence before any change.
-- **Runtime UI Configuration (1006) and Entity Life Array (4106) (corrected 2026-12-27):** both official
-  pages (`runtime-ui-configuration`, `entity-life-array`, accessed 2026-12-27) permit writes at `preprocess`
-  only. RefVm previously had no entry for either, so writes were never denied under stage enforcement. Both
-  are now preprocess-only, with per-stage tests in `tests/reference_vm/block_write_permissions.rs`. Production
-  (`src/watch_block_policy.rs`) lists neither block; this is an open Phase 2 finding.
-- **Unofficial IDs in RefVm (open):** RefVm 1007 has no official block page, and 4104 has no official page
-  either. Their preprocess-only entries are unverified and unchanged.
-- **Read permissions not enforced (open finding):** the official read table denies reads of Entity Memory,
-  Entity Data, Entity Shared Memory, Entity Info, Entity Input, Entity Score and Entity Life at `updateSpawn`.
-  RefVm gates writes only (`write_permitted`). Not changed; open.
+- **Watch block permissions (documentation-supported, not independently verified):** all
+  29 documented blocks follow the official write table (accessed 2026-12-27) in every
+  stage; `tests/reference_vm/block_write_permissions.rs` holds the literal table. Changes
+  made on 2026-12-27: 1006 and 4106 became preprocess-only, and 4004 became writable at
+  every stage except `updateSpawn`.
+- **Entity Input (4004) writes, official sources disagree:** the wiki overview and block
+  page allow seven stages. Sonolus's compiler (`sonolus.js-compiler`, commit "Support
+  Sonolus 1.1.5") declares it writable at `preprocess` only. The application's behaviour
+  is not established. RefVm follows the documentation; an application observation would
+  settle it.
+- **Reads of blocks 4000-4006 at `updateSpawn` (open conflict):** the overview read table
+  denies them; each block's own page allows them. Under an enforced stage, RefVm rejects
+  such a read as unresolved. All other documented block and stage reads are allowed.
+- **Scope of enforcement:** permissions apply only when a lifecycle stage is set. RefVm
+  covers Watch; other Sonolus modes are outside this project's scope.
+- **Unofficial IDs in RefVm (open):** RefVm 1007 and 4104 appear in neither the official
+  block pages nor the compiler. Their preprocess-only entries are unverified and unchanged.
+- **Phase 2 production findings (`src/watch_block_policy.rs`):** 1006 and 4106 are not
+  listed; 4004 is preprocess-only, against the documentation (see the conflict above).
 - **Random upper bound (documented vs application, no semantic change):** the official Random page says the
   interval is inclusive of `max`. The 1.1.5 construction gives `[min, max)` except through f32 rounding, and
   RefVm follows the application construction, as the evidence hierarchy requires. This is recorded as a
