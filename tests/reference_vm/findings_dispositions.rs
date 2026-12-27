@@ -137,9 +137,14 @@ const NOT_EXECUTABLE_HERE: &[(&str, &str, &str)] = &[
         "WASM JIT runs only in the browser harness",
     ),
     (
-        "B5-DV5",
-        "sono_gcc",
-        "Sono-GCC inline arm needs a native-region fixture (not yet traced)",
+        "B5-DV3",
+        "wasm_jit",
+        "WASM JIT runs only in the browser harness",
+    ),
+    (
+        "B5-DV4",
+        "wasm_jit",
+        "WASM JIT runs only in the browser harness",
     ),
 ];
 
@@ -374,6 +379,45 @@ fn cases() -> Vec<Case> {
             },
             &[(10000, 1, 3.0)],
             13.0,
+        ),
+        // B5-DV3: JumpLoop repeats through the selected branches and returns the last branch result.
+        case(
+            "B5-DV3",
+            "jumploop_continues_until_last_branch_then_returns_its_result",
+            |g| {
+                let a = g.val(1.0);
+                let b = g.val(2.0);
+                let c = g.val(42.0);
+                g.call("JumpLoop", &[a, b, c])
+            },
+            &[],
+            42.0,
+        ),
+        // B5-DV4: a selector that matches no branch gives 0, not the selector value.
+        case(
+            "B5-DV4",
+            "jumploop_invalid_selector_returns_zero",
+            |g| {
+                let a = g.val(7.0);
+                let c = g.val(42.0);
+                g.call("JumpLoop", &[a, c])
+            },
+            &[],
+            0.0,
+        ),
+        // B5-DV5: SwitchInteger selects a branch only when the discriminant equals its
+        // integer index. 1.5 equals no integer, so the result is 0 (not branch 1).
+        case(
+            "B5-DV5",
+            "switch_integer_fractional_discriminant_selects_nothing",
+            |g| {
+                let d = g.val(1.5);
+                let a = g.val(10.0);
+                let b = g.val(20.0);
+                g.call("SwitchInteger", &[d, a, b])
+            },
+            &[],
+            0.0,
         ),
         // B5-DV1: And returns the last operand when every operand is non-zero.
         case(

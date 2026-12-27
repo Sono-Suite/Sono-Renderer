@@ -179,9 +179,16 @@ contending with another build's target directory, pass
   formulas (for example `EaseOutBack` at 0) give about 2.2e-16 in binary64 rather than
   exact 0. This is formula rounding, not a semantic difference.
 - **Phase 2 and 3 backends not executable from `tests/`:** the WASM JIT runs only in
-  the browser harness, Sono-GCC needs a native-region fixture, and the compiled
-  graph is not public. Their finding cases are listed in `NOT_EXECUTABLE_HERE` with
-  the reason and are not claimed as verified or refuted.
+  the browser harness, and the compiled graph is not public. Their finding cases are
+  listed in `NOT_EXECUTABLE_HERE` with the reason and are not claimed as verified or refuted.
+- **Sono-GCC `SwitchInteger` (B5-DV5, reachability):** `SwitchInteger` is a VM cut in
+  the region builder. No native region is formed for a graph whose only compiled
+  operations are cut, and a native region reaches the switch through the VM. The
+  inline arm is therefore not dispatched in the tested shapes, so its truncation
+  cannot be triggered through dispatch. The documented 0 for a fractional
+  discriminant holds on the fallback route (`backend_runs.rs`).
+- **B6-RC cases not written:** RC-B6-01, 05, 06, 08, 11 and 12, for the reasons in
+  `tests/reference_vm/b6_regression_cases.rs`. RC-B6-02, 03, 04, 07, 09 and 10 are written.
 - **Read-only block writes with no lifecycle stage (finding B4-DV6):** RefVm allows
   writes when no stage is enforced. The interpreter denies writes to read-only blocks
   in the same case. Whether an official callback can run with no stage is not

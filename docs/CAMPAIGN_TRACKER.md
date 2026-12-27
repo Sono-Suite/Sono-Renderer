@@ -1626,7 +1626,7 @@ Completed investigations are not restarted.
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
 | VM-DISP-01 | Every B1 to B8 finding (discrepancy, suspected defect, missing implementation, unverified fallback, open semantic question, compilation coverage gap) is listed once in a register with a disposition and supporting evidence: fixed, confirmed open, refuted, unresolved with the exact uncertainty, accepted limitation, or not applicable. Detail stays local; a public-safe summary is tracked. | PARTIALLY_VERIFIED: register of 97 findings built from records (audit section 18); not re-reproduced |
-| VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | PARTIALLY_VERIFIED: B2, B3 endpoints, B4 and B5 cases executed on Testing VM and interpreter; JIT, Sono-GCC, JumpLoop, SwitchInteger and random/time/stream cases remain |
+| VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | PARTIALLY_VERIFIED: B2, B3 endpoints, B4, B5 (incl. JumpLoop and SwitchInteger) and six B6 cases executed; JIT findings need the browser harness; six B6 cases await established behaviour or evidence; no-stage read-only write (B4-DV6) needs review |
 | VM-DISP-03 | Phase 2 closes every confirmed production discrepancy on every applicable backend; Phase 3 revisits every coverage gap and fallback, optimizing where profiling justifies it, and records why any remains. | NOT_YET_IMPLEMENTED |
 | VM-DISP-04 | Register entries still open at v1.2.0 publication carry forward under CF-01. | NOT_YET_IMPLEMENTED |
 

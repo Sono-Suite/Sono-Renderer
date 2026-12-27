@@ -14,6 +14,8 @@ use renderer::watch::EngineNode;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "reference_vm/b6_regression_cases.rs"]
+mod b6_regression_cases;
 #[path = "reference_vm/backend_adapters.rs"]
 mod backend_adapters;
 #[path = "reference_vm/backend_runs.rs"]
@@ -3384,8 +3386,19 @@ fn literal_sign_expectations_hold_for_reference_and_watch_vm() {
 // VM-INV: executed RefVm probe of every official matrix row
 // =========================================================================
 
+/// Rows probed up to 19 arguments: the curved draws take 17 or 19 operands
+/// (`z2..z4` optional). Every other row keeps the 0..=14 window and its recorded arities.
+const EXTENDED_PROBE_ROWS: &[&str] = &[
+    "DrawCurvedB",
+    "DrawCurvedBT",
+    "DrawCurvedL",
+    "DrawCurvedLR",
+    "DrawCurvedR",
+    "DrawCurvedT",
+];
+
 /// Executes each official operation through RefVm with 0..=14 constant
-/// arguments. `executes` means RefVm accepted the name (it returned a value or
+/// arguments (0..=19 for `EXTENDED_PROBE_ROWS`). `executes` means RefVm accepted the name (it returned a value or
 /// a non-"unsupported opcode" error such as an arity or domain rejection);
 /// `missing` means every probe returned "unsupported opcode".
 /// Writes the probe result to `VM_MATRIX_PROBE_OUT` when that variable is set,
@@ -3402,7 +3415,12 @@ fn matrix_probe_refvm_execution_status_matches_matrix() {
         let name = row["name"].as_str().expect("row name");
         let mut accepted = Vec::new();
         let mut recognized_rejections = Vec::new();
-        for arity in 0..=14usize {
+        let max_arity = if EXTENDED_PROBE_ROWS.contains(&name) {
+            19
+        } else {
+            14
+        };
+        for arity in 0..=max_arity {
             let mut graph = Graph::new();
             let args: Vec<usize> = (0..arity).map(|_| graph.val(1.0)).collect();
             let root = graph.call(name, &args);

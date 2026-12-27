@@ -2311,7 +2311,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 14 and 17 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2326,7 +2326,8 @@
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        14
+        14,
+        17
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2342,7 +2343,11 @@
         10,
         11,
         12,
-        13
+        13,
+        15,
+        16,
+        18,
+        19
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2375,7 +2380,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 19 slots: id, quad, z1, a, n, p1, q1, p2, q2, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 16 or 19 arguments; the executed probe covers 0-14 only, so 19 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 16 and 19 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2389,7 +2394,10 @@
         "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        16,
+        19
+      ],
       "testing_vm_rejected_arities": [
         0,
         1,
@@ -2405,7 +2413,10 @@
         11,
         12,
         13,
-        14
+        14,
+        15,
+        17,
+        18
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2438,7 +2449,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 14 and 17 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2453,7 +2464,8 @@
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        14
+        14,
+        17
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2469,7 +2481,11 @@
         10,
         11,
         12,
-        13
+        13,
+        15,
+        16,
+        18,
+        19
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2502,7 +2518,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 19 slots: id, quad, z1, a, n, p1, q1, p2, q2, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 16 or 19 arguments; the executed probe covers 0-14 only, so 19 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 16 and 19 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2516,7 +2532,10 @@
         "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        16,
+        19
+      ],
       "testing_vm_rejected_arities": [
         0,
         1,
@@ -2532,7 +2551,10 @@
         11,
         12,
         13,
-        14
+        14,
+        15,
+        17,
+        18
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2564,7 +2586,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 14 and 17 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2579,7 +2601,8 @@
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        14
+        14,
+        17
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2595,7 +2618,11 @@
         10,
         11,
         12,
-        13
+        13,
+        15,
+        16,
+        18,
+        19
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
@@ -2628,7 +2655,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepted arities 14 and 17 are the required and full (z2..z4) forms; the probe covers 0-19 for these rows.",
       "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
         "sono_gcc absent",
@@ -2643,7 +2670,8 @@
         "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
       ],
       "testing_vm_accepted_arities": [
-        14
+        14,
+        17
       ],
       "testing_vm_rejected_arities": [
         0,
@@ -2659,7 +2687,11 @@
         10,
         11,
         12,
-        13
+        13,
+        15,
+        16,
+        18,
+        19
       ],
       "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
