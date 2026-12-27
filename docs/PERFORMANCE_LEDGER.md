@@ -79,3 +79,20 @@ machine. Record Firefox version, hardware, codec, export settings, stage timings
 and comparable Chromium results. Investigate encoder queue behavior from
 measurements without assuming it is the bottleneck. No Firefox-specific
 optimization before a baseline exists.
+
+## Native export: v1.1.2 against dev (2026-12-27)
+
+v1.1.2 (`bfc66c76`) and dev (`f405ffbb`), release builds, rustc 1.98.1, i7-12700KF,
+RTX 3070 and RTX 3050 present (driver 32.0.16.1692; adapter in use not recorded).
+Interleaved runs on an otherwise idle session, one warmup then five measured,
+default interpreter. Reported "execution" seconds, median (min to max).
+
+| Workload | v1.1.2 | dev | Median change |
+| --- | --- | --- | --- |
+| larp 64x, wgpu, 1080p60, 8 s | 4.467 (4.427 to 4.497) | 4.463 (4.407 to 4.485) | -0.1% |
+| larp 64x, cpu, 720p60, 3 s | 20.920 (20.883 to 21.030) | 20.977 (20.860 to 21.003) | +0.3% |
+| Baumkuchen, wgpu, 1080p60, 8 s | 4.657 (4.607 to 4.663) | 4.674 (4.663 to 4.703) | +0.4% |
+
+Result: pass for these three workloads. The two builds do not render identical
+frames (intentional fixes in between). Not covered: memory, startup, Sono-GCC,
+MV against v1.1.2, desktop UI and browser.
