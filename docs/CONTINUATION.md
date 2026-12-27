@@ -43,18 +43,15 @@ tolerance and waiver scope.
 Phase: VM Phase 1. v1.2.0 only; publication of v1.2.0 is authorized once achievable
 work is done, v1.2.1 and any other release need owner approval.
 
-Active workers (resume with SendMessage, do not duplicate):
+Active workers (resume with SendMessage, do not duplicate): one native worker, started
+after `ac71809d`, on the GPU-against-CPU UI compositing gap (HUD and blur tests), the
+3 px drift of the local desktop reference, and Runtime Environment index 4 (replay).
+It owns `src/`, `web/` and the application audit.
 
-- `ac4099f110c2639ba`, native: supply the Runtime Environment safe area (block 1000,
-  indices 5-8), never written so far although the scanned engines read it. Owns
-  `src/watch_runtime.rs`, `src/offline.rs` and the application audit. The web WASM
-  needs a rebuild afterwards.
-- `a0e72cb2159af89bc`, browser: local golden drift, HUD and blur GPU gaps, preview
-  intro/results, layout overlaps. Owns `web/`.
-
-No VM worker is active. The documentation comparison batches are committed; they
-overlap, so row-by-row coverage of the partly-assumed rows still needs a count from
-the matrix.
+Since then: safe area supplied (`1e9907e7`, no rendered pixel changed on the frames
+tested; AUD-004 still open), WASM rebuilt, intro stage preview and narrow-width layout
+fixed. Open in the browser: results-stage preview untested, audio not shifted in
+preview, Firefox check not rerun since the config fix.
 
 Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
 belongs in the v1.2.0 release notes, as do the GPU MV colour fix and the AP ending
