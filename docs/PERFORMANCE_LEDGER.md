@@ -23,7 +23,7 @@ has been measured: timing runs wait for a host with no concurrent builds.
 | P4 | Post-render SFX mix and the Annex-B temporary-file remux add fixed finalization time | `--profile` "Post-render audio preparation" and "FFmpeg finalization", 5 runs |
 | P5 | Per-frame UI state clones (`src/offline.rs`, `global_memory`, `ui_gameplay_state`) | `--profile` default UI against `--no-ui` |
 
-P2 changes to the interpreter must keep `WatchVm::eval` as oracle and follow
+P2 changes to the interpreter must preserve established semantics (checked against the Testing VM) and follow
 the downstream sync list in `AGENTS.md`. No new VM instructions.
 
 ## Browser

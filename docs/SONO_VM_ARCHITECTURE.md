@@ -94,7 +94,7 @@ Zero cross-crate overhead, full LLVM inlining, preserves `wasm32` compatibility:
 - `runtime::compiled_graph` (L3429–3768) — `CompiledWatchGraph`
 - `runtime::vm` (L3364–3428, L3769–4691) — `WatchVm`, `VmContext`, `execute`, `eval`
 - `runtime::vm_memory_io` (L4692–5152, L6639–6773) — memory read/write & pointed helpers
-- `runtime::vm_dispatch` (L5153–6638) — authoritative interpreter oracle
+- `runtime::vm_dispatch` (L5153–6638) — primary production interpreter (fallback)
 - `runtime::vm_compiled_dispatch` (L7117–7894) — compiled graph interpreter
 - `runtime::vm_sono_gcc_bridge` (L6774–7116) — strict-mode native callback bridge
 - `runtime::easing` (L7895–8297) — 36 easing curves

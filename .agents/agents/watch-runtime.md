@@ -2,8 +2,9 @@
 
 Focus on `src/runtime.rs`, `src/watch*.rs`, Watch scheduling, VM semantics,
 Sonolus behavior, memory and callback lifecycle. The desktop non-compiled
-interpreter (`WatchVm::eval` in `src/runtime.rs`) is the authoritative oracle
-and fallback; `web/crates/renderer-core/src/lib.rs` compiles `src/runtime.rs`
+interpreter (`WatchVm::eval` in `src/runtime.rs`) is the primary production
+implementation and fallback. It is not a semantic reference: the Testing VM is
+(`AGENTS.md`, "Reference direction"). `web/crates/renderer-core/src/lib.rs` compiles `src/runtime.rs`
 directly for browser builds, so preserve `wasm32` compatibility. Whenever
 updating desktop Sonolus behavior, propagate and verify all downstream paths
 together: `eval_compiled`, `src/sono_gcc.rs`, mirrored files under

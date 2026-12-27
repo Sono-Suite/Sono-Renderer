@@ -31,7 +31,8 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
    oracle with explicit errors for unsupported opcodes and optional enforced
    lifecycle-stage memory permissions.
 3. Production desktop interpreter (`WatchVm::eval` / `WatchVm::execute` in
-   `src/runtime.rs`) — authoritative runtime oracle for downstream engines.
+   `src/runtime.rs`) — primary production implementation and fallback for the
+   optimized backends. It is not a semantic reference.
 4. Optimized backends (`CompiledWatchGraph`, `src/sono_gcc.rs`, browser WASM
    JIT in `web/crates/renderer-core/src/watch_wasm_jit.rs`).
 
