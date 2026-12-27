@@ -16,11 +16,11 @@
       "platform": "Windows x86_64",
       "renderer": "CPU + WGPU (dx12, vulkan, gles)",
       "nativeEguiUi": "Runtime verified",
-      "experimentalSvelteUi": "Compilation verified (--features svelte-ui)",
+      "experimentalSvelteUi": "Unit-tested IPC (svelte_ui:: 5/5, --features svelte-ui)",
       "ffmpegMedia": "Bundled FFmpeg 8.1; NVDEC/NVENC + sw fallback",
-      "packagingCi": "windows-x86_64 CI 51957770288 PASSED (11m27s) + package-windows.ps1",
+      "packagingCi": "windows-x86_64 CI 52030022034 PASSED + package-windows.ps1 (live SIGNAL MV Direct NVENC + 4:3 1440x1080 verified)",
       "statusCategory": "Hardware verified",
-      "statusDetail": "Runtime & NVIDIA hardware verified (CI 51957770288 PASSED in 11m27s)"
+      "statusDetail": "Runtime & NVIDIA hardware verified (CI 52030022034 PASSED)"
     },
     {
       "platform": "Linux x86_64",
@@ -48,9 +48,9 @@
       "nativeEguiUi": null,
       "experimentalSvelteUi": "N/A (native Svelte frontend)",
       "ffmpegMedia": "Browser / WebCodecs / FFmpeg.wasm",
-      "packagingCi": "browser-renderer-wasm (1m48s) + both browser-renderer-production CI 51957770288 jobs PASSED; standalone Node-only npm --prefix web run build",
+      "packagingCi": "browser-renderer-wasm + both browser-renderer-production CI 52030022034 jobs PASSED; standalone Node-only npm --prefix web run build",
       "statusCategory": "Runtime verified",
-      "statusDetail": "Verified (CI 51957770288 PASSED; 110/110 tests, 35/35 bindings)"
+      "statusDetail": "Verified (CI 52030022034 PASSED; 119/119 web tests, 364/364 renderer-core, 35/35 bindings; headless live WebGPU capture unavailable)"
     },
     {
       "platform": "Native Android APK",
