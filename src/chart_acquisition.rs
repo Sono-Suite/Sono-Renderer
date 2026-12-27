@@ -137,10 +137,16 @@ pub fn parse_chart_reference(
     if trimmed.is_empty() {
         return None;
     }
-    let (is_http, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
-        (false, r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        (true, r)
+    // URL schemes are case-insensitive (RFC 3986 section 3.1).
+    let has_scheme = |scheme: &str| {
+        trimmed
+            .get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+    };
+    let (is_http, rest) = if has_scheme("https://") {
+        (false, &trimmed["https://".len()..])
+    } else if has_scheme("http://") {
+        (true, &trimmed["http://".len()..])
     } else {
         let source = detect_chart_source(trimmed, chart_instance)?;
         return Some((source, trimmed.to_owned()));
@@ -809,5 +815,21 @@ mod tests {
             paths.bgm_path,
             paths.cover_path
         );
+    }
+
+    #[test]
+    fn parse_chart_reference_scheme_is_case_insensitive_and_never_panics() {
+        let (src, name) = parse_chart_reference("HTTPS://sono.nexint.ca/levels/Signal", None)
+            .expect("URL schemes are case-insensitive");
+        assert_eq!(src.host, "sono.nexint.ca");
+        assert_eq!(name, "Signal");
+        let (local, name) = parse_chart_reference("Http://localhost:3000/levels/Signal", None)
+            .expect("mixed-case http scheme");
+        assert_eq!(local.id, "local_server");
+        assert_eq!(name, "Signal");
+        assert!(parse_chart_reference("HTTPS://host/levels/a/b", None).is_none());
+        assert!(parse_chart_reference("ftp://host/levels/x", None).is_none());
+        assert!(parse_chart_reference("htt", None).is_none());
+        assert!(parse_chart_reference("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}://x", None).is_none());
     }
 }
