@@ -183,4 +183,5 @@ contending with another build's target directory, pass
 - **`JudgeSimple` (resolved 2026-12-27):** raw gives inclusive `-max <= source - target <= max`
   tiers 1/2/3 and 0 on a miss, with Single operands. Production and RefVm now round
   operands and the difference to Single (standard mode).
-- **Independence:** `Judge` remains production-derived. Its raw body was not located.
+- **`Judge` (resolved 2026-12-27):** the compatibility research for `Judge` confirms the inclusive
+  tier windows, order, Single arithmetic and 0 on NaN. Production and RefVm match.

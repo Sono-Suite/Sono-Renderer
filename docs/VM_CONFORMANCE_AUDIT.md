@@ -316,7 +316,7 @@ Additional compatibility research, detailed investigation records and supporting
 | `Sign` | Sign interpretation: compare with 0, select 1/0 and -1/0, then subtract = (x>0) - (x<0) | Zero (either sign) and NaN give 0. Production was `signum` (+-0 -> +-1, NaN -> NaN): **production correctness fix**. |
 | `Frac` | Frac interpretation: floor, then subtract: x - floor(x) | Production was `x - trunc(x)`: **production correctness fix**. Frac(-3.75) = 0.25. |
 | `JudgeSimple` | argument order preserved; d = source - target in Single; tiers are inclusive `-max <= d <= max`; miss = 0; NaN = 0 | Matches production and RefVm, with one gap: the difference and operands were not rounded to Single. **Production correctness fix** (rounding, standard mode only): with source 1+2^-23 and target 2^-24, the Single difference is 1.0. |
-| Compatibility research (details not public) | | |
+| `Judge` (8 operands) | Compatibility research (an earlier reading was wrong). Single `source - target`; inclusive windows 1, 2, 3 in that order; 0 otherwise, including NaN. | Independent (resolved 2026-12-27). Production and RefVm already match. |
 
 ### 13.2 Changes by class
 
@@ -332,11 +332,11 @@ Additional compatibility research, detailed investigation records and supporting
 
 ### 13.3 Counts after this step
 
-Implemented official entries (182): **independent 29** (was 26; added `Sign`, `Frac`, `JudgeSimple`), **partly-assumed 152** (unchanged), **production-derived 1** (`Judge`; was 4). The matrix `evidence_counts_official_implemented` field matches. Sections 12.1 and 12.2 describe the earlier state.
+Implemented official entries (182): **independent 30** (was 26; added `Sign`, `Frac`, `JudgeSimple`, `Judge`), **partly-assumed 152** (unchanged), **production-derived 0** (was 4). The matrix `evidence_counts_official_implemented` field matches. Sections 12.1 and 12.2 describe the earlier state.
 
 ### 13.4 Still open
 
-- `Judge` (8-operand) semantics: the judgment body is not located in the raw bytes.
+- `Judge` (8-operand): resolved 2026-12-27, see §13.1. Source-first stack order remains the interpreter convention.
 - Seeds and per-context state selection (unchanged).
 - `Random` clamp: kept (no observable effect for Single bounds). Non-Single literal bounds could differ before storage. Not demonstrated.
 - Non-Single literal operands are not rounded at argument load in general (a shared convention; no change here).

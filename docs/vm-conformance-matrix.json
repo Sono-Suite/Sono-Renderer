@@ -2049,13 +2049,13 @@
     "WASM JIT absent",
     "sono_gcc absent"
    ],
-   "evidence": "production-derived",
+   "evidence": "independent",
    "evidence_sources": [
     "artifacts/conformance/watch-judgment.json (contract outstanding)",
     "compatibility research record (not published)"
    ],
    "evidence_assumptions": [
-    "8-operand min/max pairing and inclusive boundaries not decoded from raw; production and RefVm share them"
+    "source-first stack order is the interpreter convention, not shown by the function bytes"
    ]
   },
   {
@@ -8295,9 +8295,9 @@
   "production-derived": "Expected value is taken from production behaviour or a convention shared with production; agreement is not conformance evidence."
  },
  "evidence_counts_official_implemented": {
-  "independent": 29,
+  "independent": 30,
   "partly-assumed": 152,
-  "production-derived": 1
+  "production-derived": 0
  },
  "evidence_counts_official_missing": 9,
  "counts_scope": "counts.official_inventory = inventory entries; evidence_counts_* count only Testing VM implemented entries (see docs/VM_CONFORMANCE_AUDIT.md section 12)"
