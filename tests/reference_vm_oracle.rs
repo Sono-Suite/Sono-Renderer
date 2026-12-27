@@ -203,7 +203,9 @@ impl<'a> RefVm<'a> {
         self.memory = snapshot;
     }
 
-    fn check_write(&self, block: i64, slot: usize) -> Result<(), String> {
+    /// `Ok(false)` when the Sonolus v1.1.5 write-access table denies the write. `Err` is
+    /// reserved for Temporary Memory slots outside RefVm's capacity.
+    fn write_permitted(&self, block: i64, slot: usize) -> Result<bool, String> {
         if block == TEMP_BLOCK && slot >= TEMP_SLOTS {
             return Err(format!(
                 "Temporary Memory slot {slot} out of bounds (capacity {TEMP_SLOTS})"
@@ -211,10 +213,10 @@ impl<'a> RefVm<'a> {
         }
         if let Some(stage) = self.lifecycle_stage {
             if ref_block_write_allowed(block, stage) == Some(false) {
-                return Err(format!("write to block {block} denied in stage {stage:?}"));
+                return Ok(false);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     fn set_mem(&mut self, block: i64, slot: usize, value: f64) {
@@ -229,9 +231,13 @@ impl<'a> RefVm<'a> {
         });
     }
 
+    /// Sonolus v1.1.5 `Set` silently skips a write to a
+    /// block whose writable range does not admit it (for example a denied block, which has
+    /// range 0). The instruction still yields its assigned value; no error is raised.
     fn set_mem_checked(&mut self, block: i64, slot: usize, value: f64) -> Result<(), String> {
-        self.check_write(block, slot)?;
-        self.set_mem(block, slot, value);
+        if self.write_permitted(block, slot)? {
+            self.set_mem(block, slot, value);
+        }
         Ok(())
     }
 
@@ -580,8 +586,18 @@ impl<'a> RefVm<'a> {
                     "Ceil" => v.ceil(),
                     "Round" => v.round(),
                     "Trunc" => v.trunc(),
-                    "Frac" => v - v.trunc(),
-                    "Sign" => v.signum(),
+                    // Sonolus v1.1.5 Frac: x - floor(x).
+                    "Frac" => v - v.floor(),
+                    // Sonolus v1.1.5 Sign: (x > 0) - (x < 0); zero and NaN give 0 (Instructions.Sign).
+                    "Sign" => {
+                        if v > 0.0 {
+                            1.0
+                        } else if v < 0.0 {
+                            -1.0
+                        } else {
+                            0.0
+                        }
+                    }
                     "Sin" => v.sin(),
                     "Cos" => v.cos(),
                     "Tan" => v.tan(),
@@ -935,7 +951,12 @@ impl<'a> RefVm<'a> {
             "Judge" | "JudgeSimple" => {
                 let expected = if func == "Judge" { 8 } else { 5 };
                 require_arity(func, count, expected)?;
-                let args = self.eval_all_args(index)?;
+                // Sonolus v1.1.5 Judge/JudgeSimple take Single operands and subtract in Single.
+                let args: Vec<f64> = self
+                    .eval_all_args(index)?
+                    .into_iter()
+                    .map(f32_boundary)
+                    .collect();
                 let distance = f32_boundary(args[0] - args[1]);
                 let (perfect, great, good) = if func == "Judge" {
                     ((args[2], args[3]), (args[4], args[5]), (args[6], args[7]))
@@ -2198,8 +2219,12 @@ fn ref_vm_enforced_memory_policy_and_checkpoint_restore() {
     let w_tmp_oob = g.call("Set", &[tmp_blk, s_oob, v5]);
 
     let mut vm = RefVm::new(&g.nodes).with_lifecycle_stage(RefStage::UpdateSpawn);
-    assert!(vm.execute(w_rom).unwrap_err().contains("denied"));
-    assert!(vm.execute(w_ent).unwrap_err().contains("denied"));
+    // Denied Set writes are silent skips per 1.1.5 (returns the value, memory unchanged).
+    assert_eq!(vm.execute(w_rom).unwrap(), 5.0);
+    assert_eq!(vm.execute(w_ent).unwrap(), 5.0);
+    assert_eq!(vm.memory.get(&(3000, 0)), None);
+    assert_eq!(vm.memory.get(&(4000, 0)), None);
+    // Temporary Memory overflow is not a denial and stays an error.
     assert!(vm.execute(w_tmp_oob).unwrap_err().contains("out of bounds"));
 
     // Checkpoint & restore across UpdateParallel write.
@@ -2288,7 +2313,7 @@ fn ref_vm_deterministic_external_effect_recording() {
 }
 
 #[test]
-fn ref_vm_lifecycle_write_denials_across_direct_shifted_pointed_and_counters() {
+fn ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5() {
     let mut g = Graph::new();
     let rom_blk = g.val(3000.0);
     let ent_blk = g.val(4000.0);
@@ -2335,17 +2360,28 @@ fn ref_vm_lifecycle_write_denials_across_direct_shifted_pointed_and_counters() {
         ("IncrementPrePointed", inc_pt),
         ("DecrementPostPointed", dec_pt),
     ] {
-        let err = vm
+        // Sonolus v1.1.5 Set.Execute: a denied write is skipped silently; no error.
+        let value = vm
             .execute(entry)
-            .expect_err(&format!("{name} should be denied"));
-        assert!(
-            err.contains("denied"),
-            "{name} returned unexpected error: {err}"
-        );
+            .unwrap_or_else(|e| panic!("{name} must not raise on a denied write: {e}"));
+        assert!(value.is_finite(), "{name} returned {value}");
+        if name == "Set" {
+            assert_eq!(
+                value, 5.0,
+                "Set yields the assigned value even when skipped"
+            );
+        }
+        if name == "SetAdd" {
+            assert_eq!(value, 5.0, "SetAdd yields old + rhs even when skipped");
+        }
     }
     assert_eq!(vm.memory.get(&(4000, 0)), None);
     assert_eq!(vm.memory.get(&(4000, 3)), None);
     assert_eq!(vm.memory.get(&(3000, 0)), None);
+    assert!(!vm.effects.iter().any(|e| matches!(
+        e,
+        RefEffect::MemoryWrite { block, .. } if *block == 3000 || *block == 4000
+    )));
 }
 
 #[test]

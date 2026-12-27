@@ -299,6 +299,48 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 - Random sequences are not comparable with any official client; only shape and mapping are testable.
 - Test status: see the run recorded in §12.7.
 
+## 13. Raw-byte settlement and production corrections (2026-12-27)
+
+Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
+
+### 13.1 Settled by raw bytes
+
+| Item | Raw 1.1.5 (address) | Resolution |
+| --- | --- | --- |
+| `RandomInteger` mask | No mask applies | No mask. RefVm was changed; production already matched. |
+| `RandomInteger` xorshift triple | `eor`/`lsl #13`, `lsr #17`, `lsl #5` in both `GetRandom` and `GetRandomInteger` | Triple (13, 17, 5) is independent. The seed remains unestablished. |
+| Sample word | Both functions use the state loaded before the step. | RefVm used the post-step word; fixed to pre-step. Production already did this. |
+| `Random` unit and mapping | `bfxil #9,#23` into `0x3F800000`, then `(max-min)*u + min` in Single, no clamp | Mapping confirmed. The production clamp is a no-op for Single bounds (proved: a rounded sum cannot exceed a Single maximum; 300,000 samples showed no overshoot). Left unchanged. |
+| `RandomInteger` bounds | Saturating conversion per bound; +Inf gives int32 minimum; NaN -> 0 | Production already matches (no rejection). The old claim that production rejects these bounds was wrong. RefVm now also gives NaN -> 0. |
+| Denied `Set` | The write is skipped and the value is returned | Silent skip. RefVm fixed; production already matched. |
+| `Sign` | Sign interpretation: compare with 0, select 1/0 and -1/0, then subtract = (x>0) - (x<0) | Zero (either sign) and NaN give 0. Production was `signum` (+-0 -> +-1, NaN -> NaN): **production correctness fix**. |
+| `Frac` | Frac interpretation: floor, then subtract: x - floor(x) | Production was `x - trunc(x)`: **production correctness fix**. Frac(-3.75) = 0.25. |
+| `JudgeSimple` | argument order preserved; d = source - target in Single; tiers are inclusive `-max <= d <= max`; miss = 0; NaN = 0 | Matches production and RefVm, with one gap: the difference and operands were not rounded to Single. **Production correctness fix** (rounding, standard mode only): with source 1+2^-23 and target 2^-24, the Single difference is 1.0. |
+| Compatibility research (details not public) | | |
+
+### 13.2 Changes by class
+
+| Class | Change | Backends | Regression coverage |
+| --- | --- | --- | --- |
+| Production correctness (shared) | `Sign`: (x>0)-(x<0) | interpreter (`src/runtime.rs`), compiled graph (`src/runtime.rs` `WatchOp::Sign`), Sono-GCC (`src/sono_gcc/codegen.rs`), Watch-to-WASM JIT (`web/crates/renderer-core/src/watch_wasm_jit.rs` `emit_sign`) | `src/runtime/tests/math_ops.rs` `sign_zero_and_nan_yield_zero_per_sonolus_1_1_5`; differential parity suites; WASM parity node list |
+| Production correctness (shared) | `Frac`: x - floor(x) | interpreter, compiled graph, Sono-GCC, WASM JIT (`f32.floor`) | `src/runtime/tests/math_ops.rs` `frac_returns_fractional_parts_for_positive_and_negative_finite_values` |
+| Production correctness | `Judge`/`JudgeSimple`: Single rounding of operands and difference (standard mode; fp64 experimental memory unchanged) | interpreter only (Judge is not compiled, JIT or Sono-GCC) | `judge_simple_rounds_operands_and_difference_to_single`, `judge_rounds_operands_and_difference_to_single` |
+| Testing VM correctness | denied `Set`/counter writes are silent skips | `tests/reference_vm_oracle.rs` | `ref_vm_lifecycle_denied_writes_are_silent_skips_per_1_1_5` |
+| Testing VM correctness | `RandomInteger`: no mask; NaN -> 0; pre-step sample; `Random` pre-step sample | `tests/reference_vm/random.rs` | `ref_random_mapping_matches_decoded_1_1_5_constructions`, `ref_random_integer_large_span_keeps_bit_31_of_the_offset`, `ref_random_integer_empty_ranges_wrap_and_nan_is_zero` |
+| Testing VM correctness | `Sign`, `Frac`, `Judge` operand rounding | `tests/reference_vm_oracle.rs` | existing `differential_nan_inf_signed_zero_graphs` and Judge tests |
+| Shared (docs) | matrix evidence classes, REFERENCE_VM.md, this section | docs | n/a |
+
+### 13.3 Counts after this step
+
+Implemented official entries (182): **independent 29** (was 26; added `Sign`, `Frac`, `JudgeSimple`), **partly-assumed 152** (unchanged), **production-derived 1** (`Judge`; was 4). The matrix `evidence_counts_official_implemented` field matches. Sections 12.1 and 12.2 describe the earlier state.
+
+### 13.4 Still open
+
+- `Judge` (8-operand) semantics: the judgment body is not located in the raw bytes.
+- Seeds and per-context state selection (unchanged).
+- `Random` clamp: kept (no observable effect for Single bounds). Non-Single literal bounds could differ before storage. Not demonstrated.
+- Non-Single literal operands are not rounded at argument load in general (a shared convention; no change here).
+
 ### 12.7 Verification
 
 `cargo test --test reference_vm_oracle --target-dir target/ref-vm-oracle`: **52 passed, 0 failed, 0 ignored** (49 before this review, plus `ref_vm_draw_optional_z_arity_and_corner_depths`, `ref_random_mapping_matches_established_1_1_5_behaviour` and `ref_random_integer_infinite_bounds_follow_established_behaviour`; the empty-range test was rewritten as `ref_random_integer_empty_ranges_wrap_and_nan_is_rejected`). Run on the final sources. The library build was briefly broken by another worker's in-progress `src/config_profiles.rs` edit; this run was after that was fixed. Not run: any production or WASM test (out of scope).

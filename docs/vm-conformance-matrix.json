@@ -1482,14 +1482,14 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
-   "notes": "RefVm uses v - trunc(v); sign convention for negatives unverified against spec",
+   "notes": "1.1.5 raw: Frac(x) = x - floor(x), so Frac(-3.75) = 0.25. Production and RefVm previously used x - trunc(x); fixed 2026-12-27 (production correctness, shared).",
    "coverage_gap": [],
-   "evidence": "production-derived",
+   "evidence": "independent",
    "evidence_sources": [
-    "none independent: v - trunc(v) in RefVm and production"
+    "compatibility research record (not published)"
    ],
    "evidence_assumptions": [
-    "negative-input convention (v - floor(v) is the alternative) unverified"
+    "standard-mode operands are Single-valued; the f64 computation is exact for Single inputs"
    ]
   },
   {
@@ -2051,10 +2051,11 @@
    ],
    "evidence": "production-derived",
    "evidence_sources": [
-    "artifacts/conformance/watch-judgment.json (contract outstanding)"
+    "artifacts/conformance/watch-judgment.json (contract outstanding)",
+    "compatibility research record (not published)"
    ],
    "evidence_assumptions": [
-    "argument order and inclusive boundaries chosen with production; not pinned by official or 1.1.5 evidence"
+    "8-operand min/max pairing and inclusive boundaries not decoded from raw; production and RefVm share them"
    ]
   },
   {
@@ -2077,17 +2078,18 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
-   "notes": "WASM literal not found by search; verify.",
+   "notes": "Argument order and inclusive boundaries confirmed from raw. Single rounding of operands and difference added to production and RefVm (2026-12-27): with source 1+2^-23 and target 2^-24, d rounds to 1.0 in Single and is Perfect for max1 = 1.0.",
    "coverage_gap": [
     "WASM JIT absent",
     "sono_gcc absent"
    ],
-   "evidence": "production-derived",
+   "evidence": "independent",
    "evidence_sources": [
-    "artifacts/conformance/watch-judgment.json (contract outstanding)"
+    "compatibility research record (not published)",
+    "Sonolus 1.1.5 raw JudgeSimple.Execute: d = source - target in Single; 1 if -max1 <= d <= max1, else 2 if -max2 <= d <= max2, else 3 if -max3 <= d <= max3, else 0; bounds inclusive; NaN gives 0"
    ],
    "evidence_assumptions": [
-    "argument order and inclusive boundaries chosen with production; not pinned by official or 1.1.5 evidence"
+
    ]
   },
   {
@@ -3009,15 +3011,15 @@
    "expected_semantics": "v1.1.5 compatibility research",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
-   "notes": "v1.1.5 denied-write = silent skip returning value (research); RefVm returns Err on denied write -> outdated v1.1.4-era assumption (suspected)",
+   "notes": "v1.1.5 denied-write = silent skip returning value; RefVm now silently skips denied writes (updated 2026-12-27); production already matched 1.1.5",
    "coverage_gap": [],
    "evidence": "partly-assumed",
    "evidence_sources": [
-    "1.1.5 compatibility research: Set denied-write silent skip",
+    "1.1.5 compatibility research: a write outside the writable range is skipped and the value is returned, so a denied write is a silent skip (supporting evidence not public)",
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "entity-memory length guard and Runtime block policy are production-side and not re-derived here"
    ]
   },
   {
@@ -3056,7 +3058,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3093,7 +3095,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3130,7 +3132,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3166,7 +3168,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3202,7 +3204,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3238,7 +3240,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3274,7 +3276,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3311,7 +3313,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3348,7 +3350,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3385,7 +3387,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3422,7 +3424,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3458,7 +3460,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3492,7 +3494,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3528,7 +3530,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3564,7 +3566,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3600,7 +3602,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3637,7 +3639,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3674,7 +3676,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3711,7 +3713,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3747,7 +3749,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3784,7 +3786,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3821,7 +3823,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3858,7 +3860,7 @@
     "artifacts/conformance/watch-set-*.json"
    ],
    "evidence_assumptions": [
-    "RefVm still encodes the pre-1.1.5 denied-write error (outdated, not changed in this step)"
+    "RefVm denied-write silent skip matches 1.1.5 (updated 2026-12-27)"
    ]
   },
   {
@@ -3885,14 +3887,14 @@
    "expected_semantics": "uncertain: no pinned wiki text in repo; see notes",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: hand-written RefVm expectations + differential vs WatchVm (shared helpers f32_boundary/math_mod_f32 duplicated, not imported)",
-   "notes": "Rust signum: Sign(0.0)=+1.0 in native AND RefVm (shared assumption; unverified against spec)",
+   "notes": "1.1.5 raw: Sign(+-0) = 0 and Sign(NaN) = 0. Production (runtime.rs interpreter and compiled, sono_gcc, watch_wasm_jit) and RefVm previously used signum (+-0 -> +-1, NaN -> NaN); fixed 2026-12-27 (production correctness, shared).",
    "coverage_gap": [],
-   "evidence": "production-derived",
+   "evidence": "independent",
    "evidence_sources": [
-    "none independent: value.signum() in RefVm and production share the convention"
+    "compatibility research record (not published)"
    ],
    "evidence_assumptions": [
-    "Sign(0.0)=+1.0 comes from Rust signum, shared with production; conventional sign(0)=0 unverified"
+
    ]
   },
   {
@@ -4849,14 +4851,11 @@
    "evidence_sources": [
     "official Engine Specs random: inclusive [min,max] (artifacts/conformance/watch-random.json)",
     "1.1.5 compatibility research: interpretation (saturating conversion bound conversion)",
-    "1.1.5 static: LevelWatchContext.txt GetRandom (0x3F800000 mantissa construction, span*u+min)"
+    "1.1.5 static: LevelWatchContext.txt GetRandom (0x3F800000 mantissa construction, span*u+min)",
+    "1.1.5 compatibility research: Random: sample is the pre-step state; a 23-bit field into 0x3F800000; (max-min)*u+min in Single; no clamp"
    ],
    "evidence_assumptions": [
-    "PRNG seed: 1.1.5 seeds each state from UnityEngine.Random.value (ContextUtils.InitializeRandoms); no fixed seed is established. RefVm uses TEST_FIXTURE_STATE",
-    "xorshift32 triple (13,17,5): three shift-xor operations visible in 1.1.5 GetRandom, shift operands not decoded",
-    "23-bit mantissa field = state>>9 inferred from an undecoded BFM",
-    "per-context state-pool selection (LevelWatchContext offsets 860/928) not modelled",
-    "production clamps the result to [min,max]; the decoded 1.1.5 path shows no clamp (rounding-only difference)"
+    "PRNG seed: 1.1.5 seeds each state from UnityEngine.Random.value (ContextUtils.InitializeRandoms); no fixed seed is established"
    ],
    "evidence_note": "Sequences are not compared. artifacts/conformance/watch-random.json (2026-12-06) is stale: it describes SplitMix64 and a 0x6a09e667f3bcc909 seed.",
    "evidence_batch": "newest-22 (2026-12-27 review)"
@@ -4881,7 +4880,7 @@
    "expected_semantics": "Engine Specs contract (half-open integer interval, two arguments; pinned). Fractional bounds truncated toward zero per 1.1.4 static inspection.",
    "v114_to_v115": "no change recorded",
    "testing_vm_expected_values_independent": "partial: half-open [min,max) shape and trunc-toward-zero bound conversion (saturating conversion evidence, 1.1.4 static); PRNG sequence ASSUMED; differential property-only",
-   "notes": "RefVm implemented (VM-1 P2). Non-finite and empty ranges are unspecified: reference errors. The \"+Inf -> i32::MIN\" note in CONFORMANCE conflicts with ordinary saturating conversion saturation (+Inf -> INT32_MAX) and must be confirmed before any non-finite expectation is written.",
+   "notes": "The compatibility research shows a 0x7FFFFFFF mask after the shift; the compatibility research does not. the compatibility research is authoritative: production (no mask) is correct and RefVm was changed to match (2026-12-27). Non-finite bounds: production and RefVm both map +Inf -> int32 minimum, -Inf -> int32 minimum, NaN -> 0 (production did not reject them).",
    "coverage_gap": [
     "Testing VM missing",
     "sono_gcc absent"
@@ -4892,12 +4891,12 @@
     "1.1.5 compatibility research: a +Inf bound gives int32 minimum",
     "1.1.5 static: LevelWatchContext.txt GetRandomInteger (64-bit multiply, bits 32.. , mask 0x7FFFFFFF, + min)",
     "saturating conversion: truncates toward zero, saturates overflow, NaN -> 0",
-    "1.1.5 static: Functions/RandomInteger.txt Interpret has no lo<hi check; conversion converts the integer result to Single"
+    "1.1.5 compatibility research: no lo<hi check; the integer result is converted to Single",
+    "1.1.5 compatibility research: span = max - min (32-bit), offset = (pre-step state * span) >> 32, no 0x7FFFFFFF mask, result = min + offset (32-bit)",
+    "1.1.5 compatibility research: saturating conversion per bound, +Inf selects 0x80000000, NaN -> 0 (saturating conversion; NaN is unequal to +Inf)"
    ],
    "evidence_assumptions": [
-    "compatibility research record (not published)",
-    "FCMP/CSEL predicate for +Inf only partly decoded; NaN bound kept as an error (unspecified)",
-    "seed and per-context state-pool selection as for Random"
+    "PRNG seed: 1.1.5 seeds each state from UnityEngine.Random.value (ContextUtils.InitializeRandoms); no fixed seed is established"
    ],
    "evidence_note": "Empty ranges wrap (no check in 1.1.5). +Inf -> i32::MIN is supported by the select pattern (not a live differential). The earlier audit note about saturating conversion +Inf was an overstatement: ordinary saturating conversion saturates to INT32_MAX.",
    "evidence_batch": "newest-22 (2026-12-27 review)"
@@ -8296,9 +8295,9 @@
   "production-derived": "Expected value is taken from production behaviour or a convention shared with production; agreement is not conformance evidence."
  },
  "evidence_counts_official_implemented": {
-  "independent": 26,
+  "independent": 29,
   "partly-assumed": 152,
-  "production-derived": 4
+  "production-derived": 1
  },
  "evidence_counts_official_missing": 9,
  "counts_scope": "counts.official_inventory = inventory entries; evidence_counts_* count only Testing VM implemented entries (see docs/VM_CONFORMANCE_AUDIT.md section 12)"

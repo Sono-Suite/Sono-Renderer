@@ -357,9 +357,9 @@ mod watch_frac_tests {
 
         assert_eq!(vm.execute(1).unwrap(), 0.75);
         assert_eq!(vm.execute(3).unwrap(), 0.0);
-        // The versionless official page does not define the sign convention
-        // for negative inputs; this records the current truncation-based result.
-        assert_eq!(vm.execute(5).unwrap(), -0.75);
+        // Established by compatibility research.
+        //), so negative inputs keep a non-negative fractional part.
+        assert_eq!(vm.execute(5).unwrap(), 0.25);
     }
 
     #[test]
@@ -372,7 +372,7 @@ mod watch_frac_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
-        assert_eq!(vm.execute(4).unwrap(), -0.75);
+        assert_eq!(vm.execute(4).unwrap(), 0.25);
         assert!(matches!(
             vm.debug_events.as_slice(),
             [DebugEvent::Log { value, .. }] if *value == -3.75
@@ -395,8 +395,7 @@ mod watch_frac_tests {
         vm.memory.set(10000, 1, f64::INFINITY);
         vm.memory.set(10000, 2, f64::NAN);
 
-        // These IEEE-754 cases are observations of the implementation, not
-        // behavior specified by the official Frac page.
+        // -0 - floor(-0) = +0; infinities and NaN propagate as inf - inf = NaN.
         assert_eq!(vm.execute(3).unwrap().to_bits(), 0.0_f64.to_bits());
         assert!(vm.execute(7).unwrap().is_nan());
         assert!(vm.execute(11).unwrap().is_nan());
@@ -1336,7 +1335,7 @@ mod watch_sign_tests {
     }
 
     #[test]
-    fn sign_records_current_zero_and_non_finite_behavior() {
+    fn sign_zero_and_nan_yield_zero_per_sonolus_1_1_5() {
         let nodes: Vec<EngineNode> = serde_json::from_value(json!([
             {"value": 10000}, {"value": 0}, {"func": "Get", "args": [0, 1]},
             {"func": "Sign", "args": [2]},
@@ -1357,11 +1356,13 @@ mod watch_sign_tests {
         vm.memory.set(10000, 3, f64::NAN);
         vm.memory.set(10000, 4, 0.0);
 
-        assert_eq!(vm.execute(3).unwrap(), -1.0);
+        // Sonolus 1.1.5 Sign is (x > 0) - (x < 0):
+        // -0, +0 and NaN all compare false against zero and yield 0.
+        assert_eq!(vm.execute(3).unwrap(), 0.0);
         assert_eq!(vm.execute(6).unwrap(), 1.0);
         assert_eq!(vm.execute(9).unwrap(), -1.0);
-        assert!(vm.execute(12).unwrap().is_nan());
-        assert_eq!(vm.execute(15).unwrap(), 1.0);
+        assert_eq!(vm.execute(12).unwrap(), 0.0);
+        assert_eq!(vm.execute(15).unwrap(), 0.0);
     }
 
     #[test]
@@ -1374,7 +1375,8 @@ mod watch_sign_tests {
         .unwrap();
         let mut vm = WatchVm::new(&nodes);
 
-        assert_eq!(vm.execute(2).unwrap(), 1.0);
+        // DebugLog yields 0.0 after recording -7, and Sign(0) = 0 per Sonolus 1.1.5.
+        assert_eq!(vm.execute(2).unwrap(), 0.0);
         assert!(matches!(
             vm.debug_events.as_slice(),
             [DebugEvent::Log { value, .. }] if *value == -7.0
@@ -2413,5 +2415,38 @@ mod watch_remap_function_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod watch_judge_single_precision_tests {
+    use super::WatchVm;
+    use crate::watch::EngineNode;
+    use serde_json::json;
+
+    // Sonolus 1.1.5 Judge/JudgeSimple.Execute subtract Single operands in single
+    // precision. 1 + 2^-23 - 2^-24 = 1 + 2^-24 rounds (ties-to-even) to 1.0, so the
+    // difference is within max1 = 1.0 and the result is Perfect (1), not Great (2).
+    #[test]
+    fn judge_simple_rounds_operands_and_difference_to_single() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0000001192092896}, {"value": 5.9604644775390625e-8},
+            {"value": 1.0}, {"value": 2.0}, {"value": 3.0},
+            {"func": "JudgeSimple", "args": [0, 1, 2, 3, 4]}
+        ]))
+        .unwrap();
+        assert_eq!(WatchVm::new(&nodes).execute(5).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn judge_rounds_operands_and_difference_to_single() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+            {"value": 1.0000001192092896}, {"value": 5.9604644775390625e-8},
+            {"value": -1.0}, {"value": 1.0}, {"value": -2.0}, {"value": 2.0},
+            {"value": -3.0}, {"value": 3.0},
+            {"func": "Judge", "args": [0, 1, 2, 3, 4, 5, 6, 7]}
+        ]))
+        .unwrap();
+        assert_eq!(WatchVm::new(&nodes).execute(8).unwrap(), 1.0);
     }
 }

@@ -133,7 +133,7 @@ Resolved on evidence, with the sources in the matrix:
   selects `0x80000000` around the `saturating conversion` conversion when the bound is `+Inf`.
   Ordinary `saturating conversion` saturates to `INT32_MAX`, so the minimum comes from the select,
   not from the conversion. RefVm returns `i32::MIN` for `+Inf`, saturates `-Inf`,
-  and rejects NaN (predicate not fully decoded).
+  and converts NaN to 0 (saturating conversion; NaN is unequal to +Inf, so the select keeps the conversion). Updated 2026-12-27 from the raw bytes.
 - **`Draw` arity:** the 1.1.5 `Functions/Draw.txt` Compile path carries operand
   counts 11 and 14. RefVm accepts 11 or 14. Counts 12 and 13 are rejected.
 - **`Random` mapping and seed:** the 1.1.5 `GetRandom` path maps state to `[0,1)`
@@ -162,13 +162,25 @@ contending with another build's target directory, pass
   and `BeatToTimeScale` (see the inventory table).
 - `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
   integer without specifying tie-breaking).
-- **Denied writes (open):** `set_mem_checked` still returns an error for a
+- **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is
   Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository.
-  line 42) shows a silent skip that returns the value. Production follows 1.1.5.
-  RefVm is outdated here, and this was not changed in the 2026-12-27 review.
+: the range check precedes `BlockWrite`). RefVm now skips silently;
+  production already did. Only Temporary Memory overflow is still an error.
+- **`RandomInteger` mask (resolved 2026-12-27):** the compatibility research shows a `0x7FFFFFFF` AND
+  after the shift, but the compatibility research for `RandomInteger` has no AND.
+  The raw bytes are authoritative: no mask. RefVm and production agree.
+- **`Random` sample (resolved 2026-12-27):** both `GetRandom` and `GetRandomInteger`
+  use the pre-step state word; RefVm previously used the post-step word. No clamp in
+  the raw path; production's clamp is a no-op for Single bounds (not changed).
 - **Random sequences:** not compared with any oracle. The 1.1.5 seed comes from
   `UnityEngine.Random.value`, so no fixed reference sequence is established.
   `artifacts/conformance/watch-random.json` is stale (it describes SplitMix64).
 - **Draw optional depths:** absent z2-z4 reuse z1. The official page does not state this.
 - **Stack layout:** v1.1.4-derived (see Architecture).
-- **Independence:** `Sign`, `Frac`, `Judge`, `JudgeSimple` use conventions shared with production (see the matrix).
+- **`Sign` and `Frac` (resolved 2026-12-27, production correctness):** raw 1.1.5 gives
+  `Sign` = (x>0) - (x<0), so zero and NaN give 0, and `Frac` = x - floor(x).
+  Production and every backend changed to match; RefVm too.
+- **`JudgeSimple` (resolved 2026-12-27):** raw gives inclusive `-max <= source - target <= max`
+  tiers 1/2/3 and 0 on a miss, with Single operands. Production and RefVm now round
+  operands and the difference to Single (standard mode).
+- **Independence:** `Judge` remains production-derived. Its raw body was not located.

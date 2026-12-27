@@ -2957,8 +2957,13 @@ impl<'a> WatchVm<'a> {
                 if count != expected_count {
                     bail!("{name} requires exactly {expected_count} arguments, got {count}");
                 }
-                let args = self.all_args(index)?;
-                let distance = args[0] - args[1];
+                // Sonolus 1.1.5 Judge/JudgeSimple.Execute take Single operands and
+                // subtract them in single precision. Standard mode rounds operands and
+                // the difference to Single; fp64 experimental memory keeps f64.
+                let single = !self.experimental_mode.uses_fp64_memory();
+                let round = |v: f64| if single { watch_single(v) } else { v };
+                let args: Vec<f64> = self.all_args(index)?.into_iter().map(round).collect();
+                let distance = round(args[0] - args[1]);
                 let (perfect, great, good) = if name == "Judge" {
                     ((args[2], args[3]), (args[4], args[5]), (args[6], args[7]))
                 } else {
@@ -3003,8 +3008,18 @@ impl<'a> WatchVm<'a> {
                     "Round" => round(value),
                     "Sin" => value.sin(),
                     "Trunc" => trunc(value),
-                    "Frac" => value - value.trunc(),
-                    "Sign" => value.signum(),
+                    // Sonolus 1.1.5 `Frac`: floor, then x - floor(x).
+                    "Frac" => value - value.floor(),
+                    // Sonolus 1.1.5 Instructions.Sign: (x > 0) - (x < 0); zero and NaN give 0.
+                    "Sign" => {
+                        if value > 0.0 {
+                            1.0
+                        } else if value < 0.0 {
+                            -1.0
+                        } else {
+                            0.0
+                        }
+                    }
                     "Radian" => value.to_radians(),
                     "Degree" => value.to_degrees(),
                     "Arcsin" => value.asin(),
@@ -4212,8 +4227,16 @@ impl<'a> WatchVm<'a> {
                     WatchOp::Floor => floor(v),
                     WatchOp::Ceil => ceil(v),
                     WatchOp::Round => round(v),
-                    WatchOp::Frac => v - v.trunc(),
-                    WatchOp::Sign => v.signum(),
+                    WatchOp::Frac => v - v.floor(),
+                    WatchOp::Sign => {
+                        if v > 0.0 {
+                            1.0
+                        } else if v < 0.0 {
+                            -1.0
+                        } else {
+                            0.0
+                        }
+                    }
                     WatchOp::Sin => v.sin(),
                     WatchOp::Cos => v.cos(),
                     WatchOp::Tan => v.tan(),

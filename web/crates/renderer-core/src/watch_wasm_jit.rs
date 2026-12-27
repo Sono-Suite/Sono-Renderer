@@ -1327,21 +1327,21 @@ impl<'a> FuncCompiler<'a> {
         Ok(())
     }
 
+    /// Sonolus 1.1.5 Sign: (x > 0) - (x < 0). Zero and NaN yield 0.
     fn emit_sign(&mut self, args: &[Value]) -> Result<(), String> {
         let a = self.req_arg(args, 0)?;
         let x_l = self.alloc_f32_local();
         self.emit_expr(a)?;
-        self.local_tee(x_l);
+        self.local_set(x_l);
         self.local_get(x_l);
-        self.op(0x5c); // f32.ne (true iff NaN)
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.f32_const(f32::NAN);
-        self.op(0x05);
-        self.f32_const(1.0);
+        self.f32_const(0.0);
+        self.op(0x5e); // f32.gt
+        self.op(0xb2); // f32.convert_i32_s
         self.local_get(x_l);
-        self.op(0x98); // f32.copysign (matches Rust f32::signum)
-        self.op(0x0b);
+        self.f32_const(0.0);
+        self.op(0x5d); // f32.lt
+        self.op(0xb2); // f32.convert_i32_s
+        self.op(0x93); // f32.sub
         Ok(())
     }
 
@@ -1351,7 +1351,7 @@ impl<'a> FuncCompiler<'a> {
         self.emit_expr(a)?;
         self.local_tee(x_l);
         self.local_get(x_l);
-        self.op(0x8f); // f32.trunc (matches src/runtime.rs: value - value.trunc())
+        self.op(0x8e); // f32.floor (Sonolus 1.1.5: x - floor(x))
         self.op(0x93); // f32.sub
         Ok(())
     }
@@ -2268,10 +2268,10 @@ mod tests {
             op("Mod", vec![6, 0]),                      // 58: Mod(5, 0) = NaN
             lit(-2.0),                                  // 59
             op("Sign", vec![59]),                       // 60: -1.0
-            op("Sign", vec![0]),                        // 61: 1.0
-            op("Sign", vec![7]),                        // 62: NaN
+            op("Sign", vec![0]),                        // 61: Sign(0) = 0
+            op("Sign", vec![7]),                        // 62: 0.0 (Sign(NaN) = 0 in 1.1.5)
             lit(-3.75),                                 // 63
-            op("Frac", vec![63]),                       // 64: -0.75
+            op("Frac", vec![63]),                       // 64: 0.25 (x - floor(x))
             lit(10.0),                                  // 65
             lit(20.0),                                  // 66
             lit(1.5),                                   // 67

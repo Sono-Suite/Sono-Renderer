@@ -492,11 +492,15 @@ pub(super) fn apply_pure_op(name: &str, args: &[String]) -> Result<String> {
             "Round" => Ok(format!("({}).round()", args[0])),
             "Sin" => Ok(format!("({}).sin()", args[0])),
             "Trunc" => Ok(format!("({}).trunc()", args[0])),
+            // Sonolus 1.1.5 Frac is x - floor(x); Sign is (x > 0) - (x < 0).
             "Frac" => Ok(format!(
-                "{{ let value = {}; value - value.trunc() }}",
+                "{{ let value = {}; value - value.floor() }}",
                 args[0]
             )),
-            "Sign" => Ok(format!("({}).signum()", args[0])),
+            "Sign" => Ok(format!(
+                "{{ let value = {}; if value > 0.0 {{ 1.0_f64 }} else if value < 0.0 {{ -1.0_f64 }} else {{ 0.0_f64 }} }}",
+                args[0]
+            )),
             "Radian" => Ok(format!("({}).to_radians()", args[0])),
             "Degree" => Ok(format!("({}).to_degrees()", args[0])),
             "Arcsin" => Ok(format!("({}).asin()", args[0])),

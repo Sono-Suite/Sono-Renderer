@@ -8,27 +8,27 @@
 //!   Both take exactly two arguments. Source: Engine Specs pages pinned in
 //!   `artifacts/conformance/watch-random.json`.
 //!
-//! INDEPENDENT (1.1.5 static inspection, `TestingSuite/Sonolus Inspection/1.1.5`):
-//! - `RandomInteger` converts each Single bound to int32 with `saturating conversion` before
 //! Established by compatibility research.
-//!   also loads the constant `0x7F800000` (+Inf) and selects `0x80000000` (int32
-//!   minimum) around the conversion. Architectural `saturating conversion` truncates toward zero,
-//!   saturates overflow and converts NaN to 0. The FCMP/CSEL predicate is not fully
-//!   decoded, so NaN handling is kept as an error here (unspecified).
-//! - `Random` maps the state to `[0,1)` with the bit pattern `0x3F800000 | field`
-//!   followed by `- 1.0`, then computes `min + (max - min) * u` in Single precision
-//!   (`GetRandom`, `LevelWatchContext.txt`).
-//! - `GetRandomInteger` computes `span = max - min` (32-bit), multiplies it by the
-//!   unsigned state, keeps bits `32..` of the 64-bit product, masks with `0x7FFFFFFF`
-//!   and adds `min`.
+//! Established by compatibility research.
+//! - `GetRandom` and `GetRandomInteger` load the 32-bit state
+//!   word first and use that pre-step word for the sample. The step is
+//!   `x ^= x << 13; x ^= x >> 17; x ^= x << 5`, stored back. The triple is confirmed.
+//! - `Random` unit sample: `0x3F800000` with `bfxil ... #9, #23` from the sample, so
+//!   `u = asfloat(0x3F800000 | (sample >> 9)) - 1.0`; then `(max - min) * u + min` in
+//!   Single precision, with no clamp.
+//! - `GetRandomInteger`: `span = max - min` (32-bit), `offset = (sample * span) >> 32`
+//!   (`umull` then `lsr #32`), `result = min + offset` (32-bit). There is NO
+//! Established by compatibility research.
+//! Established by compatibility research.
+//! Established by compatibility research.
+//!: each bound is `saturating conversion` (truncate, saturate, NaN -> 0), and +Inf
+//!   selects `0x80000000` through `FCMP`/`CSEL`. NaN is not equal to +Inf, so NaN -> 0.
+//!   -Inf saturates to int32 minimum.
+//! - The result is converted to Single.
 //!
-//! PARTLY-ASSUMED (1.1.5 static, partly decoded):
-//! - The generator is a three-step xorshift32 (`GetRandom`/`GetRandomInteger` show
-//!   three shift-xor operations on the loaded 32-bit state, but the decoder dropped
-//!   the shift operands). The triple `(13, 17, 5)` is therefore not confirmed by
-//!   decoded operands; it is the standard xorshift32 triple.
-//! - The 23-bit field in the `Random` mantissa construction is inferred from the
-//!   `BFM` instruction (not decoded) as `state >> 9`.
+//! PARTLY-ASSUMED (1.1.5 static):
+//! - Per-context state selection (`LevelWatchContext` offsets 860/928 pick a state
+//!   from a per-thread pool). RefVm keeps one state per run.
 //!
 //! NOT ESTABLISHED (rejected as evidence):
 //! - Seed. `ContextUtils.InitializeRandoms` seeds each random state from
@@ -63,26 +63,31 @@ pub(super) fn xorshift32_step(state: &mut u32) -> u32 {
     x
 }
 
+/// Returns the pre-step state word and advances the generator. 1.1.5 `GetRandom` and
+/// `GetRandomInteger` both derive the sample from the word loaded before the xorshift step.
+fn take_sample(vm: &mut RefVm<'_>) -> u32 {
+    let sample = vm.random_state;
+    xorshift32_step(&mut vm.random_state);
+    sample
+}
+
 /// `Random` unit sample, following the 1.1.5 `GetRandom` mantissa construction:
-/// `asfloat(0x3F800000 | (state >> 9)) - 1.0`, which lies in `[0, 1)`.
+/// `asfloat(0x3F800000 | (sample >> 9)) - 1.0`, which lies in `[0, 1)`.
 fn unit_sample_mantissa(vm: &mut RefVm<'_>) -> f32 {
-    let bits = 0x3F80_0000_u32 | (xorshift32_step(&mut vm.random_state) >> 9);
+    let bits = 0x3F80_0000_u32 | (take_sample(vm) >> 9);
     f32::from_bits(bits) - 1.0
 }
 
-/// Bound conversion for `RandomInteger`, from the 1.1.5 compatibility research above.
-/// `+Inf` selects int32 minimum; finite values truncate toward zero with saturation
-/// (architectural `saturating conversion`). NaN is unspecified and is rejected.
-fn bound_to_i32(value: f64) -> Result<i32, String> {
+/// Bound conversion for `RandomInteger`, from the 1.1.5 Interpret evidence above.
+/// `+Inf` selects int32 minimum; every other value is converted with a saturating truncation
+/// (truncate toward zero, saturate, NaN -> 0).
+fn bound_to_i32(value: f64) -> i32 {
     let single = value as f32;
-    if single.is_nan() {
-        return Err("RandomInteger bound is NaN (unspecified)".to_owned());
-    }
     if single == f32::INFINITY {
-        return Ok(i32::MIN);
+        return i32::MIN;
     }
-    // Rust `as` truncates toward zero and saturates, like saturating conversion.
-    Ok(single as i32)
+    // Rust `as` truncates toward zero, saturates and maps NaN to 0, like the conversion above.
+    single as i32
 }
 
 /// Dispatch for `Random` and `RandomInteger`. Arity is checked before operands
@@ -108,15 +113,15 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
             Ok(f64::from(span * u + lo32))
         }
         "RandomInteger" => {
-            let lo = bound_to_i32(lo)?;
-            let hi = bound_to_i32(hi)?;
-            // 1.1.5 static: neither path checks lo < hi. The span is the 32-bit
-            // wrapping difference, so lo == hi yields lo and lo > hi wraps.
-            // The offset is bits 32.. of state * span, masked to 31 bits, and the
-            // integer result is converted to Single.
+            let lo = bound_to_i32(lo);
+            let hi = bound_to_i32(hi);
+            // 1.1.5 raw: neither path checks lo < hi. The span is the 32-bit wrapping
+            // difference, so lo == hi yields lo and lo > hi wraps. The offset is bits 32..
+            // of sample * span with no mask, and the 32-bit sum with lo is converted to
+            // Single.
             let span = u64::from((hi as u32).wrapping_sub(lo as u32));
-            let state = u64::from(xorshift32_step(&mut vm.random_state));
-            let offset = ((state * span) >> 32) & 0x7FFF_FFFF;
+            let sample = u64::from(take_sample(vm));
+            let offset = (sample * span) >> 32;
             let value = lo.wrapping_add(offset as u32 as i32);
             Ok(f64::from(value as f32))
         }
@@ -221,27 +226,36 @@ mod tests {
     }
 
     #[test]
-    fn ref_random_integer_empty_ranges_wrap_and_nan_is_rejected() {
+    fn ref_random_integer_empty_ranges_wrap_and_nan_is_zero() {
         // lo == hi: span 0, so the result is lo (no error; 1.1.5 has no empty-range check).
         let (nodes, entry) = binary_graph("RandomInteger", 5.0, 5.0);
         assert_eq!(both_ok(&nodes, entry).0, 5.0);
         // Fractional bounds that truncate to 0 and 0 also return 0.
         let (nodes, entry) = binary_graph("RandomInteger", 0.2, 0.9);
         assert_eq!(both_ok(&nodes, entry).0, 0.0);
-        // Reversed bounds wrap: 6 + offset with a 31-bit masked offset, so the result is >= 6.
+        // Reversed bounds wrap: span = 2 - 6 in 32 bits, offset unmasked, result = 6 + offset
+        // as int32. Every result is an integer in the int32 range.
         let (nodes, entry) = binary_graph("RandomInteger", 6.0, 2.0);
         let mut r = RefVm::new(&nodes);
         for _ in 0..64 {
             let v = r.execute(entry).unwrap();
-            // Single rounding may land exactly on 2^31 + 6, so the bound is inclusive.
-            assert!(
-                v >= 6.0 && v <= 6.0 + 2_147_483_648.0,
-                "reversed bounds: {v}"
-            );
+            assert!(v.fract() == 0.0, "reversed bounds not integral: {v}");
+            assert!(v >= f64::from(i32::MIN) && v <= f64::from(i32::MAX), "{v}");
         }
-        // NaN bounds are unspecified (the FCMP/CSEL predicate is not fully decoded).
+        // NaN bounds convert to 0 (NaN is not +Inf, so the select keeps the
+        // converted result). [0, 3) is therefore the non-empty range.
         let (nodes, entry) = random_integer_with_lo(|g| divide_value(g, 0.0, 0.0), 3.0);
-        assert!(RefVm::new(&nodes).execute(entry).is_err());
+        let mut r = RefVm::new(&nodes);
+        for _ in 0..64 {
+            let v = r.execute(entry).unwrap();
+            assert!((0.0..3.0).contains(&v), "NaN lower bound: {v}");
+        }
+        // Both NaN: span 0, result 0.
+        let mut g = Graph::new();
+        let a = divide_value(&mut g, 0.0, 0.0);
+        let b = divide_value(&mut g, 0.0, 0.0);
+        let entry = g.call("RandomInteger", &[a, b]);
+        assert_eq!(RefVm::new(&g.nodes).execute(entry).unwrap(), 0.0);
     }
 
     #[test]
@@ -264,7 +278,7 @@ mod tests {
             let v = r.execute(entry).unwrap();
             assert!(v >= f64::from(i32::MIN) && v < 0.0, "-Inf lower bound: {v}");
         }
-        // Finite overflow saturates: [0, 3e9) -> [0, INT32_MAX) (span capped at 31 bits).
+        // Finite overflow saturates the bound: 3e9 -> INT32_MAX, so the span is 2^31 - 1.
         let (nodes, entry) = binary_graph("RandomInteger", 0.0, 3.0e9);
         let mut r = RefVm::new(&nodes);
         for _ in 0..256 {
@@ -281,21 +295,45 @@ mod tests {
         let mut expected_state = state0;
         let step = xorshift32_step(&mut expected_state);
 
-        // Random(0,1): u = asfloat(0x3F800000 | (step >> 9)) - 1.0, result = span * u + min.
+        // Random(0,1): u = asfloat(0x3F800000 | (sample >> 9)) - 1.0 with the PRE-step sample
+        // (1.1.5 GetRandom loads the word before the xorshift step), result = span * u + min.
         let (nodes, entry) = binary_graph("Random", 0.0, 1.0);
         let mut r = RefVm::new(&nodes);
         r.random_state = state0;
         let got = r.execute(entry).unwrap();
-        let u = f32::from_bits(0x3F80_0000 | (step >> 9)) - 1.0;
+        let u = f32::from_bits(0x3F80_0000 | (state0 >> 9)) - 1.0;
         assert_eq!(got.to_bits(), f64::from(u).to_bits());
+        assert_eq!(
+            r.random_state, step,
+            "the step is still stored after the draw"
+        );
 
-        // RandomInteger(-5, 12): offset = ((step * 17) >> 32) & 0x7FFFFFFF, result as Single.
+        // RandomInteger(-5, 12): offset = (sample * 17) >> 32 with the pre-step sample, no mask.
         let (nodes, entry) = binary_graph("RandomInteger", -5.0, 12.0);
         let mut r = RefVm::new(&nodes);
         r.random_state = state0;
         let got = r.execute(entry).unwrap();
-        let offset = ((u64::from(step) * 17) >> 32) & 0x7FFF_FFFF;
-        assert_eq!(got, f64::from((-5_i32 + offset as i32) as f32));
+        let offset = (u64::from(state0) * 17) >> 32;
+        assert_eq!(
+            got,
+            f64::from((-5_i32).wrapping_add(offset as u32 as i32) as f32)
+        );
+    }
+
+    #[test]
+    fn ref_random_integer_large_span_keeps_bit_31_of_the_offset() {
+        // Span 4e9 (fits 32 bits). With sample 0xFFFF_FFFF the offset is about 4e9 >= 2^31.
+        // Raw 1.1.5 has no 0x7FFFFFFF mask, so bit 31 survives into the result.
+        let (nodes, entry) = binary_graph("RandomInteger", -2_000_000_000.0, 2_000_000_000.0);
+        let mut r = RefVm::new(&nodes);
+        r.random_state = 0xFFFF_FFFF;
+        let got = r.execute(entry).unwrap();
+        let offset = (0xFFFF_FFFF_u64 * 4_000_000_000_u64) >> 32;
+        assert!(offset >= 1 << 31, "fixture must exceed 2^31: {offset}");
+        let expected = (-2_000_000_000_i32).wrapping_add(offset as u32 as i32);
+        assert_eq!(got, f64::from(expected as f32));
+        // Single rounding may land on the exclusive bound 2e9 (the value is 1999999999.x).
+        assert!(got >= -2_000_000_000.0 && got <= 2_000_000_000.0, "{got}");
     }
 
     #[test]
