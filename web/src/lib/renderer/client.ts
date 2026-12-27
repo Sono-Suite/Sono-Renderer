@@ -181,7 +181,9 @@ export class RendererWorkerClient {
 
   async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
     await this.ready;
-    const result = (await this.send('render_frame', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
+    // The replay touch overlay composites onto RGB frames only, so it forces the CPU raster path.
+    const overlayActive = this.replayTouchOverlay !== null && this.replayTouchConfig.enabled;
+    const result = (await this.send('render_frame', { frameIndex, fps, width, height, backend: overlayActive ? 'cpu' : this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
     if (this.replayTouchOverlay && this.replayTouchConfig.enabled && result.rgb) {
       const rgb = new Uint8Array(result.rgb);
       const timeSeconds = frameIndex / Math.max(1, fps);
@@ -222,6 +224,10 @@ export class RendererWorkerClient {
 
   async presentPreviewFrame(frameIndex: number, fps: number, width: number, height: number): Promise<PreviewFrameResult> {
     await this.ready;
+    // Direct WebGPU presentation cannot carry the RGB-only replay touch overlay; callers fall back to renderFrame.
+    if (this.replayTouchOverlay !== null && this.replayTouchConfig.enabled) {
+      return { presented: false, fallback: true, reason: 'Replay touch overlay is drawn on the CPU RGB path.' };
+    }
     return this.send('present_preview', { frameIndex, fps, width, height, backend: this.backend, diagnostics: this.diagnostics }) as Promise<PreviewFrameResult>;
   }
 
