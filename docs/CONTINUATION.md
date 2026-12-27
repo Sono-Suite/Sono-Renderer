@@ -110,3 +110,6 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   docs-only pushes while a run is active.
 
 - Queued after CI trigger optimization: build information display (tracker).
+- Firefox export performance is not yet diagnosed (ledger B1; the Firefox
+  harness records no export timing). Performance work starts with adding that
+  timing, headless, then measuring on a quiet host.
