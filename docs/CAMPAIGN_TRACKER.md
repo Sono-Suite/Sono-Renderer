@@ -1626,7 +1626,7 @@ Completed investigations are not restarted.
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
 | VM-DISP-01 | Every B1 to B8 finding (discrepancy, suspected defect, missing implementation, unverified fallback, open semantic question, compilation coverage gap) is listed once in a register with a disposition and supporting evidence: fixed, confirmed open, refuted, unresolved with the exact uncertainty, accepted limitation, or not applicable. Detail stays local; a public-safe summary is tracked. | PARTIALLY_VERIFIED: register of 97 findings built from records (audit section 18); not re-reproduced |
-| VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | NOT_YET_IMPLEMENTED |
+| VM-DISP-02 | Phase 1 turns statically established findings into executable tests with independent expectations. | PARTIALLY_VERIFIED: B2, B3 endpoints, B4 and B5 cases executed on Testing VM and interpreter; JIT, Sono-GCC, JumpLoop, SwitchInteger and random/time/stream cases remain |
 | VM-DISP-03 | Phase 2 closes every confirmed production discrepancy on every applicable backend; Phase 3 revisits every coverage gap and fallback, optimizing where profiling justifies it, and records why any remains. | NOT_YET_IMPLEMENTED |
 | VM-DISP-04 | Register entries still open at v1.2.0 publication carry forward under CF-01. | NOT_YET_IMPLEMENTED |
 
@@ -1642,6 +1642,10 @@ semantics is unchanged.
 | XP-02 | Preserve intentional functionality, official-function precedence, Strict-mode isolation and the Additive / FullExperimental distinction. | STANDING_CONSTRAINT |
 | XP-03 | Official compatibility has substantially higher priority. Experimental verification and optimization are reasonable and proportionate, follow the same phase order, skip disproportionate edge cases and do not delay publication. | NOT_YET_IMPLEMENTED |
 | XP-04 | Release readiness is judged independently of experimental completeness, conformance and performance; experimental testing and fixes continue and unfinished work carries forward. Experimental defects affecting Strict mode, default rendering, stability or official compatibility are ordinary renderer defects. Labels, disabled defaults and isolation stay. | STANDING_CONSTRAINT |
+
+Testing VM coverage after the 2026-12-27 additions: 189 of 191 inventory names
+(8 `independent`, 181 `partly-assumed`); the two missing names have no official
+page. This is coverage, not verification.
 
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
