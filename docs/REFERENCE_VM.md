@@ -23,16 +23,22 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
   Sono-GCC, WASM JIT, `Memory::entity_mem`, or any internal runtime memory or
   numeric helper.
 
-## Correctness Authority Hierarchy
+## Correctness Evidence Hierarchy
+
+The Testing VM is the independent semantic reference. No production backend is
+authoritative. Production results are consistency checks only.
 
 1. Official Sonolus 1.1.5 specification and verified client behavior
-   (<https://wiki.sonolus.com/>).
+   (<https://wiki.sonolus.com/>). Where established version-specific
+   application behavior contradicts the specification, the application
+   behavior is followed and the discrepancy is recorded.
 2. `RefVm` (`tests/reference_vm_oracle.rs`) — minimal, readable, spec-oriented
    oracle with explicit errors for unsupported opcodes and optional enforced
    lifecycle-stage memory permissions.
 3. Production desktop interpreter (`WatchVm::eval` / `WatchVm::execute` in
    `src/runtime.rs`) — primary production implementation and fallback for the
-   optimized backends. It is not a semantic reference.
+   optimized backends. It is a production consistency reference only, never a
+   semantic reference, and its output is never an expected value.
 4. Optimized backends (`CompiledWatchGraph`, `src/sono_gcc.rs`, browser WASM
    JIT in `web/crates/renderer-core/src/watch_wasm_jit.rs`).
 
@@ -58,7 +64,7 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
 ## Versioned Behavioral Inventory (Sonolus 1.1.5)
 
 Status legend:
-- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm_oracle.rs`. This is a comparison with production, not independent evidence unless the matrix also says `independent`.
+- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm_oracle.rs`. This is a production consistency check, not independent evidence unless the matrix also says `independent`. Where the expected values were derived from production output, the row is a consistency check only.
 - **Documented:** implemented in `RefVm` per official Sonolus 1.1.5 contract and covered by unit tests (not yet differentially compared against `WatchVm::execute` due to public-API surface).
 - **Pending:** not yet implemented in `RefVm`.
 - **Documented (partly-assumed):** implemented with official or static 1.1.5 support for part of the behaviour; the remaining assumptions are listed in the matrix.
@@ -83,7 +89,7 @@ Status legend:
 | Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0 (production-derived). |
 | Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `tests/reference_vm/effects.rs`. Instance identifiers start at 1 (assumption; official origin unspecified). |
 | Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | Accepts 11 operands, or 14 with z2-z4. Counts 12 and 13 fail closed. Absent z2-z4 reuse z1 (production policy). |
-| **Still pending** | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Operand layout for `DrawCurved*` is not in repository evidence. The other three are code-only names; their official status is an open owner decision. |
+| **Still pending** | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Operand layout for `DrawCurved*` is not in repository evidence. `AddLifeScheduled` is implemented only by the interpreter with no Testing VM coverage; its argument order is established, but the meaning of its time argument is unresolved research (not an owner decision). `BeatToStartingScaledTime` and `BeatToTimeScale` are project extras; removing them needs owner approval. |
 
 ## Backend Differential Matrix
 
@@ -164,9 +170,15 @@ contending with another build's target directory, pass
 - **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is
   a silent skip that still returns the assigned value. RefVm now skips silently;
   production already did. Only Temporary Memory overflow is still an error.
+  Correction note (2026-12-27): this change was made to match production, and no
+  independent evidence is cited for it. It is therefore not established as
+  independent semantics. RefVm behaviour is unchanged by this note; the silent
+  skip stays a consistency-only expectation until independent evidence or an
+  owner decision establishes it.
 - **`RandomInteger` mask (resolved 2026-12-27):** the compatibility research shows a `0x7FFFFFFF` AND
   after the shift, but the compatibility research for `RandomInteger` has no AND.
-  The compatibility research is authoritative: no mask. RefVm and production agree.
+  RefVm follows the compatibility research record (no mask). Agreement with
+  production is a consistency observation only.
 - **`Random` sample (resolved 2026-12-27):** both `Random` and `RandomInteger`
   use the pre-step state word; RefVm previously used the post-step word. No clamp in
   the low-level path; production's clamp is a no-op for Single bounds (not changed).

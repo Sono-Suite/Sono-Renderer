@@ -1,6 +1,6 @@
 # Sono-Renderer Six-Phase Campaign Tracker
 
-Branch policy: **`dev` only** until comprehensive final acceptance passes. Authorized release target: **`v1.2.0`** (merge `dev` → `main`, tag `v1.2.0`, run release workflow, verify published release & artifacts, then cancel watchdog timer). Do **NOT** create a `v1.1.3` tag or release. Leave historical `v1.1.2` untouched.
+Branch policy: **`dev` only** until comprehensive final acceptance passes (merge to `main` for v1.2.0 is since authorized, see [GOAL.md](GOAL.md)). Authorized release target: **`v1.2.0`** (merge `dev` → `main`, tag `v1.2.0`, run release workflow, verify published release & artifacts, then cancel watchdog timer). Do **NOT** create a `v1.1.3` tag or release. Leave historical `v1.1.2` untouched.
 
 ## Mandatory Recovery Watchdog
 
@@ -97,10 +97,10 @@ Preserve existing verification evidence when correcting an overstated status. Re
 | Requirement | Status | Worker | Acceptance Criteria | Verification Evidence |
 | --- | --- | --- | --- | --- |
 | Structured test reporting (`scripts/test_harness.py`) | Verified | Helium D | `test_case_summary`, pass/fail/skip/unsupported distinction, fast-tier enrollment, golden validation | `self-test` PASSED (`harness self-tests passed`); enrolled `native-presentation`, `native-acquisition`, `native-resolver`, `native-vm-oracle`, `web-presentation-parity` |
-| Reference VM oracle error-class parity | Verified | Helium A | Error-class matching across reference oracle | `8e8cf34`, `reference_vm_oracle` 24/24 passed |
+| Reference VM oracle error-class parity | Verified (production consistency only, not independent evidence) | Helium A | Error-class matching across reference oracle | `8e8cf34`, `reference_vm_oracle` 24/24 passed |
 | Web test glob fix (`src/**/*.test.ts`) | Verified | Orchestrator | Discover and run all unit & parity tests | `8e8cf34`, `2c46027` (`npm --prefix web test` 84/84 passed) |
 | Golden manifest enrollment (`scripts/test-harness.json`) | Verified | Orchestrator | Non-empty reference checks, no silent auto-regen | Enrolled immutable `tests/golden/presentation-timeline-sync.manifest.json` (`sha256: 0c5a15e7...`, `30`/`60`/`29.97`/`59.94` exact rational sync); `python scripts/test_harness.py golden` (`golden match`) & `self-test` PASSED |
-| Differential parity fuzzer (`src/runtime/tests/differential_parity.rs`) | Verified (genuine 3-way!) | Helium C | Exact `to_bits()` parity: `WatchVm::eval` vs `CompiledWatchGraph::eval_compiled` vs `sono_gcc` execution | `runtime::tests::differential_parity::` **3/3 passed in 0.43s** (incl. `differential_parity_fuzzer_3way_eval_compiled_sono_gcc`) |
+| Differential parity fuzzer (`src/runtime/tests/differential_parity.rs`) | Verified as 3-way production consistency only (not semantic evidence) | Helium C | Exact `to_bits()` parity: `WatchVm::eval` vs `CompiledWatchGraph::eval_compiled` vs `sono_gcc` execution | `runtime::tests::differential_parity::` **3/3 passed in 0.43s** (incl. `differential_parity_fuzzer_3way_eval_compiled_sono_gcc`) |
 | Mutation checks & acceptance gate fault-injection | Verified (harness fault-injection) | Orchestrator | Controlled regressions caught by suite | Added enrolled-manifest tamper, missing-provenance, and `test_case_summary` `ignored`/`unexecuted` fault-injection assertions in `scripts/test_harness.py::self_test()` (`harness self-tests passed`) |
 | Headless GUI Part II — Preview Boogaloo harness | Verified (`v1.2.0` boundary: Node harness; live native window automation deferred) | Helium B + C | Deterministic clock preview harness + real production module checks + preview/export parity | `web/tests/headless-preview-harness.test.ts` exercises real `createReplayTouchOverlay`, `renderWatermarkTextOnContext`/`WatermarkTypographyCache`, `computeAspectLayout`, and `previewDispose()` idempotency (`npm --prefix web test` **138/138**, `svelte-check` 0/0); live native desktop window automation deferred to post-release maintenance |
 | Automated API contract tests (browser & desktop adapters) | PARTIALLY_VERIFIED (was: Implemented but not verified for the desktop adapter (browser `Browser) | Helium C + D | Run identical contract tests against real browser & desktop adapters (schema, ordering, cancellation, capability discovery) | `web/tests/api-contract.test.ts` exercises live `BrowserRendererAdapter` (`npm --prefix web test` **138/138**, `svelte-check` 0/0); `svelte_ui::` **8/8** tests **26** desktop IPC handlers. **Dated note (2026-12-26):** the desktop leg covers Rust IPC dispatch only. These contract tests do not exercise the real `DesktopAdapter` (`web/src/lib/renderer/desktop-adapter.ts`), and `createDesktopAdapter` has no callers in `web/src`. |
@@ -620,7 +620,7 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-7-09 | Continue all existing v1.2.0 requirements, including: Browser usability improvements. | NOT_YET_IMPLEMENTED | — |
 | CA-7-10 | Continue all existing v1.2.0 requirements, including: Functional experimental Svelte desktop GUI. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
 | CA-7-11 | Continue all existing v1.2.0 requirements, including: Documentation reconciliation. | PARTIALLY_VERIFIED | workstream active; see tracker evidence rows |
-| CA-7-12 | Use a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT | — |
+| CA-7-12 | Use a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT (superseded: three) | — |
 | CA-7-13 | Schedule investigative audits and implementation tasks through available worker slots. | STANDING_CONSTRAINT | — |
 | CA-7-14 | Sonnet remains responsible for architecture, prioritization, integration, CI/CD, review and final acceptance. | STANDING_CONSTRAINT | — |
 | CA-7-15 | Avoid competing GPU benchmarks, overlapping source edits and redundant builds. | STANDING_CONSTRAINT | — |
@@ -1056,7 +1056,7 @@ and performance acceptance must both pass.
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
 | VM-CI-01 | Register this workstream in the canonical v1.2.0 campaign tracker with individual correctness and performance acceptance criteria. | VERIFIED — registered in this tracker |
-| VM-CI-02 | Maintain the existing maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT |
+| VM-CI-02 | Maintain the existing maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT (superseded: three) |
 | VM-CI-03 | Schedule the Testing VM investigation in the next available worker slot. Do not interrupt existing implementation tasks. | PARTIALLY_VERIFIED — Testing VM work proceeding in worker slots |
 | VM-CI-04 | Sonnet must independently review reference semantics, conformance conclusions and performance methodology. | NOT_YET_IMPLEMENTED — independent Sonnet semantic review not recorded |
 | VM-CI-05 | Once the Testing VM foundation is established, distribute independent production VM and experimental VM investigations across available workers. | PARTIALLY_VERIFIED — Testing VM work proceeding in worker slots |
@@ -1234,14 +1234,14 @@ accepted as a documented known limitation; the stretcher is not replaced.
 
 | ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
 | --- | --- | --- | --- | --- | --- |
-| WM-01 | Backend supports four independent modes: default only; custom with default; custom only; none. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-02 | Official graphical applications offer default, custom with default, and none. Custom only stays available through backend and programmatic configuration, with no privileged or organization-specific restriction. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-03 | The Svelte shell no longer drops custom text and mode. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-04 | Browser customization matches the supported desktop options. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-05 | CLI mode reporting is correct and programmatic callers can select all four modes. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-06 | Existing saved configurations and default behavior are preserved. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
-| WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | Implemented but not verified | — | uncommitted: src/watermark.rs, src/main.rs, src/svelte_ui.rs, watermark-runtime.ts; WASM rebuild pending | — |
+| WM-01 | Backend supports four independent modes: default only; custom with default; custom only; none. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-02 | Official graphical applications offer default, custom with default, and none. Custom only stays available through backend and programmatic configuration, with no privileged or organization-specific restriction. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-03 | The Svelte shell no longer drops custom text and mode. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-04 | Browser customization matches the supported desktop options. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-05 | CLI mode reporting is correct and programmatic callers can select all four modes. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-06 | Existing saved configurations and default behavior are preserved. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
+| WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | PARTIALLY_VERIFIED | 968de39c | src/watermark.rs mode tests, web/tests/watermark-runtime.test.ts; browser WASM rebuilt in the commit; later dev CI passed | No GUI or cross-backend visual check recorded here (guide L) |
 | WM-09 | Export metadata audited for undisclosed branding. | NOT_YET_IMPLEMENTED | — | — | — |
 | WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | NOT_YET_IMPLEMENTED | — | — | — |
 | WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | STANDING_CONSTRAINT | — | — | — |
@@ -1360,7 +1360,7 @@ evidence and no recorded procedure default to `NOT_YET_IMPLEMENTED`.
 | WP-10 Performance | `docs/PERFORMANCE_LEDGER.md` hypotheses P1–P5 and B1–B5; `scripts/benchmark_*` | VM-2-*, VM-7-*, VM-8-*, VM-10-13..32, CA-7-02 | No timing until a quiet host is available (guide H). Serialize with WP-1 WASM builds |
 | WP-11 Owner verification | `docs/OWNER_VERIFICATION_GUIDE.md` (items A–K) | FP-4-08..18, FP-6-01..14, CA-3-33, CA-3-60/61/64/66/72, VM-8-02, VM-8-19 | Owner runs. Not a release blocker |
 | WP-12 Documentation | `docs/CAMPAIGN_TRACKER.md`, `docs/CONTINUATION.md`, `docs/COMPATIBILITY_MATRIX.md`, `docs/OPERATIONS.md` (release notes), `docs/RENDERER_UI_FEATURE_PARITY.md` (FP-1-07..14 fields), `docs/APPLICATION_AUDIT.md` (AUD-001 conflict) | PUB-04, CA-7-11, CA-8-08, CA-10-* | Reconcile after WP-1..4 land |
-| WP-13 Build information | Renderer version, git short SHA and WASM build ID in About, Settings or footer of each graphical interface (no ID in the amendment; new work) | Owner assignment 2026-12-27 (build information) | Not started. Implement before the final dev CI run |
+| WP-13 Build information | Renderer version, git short SHA and WASM build ID in About, Settings or footer of each graphical interface (no ID in the amendment; new work) | Owner assignment 2026-12-27 (build information) | Committed (f2904cdc, with egui and CLI version data already present); PARTIALLY_VERIFIED: web/tests/build-info.test.ts, later dev CI passed; displayed values not checked in a running GUI |
 | WP-14 Release | Version bump, `dev` to `main`, tag replacement on the accepted commit, release dispatch | PUB-01..11, CA-8-11..12, CA-9-03 | Sequenced after the critical path below |
 
 ### Critical path to publication
@@ -1419,7 +1419,7 @@ accepted until Sonnet has reviewed them.
 | VM-BIN-11 | Sonnet reviews semantic conclusions and accepts each evidence classification. | STANDING_CONSTRAINT |
 | VM-BIN-12 | Work in logical family batches with durable incremental records; reuse internal verification records and helper findings. | STANDING_CONSTRAINT |
 | VM-BIN-13 | Consult official specifications, release notes and repositories per instruction; keep a local source index with URLs, versions, retrieval dates and snapshots; record specification discrepancies. Official application behaviour takes precedence. | NOT_YET_IMPLEMENTED |
-| DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets and third-party attribution. | NOT_YET_IMPLEMENTED — in progress |
+| DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets (except ARC-01) and third-party attribution. | NOT_YET_IMPLEMENTED — in progress |
 
 Scope is
 VM compatibility and interoperability, not other client functionality.
@@ -1435,7 +1435,8 @@ execution policy. This tracker holds acceptance rows and is subordinate to it.
 - v1.2.0 publication is authorized; v1.2.1 publication needs separate approval.
 - DOC-DISC-01 authorization includes correcting history, tags and release
   descriptions. Published release assets, manifests and checksums are not
-  changed, and third-party attribution is preserved.
+  changed, and third-party attribution is preserved. Narrowed later the same day:
+  the historical archive remediation (ARC-01) is the one exception.
 - VM and performance work is actively pursued before publication, is not a new
   gate, and carries into v1.2.1 with priority and evidence if unfinished.
 
@@ -1520,3 +1521,20 @@ test to pass, weaken expectations or change protected semantics.
 | VM-TEST-12 | Structured per-instruction, per-backend report distinguishing independent verification, implementation agreement, fallback, unresolved semantics and known discrepancies. | NOT_YET_IMPLEMENTED |
 | VM-TEST-13 | Consolidate duplicated helpers, split oversized test modules, remove obsolete or misleading infrastructure, document ownership. | NOT_YET_IMPLEMENTED |
 | VM-TEST-14 | Document architecture, migration, coverage changes, limitations and failure reproduction commands. | NOT_YET_IMPLEMENTED |
+
+## Owner amendment 2026-12-27: historical release archive remediation
+
+Limits and verification duties are in [GOAL.md](GOAL.md).
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| ARC-01 | Replace affected historical release archives to remove or sanitize restricted material, keeping originals privately and all executables, libraries, resources, licences and unrelated contents byte for byte. | NOT_YET_IMPLEMENTED (in progress: originals backed up, no upload) |
+| ARC-02 | Update affected checksums and manifests consistently and add a neutral packaging revision notice where appropriate. | NOT_YET_IMPLEMENTED |
+| ARC-03 | Verify extraction, inventory, executable hashes, directory structure and published download integrity; keep versions and publication dates; trigger no duplicate workflow. | NOT_YET_IMPLEMENTED |
+| ARC-04 | Installers, standalone executables and unrelated assets stay unchanged. | STANDING_CONSTRAINT |
+
+## Status note 2026-12-27: reopened items
+
+Rows above marked `OWNER_DEFERRED` were reopened by the owner for maintenance
+(see "Claude-led maintenance"). Treat them as open work. Their experimental
+labels and disabled defaults are unchanged, and no verification is implied.

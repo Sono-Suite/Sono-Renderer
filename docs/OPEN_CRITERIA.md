@@ -5,6 +5,8 @@ assessed or marked Verified yet, so partly finished items are still listed.
 
 Total open amendment criteria: 702.
 
+Worker limits of five quoted below are superseded: the limit is three.
+
 ## FP: v1.2.0 scope amendment: frontend parity and usability (owner, 2026-12-27) (2)
 
 - **FP-0-01** Expand the current v1.2.0 campaign to include comprehensive, bidirectional feature parity between the native desktop application, browser renderer and experimental Svelte desktop application.
@@ -831,3 +833,19 @@ Total open amendment criteria: 702.
 
 Owner-waived (macOS Metal, Linux GPU, AMD/Intel, NV12) and owner-excluded items
 (Android APK, Supernova Editor) are not listed as open.
+
+## Registered after this list was generated
+
+Also open; statuses and full criteria are in
+[CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md). The counts above exclude them.
+
+- Official instruction verification: VM-BIN-01 to VM-BIN-13
+- VM phase order: VM-SEQ-01 to VM-SEQ-04
+- Test infrastructure restructuring: VM-TEST-01 to VM-TEST-14
+- Compilation coverage: CC-01 to CC-03
+- Visual regression audit: VR-01 to VR-05
+- Reference direction: VM-REF-01, VM-REF-02
+- Watermark: WM-01 to WM-11
+- Historical archive remediation: ARC-01 to ARC-04
+- Documentation and disclosure: DOC-DISC-01
+- CI trigger policy and build information (owner assignments)

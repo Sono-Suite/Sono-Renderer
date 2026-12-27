@@ -41,6 +41,8 @@ research exception has ended (B0 to B8 research is documented).
 
 ## Engineering order
 
+These are the VM-SEQ phases, unrelated to the Sono-VM architecture phases.
+
 1. VM Phase 1: independent Testing VM verification and test infrastructure
    restructuring (VM-SEQ-01, VM-TEST-01..14).
 2. VM Phase 2: production correctness fixes (VM-SEQ-02).
@@ -113,7 +115,14 @@ production VM behaviour change.
 
 Application audit remainder; Svelte gaps (preview audio); parity items; Firefox
 and Chromium export stage measurements (quiet host); matrix inventory update;
-VM-REF-01; build of the compilation coverage matrix; final `dev` CI; merge to
+VM-REF-01; build of the compilation coverage matrix; browser usability (FP-3);
+exploratory, boundary and adversarial testing (CA-4); settings schema and
+AppService adoption (FP-5); headless protocol CI coverage (CA-2-11, CA-2-15);
+VM and whole-application performance baselines and measurements (VM-2, VM-7 to
+VM-9, including Firefox against Chromium); experimental instruction and mode
+conformance (VM-4); hardware and fallback records (CA-6); watermark and
+build-information verification (WM rows, WM-09, WM-10); final report (CA-10).
+The full list is in [OPEN_CRITERIA.md](OPEN_CRITERIA.md); final `dev` CI; merge to
 `main`; version bump; replace the unpublished tag; attempt certification;
 dispatch the release; verify assets.
 
@@ -127,8 +136,10 @@ Authorized without further approval:
   unpublished tag. Verified publication activates the v1.2.1 campaign.
 - `owner_certification_waiver` for v1.2.0 if Windows and Linux certification
   cannot be completed; disclose it in the release notes.
-- Repackaging and replacing affected historical release archives, only to
-  revise bundled documentation under the documentation policy: back up originals, manifests and checksums
+- Repackaging and replacing affected historical release archives (reaffirmed by
+  the owner 2026-12-27; upload needs no further approval after review and
+  verification; limits in [GOAL.md](GOAL.md)), only to remove or sanitize
+  restricted material: back up originals, manifests and checksums
   first; verify contents independently; keep executables, libraries, resources,
   engine packages and unrelated files byte for byte; never rebuild from current
   source; keep licences and attribution; update checksums and manifests
@@ -159,6 +170,9 @@ verified, unpublished release candidate.
 
 ## Open points for the release archives
 
+- After replacing the v1.1.0 and v1.1.0-preview.1 archives, correct the last
+  sentence of their 2026-12-27 description notes, which says the assets are
+  unchanged.
 - The Windows installers of the affected releases are unsigned and could not be
   opened with available tools, so their contents are unverified. Repackaging,
   replacing or removing them needs separate owner authorization.
@@ -177,8 +191,12 @@ verified, unpublished release candidate.
 
 ## Recovery
 
-No Claude Code timer is scheduled: the previous one was cancelled for this reset,
-so nothing resumes automatically. The owner starts a new session and says
-"Continue the campaign from docs/CONTINUATION.md." The timer in the tracker
-header belongs to Gemini's independent watchdog; do not create, change or cancel
-it.
+Resumed 2026-12-27. One one-shot Claude Code timer is pending: `af2d980e`,
+2026-12-27T13:53Z. It exists only while its session is open; if the session has
+ended, the owner starts a new one and says "Continue the campaign from
+docs/CONTINUATION.md." Three workers were dispatched: authority correction, test
+infrastructure (first stages) and release archive preparation (local only). The
+owner also authorized two extra read-only workers (instruction consistency and
+Testing VM semantic baseline); that allowance expires when both finish, and the
+limit returns to three. The timer in the tracker header belongs to Gemini's independent watchdog; do not
+create, change or cancel it.

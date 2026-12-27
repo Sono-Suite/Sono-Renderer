@@ -119,6 +119,15 @@ Supported native/web Rust workspace commands and validation tiers are in
 `docs/DEVELOPMENT.md` and `docs/OPERATIONS.md`. If any GitHub Actions task
 has been running for more than 1 hour without a known cause, investigate why.
 
+## Disclosure and published assets
+
+Tracked files, commit messages, tags and release text never describe restricted
+research methods, in wording or by implication; say "compatibility research" and
+that records are kept in the local TestingSuite workspace. State this in worker
+briefs. Published release assets are not modified or deleted without owner
+authorization. The single standing exception is the historical release archive
+remediation, with its limits, in `docs/GOAL.md`.
+
 ## Quota-Aware Agent Orchestration and Scheduled Resumption
 
 Scheduled resumption is enabled for the current campaign; see

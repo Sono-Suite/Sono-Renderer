@@ -68,10 +68,41 @@ the documentation-policy correction of history, tags and release descriptions.
 - New VM instructions, removing instructions, or redesigning execution modes.
 - Scope reductions, new waivers or exclusions, or changing the release target.
 - Using the physical keyboard, mouse or foreground desktop.
-- Modifying or deleting published release assets.
+- Modifying or deleting published release assets, except the historical release
+  archive remediation below.
 - Deploying to or modifying the production server.
 - Editing the root `LICENSE`, or deleting genuine user resources or
   `TestingSuite/` content.
+
+## Historical release archive remediation (authorized 2026-12-27)
+
+The one exception to the rule on published assets. The owner authorizes
+replacing affected historical release archives after orchestrator review and
+verification, without further approval, only to remove or sanitize restricted
+material:
+
+- keep every original affected asset, checksum and manifest in the private
+  backup;
+- keep executables, libraries, engine resources, runtime behavior and unrelated
+  archive contents byte for byte, and keep licences, attribution and third-party
+  notices;
+- update affected checksums and manifests consistently;
+- verify extraction, contents, executable hashes, directory structure and
+  published download integrity;
+- preserve release versions and publication dates, trigger no duplicate release
+  workflow, add a neutral packaging revision notice where appropriate and keep
+  detailed records private;
+- leave installers, standalone executables and unrelated assets unchanged.
+
+Installer changes, executable replacement, unrelated asset changes and release
+deletion each need separate explicit authorization.
+
+## Documentation and disclosure policy (permanent)
+
+Tracked files, commit messages, tags, release descriptions, release notices and
+other public text never describe restricted research methods, in wording or by
+implication. They may say "compatibility research" and that records are kept in
+the local TestingSuite workspace. Detailed records stay private.
 
 ## Execution policy
 

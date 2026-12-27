@@ -743,7 +743,7 @@ with **100% bit-exact RGB sequence SHA-1 parity** on all 3 charts:
   (`block 4000`) is stored in `WatchVm.memory` (`Arc<BTreeMap<(i64, usize), f64>>`),
   not a contiguous `Vec<f64>`, so `4000` accesses inside `sono_cb_*` still hit
   `cfg_mem_get` / `cfg_mem_set` trampolines into `BTreeMap`.
-- `sono_gcc::`: **31/31 passed**; `eval_compiled_matches_authoritative_interpreter_on_adversarial_ops`: **passed**.
+- `sono_gcc::`: **31/31 passed**; `eval_compiled_matches_authoritative_interpreter_on_adversarial_ops` (renamed 2026-12-27 to `eval_compiled_matches_interpreter_consistency_on_adversarial_ops`): **passed**.
 
 ### Edge 159 `<video>` Decode Stall Fix
 

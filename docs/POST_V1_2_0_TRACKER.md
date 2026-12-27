@@ -55,7 +55,7 @@ groups and acceptance criteria are unchanged.
 
 | Gate | Condition | State |
 | --- | --- | --- |
-| G1 | v1.2.0 maintenance, stabilization and performance campaign accepted by the owner | Not met |
+| G1 | v1.2.0 reaches acceptance under the non-blocking verification policy (no further owner confirmation) | Not met |
 | G2 | Current changes reviewed and integrated | Not met |
 | G3 | Owner authorizes the v1.2.0 release | Met (2026-12-27: pre-authorized, conditional on acceptance) |
 | G4 | Official release workflow completes successfully | Not met |
