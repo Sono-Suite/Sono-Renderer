@@ -219,6 +219,7 @@ pub struct ExportRequest<'a> {
     pub validate_determinism: bool,
     pub concurrent_sfx_prepass: bool,
     pub frame_pipeline: bool,
+    pub replay_touch: &'a crate::replay_touch::ReplayTouchOverlayConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,6 +326,7 @@ fn export_config_with_tools_controlled(
             validate_determinism: config.validate_determinism,
             concurrent_sfx_prepass: config.concurrent_sfx_prepass,
             frame_pipeline: config.frame_pipeline,
+            replay_touch: &config.replay_touch,
         },
         sink,
         resolve_tools,
@@ -914,6 +916,7 @@ fn export_using_tools_controlled_once(
     let audio = crate::offline::audio_window(timeline.watch_start, bgm_offset)?;
     progress.phase(ExportPhase::Preparing, Some(total_video_frames));
 
+    let replay_touch_track = crate::replay_touch::load_replay_touch_track(request.replay_touch)?;
     let watch_traversals = std::cell::Cell::new(0);
     let watch_execution_status = std::cell::RefCell::new(String::new());
     let sono_gcc_metrics = std::cell::RefCell::new(initial_sono_gcc_metrics);
@@ -956,6 +959,9 @@ fn export_using_tools_controlled_once(
         )?;
         session.set_parallel_updates(request.parallel_watch_updates, request.watch_workers)?;
         session.set_apply_engine_background_rotation(request.apply_engine_background_rotation);
+        if request.replay_touch.enabled {
+            session.set_replay_touch(replay_touch_track.clone(), request.replay_touch.clone())?;
+        }
         if sono_gcc_metrics.borrow().is_none() {
             *sono_gcc_metrics.borrow_mut() = session.performance_compile_metrics();
         }
@@ -1846,6 +1852,13 @@ fn export_using_tools_controlled_once(
     } else {
         None
     };
+    // The AP ending audio (`layer 15`, frames 3620..4000) is stretched with the
+    // configured ending length and stops with it, even though the MP4 is longer.
+    let ap_ending_audio_samples =
+        crate::export_timeline::sample_at_frame(results_frames, u64::from(output_range.fps), 1);
+    let ap_ending_time_scale = crate::chart_presentation::render::ending_time_scale(
+        request.presentation.results.duration_seconds,
+    );
     let has_audio = bgm_active || sfx_file.is_some() || ap_ending_audio_file.is_some();
     let preferred_aac_encoder = if has_audio && cfg!(windows) {
         match std::env::var("SONO_AUDIO_ENCODER") {
@@ -1883,6 +1896,8 @@ fn export_using_tools_controlled_once(
             intro_samples,
             results_start_samples,
             total_audio_samples,
+            ap_ending_audio_samples,
+            ap_ending_time_scale,
         ));
         mux.args([
             "-c:v",
@@ -1948,7 +1963,8 @@ fn export_using_tools_controlled_once(
         request.height,
         request.fps,
         total_video_duration,
-        bgm_active || sfx_file.is_some(),
+        // Must match the mux: the ALL PERFECT ending audio is also an audio stream.
+        has_audio,
     )?;
     if let Some(p) = profile.as_mut() {
         p.record(
@@ -3078,6 +3094,8 @@ fn audio_map_args_with_ending_audio(
     intro_samples: u64,
     results_start_samples: u64,
     total_samples: u64,
+    ap_audio_samples: u64,
+    ap_time_scale: f64,
 ) -> Vec<String> {
     if !has_ending_audio {
         return audio_map_args_with_volume_and_padding(
@@ -3091,8 +3109,9 @@ fn audio_map_args_with_ending_audio(
     let pad = format!(
         "adelay={intro_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
     );
+    let ap_tempo = ap_ending_tempo_filters(ap_time_scale);
     let ap_pad = format!(
-        "aresample=44100,aformat=channel_layouts=stereo,adelay={results_start_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
+        "aresample=44100,aformat=channel_layouts=stereo,{ap_tempo}atrim=end_sample={ap_audio_samples},asetpts=N/SR/TB,adelay={results_start_samples}S:all=1,apad=whole_len={total_samples},atrim=end_sample={total_samples},asetpts=N/SR/TB"
     );
     let apply_volume = has_bgm && (bgm_volume - 1.0).abs() > 1e-6;
     let mut chains = Vec::new();
@@ -3132,6 +3151,30 @@ fn audio_map_args_with_ending_audio(
         "-filter_complex".into(),
         filter,
     ]
+}
+
+/// Visible ALL PERFECT ending frames: the `.object` AP ending ends at object frame
+/// `380` (relative to `3620`), so a longer configured ending is black hold after it
+/// and the AP MP4 / audio are never read past that point.
+/// `atempo` chain (with a trailing comma) that stretches the AP ending audio by
+/// `time_scale` without changing pitch. Empty for the reference length. One
+/// `atempo` instance accepts 0.5 to 100, so larger changes are chained.
+fn ap_ending_tempo_filters(time_scale: f64) -> String {
+    let mut tempo = 1.0 / time_scale;
+    let mut filters = String::new();
+    if !tempo.is_finite() || tempo <= 0.0 || tempo == 1.0 {
+        return filters;
+    }
+    while tempo < 0.5 {
+        filters.push_str("atempo=0.5,");
+        tempo /= 0.5;
+    }
+    while tempo > 100.0 {
+        filters.push_str("atempo=100,");
+        tempo /= 100.0;
+    }
+    filters.push_str(&format!("atempo={tempo:.9},"));
+    filters
 }
 
 fn write_ap_ending_temp_file(width: u32, height: u32) -> Option<tempfile::NamedTempFile> {
@@ -3333,6 +3376,8 @@ fn write_results_presentation_frames(
         .is_all_perfect
         .then(|| write_ap_ending_temp_file(width, height))
         .flatten();
+    let time_scale =
+        crate::chart_presentation::render::ending_time_scale(config.results.duration_seconds);
     let mut ap_child = ap_temp.as_ref().and_then(|file| {
         let mut cmd = Command::new(ffmpeg_path);
         crate::export_control::hide_child_window(&mut cmd);
@@ -3340,7 +3385,10 @@ fn write_results_presentation_frames(
             .arg(file.path())
             .args([
                 "-vf",
-                &format!("scale={width}:{height}:flags=lanczos,fps={}", fps.max(1)),
+                &format!(
+                    "scale={width}:{height}:flags=lanczos,setpts=PTS*{time_scale:.9},fps={}",
+                    fps.max(1)
+                ),
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
@@ -3377,14 +3425,13 @@ fn write_results_presentation_frames(
             false
         };
         if ap_frame_ok {
-            crate::chart_presentation::render::render_ap_ending_frame(&mut rgb, &ap_buf, 0.50);
-            let fade = crate::chart_presentation::render::ending_black_fade_opacity(local_seconds);
-            if fade > 0.0 {
-                let inv = 1.0 - fade.clamp(0.0, 1.0);
-                for ch in &mut rgb {
-                    *ch = (f64::from(*ch) * inv).round().clamp(0.0, 255.0) as u8;
-                }
-            }
+            crate::chart_presentation::render::render_ap_ending_timeline_frame(
+                &mut rgb,
+                &ap_buf,
+                idx,
+                fps.max(1),
+                config.results.duration_seconds,
+            );
         } else {
             crate::chart_presentation::render::render_results_frame_with_video(
                 &mut rgb,

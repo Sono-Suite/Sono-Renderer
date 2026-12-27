@@ -21,8 +21,10 @@ import {
   effectiveIntroFrames,
   effectiveResultsFrames,
   endingBlackFadeOpacity,
+  apEndingHoldFrames,
   introBlackFadeOpacity,
   introExitOpacity,
+  introObjectSeconds,
   introSweepYOffset,
   loadPresentationFontFace,
   overlayToPx,
@@ -85,11 +87,12 @@ test('defaultChartPresentationConfig matches Rust defaults (master opt-in off)',
   assert.equal(cfg.introEnabled, true);
   assert.equal(cfg.resultsEnabled, true);
   assert.equal(cfg.onlyOnFullChart, true);
-  assert.equal(cfg.intro.durationSeconds, 0);
+  assert.equal(cfg.intro.durationSeconds, 5);
   assert.equal(cfg.intro.transitionSeconds, 0);
-  assert.equal(cfg.results.durationSeconds, 0);
+  assert.equal(cfg.results.durationSeconds, 380 / 60);
   assert.equal(cfg.results.transitionSeconds, 0);
   assert.equal(cfg.resultsSource, 'auto');
+  assert.equal(cfg.aspectMode, '16:9');
   assert.equal(cfg.style.animationPreset, 'fade');
   assert.equal(cfg.style.fontSize, 48);
   assert.equal(DEFAULT_AP_VIDEO_DURATION_SECONDS, 10.28335);
@@ -238,14 +241,16 @@ test('renderIntroFrameToCanvas and renderResultsFrameToCanvas use Noto Sans JP w
   assert.ok(videoMock.fillStyles.includes('rgba(0, 0, 0, 0.5)'), 'ap video ending must apply 50% dim scrim');
   assert.equal(videoMock.textDraws.length, 0, 'ap video ending must not draw any text overlay');
 
-  // Direct RGB24 dim + screen blend formula check.
+  // Direct RGB24 dim + unmult formula check on a non-black background.
   const rgb = new Uint8Array([200, 100, 0]);
-  const apRgb = new Uint8Array([100, 128, 255]);
+  const apRgb = new Uint8Array([100, 128, 0]);
   renderApEndingFrame(rgb, apRgb, 0.5);
-  // dimmed = [100, 50, 0]; screen([100,50,0], [100,128,255]) = [161, 153, 255]
-  assert.ok(Math.abs(rgb[0] - 161) <= 1);
-  assert.ok(Math.abs(rgb[1] - 153) <= 1);
-  assert.equal(rgb[2], 255);
+  // dimmed = [100, 50, 0]; alpha = max(src) = 128.
+  assert.deepEqual([...rgb], [150, 153, 0]);
+  // A saturated channel is opaque.
+  const opaque = new Uint8Array([200, 100, 40]);
+  renderApEndingFrame(opaque, new Uint8Array([255, 0, 0]), 0.5);
+  assert.deepEqual([...opaque], [255, 0, 0]);
 });
 
 test('Sono-Overlay 60 FPS timeline constants and helpers match recovered boundaries', () => {
@@ -287,4 +292,48 @@ test('Sono-Overlay 60 FPS timeline constants and helpers match recovered boundar
   assert.ok(Math.abs(endingBlackFadeOpacity((OVERLAY_ENDING_FADE_START_SECS + OVERLAY_ENDING_FADE_END_SECS) * 0.5) - 0.5) < 1e-9);
   assert.equal(endingBlackFadeOpacity(OVERLAY_ENDING_FADE_END_SECS), 1);
   assert.equal(endingBlackFadeOpacity(OVERLAY_ENDING_HOLD_END_SECS), 1);
+});
+
+test('intro scales proportionally to configured duration and is identity at 5.0 s', () => {
+  for (let step = 0; step <= 300; step++) {
+    const local = step / 60;
+    assert.equal(introObjectSeconds(local, 5), local);
+  }
+  assert.equal(introObjectSeconds(1.25, 0), 1.25);
+  assert.equal(introObjectSeconds(1.25, Number.NaN), 1.25);
+  // Keyframes land on the same object frames at every duration (N = D * fps frames).
+  for (const [duration, fps] of [
+    [1, 60],
+    [2.5, 24],
+    [3, 30],
+    [5, 24],
+    [7.5, 60],
+    [10, 30]
+  ] as const) {
+    const n = duration * fps;
+    const at = (idx: number) => introObjectSeconds(idx / fps, duration);
+    // Object frame 270 (exit start) -> output frame 0.9 N.
+    assert.ok(introExitOpacity(at((9 * n) / 10)) >= 1 - 1e-9, `${duration}s@${fps}`);
+    assert.ok(introExitOpacity(at((9 * n) / 10 + 1)) < 1 - 1e-6, `${duration}s@${fps}`);
+    // Object frame 60 (sweep #1 start) -> output frame N/5.
+    assert.equal(introSweepYOffset(at(n / 5 - 1)), null, `${duration}s@${fps}`);
+    assert.ok(Math.abs((introSweepYOffset(at(n / 5)) ?? 0) - 1500) < 1e-6, `${duration}s@${fps}`);
+    // Object frame 180 (sweep #2 start) -> output frame 3N/5.
+    assert.ok(Math.abs((introSweepYOffset(at((3 * n) / 5)) ?? 0) - 1500) < 1e-6, `${duration}s@${fps}`);
+    assert.equal(introBlackFadeOpacity(at(0)), 1);
+    assert.equal(introBlackFadeOpacity(at(n / 5)), 0, `${duration}s@${fps}`);
+  }
+});
+
+test('AP ending hold frames follow the 380-frame object end across fps', () => {
+  assert.equal(apEndingHoldFrames(24), 152);
+  assert.equal(apEndingHoldFrames(30), 190);
+  assert.equal(apEndingHoldFrames(60), 380);
+  assert.equal(apEndingHoldFrames(120), 760);
+  for (const fps of [24, 30, 60, 120]) {
+    const first = Math.floor((271 * fps) / 60) + 1;
+    assert.equal(endingBlackFadeOpacity((first - 1) / fps), 0, `fps ${fps}`);
+    assert.ok(endingBlackFadeOpacity(first / fps) > 0, `fps ${fps}`);
+    assert.ok(apEndingHoldFrames(fps) > Math.ceil((315 * fps) / 60), `fps ${fps}`);
+  }
 });

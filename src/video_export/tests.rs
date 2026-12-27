@@ -224,6 +224,7 @@ fn real_chart_presentation_intro_and_ap_results_export() {
             validate_determinism: false,
             concurrent_sfx_prepass: false,
             frame_pipeline: false,
+            replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
         },
         Box::new(|_| {}),
         move || Ok(tools),
@@ -718,6 +719,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
                     validate_determinism: validate,
                     concurrent_sfx_prepass: true,
                     frame_pipeline: pipeline,
+                    replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
                 },
                 Box::new(move |event| captured.lock().unwrap().push(event.phase)),
                 || Ok(tools.clone()),
@@ -1261,6 +1263,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
             validate_determinism: false,
             concurrent_sfx_prepass: false,
             frame_pipeline: true,
+            replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
         },
         Box::new(|_| {}),
         || Ok(tools.clone()),
@@ -1325,6 +1328,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
                 validate_determinism: false,
                 concurrent_sfx_prepass: false,
                 frame_pipeline: true,
+                replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
             },
             Box::new(move |event| {
                 if event.phase == phase {
@@ -1395,6 +1399,7 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
             validate_determinism: false,
             concurrent_sfx_prepass: false,
             frame_pipeline: true,
+            replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
         },
         Box::new(|_| {}),
         || Ok(broken_tools),
@@ -2577,6 +2582,7 @@ fn real_chart_presentation_full_ap_ending_audio_fade_hold() {
             validate_determinism: false,
             concurrent_sfx_prepass: false,
             frame_pipeline: false,
+            replay_touch: &crate::replay_touch::ReplayTouchOverlayConfig::default(),
         },
         Box::new(|_| {}),
         move || Ok(tools_for_export),
@@ -2812,4 +2818,39 @@ fn real_arbitrary_resolution_auto_scaling_exports() {
         );
         println!("AUTO_SCALE_PNG[{label}]: {}", png_path.display());
     }
+}
+
+#[test]
+fn ap_ending_audio_is_stretched_and_cut_with_the_configured_length() {
+    use crate::chart_presentation::render::ending_time_scale;
+    let graph = |seconds: f64, fps: u32| {
+        let frames = (seconds * f64::from(fps) - 1e-10).ceil() as u64;
+        let samples = crate::export_timeline::sample_at_frame(frames, u64::from(fps), 1);
+        let args = audio_map_args_with_ending_audio(
+            false,
+            false,
+            true,
+            1.0,
+            0,
+            441_000,
+            4_000_000,
+            samples,
+            ending_time_scale(seconds),
+        );
+        args.join(" ")
+    };
+    // Reference length (380 frames at 60 FPS): no tempo change.
+    for fps in [24_u32, 30, 60, 120] {
+        let args = graph(380.0 / 60.0, fps);
+        assert!(!args.contains("atempo"), "fps {fps}: {args}");
+        assert!(
+            args.contains("atrim=end_sample=279300,asetpts=N/SR/TB,adelay=441000S:all=1"),
+            "fps {fps}: {args}"
+        );
+    }
+    // Twice as long plays at half tempo; half as long at double tempo.
+    assert!(graph(380.0 / 30.0, 60).contains("atempo=0.500000000,atrim=end_sample=558600"));
+    assert!(graph(380.0 / 120.0, 60).contains("atempo=2.000000000,atrim=end_sample=139650"));
+    // Beyond one instance's range the filter is chained.
+    assert!(graph(19.0, 60).contains("atempo=0.5,atempo=0.666666667,"));
 }

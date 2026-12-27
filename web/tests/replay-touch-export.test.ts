@@ -24,10 +24,10 @@ test('replay-touch export pipeline composites rings deterministically across seq
   const gz = await gzipJson({
     playArea: { width: 16, height: 9 },
     touches: {
-      l: [0.5],
-      t: [0.5],
-      x: [0.0],
-      y: [0.0]
+      l: [2],
+      t: [500, 500],
+      x: [0, 0],
+      y: [0, 0]
     }
   });
   const track = await decodeReplayTouchesGzip(gz);
@@ -44,7 +44,7 @@ test('replay-touch export pipeline composites rings deterministically across seq
     assert.deepEqual(rgb, base, `disabled frame ${frame} must remain unchanged`);
   }
 
-  // Enabled overlay composites only within [0.5s, 1.0s] (frames 5..=10).
+  // Enabled overlay composites only within [0.5s, 1.0s) (frames 5..=9).
   const overlay = createReplayTouchOverlay(track, {
     enabled: true,
     opacity: 0.65,
@@ -56,11 +56,11 @@ test('replay-touch export pipeline composites rings deterministically across seq
     const rgb = base.slice();
     overlay.applyToRgb24(rgb, w, h, frame / fps);
     sequential.set(frame, rgb);
-    if (frame >= 5 && frame <= 10) {
+    if (frame >= 5 && frame < 10) {
       assert.ok(rgb[ringIdx] > 100 && rgb[ringIdx] < 160, `frame ${frame} should show ring`);
       assert.equal(rgb[centerIdx], 24, `frame ${frame} center must remain transparent`);
     } else {
-      assert.deepEqual(rgb, base, `frame ${frame} outside lifetime must stay untouched`);
+      assert.deepEqual(rgb, base, `frame ${frame} outside the interval must stay untouched`);
     }
   }
 
@@ -77,7 +77,7 @@ test('browser adapter captureFrame inherits replay-touch overlay compositing fro
   const base = new Uint8Array(w * h * 3).fill(24);
   const track: ReplayTouchTrack = {
     playArea: { width: 16, height: 9 },
-    touches: [{ startTime: 0.0, lifetime: 2.0, x: 0.0, y: 0.0 }]
+    touches: [{ startTime: 0.0, endTime: 2.0, x: 0.0, y: 0.0 }]
   };
   let cfg: ReplayTouchOverlayConfig = defaultReplayTouchOverlayConfig();
   const overlay = createReplayTouchOverlay(track, cfg);
@@ -161,8 +161,8 @@ test('replay-touch overlay handles simultaneous multi-touch rings across 4:3 and
   const track: ReplayTouchTrack = {
     playArea: { width: 16, height: 9 },
     touches: [
-      { startTime: 0.0, lifetime: 1.0, x: -4.0, y: 0.0 },
-      { startTime: 0.0, lifetime: 1.0, x: 4.0, y: 0.0 }
+      { startTime: 0.0, endTime: 1.0, x: -4.0, y: 0.0 },
+      { startTime: 0.0, endTime: 1.0, x: 4.0, y: 0.0 }
     ]
   };
   const disabled = createReplayTouchOverlay(track, defaultReplayTouchOverlayConfig());

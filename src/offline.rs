@@ -3151,7 +3151,7 @@ mod mv_background_policy_tests {
             },
             touches: vec![crate::replay_touch::ReplayTouch {
                 start_time: 1.0,
-                lifetime: 0.5,
+                end_time: 1.5,
                 x: 0.0,
                 y: 0.0,
             }],
@@ -3181,6 +3181,7 @@ mod mv_background_policy_tests {
             opacity: 0.65,
             radius: 28.0,
             thickness: 4.0,
+            replay_path: None,
         };
         crate::replay_touch::render_replay_touches_rgb24(
             &mut enabled_buf,

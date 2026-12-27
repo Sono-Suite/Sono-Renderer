@@ -388,6 +388,7 @@ impl RenderConfig {
         resolve_optional(&mut self.resource_overrides.particles, base);
         resolve_optional(&mut self.resource_overrides.effects, base);
         resolve_optional(&mut self.resource_overrides.background, base);
+        resolve_optional(&mut self.replay_touch.replay_path, base);
         self.ui.resolve_config_resources(base);
         self.watermark.resolve_config_resources(base);
     }
@@ -407,6 +408,9 @@ impl RenderConfig {
         .into_iter()
         .flatten()
         {
+            relativize_path(path, base);
+        }
+        if let Some(path) = self.replay_touch.replay_path.as_mut() {
             relativize_path(path, base);
         }
         self.ui.relativize_config_resources(base);
@@ -710,6 +714,10 @@ impl RenderConfig {
         session
             .set_watch_compatibility(config.watch_compatibility_policy, config.watch_random_seed)?;
         session.set_parallel_updates(config.parallel_watch_updates, config.watch_workers)?;
+        if config.replay_touch.enabled {
+            let track = crate::replay_touch::load_replay_touch_track(&config.replay_touch)?;
+            session.set_replay_touch(track, config.replay_touch.clone())?;
+        }
         if let Some(path) = config.mv.as_deref().filter(|_| config.mv_enabled) {
             let first_index = indexed_times.first().unwrap().0;
             let last_index = indexed_times.last().unwrap().0;

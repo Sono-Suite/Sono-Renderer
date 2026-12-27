@@ -42,6 +42,9 @@ export const OVERLAY_INTRO_EXIT_END_SECS = 299 / 60;
 export const OVERLAY_ENDING_FADE_START_SECS = (3891 - 3620) / 60;
 export const OVERLAY_ENDING_FADE_END_SECS = (3935 - 3620) / 60;
 export const OVERLAY_ENDING_HOLD_END_SECS = (4000 - 3620) / 60;
+/** `.object` timeline frame rate and AP ending hold end (frames relative to `3620`). */
+export const OVERLAY_OBJECT_FPS = 60;
+export const OVERLAY_ENDING_HOLD_END_FRAME = 380;
 
 function decelQuad(t: number): number {
   const x = clamp01(t);
@@ -96,11 +99,36 @@ export function endingBlackFadeOpacity(localSeconds: number): number {
   return (localSeconds - OVERLAY_ENDING_FADE_START_SECS) / span;
 }
 
+/**
+ * Map an intro-local time onto the 5.0 s reference `.object` timeline (mirrors Rust
+ * `intro_object_seconds`). A configured intro of `totalSeconds` scales all keyframes
+ * by `OVERLAY_INTRO_DURATION_SECS / totalSeconds`; non-positive totals stay 1:1.
+ */
+export function introObjectSeconds(localSeconds: number, totalSeconds: number): number {
+  if (!Number.isFinite(localSeconds) || !Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return localSeconds;
+  }
+  return localSeconds * (OVERLAY_INTRO_DURATION_SECS / totalSeconds);
+}
+
+/** Visible AP ending frames at `fps`: `ceil(380 * fps / 60)` (mirrors Rust `ap_ending_hold_frames`). */
+/** Default stage lengths: the 5 s intro and the 380-frame AP ending at 60 FPS. */
+export const OVERLAY_INTRO_REFERENCE_SECONDS = 5;
+export const OVERLAY_ENDING_REFERENCE_SECONDS = 380 / 60;
+
+export function apEndingHoldFrames(fps: number): number {
+  const rate = Number.isFinite(fps) && fps >= 1 ? fps : 1;
+  return Math.ceil((OVERLAY_ENDING_HOLD_END_FRAME * rate) / OVERLAY_OBJECT_FPS);
+}
+
 export type RgbaColor = [number, number, number, number];
 
 export type PresentationAnimationPreset = 'fade' | 'slide' | 'none';
 
 export type ResultDataMode = 'auto' | 'autoplay_forecast' | 'manual';
+
+/** Output aspect-ratio policy; mirrors Rust `AspectMode` (`"16:9"` default, `"4:3"`, `"auto"`). */
+export type AspectMode = '16:9' | '4:3' | 'auto';
 
 export type ResultDataSource = 'autoplay_forecast' | 'replay_data' | 'manual_override';
 
@@ -153,6 +181,8 @@ export interface ChartPresentationConfig {
   results: StageTiming;
   resultsSource: ResultDataMode;
   manualResults?: ChartResultsSummary;
+  /** Mirrors Rust `aspect_mode` (serialized as `aspectMode` over IPC). */
+  aspectMode: AspectMode;
 }
 
 export interface ResolvedChartMetadata {
@@ -239,14 +269,15 @@ export function defaultChartPresentationConfig(): ChartPresentationConfig {
       animationPreset: 'fade'
     },
     intro: {
-      durationSeconds: 0,
+      durationSeconds: OVERLAY_INTRO_REFERENCE_SECONDS,
       transitionSeconds: 0
     },
     results: {
-      durationSeconds: 0,
+      durationSeconds: OVERLAY_ENDING_REFERENCE_SECONDS,
       transitionSeconds: 0
     },
-    resultsSource: 'auto'
+    resultsSource: 'auto',
+    aspectMode: '16:9'
   };
 }
 
@@ -478,8 +509,9 @@ function resultsBadgeLabel(results: ChartResultsSummary): { text: string; color:
 
 /**
  * Composite an `assets/ap.mp4` / `assets/ap_43.mp4` RGB24 frame over the frozen
- * final gameplay frame using the `Sono-Overlay` dim toward black + screen blend
- * (`1 - (1 - d) * (1 - s)`). Mirrors Rust `render_ap_ending_frame`.
+ * final gameplay frame using the `Sono-Overlay` dim toward black, then `unmult`
+ * with Normal blending: `src + dst * (255 - max(src)) / 255` per RGB pixel.
+ * Mirrors Rust `render_ap_ending_frame`.
  */
 export function renderApEndingFrame(
   rgb: Uint8Array | Uint8ClampedArray,
@@ -489,12 +521,12 @@ export function renderApEndingFrame(
   const a = clamp01(dimOpacity);
   const inv = 1 - a;
   const len = Math.min(rgb.length, apRgb.length);
-  for (let i = 0; i < len; i++) {
-    const dimmed = Math.round(rgb[i] * inv);
-    const dn = dimmed / 255;
-    const sn = apRgb[i] / 255;
-    const screened = 1 - (1 - dn) * (1 - sn);
-    rgb[i] = Math.min(255, Math.max(0, Math.round(screened * 255)));
+  for (let i = 0; i + 2 < len; i += 3) {
+    const keep = 255 - Math.max(apRgb[i], apRgb[i + 1], apRgb[i + 2]);
+    for (let c = i; c < i + 3; c++) {
+      const dimmed = Math.round(rgb[c] * inv);
+      rgb[c] = Math.min(255, apRgb[c] + Math.floor((dimmed * keep + 127) / 255));
+    }
   }
 }
 
@@ -647,7 +679,7 @@ export function renderIntroFrameToCanvas(
  * The custom AP results dashboard (score panel, judgment grid, song info card,
  * placeholder jacket, and provenance badge) has been removed.
  * When `apVideoActive` is `true`, only the `Sono-Overlay` 50% dim is applied so
- * `assets/ap.mp4` / `assets/ap_43.mp4` can be screen-blended cleanly on top.
+ * `assets/ap.mp4` / `assets/ap_43.mp4` can be composited on top.
  * When `apVideoActive` is `false`, only the minimal centered status banner is
  * drawn over the dimmed frame.
  */

@@ -6,6 +6,7 @@
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Hard safety cap on decoded replay touch records.
 pub const MAX_REPLAY_TOUCH_ENTRIES: usize = 1_000_000;
@@ -13,6 +14,9 @@ pub const MAX_REPLAY_TOUCH_ENTRIES: usize = 1_000_000;
 /// Hard safety cap on decompressed gzipped replay JSON payload size (64 MiB),
 /// matching `watch_runtime::replay` against gzip bombs.
 const MAX_REPLAY_TOUCH_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
+/// Hard safety cap on the compressed replay touch file read from disk (64 MiB).
+const MAX_REPLAY_TOUCH_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Grey outline RGB color used for rendered replay touch rings.
 const TOUCH_RING_COLOR: [u8; 3] = [192, 192, 192];
@@ -25,6 +29,10 @@ pub struct ReplayTouchOverlayConfig {
     pub opacity: f64,
     pub radius: f64,
     pub thickness: f64,
+    /// Optional gzip-compressed Sonolus 1.1.5 Replay Data file supplying `playArea` and `touches`.
+    /// Read only when `enabled`; omitted from saved configuration when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_path: Option<PathBuf>,
 }
 
 impl Default for ReplayTouchOverlayConfig {
@@ -34,6 +42,7 @@ impl Default for ReplayTouchOverlayConfig {
             opacity: 0.65,
             radius: 28.0,
             thickness: 4.0,
+            replay_path: None,
         }
     }
 }
@@ -63,7 +72,8 @@ impl ReplayTouchOverlayConfig {
     }
 }
 
-/// Sonolus replay coordinate space (`width` × `height`, origin at center, +Y up).
+/// Sonolus replay play area (`width` × `height`); touch positions use the same
+/// units with the origin at its center and +Y up.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayArea {
@@ -80,12 +90,13 @@ impl Default for PlayArea {
     }
 }
 
-/// A single decoded Sonolus replay touch sample.
+/// One visible interval of a replay touch: between two consecutive samples of a
+/// stroke, shown at the later sample's position for `start_time <= time < end_time`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayTouch {
     pub start_time: f64,
-    pub lifetime: f64,
+    pub end_time: f64,
     pub x: f64,
     pub y: f64,
 }
@@ -113,12 +124,13 @@ struct RawPlayArea {
     height: f64,
 }
 
+/// `Sonolus.Core.Replay.ReplayData+ReplayTouches`: four `Int32[]` arrays.
 #[derive(Deserialize)]
 struct RawTouches {
-    l: Vec<f64>,
-    t: Vec<f64>,
-    x: Vec<f64>,
-    y: Vec<f64>,
+    l: Vec<i32>,
+    t: Vec<i32>,
+    x: Vec<i32>,
+    y: Vec<i32>,
 }
 
 impl ReplayTouchTrack {
@@ -147,9 +159,18 @@ impl ReplayTouchTrack {
 
     /// Decode Sonolus 1.1.5 Replay Data JSON (`playArea` + `touches`).
     ///
-    /// In Sonolus Replay Data, `t`, `x`, and `y` are delta-encoded and `l` is
-    /// the raw touch lifetime in seconds. When `touches` is absent, returns an
-    /// empty track rather than synthesizing touches from note locations.
+    /// Layout, taken from the 1.1.5 `ReplaySystem.CreateTouches` and
+    /// `ReplayTouchesSystem` compatibility research:
+    /// - `l[i]` is the number of samples in stroke `i`;
+    /// - `t`, `x`, `y` concatenate the samples of all strokes, delta-encoded
+    ///   with the running value reset at the start of each stroke;
+    /// - `t` is milliseconds; `x`, `y` are unscaled `playArea` units.
+    ///
+    /// When `touches` is absent, returns an empty track rather than
+    /// synthesizing touches from note locations.
+    ///
+    /// UNVERIFIED: no genuine client replay file has been decoded, so the JSON
+    /// key spelling and the time origin are not confirmed end to end.
     pub fn from_replay_json(bytes: &[u8]) -> Result<Self> {
         let raw: RawReplayData =
             serde_json::from_slice(bytes).context("decoding Sonolus replay JSON")?;
@@ -166,87 +187,126 @@ impl ReplayTouchTrack {
                         pa.height
                     );
                 }
-                PlayArea {
+                Some(PlayArea {
                     width: pa.width,
                     height: pa.height,
-                }
+                })
             }
-            None => PlayArea::default(),
+            None => None,
         };
 
         let Some(raw_touches) = raw.touches else {
             return Ok(Self {
-                play_area,
+                play_area: play_area.unwrap_or_default(),
                 touches: Vec::new(),
             });
         };
 
-        let count = raw_touches.l.len();
-        if raw_touches.t.len() != count
-            || raw_touches.x.len() != count
-            || raw_touches.y.len() != count
-        {
+        let samples = raw_touches.t.len();
+        if raw_touches.x.len() != samples || raw_touches.y.len() != samples {
             bail!(
-                "replay touches array lengths mismatch: l={}, t={}, x={}, y={}",
-                raw_touches.l.len(),
-                raw_touches.t.len(),
+                "replay touches array lengths mismatch: t={}, x={}, y={}",
+                samples,
                 raw_touches.x.len(),
                 raw_touches.y.len()
             );
         }
-        if count > MAX_REPLAY_TOUCH_ENTRIES {
+        if samples > MAX_REPLAY_TOUCH_ENTRIES || raw_touches.l.len() > MAX_REPLAY_TOUCH_ENTRIES {
             bail!(
-                "replay contains {count} touch entries, exceeding MAX_REPLAY_TOUCH_ENTRIES ({MAX_REPLAY_TOUCH_ENTRIES})"
+                "replay contains {samples} touch samples in {} strokes, exceeding MAX_REPLAY_TOUCH_ENTRIES ({MAX_REPLAY_TOUCH_ENTRIES})",
+                raw_touches.l.len()
             );
         }
+        let mut total = 0usize;
+        for (stroke, &len) in raw_touches.l.iter().enumerate() {
+            let len = usize::try_from(len)
+                .with_context(|| format!("replay touch {stroke} has invalid sample count {len}"))?;
+            total = total.saturating_add(len);
+        }
+        if total != samples {
+            bail!("replay touches array lengths mismatch: sum(l)={total}, t={samples}");
+        }
+        // Positions are meaningless without the area they were recorded in.
+        let Some(play_area) = play_area.or((samples == 0).then(PlayArea::default)) else {
+            bail!("replay contains touches but no playArea");
+        };
 
-        let mut touches = Vec::with_capacity(count);
-        let mut t = 0.0;
-        let mut x = 0.0;
-        let mut y = 0.0;
-        for i in 0..count {
-            let lifetime = raw_touches.l[i];
-            let dt = raw_touches.t[i];
-            let dx = raw_touches.x[i];
-            let dy = raw_touches.y[i];
-            if !lifetime.is_finite() || lifetime < 0.0 {
-                bail!("replay touch {i} has invalid lifetime {lifetime}");
+        let mut touches = Vec::new();
+        let mut offset = 0usize;
+        for &len in &raw_touches.l {
+            let len = len as usize;
+            let (mut t, mut x, mut y) = (0i64, 0i64, 0i64);
+            let mut previous = None;
+            for i in offset..offset + len {
+                t += i64::from(raw_touches.t[i]);
+                x += i64::from(raw_touches.x[i]);
+                y += i64::from(raw_touches.y[i]);
+                let time = t as f64 / 1000.0;
+                if let Some(start_time) = previous.replace(time) {
+                    touches.push(ReplayTouch {
+                        start_time,
+                        end_time: time,
+                        x: x as f64,
+                        y: y as f64,
+                    });
+                }
             }
-            if !dt.is_finite() || !dx.is_finite() || !dy.is_finite() {
-                bail!("replay touch {i} contains a non-finite delta");
-            }
-            t += dt;
-            x += dx;
-            y += dy;
-            if !t.is_finite() || !x.is_finite() || !y.is_finite() {
-                bail!("replay touch {i} delta accumulation overflowed");
-            }
-            touches.push(ReplayTouch {
-                start_time: t,
-                lifetime,
-                x,
-                y,
-            });
+            offset += len;
         }
 
         Ok(Self { play_area, touches })
     }
 
-    /// Return all touches active at `time` (`start_time <= time <= start_time + lifetime`).
+    /// Return all touches active at `time` (`start_time <= time < end_time`).
     pub fn active_touches_at(&self, time: f64) -> Vec<&ReplayTouch> {
         if !time.is_finite() {
             return Vec::new();
         }
         self.touches
             .iter()
-            .filter(|touch| time >= touch.start_time && time <= touch.start_time + touch.lifetime)
+            .filter(|touch| time >= touch.start_time && time < touch.end_time)
             .collect()
     }
 }
 
+/// Load the configured replay touch track once for a render session.
+///
+/// Returns `Ok(None)` without touching the filesystem when the overlay is
+/// disabled. When enabled, a replay file must be configured and decodable;
+/// touches are never synthesized from note data.
+pub fn load_replay_touch_track(
+    config: &ReplayTouchOverlayConfig,
+) -> Result<Option<ReplayTouchTrack>> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let Some(path) = config.replay_path.as_deref() else {
+        bail!("replay touch overlay is enabled but no replay file is configured (replayTouch.replayPath)");
+    };
+    let metadata = std::fs::metadata(path)
+        .with_context(|| format!("reading replay touch file {}", path.display()))?;
+    if !metadata.is_file() {
+        bail!("replay touch path {} is not a file", path.display());
+    }
+    if metadata.len() > MAX_REPLAY_TOUCH_FILE_BYTES {
+        bail!(
+            "replay touch file {} exceeds the {MAX_REPLAY_TOUCH_FILE_BYTES}-byte size limit",
+            path.display()
+        );
+    }
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("reading replay touch file {}", path.display()))?;
+    let track = ReplayTouchTrack::from_replay_gzip(&bytes)
+        .with_context(|| format!("decoding replay touch file {}", path.display()))?;
+    Ok(Some(track))
+}
+
 /// Map a Sonolus replay touch coordinate (origin at center, +Y up) into target
-/// pixel coordinates (origin at top-left, +Y down) using centered
-/// aspect-ratio-preserving scaling.
+/// pixel coordinates (origin at top-left, +Y down).
+///
+/// As in Sonolus Watch, each axis of `playArea` is stretched independently onto
+/// the screen; aspect ratio is not preserved. That the Watch target rect is the
+/// whole frame is inferred, not observed.
 pub fn map_touch_to_px(
     touch: &ReplayTouch,
     play_area: PlayArea,
@@ -264,9 +324,8 @@ pub fn map_touch_to_px(
     }
     let w = f64::from(width);
     let h = f64::from(height);
-    let scale = (w / play_area.width).min(h / play_area.height);
-    let px_x = w * 0.5 + touch.x * scale;
-    let px_y = h * 0.5 - touch.y * scale;
+    let px_x = w * 0.5 + touch.x * (w / play_area.width);
+    let px_y = h * 0.5 - touch.y * (h / play_area.height);
     [px_x, px_y]
 }
 
@@ -350,52 +409,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodes_delta_encoded_touches_and_handles_missing_touches() {
+    fn decodes_per_stroke_delta_samples_and_handles_missing_touches() {
+        // SYNTHETIC FIXTURE: two strokes of 3 and 2 samples; deltas restart per stroke.
         let json = br#"{
-            "playArea": { "width": 16.0, "height": 9.0 },
+            "playArea": { "width": 1600, "height": 900 },
             "touches": {
-                "l": [0.25, 0.5, 0.1],
-                "t": [1.0, 0.0, 0.5],
-                "x": [-2.0, 4.0, -1.0],
-                "y": [1.5, -3.0, 0.5]
+                "l": [3, 2],
+                "t": [1000, 16, 17, 1010, 500],
+                "x": [-200, 400, -100, 50, 5],
+                "y": [150, -300, 50, -20, 0]
             }
         }"#;
         let track = ReplayTouchTrack::from_replay_json(json).unwrap();
+        let interval = |start_time, end_time, x, y| ReplayTouch {
+            start_time,
+            end_time,
+            x,
+            y,
+        };
         assert_eq!(
-            track.play_area,
-            PlayArea {
-                width: 16.0,
-                height: 9.0
-            }
-        );
-        assert_eq!(track.touches.len(), 3);
-        assert_eq!(
-            track.touches[0],
-            ReplayTouch {
-                start_time: 1.0,
-                lifetime: 0.25,
-                x: -2.0,
-                y: 1.5
-            }
-        );
-        // Simultaneous touch at t=1.0 with accumulated x=2.0, y=-1.5
-        assert_eq!(
-            track.touches[1],
-            ReplayTouch {
-                start_time: 1.0,
-                lifetime: 0.5,
-                x: 2.0,
-                y: -1.5
-            }
-        );
-        assert_eq!(
-            track.touches[2],
-            ReplayTouch {
-                start_time: 1.5,
-                lifetime: 0.1,
-                x: 1.0,
-                y: -1.0
-            }
+            track.touches,
+            vec![
+                interval(1.0, 1.016, 200.0, -150.0),
+                interval(1.016, 1.033, 100.0, -100.0),
+                interval(1.01, 1.51, 55.0, -20.0),
+            ]
         );
 
         // Missing touches yields empty track (never fabricates from notes).
@@ -403,13 +441,31 @@ mod tests {
             ReplayTouchTrack::from_replay_json(br#"{"playArea":{"width":16,"height":9}}"#).unwrap();
         assert!(empty.touches.is_empty());
 
-        // Mismatched lengths are rejected.
-        let bad = br#"{"touches":{"l":[0.2],"t":[1.0,2.0],"x":[0.0],"y":[0.0]}}"#;
-        assert!(ReplayTouchTrack::from_replay_json(bad).is_err());
+        // A single-sample stroke has no interval and is never shown.
+        let single =
+            br#"{"playArea":{"width":16,"height":9},"touches":{"l":[1],"t":[5],"x":[0],"y":[0]}}"#;
+        assert!(ReplayTouchTrack::from_replay_json(single)
+            .unwrap()
+            .touches
+            .is_empty());
 
-        // Invalid lifetime is rejected.
-        let neg_life = br#"{"touches":{"l":[-0.1],"t":[1.0],"x":[0.0],"y":[0.0]}}"#;
-        assert!(ReplayTouchTrack::from_replay_json(neg_life).is_err());
+        for bad in [
+            // sum(l) disagrees with the sample arrays
+            r#"{"playArea":{"width":16,"height":9},"touches":{"l":[2],"t":[1],"x":[0],"y":[0]}}"#,
+            // sample arrays disagree with each other
+            r#"{"playArea":{"width":16,"height":9},"touches":{"l":[1],"t":[1,2],"x":[0],"y":[0]}}"#,
+            // negative count
+            r#"{"playArea":{"width":16,"height":9},"touches":{"l":[-1],"t":[],"x":[],"y":[]}}"#,
+            // not Int32
+            r#"{"playArea":{"width":16,"height":9},"touches":{"l":[1],"t":[1.5],"x":[0],"y":[0]}}"#,
+            // touches without the area they were recorded in
+            r#"{"touches":{"l":[1],"t":[1],"x":[0],"y":[0]}}"#,
+        ] {
+            assert!(
+                ReplayTouchTrack::from_replay_json(bad.as_bytes()).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
@@ -419,13 +475,13 @@ mod tests {
             touches: vec![
                 ReplayTouch {
                     start_time: 1.0,
-                    lifetime: 0.25,
+                    end_time: 1.25,
                     x: -1.0,
                     y: 0.0,
                 },
                 ReplayTouch {
                     start_time: 1.0,
-                    lifetime: 0.5,
+                    end_time: 1.5,
                     x: 1.0,
                     y: 0.0,
                 },
@@ -434,23 +490,23 @@ mod tests {
 
         assert_eq!(track.active_touches_at(0.99).len(), 0);
         assert_eq!(track.active_touches_at(1.0).len(), 2); // exact start inclusive
-        assert_eq!(track.active_touches_at(1.25).len(), 2); // exact end inclusive for first
-        assert_eq!(track.active_touches_at(1.26).len(), 1); // only second remains
-        assert_eq!(track.active_touches_at(1.5).len(), 1); // exact end inclusive for second
-        assert_eq!(track.active_touches_at(1.51).len(), 0);
+        assert_eq!(track.active_touches_at(1.249).len(), 2);
+        assert_eq!(track.active_touches_at(1.25).len(), 1); // end is exclusive
+        assert_eq!(track.active_touches_at(1.499).len(), 1);
+        assert_eq!(track.active_touches_at(1.5).len(), 0);
         // Seek backward reproduces identical state.
         assert_eq!(track.active_touches_at(1.0).len(), 2);
     }
 
     #[test]
-    fn maps_coordinates_with_centered_aspect_ratio_preservation() {
+    fn maps_play_area_onto_the_frame_per_axis() {
         let pa = PlayArea {
             width: 16.0,
             height: 9.0,
         };
         let center = ReplayTouch {
             start_time: 0.0,
-            lifetime: 0.1,
+            end_time: 0.1,
             x: 0.0,
             y: 0.0,
         };
@@ -459,16 +515,14 @@ mod tests {
         // +Y up in playArea maps to smaller pixel Y (top half).
         let top_right = ReplayTouch {
             start_time: 0.0,
-            lifetime: 0.1,
+            end_time: 0.1,
             x: 8.0,
             y: 4.5,
         };
         assert_eq!(map_touch_to_px(&top_right, pa, 1920, 1080), [1920.0, 0.0]);
 
-        // Narrower viewport letterboxes vertically (scale limited by width).
-        let [px_x, px_y] = map_touch_to_px(&top_right, pa, 800, 800);
-        assert!((px_x - 800.0).abs() < 1e-6);
-        assert!((px_y - 175.0).abs() < 1e-6);
+        // A differently shaped frame stretches each axis independently.
+        assert_eq!(map_touch_to_px(&top_right, pa, 800, 800), [800.0, 0.0]);
     }
 
     #[test]
@@ -477,7 +531,7 @@ mod tests {
             play_area: PlayArea::default(),
             touches: vec![ReplayTouch {
                 start_time: 0.0,
-                lifetime: 1.0,
+                end_time: 1.0,
                 x: 0.0,
                 y: 0.0,
             }],
@@ -517,7 +571,7 @@ mod tests {
             },
             touches: vec![ReplayTouch {
                 start_time: 1.0,
-                lifetime: 0.5,
+                end_time: 1.5,
                 x: 0.0,
                 y: 0.0,
             }],
@@ -527,6 +581,7 @@ mod tests {
             opacity: 0.65,
             radius: 28.0,
             thickness: 4.0,
+            replay_path: None,
         };
         cfg.validate().unwrap();
         render_replay_touches_rgb24(&mut rgb, width, height, &track, 1.25, &cfg);
@@ -562,10 +617,10 @@ mod tests {
         let raw = br#"{
             "playArea": { "width": 16.0, "height": 9.0 },
             "touches": {
-                "l": [0.25, 0.4],
-                "t": [1.0, 0.5],
-                "x": [-2.0, 4.0],
-                "y": [1.0, -2.0]
+                "l": [2],
+                "t": [1000, 500],
+                "x": [-2, 4],
+                "y": [1, -2]
             }
         }"#;
         let expected = ReplayTouchTrack::from_replay_json(raw).unwrap();
@@ -581,5 +636,88 @@ mod tests {
         assert!(ReplayTouchTrack::from_replay_gzip(raw).is_err());
         assert!(ReplayTouchTrack::from_replay_gzip(&gz[..gz.len() / 2]).is_err());
         assert!(ReplayTouchTrack::from_replay_gzip(b"").is_err());
+    }
+
+    #[test]
+    fn replay_touch_loader_is_noop_when_disabled_and_errors_when_misconfigured() {
+        // Disabled: the configured path is never read, even when it does not exist.
+        let disabled = ReplayTouchOverlayConfig {
+            replay_path: Some(std::path::PathBuf::from("no-such-dir/replay.json.gz")),
+            ..Default::default()
+        };
+        assert!(load_replay_touch_track(&disabled).unwrap().is_none());
+
+        // Enabled without a path is an explicit error, not a silent no-op.
+        let no_path = ReplayTouchOverlayConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        let err = load_replay_touch_track(&no_path).unwrap_err();
+        assert!(err.to_string().contains("no replay file is configured"));
+
+        // Enabled with a missing file fails and names the path.
+        let missing = ReplayTouchOverlayConfig {
+            enabled: true,
+            replay_path: Some(std::path::PathBuf::from("no-such-dir/replay.json.gz")),
+            ..Default::default()
+        };
+        let err = load_replay_touch_track(&missing).unwrap_err();
+        assert!(format!("{err:#}").contains("no-such-dir/replay.json.gz"));
+    }
+
+    #[test]
+    fn replay_touch_loader_decodes_synthetic_gzip_file_and_rejects_corrupt_file() {
+        // SYNTHETIC FIXTURE (not captured from Sonolus): exercises the file loader only.
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let dir = std::env::temp_dir();
+        let good_path = dir.join(format!(
+            "sono-replay-touch-ok-{}.json.gz",
+            std::process::id()
+        ));
+        let bad_path = dir.join(format!(
+            "sono-replay-touch-bad-{}.json.gz",
+            std::process::id()
+        ));
+
+        let raw = br#"{"playArea":{"width":16.0,"height":9.0},"touches":{"l":[2],"t":[1000,250],"x":[-2,0],"y":[1,0]}}"#;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(raw).unwrap();
+        std::fs::write(&good_path, encoder.finish().unwrap()).unwrap();
+        std::fs::write(&bad_path, b"not gzip").unwrap();
+
+        let enabled = |path: &std::path::PathBuf| ReplayTouchOverlayConfig {
+            enabled: true,
+            replay_path: Some(path.clone()),
+            ..Default::default()
+        };
+        let track = load_replay_touch_track(&enabled(&good_path))
+            .unwrap()
+            .unwrap();
+        assert_eq!(track.touches.len(), 1);
+        assert_eq!(track.touches[0].start_time, 1.0);
+        let err = load_replay_touch_track(&enabled(&bad_path)).unwrap_err();
+        assert!(format!("{err:#}").contains("decoding replay touch file"));
+
+        let _ = std::fs::remove_file(&good_path);
+        let _ = std::fs::remove_file(&bad_path);
+    }
+
+    #[test]
+    fn replay_touch_config_omits_path_when_unset_and_roundtrips_when_set() {
+        let default_json = serde_json::to_value(ReplayTouchOverlayConfig::default()).unwrap();
+        assert!(default_json.get("replayPath").is_none());
+        let legacy: ReplayTouchOverlayConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy, ReplayTouchOverlayConfig::default());
+
+        let with_path = ReplayTouchOverlayConfig {
+            replay_path: Some(std::path::PathBuf::from("replay.json.gz")),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&with_path).unwrap();
+        assert!(json.contains("\"replayPath\":\"replay.json.gz\""));
+        let back: ReplayTouchOverlayConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, with_path);
     }
 }

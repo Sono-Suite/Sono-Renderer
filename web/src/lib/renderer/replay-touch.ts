@@ -1,9 +1,9 @@
 /**
  * Browser Replay Touch Visualization (Sonolus 1.1.5 parity).
  *
- * Decodes authentic `playArea` + `touches: { l, t, x, y }` replay streams
- * (`t`, `x`, `y` delta-encoded; `l` raw lifetime) and renders antialiased
- * semi-transparent grey circular outlines with transparent centers.
+ * Decodes `playArea` + `touches: { l, t, x, y }` replay streams and renders
+ * antialiased semi-transparent grey circular outlines with transparent centers.
+ * Mirrors `src/replay_touch.rs`.
  *
  * Never fabricates touches from note data when `touches` is absent.
  */
@@ -31,7 +31,7 @@ export interface ReplayPlayArea {
 
 export interface ReplayTouchPoint {
   startTime: number;
-  lifetime: number;
+  endTime: number;
   x: number;
   y: number;
 }
@@ -45,16 +45,25 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+function isInt32(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= -0x80000000 && (value as number) <= 0x7fffffff;
+}
+
+/** Matches native `MAX_REPLAY_TOUCH_ENTRIES`. */
+export const MAX_REPLAY_TOUCH_SAMPLES = 1_000_000;
+
 /**
- * Decode a Sonolus 1.1.5 replay data JSON object into an authentic touch track.
- * - `t`, `x`, `y` are cumulative delta-encoded arrays.
- * - `l` is raw per-touch lifetime in seconds.
- * - Throws on mismatched array lengths or non-finite numeric entries.
+ * Decode a Sonolus 1.1.5 replay data JSON object into a touch track.
+ * - All four arrays are `Int32`. `l[i]` is the sample count of stroke `i`.
+ * - `t` (milliseconds), `x`, `y` (`playArea` units) concatenate all strokes,
+ *   delta-encoded with the running value reset for each stroke.
+ * - Each pair of consecutive samples yields one interval at the later position.
  * - Returns an empty `touches` array when `touches` is absent or null.
  */
 export function decodeReplayTouches(json: Record<string, unknown>): ReplayTouchTrack {
   const rawArea = json.playArea;
   let playArea: ReplayPlayArea = { width: 16, height: 9 };
+  let hasPlayArea = false;
   if (rawArea && typeof rawArea === 'object' && !Array.isArray(rawArea)) {
     const areaObj = rawArea as Record<string, unknown>;
     if (
@@ -64,6 +73,7 @@ export function decodeReplayTouches(json: Record<string, unknown>): ReplayTouchT
       areaObj.height > 0
     ) {
       playArea = { width: areaObj.width, height: areaObj.height };
+      hasPlayArea = true;
     }
   }
 
@@ -80,45 +90,56 @@ export function decodeReplayTouches(json: Record<string, unknown>): ReplayTouchT
   if (!Array.isArray(l) || !Array.isArray(t) || !Array.isArray(x) || !Array.isArray(y)) {
     throw new Error('Invalid replay touches: l, t, x, y must all be arrays');
   }
-  const len = l.length;
-  if (t.length !== len || x.length !== len || y.length !== len) {
-    throw new Error(
-      `Invalid replay touches: mismatched array lengths (l=${l.length}, t=${t.length}, x=${x.length}, y=${y.length})`
-    );
+  const samples = t.length;
+  if (x.length !== samples || y.length !== samples) {
+    throw new Error(`Invalid replay touches: mismatched array lengths (t=${samples}, x=${x.length}, y=${y.length})`);
+  }
+  if (samples > MAX_REPLAY_TOUCH_SAMPLES || l.length > MAX_REPLAY_TOUCH_SAMPLES) {
+    throw new Error(`Invalid replay touches: more than ${MAX_REPLAY_TOUCH_SAMPLES} samples`);
+  }
+  for (const array of [l, t, x, y]) {
+    if (!array.every(isInt32)) {
+      throw new Error('Invalid replay touches: every value must be a 32-bit integer');
+    }
+  }
+  const counts = l as number[];
+  let total = 0;
+  for (const count of counts) {
+    if (count < 0) throw new Error(`Invalid replay touches: negative sample count ${count}`);
+    total += count;
+  }
+  if (total !== samples) {
+    throw new Error(`Invalid replay touches: mismatched array lengths (sum(l)=${total}, t=${samples})`);
+  }
+  if (samples > 0 && !hasPlayArea) {
+    throw new Error('Invalid replay touches: replay contains touches but no playArea');
   }
 
-  let accT = 0;
-  let accX = 0;
-  let accY = 0;
-  const touches: ReplayTouchPoint[] = new Array(len);
-  for (let i = 0; i < len; i++) {
-    const li = l[i];
-    const dt = t[i];
-    const dx = x[i];
-    const dy = y[i];
-    if (!isFiniteNumber(li) || !isFiniteNumber(dt) || !isFiniteNumber(dx) || !isFiniteNumber(dy)) {
-      throw new Error(`Invalid replay touches: non-finite value at index ${i}`);
+  const touches: ReplayTouchPoint[] = [];
+  let offset = 0;
+  for (const count of counts) {
+    let accT = 0;
+    let accX = 0;
+    let accY = 0;
+    for (let i = offset; i < offset + count; i++) {
+      const startTime = accT / 1000;
+      accT += t[i] as number;
+      accX += x[i] as number;
+      accY += y[i] as number;
+      if (i > offset) touches.push({ startTime, endTime: accT / 1000, x: accX, y: accY });
     }
-    accT += dt;
-    accX += dx;
-    accY += dy;
-    touches[i] = {
-      startTime: accT,
-      lifetime: Math.max(0, li),
-      x: accX,
-      y: accY
-    };
+    offset += count;
   }
 
   return { playArea, touches };
 }
 
-/** Return all touches active at `time` (`startTime <= time <= startTime + lifetime`). */
+/** Return all touches active at `time` (`startTime <= time < endTime`). */
 export function activeTouchesAt(track: ReplayTouchTrack, time: number): ReplayTouchPoint[] {
   if (!Number.isFinite(time) || track.touches.length === 0) return [];
   const active: ReplayTouchPoint[] = [];
   for (const touch of track.touches) {
-    if (touch.startTime <= time && time <= touch.startTime + touch.lifetime) {
+    if (touch.startTime <= time && time < touch.endTime) {
       active.push(touch);
     }
   }
@@ -127,7 +148,7 @@ export function activeTouchesAt(track: ReplayTouchTrack, time: number): ReplayTo
 
 /**
  * Map a touch coordinate from centered Sonolus `playArea` space (+Y up) to
- * pixel space (+Y down) using centered aspect-ratio-preserving scaling.
+ * pixel space (+Y down), stretching each axis independently as Watch does.
  */
 export function mapTouchToPx(
   touch: Pick<ReplayTouchPoint, 'x' | 'y'>,
@@ -137,10 +158,9 @@ export function mapTouchToPx(
 ): { x: number; y: number } {
   const safeAreaW = playArea.width > 0 ? playArea.width : 1;
   const safeAreaH = playArea.height > 0 ? playArea.height : 1;
-  const scale = Math.min(width / safeAreaW, height / safeAreaH);
   return {
-    x: width * 0.5 + touch.x * scale,
-    y: height * 0.5 - touch.y * scale
+    x: width * 0.5 + touch.x * (width / safeAreaW),
+    y: height * 0.5 - touch.y * (height / safeAreaH)
   };
 }
 
@@ -254,6 +274,25 @@ export async function decodeReplayTouchesGzip(
     throw new Error('Invalid replay gzip payload: expected top-level JSON object');
   }
   return decodeReplayTouches(parsed as Record<string, unknown>);
+}
+
+/** Maximum compressed replay file size accepted by browser file loading (matches native 64 MiB). */
+export const MAX_REPLAY_TOUCH_FILE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Load a user-selected gzip Sonolus replay Data File into an authentic touch track.
+ * Rejects oversized files before reading them, then reuses the bounded
+ * decompression and parsing path of `decodeReplayTouchesGzip`. Never fabricates touches.
+ */
+export async function decodeReplayTouchesFile(
+  file: Blob,
+  maxFileBytes: number = MAX_REPLAY_TOUCH_FILE_BYTES
+): Promise<ReplayTouchTrack> {
+  if (file.size > maxFileBytes) {
+    throw new Error(`Invalid replay file: ${file.size} bytes exceeds ${maxFileBytes}-byte limit`);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return decodeReplayTouchesGzip(bytes);
 }
 
 export interface ReplayTouchOverlayHandle {

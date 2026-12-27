@@ -4,6 +4,7 @@ import {
   activeTouchesAt,
   createReplayTouchOverlay,
   decodeReplayTouches,
+  decodeReplayTouchesFile,
   decodeReplayTouchesGzip,
   defaultReplayTouchOverlayConfig,
   mapTouchToPx,
@@ -20,53 +21,54 @@ test('defaultReplayTouchOverlayConfig matches Sonolus replay touch defaults', ()
   });
 });
 
-test('decodeReplayTouches decodes delta-encoded t/x/y and raw lifetime l', () => {
+test('decodeReplayTouches decodes per-stroke delta samples into intervals', () => {
+  // SYNTHETIC FIXTURE: two strokes of 3 and 2 samples; deltas restart per stroke.
   const track = decodeReplayTouches({
-    playArea: { width: 16, height: 9 },
+    playArea: { width: 1600, height: 900 },
     touches: {
-      l: [0.5, 1.0, 0.25],
-      t: [1.0, 0.2, 0.8],
-      x: [2.0, -3.0, 1.0],
-      y: [1.0, 2.0, -1.5]
+      l: [3, 2],
+      t: [1000, 16, 17, 1010, 500],
+      x: [-200, 400, -100, 50, 5],
+      y: [150, -300, 50, -20, 0]
     }
   });
-  assert.deepEqual(track.playArea, { width: 16, height: 9 });
+  assert.deepEqual(track.playArea, { width: 1600, height: 900 });
   assert.deepEqual(track.touches, [
-    { startTime: 1.0, lifetime: 0.5, x: 2.0, y: 1.0 },
-    { startTime: 1.2, lifetime: 1.0, x: -1.0, y: 3.0 },
-    { startTime: 2.0, lifetime: 0.25, x: 0.0, y: 1.5 }
+    { startTime: 1.0, endTime: 1.016, x: 200, y: -150 },
+    { startTime: 1.016, endTime: 1.033, x: 100, y: -100 },
+    { startTime: 1.01, endTime: 1.51, x: 55, y: -20 }
   ]);
+
+  // A single-sample stroke has no interval.
+  const single = { playArea: { width: 16, height: 9 }, touches: { l: [1], t: [5], x: [0], y: [0] } };
+  assert.deepEqual(decodeReplayTouches(single).touches, []);
 });
 
-test('decodeReplayTouches returns empty track when touches is absent and rejects mismatched lengths', () => {
+test('decodeReplayTouches returns empty track when touches is absent and rejects malformed input', () => {
   const empty = decodeReplayTouches({ playArea: { width: 4, height: 3 } });
   assert.deepEqual(empty.playArea, { width: 4, height: 3 });
   assert.deepEqual(empty.touches, []);
 
-  assert.throws(
-    () =>
-      decodeReplayTouches({
-        touches: { l: [0.5, 0.5], t: [1.0], x: [0.0, 0.0], y: [0.0, 0.0] }
-      }),
-    /mismatched array lengths/
-  );
-  assert.throws(
-    () =>
-      decodeReplayTouches({
-        touches: { l: [0.5], t: [Number.NaN], x: [0.0], y: [0.0] }
-      }),
-    /non-finite/
-  );
+  const playArea = { width: 16, height: 9 };
+  const reject = (touches: unknown, pattern: RegExp) =>
+    assert.throws(() => decodeReplayTouches({ playArea, touches }), pattern);
+  reject({ l: [2], t: [1], x: [0], y: [0] }, /mismatched array lengths/);
+  reject({ l: [1], t: [1, 2], x: [0], y: [0] }, /mismatched array lengths/);
+  reject({ l: [-1], t: [], x: [], y: [] }, /negative sample count/);
+  reject({ l: [1], t: [1.5], x: [0], y: [0] }, /32-bit integer/);
+  reject({ l: [1], t: [Number.NaN], x: [0], y: [0] }, /32-bit integer/);
+  reject({ l: [1], t: [2 ** 31], x: [0], y: [0] }, /32-bit integer/);
+  assert.throws(() => decodeReplayTouches({ touches: { l: [1], t: [1], x: [0], y: [0] } }), /no playArea/);
 });
 
-test('activeTouchesAt supports simultaneous touches, lifetimes, and backward/forward seeking', () => {
+test('activeTouchesAt supports simultaneous strokes, half-open intervals, and seeking', () => {
   const track = decodeReplayTouches({
     playArea: { width: 16, height: 9 },
     touches: {
-      l: [1.0, 0.5],
-      t: [1.0, 0.25],
-      x: [-2.0, 4.0],
-      y: [0.0, 0.0]
+      l: [2, 2],
+      t: [1000, 1000, 1250, 500],
+      x: [-2, 0, 4, 0],
+      y: [0, 0, 0, 0]
     }
   });
 
@@ -75,27 +77,27 @@ test('activeTouchesAt supports simultaneous touches, lifetimes, and backward/for
   assert.equal(activeTouchesAt(track, 1.5).length, 2);
   // Seek backward then forward: purely time-indexed.
   assert.equal(activeTouchesAt(track, 1.1).length, 1);
-  assert.equal(activeTouchesAt(track, 1.75).length, 2);
-  assert.equal(activeTouchesAt(track, 2.0).length, 1);
-  assert.equal(activeTouchesAt(track, 2.01).length, 0);
+  assert.equal(activeTouchesAt(track, 1.74).length, 2);
+  assert.equal(activeTouchesAt(track, 1.75).length, 1);
+  assert.equal(activeTouchesAt(track, 2.0).length, 0);
 });
 
-test('mapTouchToPx preserves aspect ratio and flips +Y up to pixel +Y down', () => {
+test('mapTouchToPx stretches the play area per axis and flips +Y up to pixel +Y down', () => {
   const area = { width: 16, height: 9 };
   // 16:9 exact fit at 1920x1080 -> scale = 120.
   assert.deepEqual(mapTouchToPx({ x: 0, y: 0 }, area, 1920, 1080), { x: 960, y: 540 });
   assert.deepEqual(mapTouchToPx({ x: 2, y: 1.5 }, area, 1920, 1080), { x: 1200, y: 360 });
   assert.deepEqual(mapTouchToPx({ x: -2, y: -1.5 }, area, 1920, 1080), { x: 720, y: 720 });
 
-  // 4:3 letterboxed 16:9 play area -> scale limited by width (1024 / 16 = 64).
+  // A 4:3 frame stretches each axis of a 16:9 play area independently.
   assert.deepEqual(mapTouchToPx({ x: 0, y: 0 }, area, 1024, 768), { x: 512, y: 384 });
-  assert.deepEqual(mapTouchToPx({ x: 8, y: 4.5 }, area, 1024, 768), { x: 1024, y: 96 });
+  assert.deepEqual(mapTouchToPx({ x: 8, y: 4.5 }, area, 1024, 768), { x: 1024, y: 0 });
 });
 
 test('renderReplayTouchesRgb24 is strict no-op when disabled and keeps ring center transparent', () => {
   const track = decodeReplayTouches({
     playArea: { width: 16, height: 9 },
-    touches: { l: [1.0], t: [0.0], x: [0.0], y: [0.0] }
+    touches: { l: [2], t: [0, 1000], x: [0, 0], y: [0, 0] }
   });
   const [w, h] = [160, 120];
   const base = new Uint8Array(w * h * 3).fill(20);
@@ -124,7 +126,7 @@ test('renderReplayTouchesRgb24 is strict no-op when disabled and keeps ring cent
 test('decodeReplayTouchesGzip roundtrips valid gzip and rejects invalid streams', async () => {
   const payload = JSON.stringify({
     playArea: { width: 16, height: 9 },
-    touches: { l: [0.5], t: [1.25], x: [3.0], y: [-1.0] }
+    touches: { l: [2], t: [1250, 500], x: [3, 0], y: [-1, 0] }
   });
   const raw = new TextEncoder().encode(payload);
   const compressedStream = new Blob([raw.buffer]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -132,7 +134,7 @@ test('decodeReplayTouchesGzip roundtrips valid gzip and rejects invalid streams'
 
   const track = await decodeReplayTouchesGzip(compressed);
   assert.deepEqual(track.playArea, { width: 16, height: 9 });
-  assert.deepEqual(track.touches, [{ startTime: 1.25, lifetime: 0.5, x: 3.0, y: -1.0 }]);
+  assert.deepEqual(track.touches, [{ startTime: 1.25, endTime: 1.75, x: 3, y: -1 }]);
 
   // Rejects non-gzip magic bytes.
   await assert.rejects(() => decodeReplayTouchesGzip(raw), /magic bytes/);
@@ -144,10 +146,31 @@ test('decodeReplayTouchesGzip roundtrips valid gzip and rejects invalid streams'
   await assert.rejects(() => decodeReplayTouchesGzip(compressed, 16), /exceeds 16 bytes/);
 });
 
+test('decodeReplayTouchesFile loads a synthetic gzip File and enforces the file size limit', async () => {
+  // SYNTHETIC FIXTURE (not captured from Sonolus): exercises the File loader only.
+  const payload = JSON.stringify({
+    playArea: { width: 16, height: 9 },
+    touches: { l: [2], t: [1250, 500], x: [3, 0], y: [-1, 0] }
+  });
+  const raw = new TextEncoder().encode(payload);
+  const compressedStream = new Blob([raw.buffer]).stream().pipeThrough(new CompressionStream('gzip'));
+  const compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+
+  const file = new Blob([compressed.buffer], { type: 'application/gzip' });
+  const track = await decodeReplayTouchesFile(file);
+  assert.deepEqual(track.touches, [{ startTime: 1.25, endTime: 1.75, x: 3, y: -1 }]);
+
+  // Oversized files are rejected by declared size before any bytes are read.
+  await assert.rejects(() => decodeReplayTouchesFile(file, 8), /exceeds 8-byte limit/);
+
+  // Non-gzip content is rejected by the shared magic-byte check.
+  await assert.rejects(() => decodeReplayTouchesFile(new Blob([raw.buffer])), /magic bytes/);
+});
+
 test('createReplayTouchOverlay supports disabled no-op, enabled rendering, and dynamic setConfig', () => {
   const track = decodeReplayTouches({
     playArea: { width: 16, height: 9 },
-    touches: { l: [1.0], t: [0.0], x: [0.0], y: [0.0] }
+    touches: { l: [2], t: [0, 1000], x: [0, 0], y: [0, 0] }
   });
   const [w, h] = [160, 120];
   const base = new Uint8Array(w * h * 3).fill(20);

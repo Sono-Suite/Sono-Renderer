@@ -201,6 +201,21 @@ pub fn blend_rgb24(dst: &mut [u8], src: &[u8], alpha: f64) {
     }
 }
 
+/// `unmult` followed by Normal blending, as on the `.object` AP video layer.
+///
+/// `unmult` takes alpha as the largest source channel and un-premultiplies the
+/// colour; Normal compositing of that equals `src + dst * (255 - alpha) / 255`.
+/// Black is transparent and a full-intensity channel makes the pixel opaque.
+pub fn unmult_blend_rgb24(dst: &mut [u8], src: &[u8]) {
+    for (d, s) in dst.chunks_exact_mut(3).zip(src.chunks_exact(3)) {
+        let keep = 255 - u32::from(s[0].max(s[1]).max(s[2]));
+        for (d, s) in d.iter_mut().zip(s) {
+            let under = (u32::from(*d) * keep + 127) / 255;
+            *d = (u32::from(*s) + under).min(255) as u8;
+        }
+    }
+}
+
 /// Deterministic per-channel RGB24 screen blend for compositing `assets/ap.mp4`
 /// over the dimmed results frame (`screen(d, s) = 1 - (1 - d) * (1 - s)`).
 pub fn screen_blend_rgb24(dst: &mut [u8], src: &[u8], opacity: f64) {
@@ -755,6 +770,37 @@ pub const OVERLAY_ENDING_FADE_START_SECS: f64 = (3891.0 - 3620.0) / 60.0;
 pub const OVERLAY_ENDING_FADE_END_SECS: f64 = (3935.0 - 3620.0) / 60.0;
 pub const OVERLAY_ENDING_HOLD_END_SECS: f64 = (4000.0 - 3620.0) / 60.0;
 
+/// Frame rate of the `Sono-Overlay` `.object` timeline (frame numbers are 60 FPS).
+pub const OVERLAY_OBJECT_FPS: u64 = 60;
+/// Intro keyframes span object frames `0..300` (`5.0 s` reference duration).
+pub const OVERLAY_INTRO_REFERENCE_FRAMES: u64 = 300;
+/// AP ending hold end in object frames relative to frame `3620` (`4000 - 3620`).
+pub const OVERLAY_ENDING_HOLD_END_FRAME: u64 = 380;
+/// Constant 50% black dim over the frozen final gameplay frame (layer 13 `透明度=50.00`).
+const AP_ENDING_DIM_OPACITY: f64 = 0.50;
+
+/// Map an intro-local time onto the 5.0 s reference `.object` timeline.
+///
+/// A configured intro duration `total_seconds` scales every intro keyframe
+/// (black fade, cover slide, dual sweeps, exit fade) by
+/// `OVERLAY_INTRO_DURATION_SECS / total_seconds`, preserving sequencing. A
+/// non-finite or non-positive total keeps the native 1:1 timeline.
+pub fn intro_object_seconds(local_seconds: f64, total_seconds: f64) -> f64 {
+    if !local_seconds.is_finite() || !total_seconds.is_finite() || total_seconds <= 0.0 {
+        return local_seconds;
+    }
+    local_seconds * (OVERLAY_INTRO_DURATION_SECS / total_seconds)
+}
+
+/// Number of visible AP ending frames at `fps`: `ceil(380 * fps / 60)`.
+///
+/// Output frames at or after this index are black hold; the AP video and its
+/// audio (`layers 14/15`, `frames 3620..4000`) do not continue past it.
+pub fn ap_ending_hold_frames(fps: u32) -> u64 {
+    (OVERLAY_ENDING_HOLD_END_FRAME * u64::from(fps.max(1)) + OVERLAY_OBJECT_FPS - 1)
+        / OVERLAY_OBJECT_FPS
+}
+
 /// Smooth black fade-in opacity (`1.0` opaque black at `t=0` -> `0.0` at `59/60s`)
 /// matching `Sono-Overlay` Layer 13 (`透明度=0.00,100.00,直線移動` where 0=opaque).
 pub fn intro_black_fade_opacity(local_seconds: f64) -> f64 {
@@ -839,10 +885,12 @@ pub fn render_intro_frame(
     } else {
         0.0
     };
+    // Scale the 5.0 s reference keyframes to the configured intro length.
+    let object_seconds = intro_object_seconds(local_seconds, total_seconds);
     let entry_alpha = match config.style.animation_preset {
         PresentationAnimationPreset::None => 1.0,
         PresentationAnimationPreset::Fade | PresentationAnimationPreset::Slide => {
-            intro_exit_opacity(local_seconds)
+            intro_exit_opacity(object_seconds)
         }
     };
 
@@ -852,7 +900,7 @@ pub fn render_intro_frame(
     // 2. Embedded `assets/start_grad.png` dual sweeps (frames 60..179 & 180..299):
     //    X=0, Y: +1500 -> 0 (decel), scale 150%, opacity 10% (AviUtl2 透明度=90).
     if let Some(grad) = cached_start_grad() {
-        if let Some(oy) = intro_sweep_y_offset(local_seconds) {
+        if let Some(oy) = intro_sweep_y_offset(object_seconds) {
             let center = overlay_to_px_for_mode(0.0, oy, width, height, config.aspect_mode);
             let draw_w = f64::from(width) * 1.5;
             let draw_h = f64::from(height) * 1.5;
@@ -869,7 +917,7 @@ pub fn render_intro_frame(
                 0.10 * entry_alpha,
             );
         }
-    } else if let Some(oy) = intro_sweep_y_offset(local_seconds) {
+    } else if let Some(oy) = intro_sweep_y_offset(object_seconds) {
         let sweep_y = overlay_to_px_for_mode(0.0, oy, width, height, config.aspect_mode)[1];
         fill_rounded_rect_rgba(
             rgb,
@@ -897,8 +945,8 @@ pub fn render_intro_frame(
         config,
         metadata,
         jacket,
-        local_seconds,
-        total_seconds,
+        object_seconds,
+        OVERLAY_INTRO_DURATION_SECS,
         entry_alpha,
         true,
     );
@@ -924,7 +972,7 @@ pub fn render_intro_frame(
 
     // 4. Layer 13 black fade-in (frames 0..59: opaque black -> transparent).
     if config.style.animation_preset != PresentationAnimationPreset::None {
-        let black_fade = intro_black_fade_opacity(local_seconds);
+        let black_fade = intro_black_fade_opacity(object_seconds);
         if black_fade > 0.0 {
             dim_rgb24(rgb, [0, 0, 0], black_fade);
         }
@@ -974,13 +1022,59 @@ pub fn render_results_frame(
 }
 
 /// Composite an `assets/ap.mp4` / `assets/ap_43.mp4` RGB24 frame over the frozen
-/// final gameplay frame using the `Sono-Overlay` 50% dim + screen blend.
+/// final gameplay frame using the `Sono-Overlay` 50% dim + `unmult`.
 ///
 /// No score panel, judgment grid, song info card, placeholder jacket, or
 /// provenance badge is drawn.
 pub fn render_ap_ending_frame(rgb: &mut [u8], ap_rgb: &[u8], dim_opacity: f64) {
     dim_rgb24(rgb, [0, 0, 0], dim_opacity);
-    screen_blend_rgb24(rgb, ap_rgb, 1.0);
+    unmult_blend_rgb24(rgb, ap_rgb);
+}
+
+/// Scale an RGB24 buffer toward black: `0.0` leaves it unchanged, `1.0` is black.
+pub fn fade_rgb24_to_black(rgb: &mut [u8], opacity: f64) {
+    if opacity <= 0.0 {
+        return;
+    }
+    let inv = 1.0 - opacity.clamp(0.0, 1.0);
+    for ch in rgb.iter_mut() {
+        *ch = (f64::from(*ch) * inv).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Composite one ALL PERFECT ending frame on the object timeline.
+///
+/// `frame_index` counts output frames from the AP ending start (object frame
+/// `3620`) at `fps`. `total_seconds` is the configured ending length, which
+/// scales the whole 380-frame reference timeline. Frozen gameplay is dimmed 50%,
+/// `ap_rgb` is composited with `unmult`, then the final black fade (`271..315`
+/// object frames) is applied. Object frame `380` onwards is black.
+pub fn render_ap_ending_timeline_frame(
+    rgb: &mut [u8],
+    ap_rgb: &[u8],
+    frame_index: u64,
+    fps: u32,
+    total_seconds: f64,
+) {
+    let local_seconds =
+        frame_index as f64 / f64::from(fps.max(1)) * ending_time_scale(total_seconds).recip();
+    if local_seconds >= OVERLAY_ENDING_HOLD_END_SECS - 1e-9 {
+        rgb.fill(0);
+        return;
+    }
+    render_ap_ending_frame(rgb, ap_rgb, AP_ENDING_DIM_OPACITY);
+    fade_rgb24_to_black(rgb, ending_black_fade_opacity(local_seconds));
+}
+
+/// Configured AP ending length divided by the reference length: the factor that
+/// stretches its video and audio. `1.0` for the reference or an unusable value.
+pub fn ending_time_scale(total_seconds: f64) -> f64 {
+    let scale = total_seconds / OVERLAY_ENDING_HOLD_END_SECS;
+    if !scale.is_finite() || scale <= 0.0 || (scale - 1.0).abs() < 1e-9 {
+        1.0
+    } else {
+        scale
+    }
 }
 
 /// Render the post-chart ending frame over the frozen final gameplay frame.
@@ -1383,6 +1477,187 @@ mod tests {
         );
         assert_eq!(ending_black_fade_opacity(OVERLAY_ENDING_FADE_END_SECS), 1.0);
         assert_eq!(ending_black_fade_opacity(OVERLAY_ENDING_HOLD_END_SECS), 1.0);
+    }
+
+    #[test]
+    fn intro_timeline_is_identity_at_reference_five_seconds() {
+        for step in 0..=300_u32 {
+            let local = f64::from(step) / 60.0;
+            assert_eq!(intro_object_seconds(local, 5.0).to_bits(), local.to_bits());
+        }
+        assert_eq!(intro_object_seconds(1.25, 0.0), 1.25);
+        assert_eq!(intro_object_seconds(1.25, f64::NAN), 1.25);
+        assert!(intro_object_seconds(f64::NAN, 5.0).is_nan());
+    }
+
+    #[test]
+    fn intro_keyframes_scale_proportionally_across_durations_and_fps() {
+        // (duration seconds, fps). N = duration * fps is a multiple of 10 so the
+        // object keyframes 60, 180 and 270 land on exact output frame indices.
+        for (duration, fps) in [
+            (1.0_f64, 60_u32),
+            (2.5, 24),
+            (3.0, 30),
+            (5.0, 24),
+            (5.0, 30),
+            (7.5, 60),
+            (10.0, 30),
+        ] {
+            let n = (duration * f64::from(fps)).round() as u64;
+            assert_eq!(
+                n % 10,
+                0,
+                "fixture {duration}s@{fps}fps must give exact keyframes"
+            );
+            let at = |idx: u64| idx as f64 / f64::from(fps);
+            let object = |idx: u64| intro_object_seconds(at(idx), duration);
+
+            // Object frame 270 (exit fade start) -> output frame 0.9 N.
+            let exit_start = 9 * n / 10;
+            assert!(
+                intro_exit_opacity(object(exit_start)) >= 1.0 - 1e-9,
+                "{duration}s@{fps}"
+            );
+            assert!(
+                intro_exit_opacity(object(exit_start + 1)) < 1.0 - 1e-6,
+                "{duration}s@{fps}"
+            );
+            // Object frame 299 (exit end) is reached by the last intro frame.
+            assert_eq!(intro_exit_opacity(object(n)), 0.0, "{duration}s@{fps}");
+
+            // Object frame 60 (sweep #1 start) -> output frame N/5.
+            let sweep1 = n / 5;
+            assert_eq!(
+                intro_sweep_y_offset(object(sweep1 - 1)),
+                None,
+                "{duration}s@{fps}"
+            );
+            let start = intro_sweep_y_offset(object(sweep1)).expect("sweep #1 start");
+            assert!((start - 1500.0).abs() < 1e-6, "{duration}s@{fps}");
+
+            // Object frame 180 (sweep #2 start) -> output frame 3N/5.
+            let sweep2 = 3 * n / 5;
+            // Just before object frame 180 the sweep #1 tail has settled near 0
+            // (or is between sweeps); it never jumps back to the 1500 start.
+            assert!(
+                intro_sweep_y_offset(object(sweep2 - 1)).unwrap_or(0.0) < 100.0,
+                "{duration}s@{fps}"
+            );
+            let start2 = intro_sweep_y_offset(object(sweep2)).expect("sweep #2 start");
+            assert!((start2 - 1500.0).abs() < 1e-6, "{duration}s@{fps}");
+
+            // Object frame 59 (black fade-in end) is reached by output frame N/5.
+            assert_eq!(intro_black_fade_opacity(object(0)), 1.0);
+            assert_eq!(
+                intro_black_fade_opacity(object(sweep1)),
+                0.0,
+                "{duration}s@{fps}"
+            );
+        }
+    }
+
+    #[test]
+    fn intro_sweep_and_exit_boundaries_follow_reference_frame_numbers_at_60_fps() {
+        // At the 5.0 s reference the mapping is identity, so the object frames
+        // match the .object numbers directly: 60, 180, 270, 299.
+        assert_eq!(intro_sweep_y_offset(59.0 / 60.0), None);
+        assert!((intro_sweep_y_offset(60.0 / 60.0).unwrap() - 1500.0).abs() < 1e-6);
+        assert_eq!(intro_sweep_y_offset(179.5 / 60.0), None);
+        assert!((intro_sweep_y_offset(180.0 / 60.0).unwrap() - 1500.0).abs() < 1e-6);
+        assert_eq!(intro_exit_opacity(270.0 / 60.0), 1.0);
+        assert_eq!(intro_exit_opacity(299.0 / 60.0), 0.0);
+    }
+
+    #[test]
+    fn ap_ending_frame_numbers_match_object_timeline_across_fps() {
+        for fps in [24_u32, 30, 60, 120] {
+            let fps64 = u64::from(fps);
+            // Hold end: object frame 380 -> ceil(380 * fps / 60) output frames.
+            assert_eq!(
+                ap_ending_hold_frames(fps),
+                (380 * fps64 + 59) / 60,
+                "fps {fps}"
+            );
+            // Fade starts strictly after object frame 271 and is complete by 315.
+            let first_positive = 271 * fps64 / 60 + 1;
+            let complete = (315 * fps64 + 59) / 60;
+            let at = |idx: u64| idx as f64 / f64::from(fps);
+            assert_eq!(
+                ending_black_fade_opacity(at(first_positive - 1)),
+                0.0,
+                "fps {fps}"
+            );
+            assert!(
+                ending_black_fade_opacity(at(first_positive)) > 0.0,
+                "fps {fps}"
+            );
+            assert!(
+                ending_black_fade_opacity(at(complete - 1)) < 1.0,
+                "fps {fps}"
+            );
+            assert_eq!(ending_black_fade_opacity(at(complete)), 1.0, "fps {fps}");
+            assert!(complete < ap_ending_hold_frames(fps), "fps {fps}");
+        }
+        // 60 FPS spot checks against the .object numbers (relative to 3620).
+        assert_eq!(ap_ending_hold_frames(60), 380);
+        assert_eq!(ending_black_fade_opacity(271.0 / 60.0), 0.0);
+        assert_eq!(ending_black_fade_opacity(315.0 / 60.0), 1.0);
+    }
+
+    #[test]
+    fn ap_ending_timeline_frames_dim_then_black_hold_after_object_end() {
+        let (w, h) = (4_usize, 3_usize);
+        let len = w * h * 3;
+        let frozen = vec![200_u8; len];
+        let ap_black = vec![0_u8; len];
+        let ap_bright = vec![120_u8; len];
+        for fps in [30_u32, 60] {
+            let hold = ap_ending_hold_frames(fps);
+
+            // Frame 0 with a black AP source is exactly the 50% dim (200 -> 100).
+            let mut first = frozen.clone();
+            render_ap_ending_timeline_frame(&mut first, &ap_black, 0, fps, 380.0 / 60.0);
+            assert!(
+                first.iter().all(|&c| (i32::from(c) - 100).abs() <= 1),
+                "fps {fps}"
+            );
+
+            // Before the fade starts the bright AP is composited on the dim.
+            let mut early = frozen.clone();
+            render_ap_ending_timeline_frame(&mut early, &ap_bright, 0, fps, 380.0 / 60.0);
+            assert!(early.iter().all(|&c| c > 100), "fps {fps}");
+
+            // Fade is complete before the hold end; from there everything is black.
+            let mut last = frozen.clone();
+            render_ap_ending_timeline_frame(&mut last, &ap_bright, hold - 1, fps, 380.0 / 60.0);
+            assert!(last.iter().all(|&c| c == 0), "fps {fps}");
+            let mut hold_frame = frozen.clone();
+            render_ap_ending_timeline_frame(&mut hold_frame, &ap_bright, hold, fps, 380.0 / 60.0);
+            assert!(hold_frame.iter().all(|&c| c == 0), "fps {fps}");
+
+            // A doubled length stretches the timeline: the reference's black
+            // frame now shows the middle of the animation.
+            let mut stretched = frozen.clone();
+            render_ap_ending_timeline_frame(&mut stretched, &ap_bright, hold, fps, 380.0 / 30.0);
+            assert!(stretched.iter().any(|&c| c > 0), "fps {fps}");
+        }
+    }
+
+    #[test]
+    fn unmult_blend_keeps_colour_over_non_black_gameplay() {
+        // Black is transparent.
+        let mut out = vec![90, 160, 30];
+        unmult_blend_rgb24(&mut out, &[0, 0, 0]);
+        assert_eq!(out, [90, 160, 30]);
+        // alpha = max channel = 200: out = src + dst * 55 / 255.
+        let mut out = vec![90, 160, 30];
+        unmult_blend_rgb24(&mut out, &[200, 100, 0]);
+        assert_eq!(out, [219, 135, 6]);
+        // A saturated channel is opaque, so the background does not show
+        // through the other channels (Screen would give [255, 160, 30]).
+        let mut out = vec![90, 160, 30];
+        unmult_blend_rgb24(&mut out, &[255, 0, 0]);
+        assert_eq!(out, [255, 0, 0]);
     }
 
     #[test]

@@ -53,26 +53,36 @@ pub struct ChartPresentationConfig {
     /// bit-identical unless explicitly enabled.
     pub enabled: bool,
     /// Enable the pre-chart intro card when `enabled` is `true`.
+    #[serde(alias = "introEnabled")]
     pub intro_enabled: bool,
     /// Enable the post-chart AP/results screen when `enabled` is `true`.
+    #[serde(alias = "resultsEnabled")]
     pub results_enabled: bool,
     /// When `true` (default), skip intro and results screens on partial/range exports.
+    #[serde(alias = "onlyOnFullChart")]
     pub only_on_full_chart: bool,
     /// Optional manual metadata overrides (take precedence over chart metadata).
+    #[serde(alias = "metadataOverrides")]
     pub metadata_overrides: ChartMetadataOverrides,
     /// Visual styling shared by intro and results screens.
     pub style: ChartPresentationStyle,
     /// Pre-chart intro stage timing (`duration_seconds == 0.0` skips the stage).
+    /// Defaults to the 5 s reference timeline.
+    #[serde(deserialize_with = "deserialize_intro_timing")]
     pub intro: StageTiming,
     /// Post-chart results stage timing (`duration_seconds == 0.0` skips the stage).
+    /// Defaults to the AP ending reference timeline (380 frames at 60 FPS).
+    #[serde(deserialize_with = "deserialize_results_timing")]
     pub results: StageTiming,
     /// Source selection policy for post-chart results data.
+    #[serde(alias = "resultsSource")]
     pub results_source: ResultDataMode,
     /// Optional manual results override (used when `results_source == Manual`,
     /// or as fallback under `Auto` if present).
+    #[serde(alias = "manualResults")]
     pub manual_results: Option<ChartResultsSummary>,
     /// Output aspect-ratio mode (`16:9` default preserves legacy behavior).
-    #[serde(default)]
+    #[serde(default, alias = "aspectMode")]
     pub aspect_mode: AspectMode,
 }
 
@@ -85,8 +95,8 @@ impl Default for ChartPresentationConfig {
             only_on_full_chart: true,
             metadata_overrides: ChartMetadataOverrides::default(),
             style: ChartPresentationStyle::default(),
-            intro: StageTiming::default(),
-            results: StageTiming::default(),
+            intro: StageTiming::reference(INTRO_REFERENCE_SECONDS),
+            results: StageTiming::reference(ENDING_REFERENCE_SECONDS),
             results_source: ResultDataMode::default(),
             manual_results: None,
             aspect_mode: AspectMode::default(),
@@ -104,6 +114,7 @@ pub struct ChartMetadataOverrides {
     pub difficulty: Option<String>,
     pub level: Option<String>,
     pub subtitle: Option<String>,
+    #[serde(alias = "coverPath")]
     pub cover_path: Option<PathBuf>,
 }
 
@@ -111,11 +122,17 @@ pub struct ChartMetadataOverrides {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChartPresentationStyle {
+    #[serde(alias = "backgroundColor")]
     pub background_color: [u8; 4],
+    #[serde(alias = "accentColor")]
     pub accent_color: [u8; 4],
+    #[serde(alias = "textColor")]
     pub text_color: [u8; 4],
+    #[serde(alias = "fontSize")]
     pub font_size: f64,
+    #[serde(alias = "assetPackPath")]
     pub asset_pack_path: Option<PathBuf>,
+    #[serde(alias = "animationPreset")]
     pub animation_preset: PresentationAnimationPreset,
 }
 
@@ -147,11 +164,58 @@ pub enum PresentationAnimationPreset {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StageTiming {
+    #[serde(alias = "durationSeconds")]
     pub duration_seconds: f64,
+    #[serde(alias = "transitionSeconds")]
     pub transition_seconds: f64,
 }
 
+/// Reference intro length of the `Sono-Overlay` timeline.
+pub const INTRO_REFERENCE_SECONDS: f64 = 5.0;
+/// Reference AP ending length: 380 frames at 60 FPS.
+pub const ENDING_REFERENCE_SECONDS: f64 = 380.0 / 60.0;
+
+/// A saved stage object may omit fields. A missing duration means the reference
+/// length; an explicit value, including `0`, is kept.
+#[derive(Deserialize)]
+struct SavedStageTiming {
+    #[serde(alias = "durationSeconds")]
+    duration_seconds: Option<f64>,
+    #[serde(default, alias = "transitionSeconds")]
+    transition_seconds: f64,
+}
+
+fn deserialize_stage<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    reference_seconds: f64,
+) -> std::result::Result<StageTiming, D::Error> {
+    let saved = SavedStageTiming::deserialize(deserializer)?;
+    Ok(StageTiming {
+        duration_seconds: saved.duration_seconds.unwrap_or(reference_seconds),
+        transition_seconds: saved.transition_seconds,
+    })
+}
+
+fn deserialize_intro_timing<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<StageTiming, D::Error> {
+    deserialize_stage(deserializer, INTRO_REFERENCE_SECONDS)
+}
+
+fn deserialize_results_timing<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<StageTiming, D::Error> {
+    deserialize_stage(deserializer, ENDING_REFERENCE_SECONDS)
+}
+
 impl StageTiming {
+    fn reference(duration_seconds: f64) -> Self {
+        Self {
+            duration_seconds,
+            transition_seconds: 0.0,
+        }
+    }
+
     pub fn validate(&self, stage_name: &str) -> Result<()> {
         if !self.duration_seconds.is_finite()
             || !(0.0..=MAX_STAGE_DURATION_SECONDS).contains(&self.duration_seconds)
@@ -201,9 +265,13 @@ pub struct ChartResultsSummary {
     pub good: u64,
     pub bad: u64,
     pub miss: u64,
+    #[serde(alias = "maxCombo")]
     pub max_combo: u64,
+    #[serde(alias = "isAllPerfect")]
     pub is_all_perfect: bool,
+    #[serde(alias = "isFullCombo")]
     pub is_full_combo: bool,
+    #[serde(alias = "potentiallyIncomplete")]
     pub potentially_incomplete: bool,
 }
 
@@ -418,8 +486,27 @@ mod tests {
         assert!(legacy.intro_enabled);
         assert!(legacy.results_enabled);
         assert!(legacy.only_on_full_chart);
-        assert_eq!(legacy.intro.duration_seconds, 0.0);
-        assert_eq!(legacy.results.duration_seconds, 0.0);
+        assert_eq!(legacy.intro.duration_seconds, INTRO_REFERENCE_SECONDS);
+        assert_eq!(legacy.results.duration_seconds, ENDING_REFERENCE_SECONDS);
+        // Disabled by default: the reference durations render nothing.
+        assert_eq!(legacy.effective_intro_frames(60, true), 0);
+        assert_eq!(legacy.effective_results_frames(60, true), 0);
+        // Enabling supplies the reference lengths, independently per stage.
+        let enabled: ChartPresentationConfig =
+            serde_json::from_value(json!({ "enabled": true })).unwrap();
+        assert_eq!(enabled.effective_intro_frames(60, true), 300);
+        assert_eq!(enabled.effective_results_frames(60, true), 380);
+        assert_eq!(enabled.effective_results_frames(24, true), 152);
+        // Explicitly saved zero durations survive, and partial objects do not
+        // become zero.
+        let saved: ChartPresentationConfig = serde_json::from_value(json!({
+            "enabled": true,
+            "intro": { "duration_seconds": 0.0 },
+            "results": { "transitionSeconds": 0.5 }
+        }))
+        .unwrap();
+        assert_eq!(saved.effective_intro_frames(60, true), 0);
+        assert_eq!(saved.effective_results_frames(60, true), 380);
         assert_eq!(legacy.results_source, ResultDataMode::Auto);
         assert_eq!(legacy.manual_results, None);
         assert_eq!(legacy.style.font_size, DEFAULT_FONT_SIZE);
@@ -640,5 +727,68 @@ mod tests {
             let decoded: ChartPresentationConfig = serde_json::from_value(encoded).unwrap();
             assert_eq!(decoded.aspect_mode, mode);
         }
+    }
+
+    #[test]
+    fn camel_case_ipc_payload_is_accepted_without_silent_defaults() {
+        let camel = json!({
+            "enabled": true,
+            "introEnabled": true,
+            "resultsEnabled": true,
+            "onlyOnFullChart": false,
+            "metadataOverrides": { "title": "T", "coverPath": "cover.png" },
+            "style": {
+                "fontSize": 42.0,
+                "animationPreset": "slide",
+                "backgroundColor": [1, 2, 3, 255]
+            },
+            "intro": { "durationSeconds": 2.5, "transitionSeconds": 0.5 },
+            "results": { "durationSeconds": 3.0, "transitionSeconds": 0.75 },
+            "resultsSource": "manual",
+            "manualResults": {
+                "source": "manual_override",
+                "score": 10,
+                "perfect": 1,
+                "great": 0,
+                "good": 0,
+                "bad": 0,
+                "miss": 0,
+                "maxCombo": 1,
+                "isAllPerfect": true,
+                "isFullCombo": true,
+                "potentiallyIncomplete": false
+            },
+            "aspectMode": "4:3"
+        });
+        let parsed: ChartPresentationConfig = serde_json::from_value(camel).unwrap();
+        assert!(parsed.enabled);
+        assert!(parsed.intro_enabled);
+        assert!(parsed.results_enabled);
+        assert!(!parsed.only_on_full_chart);
+        assert_eq!(parsed.intro.duration_seconds, 2.5);
+        assert_eq!(parsed.intro.transition_seconds, 0.5);
+        assert_eq!(parsed.results.duration_seconds, 3.0);
+        assert_eq!(parsed.results.transition_seconds, 0.75);
+        assert_eq!(parsed.style.font_size, 42.0);
+        assert_eq!(
+            parsed.style.animation_preset,
+            PresentationAnimationPreset::Slide
+        );
+        assert_eq!(parsed.style.background_color, [1, 2, 3, 255]);
+        assert_eq!(parsed.metadata_overrides.title.as_deref(), Some("T"));
+        assert_eq!(
+            parsed.metadata_overrides.cover_path,
+            Some(PathBuf::from("cover.png"))
+        );
+        assert_eq!(parsed.results_source, ResultDataMode::Manual);
+        assert_eq!(parsed.manual_results.as_ref().map(|m| m.max_combo), Some(1));
+        assert_eq!(parsed.aspect_mode, AspectMode::FourThree);
+        assert!(parsed.validate().is_ok());
+
+        // Persisted (saved-profile) serialization stays snake_case.
+        let serialized = serde_json::to_value(&parsed).unwrap();
+        assert!(serialized.get("intro_enabled").is_some());
+        assert!(serialized.get("introEnabled").is_none());
+        assert_eq!(serialized["intro"]["duration_seconds"].as_f64(), Some(2.5));
     }
 }

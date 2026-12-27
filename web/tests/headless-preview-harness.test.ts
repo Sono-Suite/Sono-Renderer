@@ -523,7 +523,7 @@ test('headless preview controlled-clock playback composites real replay-touch ri
   const [w, h] = [160, 120];
   const track: ReplayTouchTrack = {
     playArea: { width: 16, height: 9 },
-    touches: [{ startTime: 1.0, lifetime: 1.0, x: 0.0, y: 0.0 }]
+    touches: [{ startTime: 1.0, endTime: 2.0, x: 0.0, y: 0.0 }]
   };
   const overlay = createReplayTouchOverlay(track, {
     enabled: true,
