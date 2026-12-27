@@ -17,7 +17,7 @@ has been measured: timing runs wait for a host with no concurrent builds.
 
 | # | Hypothesis | First measurement |
 | --- | --- | --- |
-| P1 | The combo clipping fix enlarged combo HUD surfaces and so added GPU blur cost (full-surface separable passes, `src/gpu_render.rs` effect passes) | Before/after export with UI on: `4b0c63d` build against the working tree, same chart, at least 5 runs each |
+| P1 | The combo clipping fix enlarged combo HUD surfaces and so added GPU blur cost (full-surface separable passes, `src/gpu_render.rs` effect passes) | Before/after export with UI on: `ee1d976` build against the working tree, same chart, at least 5 runs each |
 | P2 | Interpreter string-dispatch fallback (`WatchOp::Generic`) is a material share of evaluations | `run-watch --profile --no-vm-accounting`: `dispatches` / `evals` on DisplayHolic and Horizon |
 | P3 | MV decode drops to software whenever the MV needs scaling (`src/export_mv.rs`, `use_cuda` requires no scaling) | MV dimensions against output size, then `--profile` with MV on and off |
 | P4 | Post-render SFX mix and the Annex-B temporary-file remux add fixed finalization time | `--profile` "Post-render audio preparation" and "FFmpeg finalization", 5 runs |

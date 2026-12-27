@@ -6,14 +6,13 @@ against the repository and CI before trusting it.
 
 ## Repository state
 
-- Branch `dev`. Pushed through `75b71de` (CI run `52077335661` succeeded).
-  `main` is at `4b0c63d`.
-- Five later commits and the current documentation correction are local.
-  **Do not push `dev` until the DOC-DISC-01 history correction is complete.**
-  That correction changes commit hashes, including the ones above.
+- Branch `dev`; history was corrected on 2026-12-27 (DOC-DISC-01), so commit
+  hashes from earlier records changed. Cited hashes in `docs/` were updated; CI
+  run pages and published manifests keep the earlier ones. Re-clone or reset
+  older clones; do not merge old history back.
+- `main` is at `ee1d976`.
 - `v1.2.0` is tagged but not published.
-- `web/static/nse/manifest.json` is the owner's uncommitted change: never commit
-  or revert it. Leave `scripts/__pycache__/` alone.
+- Leave `web/static/nse/manifest.json` and `scripts/__pycache__/` alone.
 
 ## Completed
 
@@ -33,32 +32,28 @@ only; each needs an independent source before it asserts correctness.
 
 ## Active
 
-- DOC-DISC-01: tracked-file corrections, then history correction. Records and
-  the rewrite plan are in the local `TestingSuite/vm-research/` workspace.
-- Read-only inspection of published release archives (notes in the same
-  workspace; do not modify published assets).
-- VM investigation: per-backend comparison of the first 30 entries, then batch
-  B2. Writes only to the local workspace while history is being corrected.
+- DOC-DISC-01: repository history, tags and release descriptions are corrected.
+  Remaining: the owner-authorized repackaging of affected release archives
+  (prepared locally first, then reviewed and uploaded), with a neutral packaging
+  revision note. Private records are in `TestingSuite/vm-research/`.
+- VM: batches B1 to B4 have specification and static backend records. Suspected
+  backend divergences (B2, B4) are being reproduced with executable tests
+  against independently supported expectations. None is fixed yet.
 
 ## Pending, in order
 
-1. Commit the documentation correction.
-2. Correct history, tags and release descriptions; keep a verified backup;
-   disable the release workflow while tags are pushed, then re-enable it; verify
-   source equivalence and unchanged release assets; push; check CI. Depends on
-   1 and on no worker writing tracked files.
-3. VM batches B0 to B8 (VM-BIN-01..13), with fixes and tests. B0 also updates
-   the matrix inventory after review.
-4. Compilation coverage matrix (CC-01..03) alongside each batch; then Firefox
+1. Review and upload the repackaged archives; verify downloads and checksums.
+2. Fix demonstrated backend defects, capturing visual baselines first; then VM
+   batches B5 to B8, then B0 matrix inventory updates and VM-REF-01.
+3. Compilation coverage matrix (CC-01..03) alongside each batch; then Firefox
    and Chromium export stage measurements, then measured production
-   optimization. Depends on a quiet host.
-5. Application audit remainder, Svelte gaps (preview audio), parity items.
-6. Post-VM visual regression audit (VR-01..05), only after the production VM
-   fixes and optimization. Capture baselines before changing production VM
-   behaviour; do not assign the audit earlier.
-7. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
+   optimization (quiet host).
+4. Application audit remainder, Svelte gaps (preview audio), parity items.
+5. Post-VM visual regression audit (VR-01..05), only after the production VM
+   fixes and optimization.
+6. Final `dev` CI, merge to `main`, `main` CI, version bump, replace the
    unpublished tag, attempt certification, dispatch release, verify assets.
-8. Activate v1.2.1: baseline audit, then its approved sequence.
+7. Activate v1.2.1: baseline audit, then its approved sequence.
 
 ## Blockers and limitations
 
@@ -70,8 +65,8 @@ only; each needs an independent source before it asserts correctness.
 
 ## Next executable actions
 
-Commit; run the history correction in a separate clone; review worker reports
-as they arrive; assign the next batch when a slot is free.
+Review worker reports as they arrive; keep at most three workers; assign B5 when
+a slot is free.
 
 ## Recovery
 
