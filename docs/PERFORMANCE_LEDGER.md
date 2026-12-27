@@ -96,3 +96,8 @@ default interpreter. Reported "execution" seconds, median (min to max).
 Result: pass for these three workloads. The two builds do not render identical
 frames (intentional fixes in between). Not covered: memory, startup, Sono-GCC,
 MV against v1.1.2, desktop UI and browser.
+
+Peak working set of the renderer process (child processes excluded), larp 64x,
+1080p60, 3 s, three runs each, sampled every 100 ms, MiB, median (min to max):
+wgpu v1.1.2 716 (712 to 754), dev 716 (711 to 751); cpu v1.1.2 461 (459 to 462),
+dev 460 (457 to 460). No change.
