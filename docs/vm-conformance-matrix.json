@@ -2301,28 +2301,50 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
         "tests/m0.rs(1)",
-        "src/runtime.rs(1)"
+        "src/runtime.rs(1)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): pinned contract gives geometry and arity range [14,17] but not the operand layout in repository evidence; pre-0.7.0 control-point formula unknown.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
-      "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-b (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
+      "testing_vm_accepted_arities": [
+        14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -2344,27 +2366,48 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
-        "src/runtime.rs(2)"
+        "src/runtime.rs(2)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 19 slots: id, quad, z1, a, n, p1, q1, p2, q2, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): arity range [16,19]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 16 or 19 arguments; the executed probe covers 0-14 only, so 19 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-bt (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
       "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -2386,27 +2429,49 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
-        "src/runtime.rs(1)"
+        "src/runtime.rs(1)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
-      "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-l (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
+      "testing_vm_accepted_arities": [
+        14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -2428,27 +2493,48 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
-        "src/runtime.rs(2)"
+        "src/runtime.rs(2)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 19 slots: id, quad, z1, a, n, p1, q1, p2, q2, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): arity range [16,19]; operand layout not in repository evidence; pre-0.7.0 formula unknown.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 16 or 19 arguments; the executed probe covers 0-14 only, so 19 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-lr (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
       "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -2469,27 +2555,49 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
-        "src/runtime.rs(1)"
+        "src/runtime.rs(1)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question, maintainer research record (not published)); operand layout not in repository evidence.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
-      "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-r (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
+      "testing_vm_accepted_arities": [
+        14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -2511,27 +2619,49 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/host_and_draw.rs(1)",
-        "src/runtime.rs(1)"
+        "src/runtime.rs(1)",
+        "tests/reference_vm/curved_and_scheduled.rs(4)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: 17 slots: id, quad, z1, a, n, p, q, optional z2..z4; returns 0",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented (VM-1 P5 deferred): arity range [14,17]; served page omits optional z2-z4 (open question); operand layout not in repository evidence.",
+      "testing_vm_expected_values_independent": "partial: operand order, arity and return from the official page; operands recorded, geometry not evaluated (no formula on the page). Accepts 14 or 17 arguments; the executed probe covers 0-14 only, so 17 is verified by the curved tests.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1): operands recorded in documented order; geometry not evaluated. Sono-GCC and WASM JIT remain without arms (Phase 2/3).",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
-      "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/draw-curved-t (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "geometry (bilinear control point, Bezier edge, segment count) and z1..z4 meaning not specified: RefVm records operands and does not evaluate a curve",
+        "optional z2..z4 accepted only all-or-nothing (Draw policy, not official)"
+      ],
+      "testing_vm_accepted_arities": [
+        14
+      ],
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -12889,27 +13019,48 @@
       ],
       "compiled_graph": "generic-fallback",
       "wasm_jit": "absent",
-      "testing_vm": "missing",
+      "testing_vm": "executed",
       "tests_mentioning": [
         "src/runtime/tests/control_flow.rs(3)",
-        "src/runtime.rs(2)"
+        "src/runtime.rs(2)",
+        "tests/reference_vm/curved_and_scheduled.rs(3)"
       ],
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: value, time; returns 0; applicable in preprocess (play and watch)",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "no Testing VM expectations",
-      "notes": "Not implemented: code-only name (native interpreter, no op_policy literal, no WASM JIT); official status unverified (watch-add-life-scheduled.json is PARTIAL). Owner decision 3 applies.",
+      "testing_vm_expected_values_independent": "partial: arity, return and preprocess-only restriction from the official page; the time argument is recorded, not interpreted. The executed probe runs without a lifecycle stage, so it records no accepted arity; the two-argument form is accepted only with the preprocess stage.",
+      "notes": "Testing VM arm added (VM-SEQ-01 Phase 1). Compiled, Sono-GCC and WASM JIT arms remain absent; compiled-path behaviour is a Phase 2 decision (B8-D1). Official status previously recorded as PARTIAL.",
       "coverage_gap": [
-        "Testing VM missing",
         "sono_gcc absent",
         "WASM JIT absent"
       ],
-      "evidence": null,
-      "evidence_sources": [],
-      "evidence_assumptions": [],
+      "evidence": "partly-assumed",
+      "evidence_sources": [
+        "official page https://wiki.sonolus.com/engine-specs/functions/add-life-scheduled (accessed 2026-12-27; no version statement)"
+      ],
+      "evidence_assumptions": [
+        "meaning and units of the time argument unspecified: recorded, not interpreted",
+        "the preprocess-only restriction is enforced only when a lifecycle stage is set"
+      ],
       "testing_vm_accepted_arities": [],
-      "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": null,
+      "testing_vm_rejected_arities": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "testing_vm_source_ref": "tests/reference_vm/curved_and_scheduled.rs",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -14685,10 +14836,10 @@
   },
   "evidence_counts_official_implemented": {
     "independent": 8,
-    "partly-assumed": 174,
+    "partly-assumed": 181,
     "production-derived": 0
   },
-  "evidence_counts_official_missing": 9,
+  "evidence_counts_official_missing": 2,
   "counts_scope": "All counts are computed from rows by scripts/check_vm_matrix.py. counts.official_inventory and counts.experimental are row counts. evidence_counts_* count rows with testing_vm == \"executed\"; evidence_counts_official_missing counts testing_vm == \"missing\".",
   "semantic_inventory_b0": {
     "batch": "B0 inventory reconciliation (VM-BIN-01)",

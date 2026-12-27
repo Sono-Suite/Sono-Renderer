@@ -89,7 +89,10 @@ Status legend:
 | Streams (4) and JumpLoop | `StreamHas`, `StreamGetValue`, `StreamGetPreviousKey`, `StreamGetNextKey`, `JumpLoop` | Documented (partly-assumed) | `tests/reference_vm/streams_loops.rs`. Stream tables are host-injected. Fractional or non-finite `JumpLoop` selectors return 0 (production-derived). |
 | Loop audio and particle effects (7) | `PlayLooped`, `PlayLoopedScheduled`, `StopLooped`, `StopLoopedScheduled`, `SpawnParticleEffect`, `MoveParticleEffect`, `DestroyParticleEffect` | Documented (partly-assumed) | `tests/reference_vm/effects.rs`. Instance identifiers start at 1 (assumption; official origin unspecified). |
 | Draw (1, optional z2-z4) | `Draw` | Documented (partly-assumed) | Accepts 11 operands, or 14 with z2-z4. Counts 12 and 13 fail closed. Absent z2-z4 reuse z1 (production policy). |
-| **Still pending** | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT`, `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Operand layout for `DrawCurved*` is not in repository evidence. `AddLifeScheduled` is implemented only by the interpreter with no Testing VM coverage; its argument order is established, but the meaning of its time argument is unresolved research (not an owner decision). `BeatToStartingScaledTime` and `BeatToTimeScale` are project extras; removing them needs owner approval. |
+| Curved draws (6) | `DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`, `DrawCurvedT` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Operand order and arity from the official pages (accessed 2026-12-27). Accepted counts: 14 or 17 (`B`, `L`, `R`, `T`), 16 or 19 (`BT`, `LR`). Operands are recorded; the curve geometry is not evaluated (see Known Limitations). |
+| Scheduled life (1) | `AddLifeScheduled` | Documented (partly-assumed) | `tests/reference_vm/curved_and_scheduled.rs`. Arguments `value, time`, returns `0`, callable only in `preprocess`. Accepted only in the `Preprocess` stage; other stages, and a context with no stage, fail closed (assumption for the no-stage case). The meaning of `time` is unresolved. |
+| **Still pending** | `BeatToStartingScaledTime`, `BeatToTimeScale` | Pending | Not on the official wiki (HTTP 404 on 2026-12-27). They are project extras, so removing them needs owner approval. |
+| **Not applicable to Watch** | `Paint`, `Print` | Not applicable | Not Watch operations, so they are not in the matrix inventory. `Paint` (<https://wiki.sonolus.com/engine-specs/functions/paint>, accessed 2026-12-27) is "only available in tutorial". `Print` (<https://wiki.sonolus.com/engine-specs/functions/print>, accessed 2026-12-27) is "only available in preview". No Watch arm is added, and no behaviour is faked. |
 
 ## Backend Differential Matrix
 
@@ -98,6 +101,8 @@ Status legend:
 | `ref_vm_*` | `RefVm` vs official Sonolus expected values / policy / event recording |
 | `differential_*` | `RefVm` vs public `renderer::runtime::WatchVm::execute` (return bits + final memory) |
 | `differential_randomized_seeded_graphs` | `RefVm` vs `WatchVm` across 5 fixed seeds × 50 generated depth-3 graphs |
+| `findings_testing_vm_expectations_hold` | `RefVm` vs independent expectations for the Phase 1 and 2 finding cases (`tests/reference_vm/findings_dispositions.rs`) |
+| `differential_findings_interpreter_agrees_or_is_known` | `WatchVm` vs the same expectations. Mismatches must be listed in `KNOWN_INTERPRETER_DISCREPANCIES`, which fails on new or stale entries. The list is empty. |
 
 ## Numerical Semantics
 
@@ -163,8 +168,24 @@ contending with another build's target directory, pass
 - `RefVm` tests `WatchVm::execute` through the public API only; it does not
   directly invoke `CompiledWatchGraph`, Sono-GCC, or the browser WASM JIT
   (those remain covered by their existing parity suites).
-- Pending: `DrawCurved*` (6), `AddLifeScheduled`, `BeatToStartingScaledTime`
-  and `BeatToTimeScale` (see the inventory table).
+- Pending: `BeatToStartingScaledTime` and `BeatToTimeScale` (see the inventory table).
+- **`DrawCurved*` geometry is not evaluated.** The official pages give the
+  bilinear control-point rule (bottom-left at (-1,-1), top-right at (1,1)) and
+  Bezier edges, but no formula for the `p`/`q` mapping, no subdivision rule for `n`,
+  and no meaning for `z1..z4`. RefVm records the operands in order. The exact remaining
+  uncertainty is this geometry.
+- **`AddLifeScheduled` time** is recorded but its meaning is unresolved.
+- **Easing endpoints** use a 1e-12 tolerance in the finding tests. The standard
+  formulas (for example `EaseOutBack` at 0) give about 2.2e-16 in binary64 rather than
+  exact 0. This is formula rounding, not a semantic difference.
+- **Phase 2 and 3 backends not executable from `tests/`:** the WASM JIT runs only in
+  the browser harness, Sono-GCC needs a native-region fixture, and the compiled
+  graph is not public. Their finding cases are listed in `NOT_EXECUTABLE_HERE` with
+  the reason and are not claimed as verified or refuted.
+- **Read-only block writes with no lifecycle stage (finding B4-DV6):** RefVm allows
+  writes when no stage is enforced. The interpreter denies writes to read-only blocks
+  in the same case. Whether an official callback can run with no stage is not
+  established, so RefVm is not changed here. This needs review before any change.
 - `Round` tie-breaking matches Rust's `f64::round` (Sonolus documents nearest
   integer without specifying tie-breaking).
 - **Denied writes (resolved 2026-12-27):** a write the writable-range table denies is

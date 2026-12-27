@@ -20,8 +20,12 @@ mod backend_adapters;
 mod backend_runs;
 #[path = "reference_vm/composition.rs"]
 mod composition;
+#[path = "reference_vm/curved_and_scheduled.rs"]
+mod curved_and_scheduled;
 #[path = "reference_vm/effects.rs"]
 mod effects;
+#[path = "reference_vm/findings_dispositions.rs"]
+mod findings_dispositions;
 #[path = "reference_vm/guard.rs"]
 mod guard;
 #[path = "reference_vm/math_literals.rs"]
@@ -136,6 +140,16 @@ enum RefEffect {
     },
     ParticleDestroy {
         instance_id: f64,
+    },
+    /// `DrawCurvedB/BT/L/LR/R/T`: all operands in documented order (geometry not evaluated).
+    CurvedDraw {
+        kind: &'static str,
+        operands: Vec<f64>,
+    },
+    /// `AddLifeScheduled(value, time)`; the meaning of `time` is unresolved.
+    ScheduledLife {
+        value: f64,
+        time: f64,
     },
 }
 
@@ -1111,6 +1125,11 @@ impl<'a> RefVm<'a> {
                 });
                 0.0
             }
+
+            // ---------------- Curved draws and scheduled life (Phase 1 completion) ----------------
+            "DrawCurvedB" | "DrawCurvedBT" | "DrawCurvedL" | "DrawCurvedLR" | "DrawCurvedR"
+            | "DrawCurvedT" => curved_and_scheduled::eval_curved(self, index, func)?,
+            "AddLifeScheduled" => curved_and_scheduled::eval_add_life_scheduled(self, index)?,
 
             // ---------------- Stack operations (block 10000 layout) ----------------
             "StackInit" => {
