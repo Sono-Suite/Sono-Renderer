@@ -1595,6 +1595,16 @@ worker limits are unchanged.
 | VM-PRO-01 | Protection applies to individually established, independently verified behaviour only; unverified behaviour may be corrected in Phase 1 on reviewed independent evidence, never to match production. | STANDING_CONSTRAINT |
 | VM-PRO-02 | Investigate the read-only block write difference across all affected functions and execution contexts, establish whether it is protected, and seek owner authorization with old and new evidence if it is. | IN_PROGRESS (not protected per matrix; investigation running) |
 
+## Owner clarification 2026-12-27: conformance inventory audit
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| VM-INV-01 | Implementation coverage in the machine-readable matrix is established by source inspection and executed verification; references, text matches and test mentions prove neither implementation nor correctness. Includes the 61 contradictory Testing VM flags (70 gap flags, 9 missing). | IN_PROGRESS |
+| VM-INV-02 | Available official online documentation is consulted and cited per function; absence of a pinned copy is not a substitute. | IN_PROGRESS |
+| VM-INV-03 | Inventory, coverage, evidence class, direct compilation, fallback and executed test results are reconciled. | IN_PROGRESS |
+| VM-INV-04 | Aggregate statistics are derived from rows, not hand-kept fields. | IN_PROGRESS |
+| VM-INV-05 | Automated consistency checks in CI prevent contradictory classifications. Phase 1 work; not a publication gate. | IN_PROGRESS |
+
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
 Supersedes the three- and five-worker statements and temporary exceptions above.
