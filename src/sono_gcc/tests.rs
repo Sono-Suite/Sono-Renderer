@@ -1175,3 +1175,52 @@ fn non_windows_compilation_reports_safe_interpreter_fallback() {
         .err()
         .is_some_and(|error| error.to_string().contains("only on Windows")));
 }
+
+#[cfg(windows)]
+#[test]
+fn gcc_directory_names_parse_only_the_exact_owned_pattern() {
+    use super::codegen::gcc_directory_owner;
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc-12-3"), Some(12));
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc-12"), None);
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc-12-x"), None);
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc--3"), None);
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc-12-3-4"), None);
+    assert_eq!(gcc_directory_owner("sono-renderer-gcc-99999999999-1"), None);
+    assert_eq!(gcc_directory_owner("sono-renderer-gui-test-12-3"), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn abandoned_gcc_directories_are_swept_only_when_their_owner_has_exited() {
+    use super::codegen::{gcc_directory_owner, sweep_abandoned_directories};
+
+    let base = tempfile::tempdir().expect("tempdir");
+    let mut child = std::process::Command::new("cmd")
+        .args(["/C", "exit 0"])
+        .spawn()
+        .expect("spawn short-lived process");
+    let exited = child.id();
+    child.wait().expect("wait for short-lived process");
+
+    let current = std::process::id();
+    let abandoned = base.path().join(format!("sono-renderer-gcc-{exited}-1"));
+    let active = base.path().join(format!("sono-renderer-gcc-{current}-2"));
+    let unrelated = base.path().join("sono-renderer-gcc-unowned");
+    let other_owner = base.path().join(format!("other-tool-{exited}-1"));
+    for directory in [&abandoned, &active, &unrelated, &other_owner] {
+        std::fs::create_dir_all(directory).expect("create directory");
+        std::fs::write(directory.join("compiled_regions.dll"), b"dll").expect("write file");
+    }
+    let plain_file = base.path().join(format!("sono-renderer-gcc-{exited}-9"));
+    std::fs::write(&plain_file, b"not a directory").expect("write plain file");
+
+    assert_eq!(gcc_directory_owner(&format!("sono-renderer-gcc-{exited}-1")), Some(exited));
+    assert_eq!(sweep_abandoned_directories(base.path()), 1);
+
+    assert!(!abandoned.exists(), "directory of an exited owner must be removed");
+    assert!(active.join("compiled_regions.dll").is_file(), "current process directory must stay");
+    assert!(unrelated.join("compiled_regions.dll").is_file());
+    assert!(other_owner.join("compiled_regions.dll").is_file());
+    assert!(plain_file.is_file(), "non-directory entries must stay");
+    assert_eq!(sweep_abandoned_directories(base.path()), 0, "sweep is idempotent");
+}

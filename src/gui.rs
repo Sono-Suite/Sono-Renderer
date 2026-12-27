@@ -2469,6 +2469,9 @@ struct Desktop {
         Option<PathBuf>,
         Option<crate::render_ui::UiBitmap>,
     )>,
+    /// Owns the test-only state directory; removed with the Desktop value.
+    #[cfg(test)]
+    _test_root: Option<tempfile::TempDir>,
 }
 impl Default for Desktop {
     fn default() -> Self {
@@ -2482,23 +2485,19 @@ impl Default for Desktop {
         // The GUI prepares Sono-GCC in the background when selected, so its
         // export worker does not synchronously compile on a cache miss.
         config.compile_sono_gcc_on_demand = false;
+        // Test state lives in one owned temporary directory, removed when the
+        // Desktop value is dropped, so repeated test runs leave nothing behind.
         #[cfg(test)]
-        let test_id = format!(
-            "{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        );
+        let test_root = tempfile::Builder::new()
+            .prefix("sono-renderer-gui-test-")
+            .tempdir()
+            .expect("creating GUI test workspace");
         #[cfg(test)]
-        let manager_path =
-            std::env::temp_dir().join(format!("sono-renderer-gui-test-{test_id}.json"));
+        let manager_path = test_root.path().join("job-manager.json");
         #[cfg(not(test))]
         let manager_path = crate::job_manager::default_store_path();
         #[cfg(test)]
-        let profile_path =
-            std::env::temp_dir().join(format!("sono-renderer-profile-gui-test-{test_id}.json"));
+        let profile_path = test_root.path().join("config-profiles.json");
         #[cfg(not(test))]
         let profile_path = crate::config_profiles::default_profile_store_path();
         let profile_open = crate::config_profiles::ConfigProfileManager::open_at(profile_path);
@@ -2507,8 +2506,7 @@ impl Default for Desktop {
             Err(error) => (None, Some(format!("{error:#}"))),
         };
         #[cfg(test)]
-        let performance_path =
-            std::env::temp_dir().join(format!("sono-renderer-performance-gui-test-{test_id}.json"));
+        let performance_path = test_root.path().join("performance-store.json");
         #[cfg(not(test))]
         let performance_path = crate::performance::default_store_path();
         let performance_open = crate::performance::PerformanceStore::open_at(
@@ -2601,9 +2599,7 @@ impl Default for Desktop {
             .and_then(|store| store.retention().ok())
             .unwrap_or_default();
         #[cfg(test)]
-        let onboarding_path = std::env::temp_dir()
-            .join(format!("sono-renderer-gui-test-{test_id}"))
-            .join("onboarding.json");
+        let onboarding_path = test_root.path().join("onboarding.json");
         #[cfg(not(test))]
         let onboarding_path = crate::onboarding::default_path();
         let (onboarding_preferences, onboarding_error) =
@@ -2615,9 +2611,7 @@ impl Default for Desktop {
         let welcome_visible = onboarding_preferences.should_show_welcome();
         let quick_job_id = onboarding_preferences.first_successful_job_id.clone();
         #[cfg(test)]
-        let workspace_preferences_path = std::env::temp_dir()
-            .join(format!("sono-renderer-gui-test-{test_id}"))
-            .join("workspace_preferences.json");
+        let workspace_preferences_path = test_root.path().join("workspace_preferences.json");
         #[cfg(not(test))]
         let workspace_preferences_path = crate::workspace::default_path();
         let (mut workspace_preferences, workspace_preferences_error) =
@@ -2648,6 +2642,8 @@ impl Default for Desktop {
             crate::workspace::WorkflowId::Diagnostics => (12, false),
         };
         Self {
+            #[cfg(test)]
+            _test_root: Some(test_root),
             parent: None,
             ui_font_locale: String::new(),
             config,
@@ -20602,6 +20598,20 @@ fn quick_render_speed_audio_summary(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn desktop_test_state_directory_is_removed_when_the_app_is_dropped() {
+        let app = Desktop::default();
+        let root = app
+            ._test_root
+            .as_ref()
+            .expect("test builds own a state directory")
+            .path()
+            .to_path_buf();
+        assert!(root.is_dir(), "state directory exists while the app lives");
+        drop(app);
+        assert!(!root.exists(), "state directory must be removed on drop");
+    }
+
     use super::*;
 
     #[test]

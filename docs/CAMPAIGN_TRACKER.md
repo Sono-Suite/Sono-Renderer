@@ -1611,12 +1611,12 @@ Permanent policy in AGENTS.md. Not a publication gate.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| ART-01 | Each run uses a unique isolated temporary directory and tracks its files and subprocesses. | NOT_YET_IMPLEMENTED |
-| ART-02 | Disposable artifacts are removed after success, failure, cancellation and timeout, with handles and subprocesses closed first. | NOT_YET_IMPLEMENTED |
-| ART-03 | Confirmed abandoned test directories from interrupted runs are detected and removed; owner files, fixtures, goldens, research records, active worker directories and shared caches never are; in TestingSuite only designated test-owned subdirectories. | NOT_YET_IMPLEMENTED |
-| ART-04 | An explicit retain-artifacts option exists, off by default; reports, evidence, benchmark and certification records and retained diagnostics are preserved. | NOT_YET_IMPLEMENTED |
-| ART-05 | Existing test infrastructure is audited and corrected, with regression tests for cleanup after success, failure and cancellation. | NOT_YET_IMPLEMENTED |
-| ART-06 | Disk usage of unusually large test campaigns is recorded and unexpected growth investigated; large caches and fixtures are not duplicated without need. | NOT_YET_IMPLEMENTED |
+| ART-01 | Each run uses a unique isolated temporary directory and tracks its files and subprocesses. | PARTIALLY_VERIFIED: harness web build, GUI test state and Sono-GCC covered |
+| ART-02 | Disposable artifacts are removed after success, failure, cancellation and timeout, with handles and subprocesses closed first. | PARTIALLY_VERIFIED: tests for success, failure, cancellation; timeout path and browser harnesses other than one not re-run |
+| ART-03 | Confirmed abandoned test directories from interrupted runs are detected and removed; owner files, fixtures, goldens, research records, active worker directories and shared caches never are; in TestingSuite only designated test-owned subdirectories. | PARTIALLY_VERIFIED: dead-owner sweeps added; performance-store test directories still accumulate |
+| ART-04 | An explicit retain-artifacts option exists, off by default; reports, evidence, benchmark and certification records and retained diagnostics are preserved. | PARTIALLY_VERIFIED: --retain-artifacts and SONO_RETAIN_TEST_ARTIFACTS in the harness |
+| ART-05 | Existing test infrastructure is audited and corrected, with regression tests for cleanup after success, failure and cancellation. | PARTIALLY_VERIFIED: scripts/sono_artifacts.py and tests; src performance-store tests remain |
+| ART-06 | Disk usage of unusually large test campaigns is recorded and unexpected growth investigated; large caches and fixtures are not duplicated without need. | PARTIALLY_VERIFIED: %TEMP% 413 test-owned items (about 125 MB), 410 removed; target 57 GB is a shared cache, untouched |
 
 ## Owner clarification 2026-12-27: finding dispositions and phase mapping
 

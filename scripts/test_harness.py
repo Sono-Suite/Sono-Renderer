@@ -11,8 +11,9 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
+
+from sono_artifacts import Workspace, retain_requested, sweep_abandoned
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts" / "test-harness.json"
@@ -84,11 +85,13 @@ def wasm_hashes(directory: Path) -> dict[str, str]:
         result[name] = sha(path)
     return result
 
-def run_isolated_web_build(timeout: int, env: dict[str, str]) -> tuple[int, str, str, str | None, dict[str, str] | None]:
+def run_isolated_web_build(timeout: int, env: dict[str, str], retain: bool = False) -> tuple[int, str, str, str | None, dict[str, str] | None]:
     dirty_before = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     if dirty_before: return 1, "", "", "source tree must be clean before isolated web packaging", None
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-    worktree = Path(tempfile.mkdtemp(prefix="sono-web-build-"))
+    sweep_abandoned("web-build")
+    workspace = Workspace("web-build", retain=retain)
+    worktree = workspace.path
     try:
         archive = subprocess.run(["git", "archive", "--format=tar", revision, "web", "src", ".cargo", "Cargo.toml", "Cargo.lock", "LICENSE", "ASSET_LICENSES.md"], cwd=ROOT, capture_output=True)
         if archive.returncode: return archive.returncode, "", archive.stderr.decode("utf-8", "replace"), "could not archive build inputs", None
@@ -127,7 +130,7 @@ def run_isolated_web_build(timeout: int, env: dict[str, str]) -> tuple[int, str,
         if dirty_after: return 1, out, err, "source tree changed during isolated web packaging", None
         return 0, out, err, None, packaged
     finally:
-        shutil.rmtree(worktree)
+        workspace.close()
 
 def sha(path: Path) -> str:
     h = hashlib.sha256()
@@ -208,7 +211,7 @@ def benchmark_summary(path: Path) -> dict:
         medians[metric] = sorted(values)[len(values)//2] if len(values)%2 else (sorted(values)[len(values)//2-1]+sorted(values)[len(values)//2])/2
     return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"sample_count":min(map(len,data["samples"].values())),"samples":data["samples"],"medians":medians}
 
-def run_job(name: str, timeout: int, seed: int) -> dict:
+def run_job(name: str, timeout: int, seed: int, retain: bool = False) -> dict:
     cmd, cwd = job_spec(name)
     env = os.environ.copy(); env.update({"PYTHONHASHSEED": str(seed), "RUST_TEST_THREADS": "1", "TZ": "UTC", "LC_ALL": "C"})
     start = time.monotonic(); p = None; status = "failed"; error = None
@@ -218,7 +221,7 @@ def run_job(name: str, timeout: int, seed: int) -> dict:
                 raise RuntimeError("WASM staging path escaped target/")
             shutil.rmtree(WASM_STAGE, ignore_errors=True)
         if name == "web-build":
-            code, out, err, error, artifacts = run_isolated_web_build(timeout, env)
+            code, out, err, error, artifacts = run_isolated_web_build(timeout, env, retain)
             return {"name":name,"status":"passed" if code == 0 and error is None else "failed","command":cmd,"cwd":cwd.relative_to(ROOT).as_posix(),"duration_seconds":round(time.monotonic()-start,3),"return_code":code,"stdout":out,"stderr":err,"error":error,"wasm_artifact_hashes":artifacts}
         exe = shutil.which(cmd[0])
         if not exe: return {"name": name, "status": "unsupported", "command": cmd, "cwd": cwd.relative_to(ROOT).as_posix(), "duration_seconds": 0, "stdout": "", "stderr": "", "error": cmd[0] + " unavailable"}
@@ -414,7 +417,7 @@ def benchmark_summary_from_data(data):
     return {"schema":1,"workload":data["workload"],"configuration":data["configuration"],"samples":data["samples"],"medians":medians}
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("suite", choices=[*SUITES, "self-test", "golden", "benchmark"]); ap.add_argument("files", nargs="*"); ap.add_argument("--job", action="append"); ap.add_argument("--timeout", type=int, default=1800); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--report", type=Path, default=Path("target/test-harness/report.json"))
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("suite", choices=[*SUITES, "self-test", "golden", "benchmark"]); ap.add_argument("files", nargs="*"); ap.add_argument("--job", action="append"); ap.add_argument("--timeout", type=int, default=1800); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--report", type=Path, default=Path("target/test-harness/report.json")); ap.add_argument("--retain-artifacts", action="store_true", help="keep temporary workspaces for diagnosis (default: remove them)")
     a = ap.parse_args()
     if a.timeout < 1: ap.error("--timeout must be positive")
     if a.suite == "self-test": self_test(); print("harness self-tests passed"); return 0
@@ -433,7 +436,7 @@ def main() -> int:
     if unknown: ap.error("unknown jobs: " + ", ".join(sorted(unknown)))
     hashes, fixture_errors = fixture_hashes(); revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unverified"
     initial_dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    results = [run_job(n, a.timeout, a.seed) for n in names]
+    results = [run_job(n, a.timeout, a.seed, retain_requested(a.retain_artifacts or None)) for n in names]
     if initial_dirty: results.append({"name":"source-integrity", "status":"failed", "error":"working tree was dirty before harness execution; no existing edits were touched"})
     for e in fixture_errors: results.append({"name":"fixture-integrity", "status":"failed", "error":e})
     dirty = subprocess.run(["git", "status", "--porcelain=v1", "--untracked-files=normal"], cwd=ROOT, capture_output=True, text=True).stdout.strip()

@@ -707,6 +707,81 @@ unsafe extern "system" {
         name: *const std::ffi::c_char,
     ) -> *mut std::ffi::c_void;
     fn FreeLibrary(module: *mut std::ffi::c_void) -> i32;
+    fn OpenProcess(access: u32, inherit_handle: i32, process_id: u32) -> *mut std::ffi::c_void;
+    fn GetExitCodeProcess(process: *mut std::ffi::c_void, exit_code: *mut u32) -> i32;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+}
+
+/// Directory prefix for per-compile Sono-GCC libraries; the name is
+/// `sono-renderer-gcc-<process id>-<sequence>`.
+#[cfg(windows)]
+const GCC_DIRECTORY_PREFIX: &str = "sono-renderer-gcc-";
+
+/// Parses the owning process id from a Sono-GCC library directory name.
+#[cfg(windows)]
+pub(super) fn gcc_directory_owner(name: &str) -> Option<u32> {
+    let rest = name.strip_prefix(GCC_DIRECTORY_PREFIX)?;
+    let (pid, sequence) = rest.split_once('-')?;
+    if pid.is_empty() || sequence.is_empty() {
+        return None;
+    }
+    if !sequence.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    pid.parse::<u32>().ok()
+}
+
+/// Reports whether a process is still running. Unknown answers count as running.
+#[cfg(windows)]
+fn process_is_running(process_id: u32) -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
+    if handle.is_null() {
+        // Access denied means the process exists but cannot be queried.
+        return std::io::Error::last_os_error().raw_os_error() == Some(5);
+    }
+    let mut exit_code = 0u32;
+    let known = unsafe { GetExitCodeProcess(handle, &mut exit_code) } != 0;
+    unsafe { CloseHandle(handle) };
+    !known || exit_code == STILL_ACTIVE
+}
+
+/// Removes Sono-GCC library directories whose owning process has exited.
+///
+/// A loaded DLL keeps its directory locked, and a process that exits without
+/// unloading the library never runs `NativeLibrary::drop`, so its directory is
+/// left behind. Only directories with the exact `sono-renderer-gcc-<pid>-<n>`
+/// name whose recorded process is not running are removed. The current process
+/// and any process that still runs are never touched.
+#[cfg(windows)]
+pub(super) fn sweep_abandoned_directories(base: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return 0;
+    };
+    let current = std::process::id();
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(owner) = gcc_directory_owner(name) else {
+            continue;
+        };
+        let path = entry.path();
+        if owner == current || process_is_running(owner) {
+            continue;
+        }
+        let is_plain_directory = entry
+            .file_type()
+            .map(|kind| kind.is_dir())
+            .unwrap_or(false);
+        if is_plain_directory && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 #[cfg(windows)]
@@ -724,8 +799,13 @@ pub(super) fn compile_windows(
     let (units, source) = compile_source(nodes)?;
     let region_codegen = region_codegen_started.elapsed();
 
+    static SWEEP_ONCE: std::sync::Once = std::sync::Once::new();
+    SWEEP_ONCE.call_once(|| {
+        sweep_abandoned_directories(&std::env::temp_dir());
+    });
     let directory = std::env::temp_dir().join(format!(
-        "sono-renderer-gcc-{}-{}",
+        "{}{}-{}",
+        GCC_DIRECTORY_PREFIX,
         std::process::id(),
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));
