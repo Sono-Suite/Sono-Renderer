@@ -1157,3 +1157,30 @@ caches. No `git clean -fdx` or blanket deletion.
 First pass (2026-12-27): 84 unreferenced scratch outputs in `target/` (106 MB),
 `scripts/__pycache__/`, 21 superseded incremental cache directories (17.6 GiB);
 ignore rules for Python bytecode added.
+
+## Owner amendment 2026-12-27: VM modification scope
+
+Supersedes conflicting restrictions on Testing VM changes and targeted
+production VM correctness fixes. It cancels no optimization work, authorizes no
+unrelated architectural expansion and does not change the release policy.
+
+- Testing VM: may be changed extensively (missing official 1.1.5 instructions,
+  semantics, evaluation order, memory and numeric behavior, coverage,
+  diagnostics, differential infrastructure, refactoring, adversarial tests).
+  Expectations are established independently where authoritative evidence
+  exists; verified semantics stay distinct from implementation-derived
+  assumptions.
+- Production VMs (native interpreter and compiled, browser/WASM interpreter,
+  Sono-GCC, Watch-to-WASM JIT, additive and full experimental modes): minimal
+  targeted fixes for a demonstrated missing feature, incorrect behavior,
+  discrepancy or compatibility defect. Fix every affected backend with
+  differential regression coverage. No broad rewrites, speculative expansion or
+  new experimental instructions without separate authorization.
+- Performance: the existing optimization authorization is unchanged; larger
+  internal changes need reproducible measurements and respect existing approval
+  requirements. Preserve determinism, semantics, pinned math and precision,
+  evaluation, memory and draw order, cross-backend compatibility, experimental
+  defaults and safeguards, rendering quality and A/V sync.
+- Record each VM change as one of: Testing VM; production correctness;
+  production performance; shared infrastructure. Record justification, affected
+  backends, regression coverage, benchmarks and remaining limitations.

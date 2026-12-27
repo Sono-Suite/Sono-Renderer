@@ -72,3 +72,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   without an established cause.
 - Cleanup pass 2 done; kept web.zip, assets.zip, release-acceptance tar and
   artifacts/.
+- Owner, 2026-12-27: VM modification scope amendment (tracker and VM audit).
+  Include it in every VM worker brief.

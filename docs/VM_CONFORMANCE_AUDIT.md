@@ -198,3 +198,30 @@ Status: **partial.** 22 of the 31 missing official instructions now have RefVm i
 4. `docs/REFERENCE_VM.md` still describes the pre-1.1.5 denied-write behaviour and the old missing-instruction list. It is not among this step's owned files and was not edited.
 
 **Owner decisions still open (§9):** 1 (wiki pin), 2 (Bounce easing), 3 (`BeatToStartingScaledTime`, `BeatToTimeScale`, `AddLifeScheduled`) and 4 (`easing.rs` tests). Decision 3 gates the three code-only names above.
+
+## Addendum: owner amendment 2026-12-27: VM modification scope
+
+Supersedes conflicting restrictions on Testing VM changes and targeted
+production VM correctness fixes. It cancels no optimization work, authorizes no
+unrelated architectural expansion and does not change the release policy.
+
+- Testing VM: may be changed extensively (missing official 1.1.5 instructions,
+  semantics, evaluation order, memory and numeric behavior, coverage,
+  diagnostics, differential infrastructure, refactoring, adversarial tests).
+  Expectations are established independently where authoritative evidence
+  exists; verified semantics stay distinct from implementation-derived
+  assumptions.
+- Production VMs (native interpreter and compiled, browser/WASM interpreter,
+  Sono-GCC, Watch-to-WASM JIT, additive and full experimental modes): minimal
+  targeted fixes for a demonstrated missing feature, incorrect behavior,
+  discrepancy or compatibility defect. Fix every affected backend with
+  differential regression coverage. No broad rewrites, speculative expansion or
+  new experimental instructions without separate authorization.
+- Performance: the existing optimization authorization is unchanged; larger
+  internal changes need reproducible measurements and respect existing approval
+  requirements. Preserve determinism, semantics, pinned math and precision,
+  evaluation, memory and draw order, cross-backend compatibility, experimental
+  defaults and safeguards, rendering quality and A/V sync.
+- Record each VM change as one of: Testing VM; production correctness;
+  production performance; shared infrastructure. Record justification, affected
+  backends, regression coverage, benchmarks and remaining limitations.
