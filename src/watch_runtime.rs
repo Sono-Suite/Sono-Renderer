@@ -103,7 +103,8 @@ const TEMPORARY_MEMORY: i64 = 10000;
 const RUNTIME_UPDATE: i64 = 1001;
 const RUNTIME_SKIN_TRANSFORM: i64 = 1002;
 const RUNTIME_PARTICLE_TRANSFORM: i64 = 1003;
-const RUNTIME_UI_CONFIGURATION: i64 = 1007;
+// Official Runtime UI Configuration block (wiki: `RuntimeUIConfigurationId = 1006`).
+const RUNTIME_UI_CONFIGURATION: i64 = 1006;
 const RUNTIME_ENVIRONMENT: i64 = 1000;
 // Runtime Environment indices for the safe area (Sonolus watch-blocks spec).
 /// Runtime Environment index 4: "Replay: 1 = Yes, 0 = No" (official wiki). Written
@@ -1373,6 +1374,18 @@ impl<'a> WatchRuntime<'a> {
                 .set(RUNTIME_UI_CONFIGURATION, index + 1, alpha);
         }
         Ok(())
+    }
+
+    /// Report every configured UI element as hidden (scale and alpha zero), for a
+    /// host that draws its own HUD. Call after
+    /// [`Self::bind_engine_ui_configuration`]. Engines that draw a custom HUD size
+    /// it from these values and would otherwise draw it underneath the host's HUD.
+    /// Alpha alone is not enough: some engines read only the scale.
+    pub fn hide_engine_drawn_ui(&mut self) {
+        self.bump_config_epoch();
+        for index in 0..10 {
+            self.global_memory.set(RUNTIME_UI_CONFIGURATION, index, 0.0);
+        }
     }
 
     /// Override selected Level Option slots after defaults are bound and before

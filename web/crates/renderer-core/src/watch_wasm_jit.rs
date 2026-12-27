@@ -45,15 +45,16 @@ const BLOCK_TEMPORARY_MEMORY: i64 = 10000;
 const IMP_POW: u32 = 0; // (f32, f32) -> f32
 const IMP_MEM_GET: u32 = 1; // (f32, f32) -> f32
 const IMP_MEM_SET: u32 = 2; // (f32, f32, f32) -> f32
-const IMP_MEM_GET_SHIFTED: u32 = 3; // (f32, f32, f32) -> f32
-const IMP_MEM_SET_SHIFTED: u32 = 4; // (f32, f32, f32, f32) -> f32
+const IMP_MEM_GET_SHIFTED: u32 = 3; // (block, x, y, stride) -> f32
+const IMP_MEM_SET_SHIFTED: u32 = 4; // (block, x, y, stride, value) -> f32
 const IMP_SIN: u32 = 5; // (f32) -> f32
 const IMP_COS: u32 = 6; // (f32) -> f32
 const IMP_TAN: u32 = 7; // (f32) -> f32
 const IMP_LOG: u32 = 8; // (f32) -> f32
 const IMP_HOST_CALL: u32 = 9; // (f32, f32, f32) -> f32  (generic runtime bridge: op_id, node_idx, arg_count)
+const IMP_REM: u32 = 10; // (f32, f32) -> f32  (exact truncating remainder, sign follows lhs)
 
-const NUM_IMPORTS: u32 = 10;
+const NUM_IMPORTS: u32 = 11;
 
 // Global indices
 const GLOBAL_RESULT: u32 = 0; // mut f32
@@ -675,10 +676,7 @@ impl<'a> FuncCompiler<'a> {
             .ok_or_else(|| "MissingFunc".to_owned())?;
 
         match func {
-            "Copy" => {
-                let a = self.req_arg(&node.args, 0)?;
-                self.emit_expr(a)
-            }
+            "Copy" => self.emit_copy(&node.args),
             "Add" => self.emit_variadic_fold(&node.args, 0.0, 0x92),
             "Subtract" => self.emit_variadic_fold(&node.args, 0.0, 0x93),
             "Multiply" => self.emit_variadic_fold(&node.args, 1.0, 0x94),
@@ -701,20 +699,14 @@ impl<'a> FuncCompiler<'a> {
             "Sign" => self.emit_sign(&node.args),
             "Frac" => self.emit_frac(&node.args),
 
-            "Min" => self.emit_variadic_fold(&node.args, f32::INFINITY, 0x96),
-            "Max" => self.emit_variadic_fold(&node.args, f32::NEG_INFINITY, 0x97),
+            "Min" => self.emit_variadic_minmax(&node.args, f32::INFINITY, true),
+            "Max" => self.emit_variadic_minmax(&node.args, f32::NEG_INFINITY, false),
 
             "Clamp" => {
-                // Clamp(x, a, b) = min(max(x, a), b)
                 let x = self.req_arg(&node.args, 0)?;
                 let a = self.req_arg(&node.args, 1)?;
                 let b = self.req_arg(&node.args, 2)?;
-                self.emit_expr(x)?;
-                self.emit_expr(a)?;
-                self.op(0x97); // f32.max
-                self.emit_expr(b)?;
-                self.op(0x96); // f32.min
-                Ok(())
+                self.emit_clamp(x, a, b)
             }
             "Lerp" => self.emit_lerp(&node.args, false),
             "LerpClamped" => self.emit_lerp(&node.args, true),
@@ -765,14 +757,14 @@ impl<'a> FuncCompiler<'a> {
                 let idx = self.req_arg(&node.args, 1)?;
                 self.emit_mem_get(id, idx)
             }
-            "GetShifted" => self.emit_nary_import(&node.args, 3, IMP_MEM_GET_SHIFTED),
+            "GetShifted" => self.emit_nary_import(&node.args, 4, IMP_MEM_GET_SHIFTED),
             "Set" => {
                 let id = self.req_arg(&node.args, 0)?;
                 let idx = self.req_arg(&node.args, 1)?;
                 let val = self.req_arg(&node.args, 2)?;
                 self.emit_mem_set(id, idx, val)
             }
-            "SetShifted" => self.emit_nary_import(&node.args, 4, IMP_MEM_SET_SHIFTED),
+            "SetShifted" => self.emit_nary_import(&node.args, 5, IMP_MEM_SET_SHIFTED),
 
             "SetAdd" => self.emit_compound_set(&node.args, false, CompoundOp::Add),
             "SetSubtract" => self.emit_compound_set(&node.args, false, CompoundOp::Sub),
@@ -828,10 +820,15 @@ impl<'a> FuncCompiler<'a> {
     ) -> Result<(), String> {
         let id = self.req_arg(args, 0)?;
         let idx = self.req_arg(args, 1)?;
-        let shift_opt = shifted.then(|| self.req_arg(args, 2)).transpose()?;
+        // Shifted forms carry (block, x, y, stride); plain forms (block, index).
+        let shift = if shifted {
+            Some((self.req_arg(args, 2)?, self.req_arg(args, 3)?))
+        } else {
+            None
+        };
         let id_l = self.alloc_f32_local();
         let idx_l = self.alloc_f32_local();
-        let shift_l = shift_opt.map(|_| self.alloc_f32_local());
+        let shift_l = shift.map(|_| (self.alloc_f32_local(), self.alloc_f32_local()));
         let old_l = self.alloc_f32_local();
         let new_l = self.alloc_f32_local();
 
@@ -839,40 +836,63 @@ impl<'a> FuncCompiler<'a> {
         self.local_set(id_l);
         self.emit_expr(idx)?;
         self.local_set(idx_l);
-        if let (Some(shift_node), Some(sl)) = (shift_opt, shift_l) {
-            self.emit_expr(shift_node)?;
+        if let (Some((y, s)), Some((yl, sl))) = (shift, shift_l) {
+            self.emit_expr(y)?;
+            self.local_set(yl);
+            self.emit_expr(s)?;
             self.local_set(sl);
         }
 
-        // Load old
-        self.local_get(id_l);
-        self.local_get(idx_l);
-        if let Some(sl) = shift_l {
-            self.local_get(sl);
-            self.call(IMP_MEM_GET_SHIFTED);
-        } else {
-            self.call(IMP_MEM_GET);
-        }
+        self.emit_load_cell(id_l, idx_l, shift_l);
         self.local_tee(old_l);
         self.f32_const(delta);
         self.op(0x92); // f32.add
         self.local_set(new_l);
-
-        // Store new
-        self.local_get(id_l);
-        self.local_get(idx_l);
-        if let Some(sl) = shift_l {
-            self.local_get(sl);
-            self.local_get(new_l);
-            self.call(IMP_MEM_SET_SHIFTED);
-        } else {
-            self.local_get(new_l);
-            self.call(IMP_MEM_SET);
-        }
+        self.emit_store_cell(id_l, idx_l, shift_l, new_l);
         self.op(0x1a); // drop return value of set
 
-        self.local_get(if is_pre { new_l } else { old_l });
+        // Pre returns the value before the change, Post the value after it
+        // (official Watch function pages: IncrementPre "Value before increment.").
+        self.local_get(if is_pre { old_l } else { new_l });
         Ok(())
+    }
+
+    /// Push the current value of a memory cell (plain or shifted address).
+    fn emit_load_cell(&mut self, id_l: u32, idx_l: u32, shift_l: Option<(u32, u32)>) {
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        match shift_l {
+            Some((yl, sl)) => {
+                self.local_get(yl);
+                self.local_get(sl);
+                self.call(IMP_MEM_GET_SHIFTED);
+            }
+            None => self.call(IMP_MEM_GET),
+        }
+    }
+
+    /// Store a value into a memory cell (plain or shifted address); leaves the set result.
+    fn emit_store_cell(
+        &mut self,
+        id_l: u32,
+        idx_l: u32,
+        shift_l: Option<(u32, u32)>,
+        value_l: u32,
+    ) {
+        self.local_get(id_l);
+        self.local_get(idx_l);
+        match shift_l {
+            Some((yl, sl)) => {
+                self.local_get(yl);
+                self.local_get(sl);
+                self.local_get(value_l);
+                self.call(IMP_MEM_SET_SHIFTED);
+            }
+            None => {
+                self.local_get(value_l);
+                self.call(IMP_MEM_SET);
+            }
+        }
     }
 
     fn emit_compound_set(
@@ -883,94 +903,67 @@ impl<'a> FuncCompiler<'a> {
     ) -> Result<(), String> {
         let id = self.req_arg(args, 0)?;
         let idx = self.req_arg(args, 1)?;
-        let (shift_opt, val) = if shifted {
-            (Some(self.req_arg(args, 2)?), self.req_arg(args, 3)?)
+        // Shifted forms carry (block, x, y, stride, value); plain forms (block, index, value).
+        let shift = if shifted {
+            Some((self.req_arg(args, 2)?, self.req_arg(args, 3)?))
         } else {
-            (None, self.req_arg(args, 2)?)
+            None
+        };
+        let val = if shifted {
+            self.req_arg(args, 4)?
+        } else {
+            self.req_arg(args, 2)?
         };
         let id_l = self.alloc_f32_local();
         let idx_l = self.alloc_f32_local();
-        let shift_l = shift_opt.map(|_| self.alloc_f32_local());
+        let shift_l = shift.map(|_| (self.alloc_f32_local(), self.alloc_f32_local()));
+        let old_l = self.alloc_f32_local();
         let val_l = self.alloc_f32_local();
+        let new_l = self.alloc_f32_local();
 
         self.emit_expr(id)?;
         self.local_set(id_l);
         self.emit_expr(idx)?;
         self.local_set(idx_l);
-        if let (Some(shift_node), Some(sl)) = (shift_opt, shift_l) {
-            self.emit_expr(shift_node)?;
+        if let (Some((y, s)), Some((yl, sl))) = (shift, shift_l) {
+            self.emit_expr(y)?;
+            self.local_set(yl);
+            self.emit_expr(s)?;
             self.local_set(sl);
         }
+        // Testing VM order: the old cell is read before the operand is evaluated.
+        self.emit_load_cell(id_l, idx_l, shift_l);
+        self.local_set(old_l);
         self.emit_expr(val)?;
         self.local_set(val_l);
 
-        // Prepare args for final set: (id, idx, [shift], new_val)
-        self.local_get(id_l);
-        self.local_get(idx_l);
-        if let Some(sl) = shift_l {
-            self.local_get(sl);
-        }
-
-        // Load current value
-        self.local_get(id_l);
-        self.local_get(idx_l);
-        if let Some(sl) = shift_l {
-            self.local_get(sl);
-            self.call(IMP_MEM_GET_SHIFTED);
-        } else {
-            self.call(IMP_MEM_GET);
-        }
-
-        // Combine with rhs
         match op {
             CompoundOp::Add => {
+                self.local_get(old_l);
                 self.local_get(val_l);
                 self.op(0x92);
             }
             CompoundOp::Sub => {
+                self.local_get(old_l);
                 self.local_get(val_l);
                 self.op(0x93);
             }
             CompoundOp::Mul => {
+                self.local_get(old_l);
                 self.local_get(val_l);
                 self.op(0x94);
             }
-            CompoundOp::Div => {
-                let lhs_l = self.alloc_f32_local();
-                self.local_set(lhs_l);
-                self.local_get(val_l);
-                self.f32_const(0.0);
-                self.op(0x5b);
-                self.op(0x04);
-                self.code.push(BLOCK_F32);
-                self.f32_const(f32::NAN);
-                self.op(0x05);
-                self.local_get(lhs_l);
-                self.local_get(val_l);
-                self.op(0x95);
-                self.op(0x0b);
-            }
-            CompoundOp::Mod => {
-                let lhs_l = self.alloc_f32_local();
-                self.local_set(lhs_l);
-                self.emit_mod_locals(lhs_l, val_l);
-            }
-            CompoundOp::Rem => {
-                let lhs_l = self.alloc_f32_local();
-                self.local_set(lhs_l);
-                self.emit_rem_locals(lhs_l, val_l);
-            }
+            CompoundOp::Div => self.emit_div_locals(old_l, val_l),
+            CompoundOp::Mod => self.emit_mod_locals(old_l, val_l),
+            CompoundOp::Rem => self.emit_rem_locals(old_l, val_l),
             CompoundOp::Pow => {
+                self.local_get(old_l);
                 self.local_get(val_l);
                 self.call(IMP_POW);
             }
         }
-
-        if shift_l.is_some() {
-            self.call(IMP_MEM_SET_SHIFTED);
-        } else {
-            self.call(IMP_MEM_SET);
-        }
+        self.local_set(new_l);
+        self.emit_store_cell(id_l, idx_l, shift_l, new_l);
         Ok(())
     }
 
@@ -1081,17 +1074,23 @@ impl<'a> FuncCompiler<'a> {
         }
         let sel_l = self.alloc_f32_local();
         let res_l = self.alloc_f32_local();
+        let out_l = self.alloc_f32_local();
         self.f32_const(0.0);
         self.local_set(sel_l);
+        let last = (args.len() - 1) as f32;
+        let len = args.len() as f32;
 
-        // block void (exit)
-        //   loop void (dispatch)
-        //     sel == 0 -> branch 0 ... else -> br exit
-        //     sel = next
-        //     if (next is exact integer in 0..args.len()) br loop
-        //   end loop
-        // end block
-        // local.get res_l
+        // Testing VM: the selected branch runs and its value is the next selector. On the
+        // last branch the value is returned. A non-integral, negative, non-finite or
+        // out-of-range value returns 0.
+        //   block (exit)
+        //     loop (dispatch)
+        //       sel == i -> branch i ... result in res
+        //       sel == last -> out = res, exit
+        //       res integral and in range -> sel = res, continue
+        //       else out = 0, exit
+        //   end
+        // local.get out
         self.op(0x02);
         self.code.push(BLOCK_VOID);
         self.op(0x03);
@@ -1112,36 +1111,56 @@ impl<'a> FuncCompiler<'a> {
             self.op(0x05);
             depth += 1;
         }
-        // Fallback unreachable exit if sel out of range
+        // Unreachable: the selector is always a valid index when the dispatch runs.
         self.f32_const(f32::NAN);
         for _ in 0..depth {
             self.control_depth -= 1;
             self.op(0x0b);
         }
-        self.local_tee(res_l);
-        self.local_set(sel_l);
+        self.local_set(res_l);
 
-        // Check exact integer in [0, args.len()):
-        // (sel >= 0.0) && (sel < len) && (trunc(sel) == sel)
+        // sel == last: exit with the branch value.
         self.local_get(sel_l);
+        self.f32_const(last);
+        self.op(0x5b); // f32.eq
+        self.op(0x04);
+        self.code.push(BLOCK_VOID);
+        self.local_get(res_l);
+        self.local_set(out_l);
+        self.op(0x0c); // br exit
+        write_u32_leb(&mut self.code, 2);
+        self.op(0x0b);
+
+        // Integral value in [0, len): continue; otherwise exit with 0.
+        self.local_get(res_l);
         self.f32_const(0.0);
         self.op(0x60); // f32.ge
-        self.local_get(sel_l);
-        self.f32_const(args.len() as f32);
+        self.local_get(res_l);
+        self.f32_const(len);
         self.op(0x5d); // f32.lt
         self.op(0x71); // i32.and
-        self.local_get(sel_l);
-        self.local_get(sel_l);
+        self.local_get(res_l);
+        self.local_get(res_l);
         self.op(0x8f); // f32.trunc
         self.op(0x5b); // f32.eq
         self.op(0x71); // i32.and
-        self.op(0x0d); // br_if 0 (continue loop)
-        write_u32_leb(&mut self.code, 0);
+        self.op(0x04);
+        self.code.push(BLOCK_VOID);
+        self.local_get(res_l);
+        self.local_set(sel_l);
+        self.op(0x0c); // br loop
+        write_u32_leb(&mut self.code, 1);
+        self.op(0x05);
+        self.f32_const(0.0);
+        self.local_set(out_l);
+        self.op(0x0c); // br exit
+        write_u32_leb(&mut self.code, 2);
+        self.op(0x0b);
 
         self.control_depth -= 2;
         self.op(0x0b); // end loop
         self.op(0x0b); // end block
-        self.local_get(res_l);
+        self.local_get(out_l);
         Ok(())
     }
 
@@ -1357,36 +1376,18 @@ impl<'a> FuncCompiler<'a> {
     }
 
     fn emit_div_locals(&mut self, lhs_l: u32, rhs_l: u32) {
-        self.local_get(rhs_l);
-        self.f32_const(0.0);
-        self.op(0x5b); // f32.eq
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.f32_const(f32::NAN);
-        self.op(0x05);
+        // IEEE binary32 division (Testing VM): x / 0 is +/-Infinity, 0 / 0 is NaN.
         self.local_get(lhs_l);
         self.local_get(rhs_l);
         self.op(0x95); // f32.div
-        self.op(0x0b);
     }
 
     fn emit_rem_locals(&mut self, lhs_l: u32, rhs_l: u32) {
-        self.local_get(rhs_l);
-        self.f32_const(0.0);
-        self.op(0x5b); // f32.eq
-        self.op(0x04);
-        self.code.push(BLOCK_F32);
-        self.f32_const(f32::NAN);
-        self.op(0x05);
-        self.local_get(lhs_l);
+        // Exact truncating remainder (sign follows lhs) supplied by the host. A quotient
+        // expression in binary32 loses precision for large quotients (e.g. 1e8 rem 3).
         self.local_get(lhs_l);
         self.local_get(rhs_l);
-        self.op(0x95); // f32.div
-        self.op(0x8f); // f32.trunc
-        self.local_get(rhs_l);
-        self.op(0x94); // f32.mul
-        self.op(0x93); // f32.sub
-        self.op(0x0b);
+        self.call(IMP_REM);
     }
 
     fn emit_mod_locals(&mut self, lhs_l: u32, rhs_l: u32) {
@@ -1610,17 +1611,8 @@ impl<'a> FuncCompiler<'a> {
             self.local_set(lhs_local);
             let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
             self.emit_expr(next)?;
-            self.local_tee(rhs_local);
-            self.f32_const(0.0);
-            self.op(0x5b); // f32.eq
-            self.op(0x04);
-            self.code.push(BLOCK_F32);
-            self.f32_const(f32::NAN);
-            self.op(0x05);
-            self.local_get(lhs_local);
-            self.local_get(rhs_local);
-            self.op(0x95); // f32.div
-            self.op(0x0b);
+            self.local_set(rhs_local);
+            self.emit_div_locals(lhs_local, rhs_local);
         }
         Ok(())
     }
@@ -1647,68 +1639,225 @@ impl<'a> FuncCompiler<'a> {
         Ok(())
     }
 
+    /// Testing VM And: the first zero operand returns 0; otherwise the last operand's value.
     fn emit_and(&mut self, args: &[Value]) -> Result<(), String> {
         if args.is_empty() {
             self.f32_const(1.0);
             return Ok(());
         }
-        let mut depth = 0usize;
+        self.emit_logic_chain(args, true)
+    }
+
+    /// Testing VM Or: the first non-zero operand's value; otherwise 0.
+    fn emit_or(&mut self, args: &[Value]) -> Result<(), String> {
+        if args.is_empty() {
+            self.f32_const(0.0);
+            return Ok(());
+        }
+        self.emit_logic_chain(args, false)
+    }
+
+    /// Lazily evaluate operands, one nested `if` per operand. And stops with 0 on a zero
+    /// operand; Or stops with the operand value on a non-zero operand (NaN is non-zero).
+    fn emit_logic_chain(&mut self, args: &[Value], is_and: bool) -> Result<(), String> {
+        let mut opened = 0usize;
         for (i, arg) in args.iter().enumerate() {
             let idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
-            self.emit_truthy(idx)?;
-            if i + 1 < args.len() {
-                self.op(0x04);
-                self.code.push(BLOCK_F32);
-                self.control_depth += 1;
-                depth += 1;
-            } else {
-                self.op(0x04);
-                self.code.push(BLOCK_F32);
-                self.f32_const(1.0);
-                self.op(0x05);
+            let t_l = self.alloc_f32_local();
+            self.emit_expr(idx)?;
+            self.local_set(t_l);
+            self.local_get(t_l);
+            self.f32_const(0.0);
+            self.op(if is_and { 0x5b } else { 0x5c }); // f32.eq (And) / f32.ne (Or)
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.control_depth += 1;
+            opened += 1;
+            if is_and {
                 self.f32_const(0.0);
-                self.op(0x0b);
+            } else {
+                self.local_get(t_l);
+            }
+            self.op(0x05);
+            if i + 1 == args.len() {
+                // Last operand: it is reached only when it did not stop the chain.
+                if is_and {
+                    self.local_get(t_l);
+                } else {
+                    self.f32_const(0.0);
+                }
             }
         }
-        for _ in 0..depth {
-            self.op(0x05);
-            self.f32_const(0.0);
+        for _ in 0..opened {
             self.control_depth -= 1;
             self.op(0x0b);
         }
         Ok(())
     }
 
-    fn emit_or(&mut self, args: &[Value]) -> Result<(), String> {
+    /// Min/Max with the Testing VM rule: a NaN operand is ignored (Rust f32::min/max).
+    fn emit_variadic_minmax(
+        &mut self,
+        args: &[Value],
+        identity: f32,
+        is_min: bool,
+    ) -> Result<(), String> {
         if args.is_empty() {
-            self.f32_const(0.0);
+            self.f32_const(identity);
             return Ok(());
         }
-        let mut depth = 0usize;
-        for (i, arg) in args.iter().enumerate() {
-            let idx = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
-            self.emit_truthy(idx)?;
-            if i + 1 < args.len() {
-                self.op(0x04);
-                self.code.push(BLOCK_F32);
-                self.f32_const(1.0);
-                self.op(0x05);
-                self.control_depth += 1;
-                depth += 1;
-            } else {
-                self.op(0x04);
-                self.code.push(BLOCK_F32);
-                self.f32_const(1.0);
-                self.op(0x05);
-                self.f32_const(0.0);
-                self.op(0x0b);
-            }
-        }
-        for _ in 0..depth {
-            self.control_depth -= 1;
+        let first = node_arg_index(&args[0]).ok_or_else(|| "BadArg".to_owned())?;
+        self.emit_expr(first)?;
+        for arg in &args[1..] {
+            let next = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+            let a_l = self.alloc_f32_local();
+            let b_l = self.alloc_f32_local();
+            self.emit_expr(next)?;
+            self.local_set(b_l);
+            self.local_set(a_l);
+            // a is NaN -> b
+            self.local_get(a_l);
+            self.local_get(a_l);
+            self.op(0x5c); // f32.ne (NaN test)
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.local_get(b_l);
+            self.op(0x05);
+            // b is NaN -> a
+            self.local_get(b_l);
+            self.local_get(b_l);
+            self.op(0x5c);
+            self.op(0x04);
+            self.code.push(BLOCK_F32);
+            self.local_get(a_l);
+            self.op(0x05);
+            self.local_get(a_l);
+            self.local_get(b_l);
+            self.op(if is_min { 0x96 } else { 0x97 });
+            self.op(0x0b);
             self.op(0x0b);
         }
         Ok(())
+    }
+
+    /// Testing VM Clamp in branch order: x < lo -> lo; else x > hi -> hi; else x.
+    fn emit_clamp(&mut self, x: usize, lo: usize, hi: usize) -> Result<(), String> {
+        let x_l = self.alloc_f32_local();
+        let lo_l = self.alloc_f32_local();
+        let hi_l = self.alloc_f32_local();
+        self.emit_expr(x)?;
+        self.local_set(x_l);
+        self.emit_expr(lo)?;
+        self.local_set(lo_l);
+        self.emit_expr(hi)?;
+        self.local_set(hi_l);
+        self.local_get(x_l);
+        self.local_get(lo_l);
+        self.op(0x5d); // f32.lt
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.local_get(lo_l);
+        self.op(0x05);
+        self.local_get(x_l);
+        self.local_get(hi_l);
+        self.op(0x5e); // f32.gt
+        self.op(0x04);
+        self.code.push(BLOCK_F32);
+        self.local_get(hi_l);
+        self.op(0x05);
+        self.local_get(x_l);
+        self.op(0x0b);
+        self.op(0x0b);
+        Ok(())
+    }
+
+    /// Testing VM Copy(srcBlock, srcIndex, dstBlock, dstIndex, count): the source is
+    /// snapshotted, so overlap inside one block is handled by copying backwards when the
+    /// destination lies after the source (memmove order). Returns 0.
+    fn emit_copy(&mut self, args: &[Value]) -> Result<(), String> {
+        let mut cells = [0u32; 5];
+        let nodes = [
+            self.req_arg(args, 0)?,
+            self.req_arg(args, 1)?,
+            self.req_arg(args, 2)?,
+            self.req_arg(args, 3)?,
+            self.req_arg(args, 4)?,
+        ];
+        for (slot, node) in cells.iter_mut().zip(nodes) {
+            let l = self.alloc_f32_local();
+            self.emit_expr(node)?;
+            self.local_set(l);
+            *slot = l;
+        }
+        let [sb_l, si_l, db_l, di_l, _] = cells;
+        // backward = same block && dst > src
+        self.local_get(sb_l);
+        self.local_get(db_l);
+        self.op(0x5b); // f32.eq
+        self.local_get(di_l);
+        self.local_get(si_l);
+        self.op(0x5e); // f32.gt
+        self.op(0x71); // i32.and
+        self.op(0x04);
+        self.code.push(BLOCK_VOID);
+        self.emit_copy_loop(true, cells);
+        self.op(0x05);
+        self.emit_copy_loop(false, cells);
+        self.op(0x0b);
+        self.f32_const(0.0);
+        Ok(())
+    }
+
+    /// One direction of the copy loop: dst[di + k] = src[si + k] for k in 0..len
+    /// (backward: k from len-1 down to 0). `cells` = [src block, src index, dst block,
+    /// dst index, count] locals.
+    fn emit_copy_loop(&mut self, backward: bool, cells: [u32; 5]) {
+        let [sb_l, si_l, db_l, di_l, len_l] = cells;
+        let k_l = self.alloc_f32_local();
+        if backward {
+            self.local_get(len_l);
+            self.f32_const(1.0);
+            self.op(0x93); // f32.sub
+        } else {
+            self.f32_const(0.0);
+        }
+        self.local_set(k_l);
+        self.op(0x02); // block (exit)
+        self.code.push(BLOCK_VOID);
+        self.op(0x03); // loop
+        self.code.push(BLOCK_VOID);
+        self.emit_eval_tick();
+        if backward {
+            self.local_get(k_l);
+            self.f32_const(0.0);
+            self.op(0x5d); // f32.lt
+        } else {
+            self.local_get(k_l);
+            self.local_get(len_l);
+            self.op(0x60); // f32.ge
+        }
+        self.op(0x0d); // br_if exit
+        write_u32_leb(&mut self.code, 1);
+        // dst cell, dst index, then the value read from the source cell
+        self.local_get(db_l);
+        self.local_get(di_l);
+        self.local_get(k_l);
+        self.op(0x92); // f32.add
+        self.local_get(sb_l);
+        self.local_get(si_l);
+        self.local_get(k_l);
+        self.op(0x92);
+        self.call(IMP_MEM_GET);
+        self.call(IMP_MEM_SET);
+        self.op(0x1a); // drop set result
+        self.local_get(k_l);
+        self.f32_const(if backward { -1.0 } else { 1.0 });
+        self.op(0x92);
+        self.local_set(k_l);
+        self.op(0x0c); // br loop
+        write_u32_leb(&mut self.code, 0);
+        self.op(0x0b); // end loop
+        self.op(0x0b); // end block
     }
 
     fn emit_execute(&mut self, args: &[Value], zero: bool) -> Result<(), String> {
@@ -1909,20 +2058,21 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     write_func_type(&mut type_sec, &[], &[VAL_F32]);
     write_section(&mut out, SEC_TYPE, &type_sec);
 
-    // Section 2: Import (10 host func imports + env.memory)
+    // Section 2: Import (11 host func imports + env.memory)
     let mut import_sec = Vec::new();
     write_u32_leb(&mut import_sec, NUM_IMPORTS + 1);
     for (name, ty) in [
         ("host_pow", 1u32),
         ("host_mem_get", 1),
         ("host_mem_set", 2),
-        ("host_mem_get_shifted", 2),
-        ("host_mem_set_shifted", 4),
+        ("host_mem_get_shifted", 4),
+        ("host_mem_set_shifted", 5),
         ("host_sin", 0),
         ("host_cos", 0),
         ("host_tan", 0),
         ("host_log", 0),
         ("host_call", 2),
+        ("host_rem", 1),
     ] {
         write_str(&mut import_sec, "env");
         write_str(&mut import_sec, name);
@@ -2149,9 +2299,9 @@ mod tests {
             op("JumpLoop", vec![3, 2]),       // 4
             op("Clamp", vec![4, 0, 2]),       // 5
             op("Lerp", vec![0, 2, 5]),        // 6
-            op("GetShifted", vec![0, 1, 2]),  // 7
+            op("GetShifted", vec![0, 1, 2, 0]),  // 7
             op("SetAdd", vec![0, 1, 6]),      // 8
-            op("Copy", vec![8]),              // 9
+            op("Copy", vec![8, 0, 0, 0, 0]),  // 9
         ];
         let compiled = compile_single_node(&nodes, 9);
         assert_eq!(&compiled.wasm_bytes[..8], &WASM_HEADER);
@@ -2256,9 +2406,9 @@ mod tests {
             op("While", vec![19, 4]),                   // 20: 0
             op("DoWhile", vec![19, 4]),                 // 21: 0
             op("Set", vec![0, 0, 0]),                   // 22: mem[0][0] = 0
-            op("IncrementPost", vec![0, 0]),            // 23: returns 0, mem[0][0]=1
-            op("IncrementPre", vec![0, 0]),             // 24: returns 2, mem[0][0]=2
-            op("Execute", vec![22, 23, 24]),            // 25: returns 2
+            op("IncrementPost", vec![0, 0]),            // 23: returns 1 (value after), mem[0][0]=1
+            op("IncrementPre", vec![0, 0]),             // 24: returns 1 (value before), mem[0][0]=2
+            op("Execute", vec![22, 23, 24]),            // 25: returns 1
             // Shared DAG subtree (>= 6 nodes) referenced twice + JumpLoop counter
             op("Add", vec![1, 2]),                      // 26: 1+2=3
             op("Add", vec![26, 2]),                     // 27: 5

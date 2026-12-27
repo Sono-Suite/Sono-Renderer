@@ -316,7 +316,8 @@ mod approximate_watch_operation_tests {
             17.0
         );
         assert_eq!(vm.execute(get).unwrap(), 17.0);
-        assert_eq!(vm.execute(set).unwrap(), 0.0);
+        // Official StackSet page: returns the assigned value.
+        assert_eq!(vm.execute(set).unwrap(), 18.0);
         assert_eq!(vm.execute(pop).unwrap(), 18.0);
         assert_eq!(vm.execute(pop).unwrap(), -1.0);
         assert_eq!(vm.execute(pointer).unwrap(), -2.0);
@@ -325,7 +326,8 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(set_pointer).unwrap(), 0.0);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
         assert_eq!(vm.execute(frame_pointer).unwrap(), 6.0);
-        assert_eq!(vm.execute(set_frame).unwrap(), 0.0);
+        // Official StackSetFrame page: returns the assigned value.
+        assert_eq!(vm.execute(set_frame).unwrap(), 42.0);
         assert_eq!(vm.execute(get_frame).unwrap(), 42.0);
         assert_eq!(vm.execute(nested_enter).unwrap(), 0.0);
         assert_eq!(vm.execute(nested_leave).unwrap(), 0.0);
@@ -537,7 +539,7 @@ mod approximate_watch_operation_tests {
         assert_eq!(vm.execute(pointer_after_push).unwrap(), 1.0);
         assert_eq!(vm.execute(enter).unwrap(), 0.0);
         assert_eq!(vm.execute(frame_pointer).unwrap(), 2.0);
-        assert_eq!(vm.execute(set_frame).unwrap(), 0.0);
+        assert_eq!(vm.execute(set_frame).unwrap(), 31.0);
         assert_eq!(vm.execute(get_frame).unwrap(), 31.0);
         assert_eq!(vm.execute(leave).unwrap(), 0.0);
         assert_eq!(vm.execute(reset).unwrap(), 0.0);
@@ -1449,7 +1451,7 @@ mod watch_get_function_tests {
             (1003, 2, 3, 1003.25),
             (1004, 2, 8, 1004.25),
             (1005, 2, 3, 1005.25),
-            (1007, 2, 3, 1007.25),
+            (1006, 2, 3, 1006.25),
             (2000, 2, 3, 2000.25),
             (2001, 2, 3, 2001.25),
             (2002, 2, 3, 2002.25),
@@ -1544,7 +1546,7 @@ mod watch_set_block_access_tests {
     #[test]
     fn set_enforces_official_block_permissions_before_any_write_for_every_stage() {
         let blocks = [
-            1000, 1001, 1002, 1003, 1004, 1005, 1007, 2000, 2001, 2002, 2003, 2004, 2005, 3000,
+            1000, 1001, 1002, 1003, 1004, 1005, 1006, 2000, 2001, 2002, 2003, 2004, 2005, 3000,
             4000, 4001, 4002, 4003, 4004, 4005, 4006, 4101, 4102, 4103, 4104, 4105, 5000, 5001,
             10000,
         ];

@@ -2059,13 +2059,16 @@ fn baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload() {
     // The earlier 12,871,006 pin predates the shared binary32 Watch
     // semantics. Keep the current interpreter count pinned and compare it
     // with the independently constructed event-only session below.
+    // 12,871,108 became 12,871,120 when the host began supplying the
+    // documented Runtime Environment safe area (indices 5-8); without those
+    // four writes the engine takes the earlier path and the old count.
     assert_eq!(
         output
             .diagnostics
             .iter()
             .map(|frame| frame.vm_evaluations)
             .sum::<u64>(),
-        12_871_108
+        12_871_120
     );
 
     let event_session = EventSession::new_configured(
@@ -2117,7 +2120,7 @@ fn baumkuchen_1080p_pipeline_matches_sequential_rgb_and_known_sfx_workload() {
     );
     assert_eq!(events.runtime_frames, 120);
     assert_eq!(events.callbacks, 10_890);
-    assert_eq!(events.evaluations, 12_871_108);
+    assert_eq!(events.evaluations, 12_871_120);
     assert_eq!(events.checkpoints.len(), 1);
     let checkpoint = &events.checkpoints[0];
     assert_eq!((checkpoint.watch_start, checkpoint.watch_end), (0.0, 2.0));

@@ -198,6 +198,13 @@ contending with another build's target directory, pass
   stage; `tests/reference_vm/block_write_permissions.rs` holds the literal table. Changes
   made on 2026-12-27: 1006 and 4106 became preprocess-only, and 4004 became writable at
   every stage except `updateSpawn`.
+  Production (2026-12-27, Phase 2): 1006 and 4106 are now preprocess-only in
+  `src/watch_block_policy.rs`, and the Runtime UI Configuration block is written at 1006 (it was
+  written at 1007, which the official wiki does not use; the real engines read 1006).
+  Open production discrepancy: Entity Input (4004) is still preprocess-only in production. The wiki
+  allows every stage except `updateSpawn`; the Testing VM follows the wiki. The official compiler
+  statement that the earlier comment cited could not be located, and the real engines in TestingSuite
+  write 4004 only during preprocess, so production is left unchanged and registered for owner review.
 - **Entity Input (4004) writes, official sources disagree:** the wiki overview and block
   page allow seven stages. Sonolus's compiler (`sonolus.js-compiler`, commit "Support
   Sonolus 1.1.5") declares it writable at `preprocess` only. The application's behaviour

@@ -38,51 +38,43 @@ tolerance and waiver scope.
 - `web/static/nse/manifest.json` belongs to the owner: never commit or revert it.
   Leave `scripts/__pycache__/` alone.
 
-## Current state (2026-12-27 10:45Z; supersedes older statements below)
+## Current state (2026-12-27, after the Phase 2 integration; supersedes older statements below)
 
-Phase: VM Phase 1. v1.2.0 only; publication of v1.2.0 is authorized once achievable
-work is done, v1.2.1 and any other release need owner approval.
+Phase: VM Phase 2 corrections integrated; Phase 1 items below remain open. v1.2.0
+only; publication of v1.2.0 is authorized once achievable work is done, v1.2.1 and
+any other release need owner approval. No workers are active.
 
-Active workers (resume with SendMessage, do not duplicate):
+Integrated in Phase 2: the recorded WASM JIT discrepancies (finding runners have no
+known-divergence entries left), `StackSet`/`StackSetFrame` return values, and the
+write policy for 1006 and 4106. Runtime UI Configuration moved from block 1007 to
+1006 (official wiki and compiler source). The rendering hosts report every UI
+element as hidden in that block, because they draw their own HUD: binding the
+engine's configured values made Next RUSH draw its custom HUD underneath ours.
+Frames are identical to the earlier builds. A selectable engine-drawn HUD would be a
+new feature and is not implemented. The Baumkuchen evaluation-count pin moved from
+12,871,108 to 12,871,120 because of the safe-area values supplied in `1e9907e7`.
 
-- `ac0eb70b671e666ca`, VM Phase 2 production correctness, including the possible
-  block 1006 against 1007 defect.
-- `ac2275b4a744f2900`, Svelte desktop: parity records, preview audio (A4), replay
-  overlay controls, output-token success test.
+Open:
 
-Phase judgement (2026-12-27): Phase 1 is complete enough to correct discrepancies that
-have documented expectations. Still open in Phase 1: VM-TEST-10 and VM-TEST-13,
-independent evidence for partly-assumed rows, VM-EX items. The older JIT runner case
-`inc_pre_post` expects the new value from `IncrementPre`; the official pages say the
-old one.
-
-Open, unassigned: GPU-against-CPU UI compositing in the browser and the 3 px drift of
-the local desktop reference.
-
-Since then: safe area supplied (`1e9907e7`, no rendered pixel changed on the frames
-tested; AUD-004 still open), WASM rebuilt, intro stage preview and narrow-width layout
-fixed. Open in the browser: results-stage preview untested, audio not shifted in
-preview, Firefox check not rerun since the config fix.
-
-Native findings: AUD-015 (watermark ignored by video export) fixed in `2589ab5b`; it
-belongs in the v1.2.0 release notes, as do the GPU MV colour fix and the AP ending
-transition (both `e24c480b`). Open: AUTO badge clip at 1:1 (safe-area defect under
-investigation) and NV12 parity: the MV CPU/GPU test still fails at 3 against 2 from
-fixed-point against f32 arithmetic, the scaled path has an unexplained larger gap in
-emulation, and export speed for the sampler change is unmeasured.
-
-Outstanding VM findings:
-
-- Entity Input writes: wiki (followed by the Testing VM, documentation-supported) against
-  the official compiler (preprocess only). Needs an application observation.
+- MV CPU/GPU parity test `mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition`
+  fails locally at 3 against a limit of 2 (ffmpeg's fixed-point RGBA conversion
+  against the shader's arithmetic; scaled path gap unexplained; export speed
+  unmeasured). It skips where the local fixtures are absent. One run also reported a
+  frame changing between deterministic passes; not reproduced since.
+- Entity Input (4004) writes: wiki (followed by the Testing VM,
+  documentation-supported) against the compiler (preprocess only, followed by
+  production). Needs an application observation.
 - Reads of 4000-4006 at `updateSpawn`: official pages disagree; the Testing VM rejects them.
-- Phase 2: production write policy lacks 1006 and 4106; 4004 differs from the wiki;
-  `StackSet` and `StackSetFrame` return 0 instead of the assigned value.
-- Also open: B4-DV6 (no-stage writes), Arctan2 wording, unofficial IDs 1007 and 4104,
-  pointer stack setter return values, JIT finding execution.
+- The compiled dense fast path does not apply the `updateSpawn` rule. Other open VM
+  items: B4-DV6, Arctan2 wording, unofficial IDs 1007 and 4104, stack pointer setter
+  return values, VM-TEST-10/13, independent evidence for partly-assumed rows.
+- GPU-against-CPU UI compositing in the browser, the 3 px drift of the local desktop
+  reference, AUD-004 AUTO badge, results-stage preview untested, preview audio not
+  shifted for the intro, Firefox check not rerun since the config fix.
 
-Next: review and commit the two workers' results; continue the documentation comparison
-of assumed rows; check CI; then the remaining v1.2.0 list below.
+Release notes for v1.2.0 must mention: AUD-015 (watermark ignored by video export),
+GPU MV colour, AP ending transition, safe-area values, replay flag, and the UI
+configuration block.
 
 ## Delegation
 

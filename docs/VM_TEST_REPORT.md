@@ -18,9 +18,9 @@ A route is not execution evidence unless a test or runner case executed it.
 - Compiled graph routes: direct 91; generic fallback 100
 - Sono-GCC routes: direct 80; fallback 111
 - WASM JIT routes: direct 76; host bridge 76; absent 39
-- WASM JIT runner: 39 cases, 9 known divergences, covering 28 operations
-- WASM JIT findings module (VM-DISP-02): 19 cases, 16 known divergences, covering 17 operations
-- Operations with a registered known discrepancy: 40
+- WASM JIT runner: 39 cases, 0 known divergences, covering 28 operations
+- WASM JIT findings module (VM-DISP-02): 19 cases, 0 known divergences, covering 17 operations
+- Operations with a registered known discrepancy: 20
 - Mode contracts (VM-TEST-09): 9 tests keeping Strict, Additive and FullExperimental separate
 
 Compiled-graph and Sono-GCC finding-case execution (VM-DISP-02) is in
@@ -34,7 +34,7 @@ native callback.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Abs | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Add | executed | partly-assumed | direct | direct | direct | direct | add, dag_outlined | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| And | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV1 and_returns_last_operand_value | wasm-jit findings: B5-DV1 and_returns_last_operand_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| And | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV1 and_returns_last_operand_value | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Arccos | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Arcsin | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Arctan | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
@@ -46,8 +46,8 @@ native callback.
 | Block | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Break | executed | partly-assumed | direct | direct | fallback | direct | block_break1, block_break2 | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Ceil | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Clamp | executed | partly-assumed | direct | direct | direct | direct | clamp_reversed | B2-D4 clamp_reversed_bounds_follow_branch_order | wasm-jit: clamp_reversed; wasm-jit findings: B2-D4 clamp_reversed_bounds_follow_branch_order | Testing VM executed; expectation partly assumed | none listed |
-| Copy | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | B4-DV1 copy_returns_zero_and_copies_range | wasm-jit findings: B4-DV1 copy_returns_zero_and_copies_range | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Clamp | executed | partly-assumed | direct | direct | direct | direct | clamp_reversed | B2-D4 clamp_reversed_bounds_follow_branch_order | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Copy | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | B4-DV1 copy_returns_zero_and_copies_range | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Cos | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Cosh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | DebugLog | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
@@ -60,7 +60,7 @@ native callback.
 | DecrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | DecrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | DestroyParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Divide | executed | partly-assumed | direct | direct | direct | direct | div_zero | B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive | wasm-jit: div_zero; wasm-jit findings: B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive | Testing VM executed; expectation partly assumed | none listed |
+| Divide | executed | partly-assumed | direct | direct | direct | direct | div_zero | B2-D1 divide_by_zero_negative, B2-D1 divide_by_zero_positive | none registered | Testing VM executed; expectation partly assumed | none listed |
 | DoWhile | executed | partly-assumed | direct | direct | fallback | direct | dowhile_false | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Draw | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | DrawCurvedB | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
@@ -77,50 +77,50 @@ native callback.
 | Frac | executed | partly-assumed | direct | direct | direct | direct | frac_neg | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Get | executed | partly-assumed | direct | direct | fallback | direct | slab_rw, slab_oob | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | GetPointed | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| GetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV3 get_shifted_uses_stride | wasm-jit findings: B4-DV3 get_shifted_uses_stride | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| GetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV3 get_shifted_uses_stride | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Greater | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
 | GreaterOr | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
 | HasEffectClip | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | HasParticleEffect | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | HasSkinSprite | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | If | executed | partly-assumed | direct | direct | fallback | direct | if_nan | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPost | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPost | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | IncrementPostPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | IncrementPostShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| IncrementPre | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | wasm-jit findings: B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| IncrementPre | executed | partly-assumed | direct | direct | fallback | direct | inc_pre_post | B4-DV2 increment_post_returns_new_value, B4-DV2 increment_pre_returns_old_value | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | IncrementPrePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | IncrementPreShifted | executed | partly-assumed | direct | generic-fallback | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Judge | executed | independent | direct | generic-fallback | fallback | absent | not run | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
 | JudgeSimple | executed | independent | direct | generic-fallback | fallback | absent | not run | not run | none registered | independently verified (literal expectation) | sono_gcc absent; WASM JIT absent |
-| JumpLoop | executed | partly-assumed | direct | direct | fallback | direct | jumploop | B5-DV3 jumploop_continues_until_last_branch_then_returns_its_result, B5-DV4 jumploop_invalid_selector_returns_zero | wasm-jit findings: B5-DV4 jumploop_invalid_selector_returns_zero | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| JumpLoop | executed | partly-assumed | direct | direct | fallback | direct | jumploop | B5-DV3 jumploop_continues_until_last_branch_then_returns_its_result, B5-DV4 jumploop_invalid_selector_returns_zero | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Lerp | executed | partly-assumed | direct | direct | direct | direct | lerp | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | LerpClamped | executed | partly-assumed | direct | direct | direct | direct | lerp_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Less | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
 | LessOr | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
 | Log | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Max | executed | partly-assumed | direct | direct | direct | direct | max_nan | not run | wasm-jit: max_nan | Testing VM executed; expectation partly assumed | none listed |
-| Min | executed | partly-assumed | direct | direct | direct | direct | min_nan | B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand | wasm-jit: min_nan; wasm-jit findings: B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand | Testing VM executed; expectation partly assumed | none listed |
-| Mod | executed | partly-assumed | direct | direct | direct | direct | mod_neg, mod_zero, mod_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | wasm-jit: mod_large_quotient | Testing VM executed; expectation partly assumed | none listed |
+| Max | executed | partly-assumed | direct | direct | direct | direct | max_nan | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Min | executed | partly-assumed | direct | direct | direct | direct | min_nan | B2-D3a min_nan_left_returns_other_operand, B2-D3a min_nan_right_returns_other_operand | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Mod | executed | partly-assumed | direct | direct | direct | direct | mod_neg, mod_zero, mod_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | none registered | Testing VM executed; expectation partly assumed | none listed |
 | MoveParticleEffect | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Multiply | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Negate | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Not | executed | partly-assumed | direct | direct | direct | direct | not_nan | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | NotEqual | executed | independent | direct | direct | direct | direct | not run | not run | none registered | independently verified (literal expectation) | none listed |
-| Or | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV2 or_returns_first_nonzero_operand | wasm-jit findings: B5-DV2 or_returns_first_nonzero_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Or | executed | partly-assumed | direct | direct | fallback | direct | not run | B5-DV2 or_returns_first_nonzero_operand | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Play | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | PlayLooped | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | PlayLoopedScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: instance-id-origin | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | PlayScheduled | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Power | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Radian | executed | partly-assumed | direct | generic-fallback | direct | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | WASM JIT absent |
-| Rem | executed | partly-assumed | direct | direct | direct | direct | rem_neg, rem_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | wasm-jit: rem_large_quotient | Testing VM executed; expectation partly assumed | none listed |
-| Remap | executed | partly-assumed | direct | direct | direct | direct | remap, remap_equal_bounds | not run | wasm-jit: remap_equal_bounds | Testing VM executed; expectation partly assumed | none listed |
+| Rem | executed | partly-assumed | direct | direct | direct | direct | rem_neg, rem_large_quotient | B2-D5 mod_large_quotient_is_exact, B2-D5 rem_large_quotient_is_exact | none registered | Testing VM executed; expectation partly assumed | none listed |
+| Remap | executed | partly-assumed | direct | direct | direct | direct | remap, remap_equal_bounds | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | RemapClamped | executed | partly-assumed | direct | direct | direct | direct | remap_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Round | executed | partly-assumed | direct | direct | direct | direct | round_pos_half, round_neg_half, round_2_5, round_neg_2_5, round_below_half | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Set | executed | partly-assumed | direct | direct | fallback | direct | slab_rw | B4-DV5 set_add_reads_old_value_before_value_operand | wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetAdd | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV5 set_add_reads_old_value_before_value_operand | wasm-jit findings: B4-DV5 set_add_reads_old_value_before_value_operand | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| Set | executed | partly-assumed | direct | direct | fallback | direct | slab_rw | B4-DV5 set_add_reads_old_value_before_value_operand | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetAdd | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV5 set_add_reads_old_value_before_value_operand | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetAddPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
-| SetAddShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetAddShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetDivide | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetDividePointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | SetDivideShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
@@ -137,11 +137,11 @@ native callback.
 | SetRem | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetRemPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | SetRemShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| SetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | wasm-jit findings: B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| SetShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | B4-DV4 set_add_shifted_reads_value_argument, B4-DV4 set_shifted_writes_value_at_shifted_index | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetSubtract | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | SetSubtractPointed | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | SetSubtractShifted | executed | partly-assumed | direct | direct | fallback | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
-| Sign | executed | partly-assumed | direct | direct | direct | direct | sign_neg, sign_zero, sign_nan | not run | wasm-jit: sign_nan | Testing VM executed; expectation partly assumed | none listed |
+| Sign | executed | partly-assumed | direct | direct | direct | direct | sign_neg, sign_zero, sign_nan | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Sin | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Sinh | executed | partly-assumed | direct | generic-fallback | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Spawn | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: non-integer-id | Testing VM executed; expectation partly assumed | sono_gcc absent |
@@ -165,7 +165,7 @@ native callback.
 | TimeToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | TimeToTimeScale | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Trunc | executed | partly-assumed | direct | direct | direct | direct | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| Unlerp | executed | partly-assumed | direct | direct | direct | direct | unlerp, unlerp_equal_bounds | B2-D2 unlerp_equal_bounds_gives_positive_infinity | wasm-jit: unlerp_equal_bounds; wasm-jit findings: B2-D2 unlerp_equal_bounds_gives_positive_infinity | Testing VM executed; expectation partly assumed | none listed |
+| Unlerp | executed | partly-assumed | direct | direct | direct | direct | unlerp, unlerp_equal_bounds | B2-D2 unlerp_equal_bounds_gives_positive_infinity | none registered | Testing VM executed; expectation partly assumed | none listed |
 | UnlerpClamped | executed | partly-assumed | direct | direct | direct | direct | unlerp_clamped | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | While | executed | partly-assumed | direct | direct | fallback | direct | while_false | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | Random | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
@@ -253,31 +253,6 @@ tests; WASM JIT entries come from the parity runner.
 | interpreter / compiled-graph | StackSetFramePointer | arity/value disagreement with RefVm | non-integer-offset |
 | interpreter / compiled-graph | PlayLooped | arity/value disagreement with RefVm | instance-id-origin |
 | interpreter / compiled-graph | PlayLoopedScheduled | arity/value disagreement with RefVm | instance-id-origin |
-| wasm-jit | div_zero | runner mismatch against Testing VM expectation | division by zero (JIT divide-by-zero handling) |
-| wasm-jit | sign_nan | runner mismatch against Testing VM expectation | Sign of a non-finite argument (divide-by-zero origin) |
-| wasm-jit | unlerp_equal_bounds | runner mismatch against Testing VM expectation | Unlerp with equal bounds |
-| wasm-jit | remap_equal_bounds | runner mismatch against Testing VM expectation | Remap with equal from-bounds |
-| wasm-jit | min_nan | runner mismatch against Testing VM expectation | Min with NaN operand |
-| wasm-jit | max_nan | runner mismatch against Testing VM expectation | Max with NaN operand |
-| wasm-jit | clamp_reversed | runner mismatch against Testing VM expectation | Clamp with reversed bounds |
-| wasm-jit | rem_large_quotient | runner mismatch against Testing VM expectation | Rem with large quotient |
-| wasm-jit | mod_large_quotient | runner mismatch against Testing VM expectation | Mod with large quotient |
-| wasm-jit (findings) | B2-D1 divide_by_zero_positive | findings case disagreement | JIT returns NaN for a zero divisor; the Testing VM expects +Infinity (binary32 IEEE). Same operation as the existing runner's div_zero entry |
-| wasm-jit (findings) | B2-D1 divide_by_zero_negative | findings case disagreement | JIT returns NaN for a zero divisor; the Testing VM expects -Infinity |
-| wasm-jit (findings) | B2-D2 unlerp_equal_bounds_gives_positive_infinity | findings case disagreement | JIT returns NaN for Unlerp with equal bounds; the Testing VM expects +Infinity |
-| wasm-jit (findings) | B2-D3a min_nan_left_returns_other_operand | findings case disagreement | JIT Min returns NaN when the left operand is NaN; the Testing VM ignores the NaN and returns 2 |
-| wasm-jit (findings) | B2-D3a min_nan_right_returns_other_operand | findings case disagreement | JIT Min returns NaN when the right operand is NaN; the Testing VM returns 2 |
-| wasm-jit (findings) | B2-D4 clamp_reversed_bounds_follow_branch_order | findings case disagreement | JIT Clamp with reversed bounds returns 0; the Testing VM follows the branch order and returns the lower argument 10 |
-| wasm-jit (findings) | B4-DV1 copy_returns_zero_and_copies_range | findings case disagreement | JIT lowers Copy to a pass-through of its first operand: no memory is copied and the source block id is returned; the Testing VM returns 0 and copies the range |
-| wasm-jit (findings) | B4-DV2 increment_pre_returns_old_value | findings case disagreement | JIT IncrementPre returns the new value (6); the Testing VM expects the old value (5). Conflicts with the existing runner's inc_pre_post expectation (Pre returns new), which is not a Testing VM expectation |
-| wasm-jit (findings) | B4-DV2 increment_post_returns_new_value | findings case disagreement | JIT IncrementPost returns the old value (5); the Testing VM expects the new value (6). Mirror of increment_pre_returns_old_value |
-| wasm-jit (findings) | B4-DV3 get_shifted_uses_stride | findings case disagreement | JIT lowers GetShifted to host_mem_get_shifted with 3 operands; the stride operand (4th) is not passed. Production (src/runtime.rs) and the Testing VM take 4 operands |
-| wasm-jit (findings) | B4-DV4 set_shifted_writes_value_at_shifted_index | findings case disagreement | JIT lowers SetShifted to host_mem_set_shifted with 4 operands; the value operand (5th) is not passed. Production and the Testing VM take 5 operands |
-| wasm-jit (findings) | B4-DV4 set_add_shifted_reads_value_argument | findings case disagreement | JIT lowers SetAddShifted through the same 3- and 4-operand host bridges; the stride and value operands are not passed |
-| wasm-jit (findings) | B4-DV5 set_add_reads_old_value_before_value_operand | findings case disagreement | JIT reads the old cell after the value operand has run (10 + 10 = 20); the Testing VM reads the old value first (3 + 10 = 13) |
-| wasm-jit (findings) | B5-DV1 and_returns_last_operand_value | findings case disagreement | JIT And lowers to truthiness and returns 1; the Testing VM returns the last operand value 5 |
-| wasm-jit (findings) | B5-DV2 or_returns_first_nonzero_operand | findings case disagreement | JIT Or lowers to truthiness and returns 1; the Testing VM returns the first non-zero operand 3 |
-| wasm-jit (findings) | B5-DV4 jumploop_invalid_selector_returns_zero | findings case disagreement | JIT JumpLoop returns the selector value 7 when no branch matches; the Testing VM returns 0 |
 
 ## Mode contracts (VM-TEST-09)
 

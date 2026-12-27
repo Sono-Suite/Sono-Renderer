@@ -1352,7 +1352,7 @@ impl<'a> WatchVm<'a> {
             }
             return Ok(());
         }
-        if block == 1007 {
+        if block == 1006 {
             if self.context.lifecycle_stage != Some(0) {
                 bail!("Runtime UI Configuration is read-only outside preprocessing");
             }
@@ -1920,7 +1920,8 @@ impl<'a> WatchVm<'a> {
                     self.stack_frame_pointer()
                 };
                 self.stack_write(base, offset, value, "stack offset")?;
-                Ok(0.0)
+                // Official StackSet and StackSetFrame pages: the return value is the assigned value.
+                Ok(value)
             }
             "StackGetPointer" => {
                 self.note_approximate_operation(name)?;

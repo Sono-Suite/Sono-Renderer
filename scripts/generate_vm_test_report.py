@@ -126,7 +126,7 @@ def rust_const_tuples(source, const_name):
 
 def jit_known_and_cases(source):
     cases = [m.group(1) for m in re.finditer(r'\{ name: "([a-z0-9_]+)", root: \d+', source)]
-    km = re.search(r"const KNOWN_DIVERGENCES = \{(.*?)\n\};", source, re.S)
+    km = re.search(r"const KNOWN_DIVERGENCES = \{(.*?)\};", source, re.S)
     if not km:
         raise SystemExit("generator: KNOWN_DIVERGENCES not found")
     known = {}
@@ -145,7 +145,7 @@ def jit_findings_cases(source):
 
 
 def jit_findings_known(source):
-    km = re.search(r"const KNOWN_DIVERGENCES = \[(.*?)\n\];", source, re.S)
+    km = re.search(r"const KNOWN_DIVERGENCES = \[(.*?)\];", source, re.S)
     if not km:
         raise SystemExit("generator: findings KNOWN_DIVERGENCES not found")
     rows = []

@@ -52,9 +52,13 @@ const EXPECTED = [
   { name: "block_break2", root: 18, value: 3 },
   { name: "while_false", root: 20, value: 0 },
   { name: "dowhile_false", root: 21, value: 0 },
-  { name: "inc_pre_post", root: 25, value: 2 },
+  // IncrementPre returns the value before the increment (official "Value before increment.");
+  // node 23 is IncrementPost (mem 0 -> 1), node 24 is IncrementPre (mem 1 -> 2, returns 1).
+  { name: "inc_pre_post", root: 25, value: 1 },
   { name: "dag_outlined", root: 31, value: 22 },
-  { name: "jumploop", root: 40, value: 7 },
+  // JumpLoop executes branch 0 (returns 1 -> branch 1), then branch 1 (the last branch), whose
+  // result is returned (official JumpLoop: "Result of the branch_last"). Branch 1 returns 0.
+  { name: "jumploop", root: 40, value: 0 },
   { name: "slab_rw", root: 45, value: 42.5 },
   { name: "slab_oob", root: 47, value: 0, note: "unwritten host memory reads as 0" },
   { name: "round_pos_half", root: 53, value: 1 },
@@ -83,20 +87,10 @@ const EXPECTED = [
   { name: "mod_large_quotient", root: 86, value: 1, note: "1e8 mod 3" },
 ];
 
-// Categories the coordinator identified. A case is listed here only so that a
-// real mismatch is labelled as a known discrepancy; a case that matches is
-// still reported as passing. Nothing here changes an expected value.
-const KNOWN_DIVERGENCES = {
-  div_zero: "division by zero (JIT divide-by-zero handling)",
-  sign_nan: "Sign of a non-finite argument (divide-by-zero origin)",
-  unlerp_equal_bounds: "Unlerp with equal bounds",
-  remap_equal_bounds: "Remap with equal from-bounds",
-  min_nan: "Min with NaN operand",
-  max_nan: "Max with NaN operand",
-  clamp_reversed: "Clamp with reversed bounds",
-  rem_large_quotient: "Rem with large quotient",
-  mod_large_quotient: "Mod with large quotient",
-};
+// Known discrepancies between the parity module and the Testing VM. Empty: the nine former
+// entries (division by zero, Unlerp/Remap equal bounds, Min/Max NaN, reversed Clamp, large-quotient
+// Rem/Mod) agree with the Testing VM after the VM-DISP fixes. Listing a new one requires a recorded reason.
+const KNOWN_DIVERGENCES = {};
 
 function sameNumber(actual, expected) {
   if (Number.isNaN(expected)) return Number.isNaN(actual);
@@ -127,6 +121,7 @@ function hostImports(memory) {
       host_cos: (x) => f(Math.cos(x)),
       host_tan: (x) => f(Math.tan(x)),
       host_log: (x) => f(Math.log(x)),
+      host_rem: (a, b) => f(a % b),
       host_call: unsupported("host_call"),
     },
   };

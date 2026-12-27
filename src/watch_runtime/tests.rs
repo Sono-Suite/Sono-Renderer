@@ -785,6 +785,13 @@ mod ui_configuration_tests {
                 &serde_json::json!({"ui":{"menuVisibility":{"scale":"bad","alpha":1}}})
             )
             .is_err());
+
+        // A host with its own HUD reports every element as hidden.
+        runtime.hide_engine_drawn_ui();
+        assert!(
+            (0..10).all(|i| runtime.global_memory.get(RUNTIME_UI_CONFIGURATION, i) == 0.0),
+            "scale and alpha must both be zero"
+        );
     }
 
     #[test]

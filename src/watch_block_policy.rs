@@ -15,20 +15,22 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         // Read-only for every callback.
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
         // Preprocess-only blocks in Sonolus v1.1.5 Watch mode.
-        // `4004` (Entity Input)
+        // `4004` (Entity Input). Open discrepancy (VM-DISP-04 register): the wiki allows every
+        // stage except updateSpawn; kept preprocess-only because the wiki/compiler conflict is not
+        // resolved and no engine writes it outside preprocess. The Testing VM follows the wiki.
         // is set only during preprocessing;
         // InitializeJob, UpdateSequentialJob, UpdateParallelJob, TerminateJob,
         // and early update leave it false, and the writable-range table
         // returns 0 when false.
         1000
         | 1005
-        | 1007
+        | 1006
         | 2001
         | 2003..=2005
         | 4001
         | 4004..=4006
         | 4101
-        | 4104..=4105
+        | 4104..=4106
         | 5000..=5001 => stage.map(|stage| stage == preprocess),
         // Preprocess and sequential-update blocks.
         1002..=1004 | 2000 | 4002 | 4102 => {
@@ -53,7 +55,7 @@ pub(crate) fn watch_block_name(block: i64) -> Option<&'static str> {
         1003 => "Runtime Particle Transform",
         1004 => "Runtime Background",
         1005 => "Runtime UI",
-        1007 => "Runtime UI Configuration",
+        1006 => "Runtime UI Configuration",
         2000 => "Level Memory",
         2001 => "Level Data",
         2002 => "Level Option",
@@ -98,7 +100,8 @@ mod tests {
             (1003, &[Preprocess as u8, UpdateSequential as u8]),
             (1004, &[Preprocess as u8, UpdateSequential as u8]),
             (1005, &[Preprocess as u8]),
-            (1007, &[Preprocess as u8]),
+            (1006, &[Preprocess as u8]),
+            (4106, &[Preprocess as u8]),
             (2000, &[Preprocess as u8, UpdateSequential as u8]),
             (2001, &[Preprocess as u8]),
             (2002, &[]),

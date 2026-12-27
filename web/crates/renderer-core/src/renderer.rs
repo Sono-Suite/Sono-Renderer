@@ -1496,6 +1496,7 @@ fn create_runtime(
         runtime.bind_engine_option_overrides(&engine.configuration, option_overrides)?;
     }
     runtime.bind_engine_ui_configuration(&engine.configuration)?;
+    runtime.hide_engine_drawn_ui();
 
     let skin_names = assets.skin.sprites.keys().cloned().collect::<BTreeSet<_>>();
     runtime.bind_skin_sprite_names(&skin_names)?;

@@ -471,6 +471,7 @@ impl<'a> WatchFrameStepper<'a> {
         runtime.bind_engine_rom(rom)?;
         runtime.bind_engine_option_defaults(configuration)?;
         runtime.bind_engine_ui_configuration(configuration)?;
+        runtime.hide_engine_drawn_ui();
         runtime.bind_engine_option_overrides(configuration, overrides)?;
         Ok(stepper)
     }

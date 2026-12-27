@@ -730,8 +730,9 @@ fn supplied_fixture_trace_reaches_a_real_entity_preprocess_callback() {
     runtime
         .bind_engine_ui_configuration(&engine.configuration)
         .unwrap();
-    assert_eq!(runtime.global_memory.get(1007, 0), 1.0);
-    assert_eq!(runtime.global_memory.get(1007, 1), 1.0);
+    // Runtime UI Configuration is block 1006 on the official wiki.
+    assert_eq!(runtime.global_memory.get(1006, 0), 1.0);
+    assert_eq!(runtime.global_memory.get(1006, 1), 1.0);
     let resources = repo.join("ProSeka Faithful 0.8.3.scp");
     let skin_name = engine.metadata.skin_name.as_deref().unwrap();
     let skin = renderer::formats::load_skin_assets(&resources, skin_name).unwrap();

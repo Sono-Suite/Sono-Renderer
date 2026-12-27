@@ -37,107 +37,12 @@ const args = process.argv.slice(2);
 const require = args.includes("--require");
 const manifestPath = path.resolve(args.find((a) => !a.startsWith("--")) ?? defaultManifest);
 
-// Confirmed JIT divergences from the Testing VM expectation, observed on the emitted module
-// (VM-DISP-02). `actual` is the observation string built by the runner (`status=0 value=...`
-// or `bridge=<host import>/<operand count>`); a changed observation fails the run.
-const KNOWN_DIVERGENCES = [
-  {
-    finding: "B2-D1",
-    name: "divide_by_zero_positive",
-    actual: "status=0 value=NaN",
-    reason: "JIT returns NaN for a zero divisor; the Testing VM expects +Infinity (binary32 IEEE). Same operation as the existing runner's div_zero entry",
-  },
-  {
-    finding: "B2-D1",
-    name: "divide_by_zero_negative",
-    actual: "status=0 value=NaN",
-    reason: "JIT returns NaN for a zero divisor; the Testing VM expects -Infinity",
-  },
-  {
-    finding: "B2-D2",
-    name: "unlerp_equal_bounds_gives_positive_infinity",
-    actual: "status=0 value=NaN",
-    reason: "JIT returns NaN for Unlerp with equal bounds; the Testing VM expects +Infinity",
-  },
-  {
-    finding: "B2-D3a",
-    name: "min_nan_left_returns_other_operand",
-    actual: "status=0 value=NaN",
-    reason: "JIT Min returns NaN when the left operand is NaN; the Testing VM ignores the NaN and returns 2",
-  },
-  {
-    finding: "B2-D3a",
-    name: "min_nan_right_returns_other_operand",
-    actual: "status=0 value=NaN",
-    reason: "JIT Min returns NaN when the right operand is NaN; the Testing VM returns 2",
-  },
-  {
-    finding: "B2-D4",
-    name: "clamp_reversed_bounds_follow_branch_order",
-    actual: "status=0 value=0",
-    reason: "JIT Clamp with reversed bounds returns 0; the Testing VM follows the branch order and returns the lower argument 10",
-  },
-  {
-    finding: "B4-DV1",
-    name: "copy_returns_zero_and_copies_range",
-    actual: "status=0 value=10000",
-    reason: "JIT lowers Copy to a pass-through of its first operand: no memory is copied and the source block id is returned; the Testing VM returns 0 and copies the range",
-  },
-  {
-    finding: "B4-DV2",
-    name: "increment_pre_returns_old_value",
-    actual: "status=0 value=6",
-    reason: "JIT IncrementPre returns the new value (6); the Testing VM expects the old value (5). Conflicts with the existing runner's inc_pre_post expectation (Pre returns new), which is not a Testing VM expectation",
-  },
-  {
-    finding: "B4-DV2",
-    name: "increment_post_returns_new_value",
-    actual: "status=0 value=5",
-    reason: "JIT IncrementPost returns the old value (5); the Testing VM expects the new value (6). Mirror of increment_pre_returns_old_value",
-  },
-  {
-    finding: "B4-DV3",
-    name: "get_shifted_uses_stride",
-    actual: "bridge=host_mem_get_shifted/3",
-    reason: "JIT lowers GetShifted to host_mem_get_shifted with 3 operands; the stride operand (4th) is not passed. Production (src/runtime.rs) and the Testing VM take 4 operands",
-  },
-  {
-    finding: "B4-DV4",
-    name: "set_shifted_writes_value_at_shifted_index",
-    actual: "bridge=host_mem_set_shifted/4",
-    reason: "JIT lowers SetShifted to host_mem_set_shifted with 4 operands; the value operand (5th) is not passed. Production and the Testing VM take 5 operands",
-  },
-  {
-    finding: "B4-DV4",
-    name: "set_add_shifted_reads_value_argument",
-    actual: "bridge=host_mem_get_shifted/3+host_mem_set_shifted/4",
-    reason: "JIT lowers SetAddShifted through the same 3- and 4-operand host bridges; the stride and value operands are not passed",
-  },
-  {
-    finding: "B4-DV5",
-    name: "set_add_reads_old_value_before_value_operand",
-    actual: "status=0 value=20",
-    reason: "JIT reads the old cell after the value operand has run (10 + 10 = 20); the Testing VM reads the old value first (3 + 10 = 13)",
-  },
-  {
-    finding: "B5-DV1",
-    name: "and_returns_last_operand_value",
-    actual: "status=0 value=1",
-    reason: "JIT And lowers to truthiness and returns 1; the Testing VM returns the last operand value 5",
-  },
-  {
-    finding: "B5-DV2",
-    name: "or_returns_first_nonzero_operand",
-    actual: "status=0 value=1",
-    reason: "JIT Or lowers to truthiness and returns 1; the Testing VM returns the first non-zero operand 3",
-  },
-  {
-    finding: "B5-DV4",
-    name: "jumploop_invalid_selector_returns_zero",
-    actual: "status=0 value=7",
-    reason: "JIT JumpLoop returns the selector value 7 when no branch matches; the Testing VM returns 0",
-  },
-];
+// Confirmed JIT divergences from the Testing VM expectation (VM-DISP-02). Empty: the 16 findings
+// listed here previously (divide by zero, Unlerp/Remap equal bounds, Min/Max NaN, reversed Clamp,
+// Copy, IncrementPre/Post, shifted Get/Set/compound operands, SetAdd read order, And/Or values,
+// JumpLoop invalid selector) agree with the Testing VM after the VM-DISP fixes. A new disagreement
+// must be listed here with its observation; a listed entry that starts agreeing fails the run.
+const KNOWN_DIVERGENCES = [];
 
 // Callbacks the JIT does not compile (recorded by the emitter as compiled: false). Listed with
 // the unsupported op reported by the emitter. Not a semantic verdict on the JIT.
@@ -183,8 +88,9 @@ function sameNumber(actual, expected) {
 
 function hostImports(memory, bridgeCalls) {
   // Sparse host memory: block:index -> value, unwritten slots read as 0.
-  // Shifted host-bridge imports do not model a value. They record the operand count the JIT
-  // emitted and return 0, so a case that reaches them is reported by that observation.
+  // Shifted memory imports take (block, x, y, stride[, value]) with the cell index x + y * stride,
+  // as the Testing VM does. host_rem is the exact truncating remainder (sign follows lhs).
+  // Any other bridge call is recorded as an observation.
   const store = new Map();
   const key = (block, index) => `${block}:${index}`;
   const f = Math.fround;
@@ -204,8 +110,12 @@ function hostImports(memory, bridgeCalls) {
         store.set(key(block, index), value);
         return value;
       },
-      host_mem_get_shifted: bridge("host_mem_get_shifted"),
-      host_mem_set_shifted: bridge("host_mem_set_shifted"),
+      host_mem_get_shifted: (block, x, y, stride) => store.get(key(block, x + y * stride)) ?? 0,
+      host_mem_set_shifted: (block, x, y, stride, value) => {
+        store.set(key(block, x + y * stride), value);
+        return value;
+      },
+      host_rem: (a, b) => f(a % b),
       host_sin: (x) => f(Math.sin(x)),
       host_cos: (x) => f(Math.cos(x)),
       host_tan: (x) => f(Math.tan(x)),

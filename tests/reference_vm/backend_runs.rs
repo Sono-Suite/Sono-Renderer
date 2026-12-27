@@ -573,3 +573,29 @@ fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {
         "new backend discrepancies not in the known list: {unexpected:?}"
     );
 }
+
+/// Official StackSet and StackSetFrame pages: both return the assigned value. The stack is
+/// initialised first so the write lands in Temporary Memory on every backend.
+#[test]
+fn stack_setters_return_the_assigned_value_on_every_backend() {
+    for name in ["StackSet", "StackSetFrame"] {
+        let mut g = Graph::new();
+        let init = g.call("StackInit", &[]);
+        let offset = g.val(0.0);
+        let value = g.val(7.0);
+        let set = g.call(name, &[offset, value]);
+        let entry = g.call("Execute", &[init, set]);
+        for run in [
+            ("interpreter", interp(&g.nodes, entry, &[])),
+            ("compiled-graph", compiled(&g.nodes, entry, &[])),
+            ("sono-gcc", sono(&g.nodes, entry, &[])),
+        ] {
+            assert!(
+                same_outcome(&run.1.outcome, &Ok(7.0)),
+                "{name} on {}: {:?}",
+                run.0,
+                run.1.outcome
+            );
+        }
+    }
+}

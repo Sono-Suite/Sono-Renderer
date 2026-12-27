@@ -89,7 +89,11 @@ Experimental functions (91 registry entries) are outside the official report (VM
   are checked against this registry by `findings_jit_manifest_matches_testing_vm`. The runner's
   existing roots cover several operations with different operands (for example
   `rem_large_quotient` is `1e8 rem 3`, not B2-D5). They are not substitutes for the finding cases.
-  Sixteen JIT results disagree with the Testing VM; they are registered, not fixed (VM-DISP-03).
+  The sixteen JIT findings that disagreed with the Testing VM were corrected in Phase 2 item 1 (VM-DISP-03),
+  and the findings runner's known list is now empty. The parity runner's known list is empty too. Two parity
+  expectations changed with official evidence: `inc_pre_post` (IncrementPre returns the value before the
+  increment, per the official function page) and `jumploop` (the last branch's value is returned, per the official
+  JumpLoop page); both were C-convention or pre-fix observations.
 - **Evidence.** 8 of 189 executed operations are `independent`; 181 are `partly-assumed`.
   Agreement with `WatchVm` is not independent evidence.
 - **Modes (VM-TEST-09).** `tests/reference_vm/mode_contracts.rs` holds literal contracts for the
