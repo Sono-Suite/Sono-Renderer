@@ -140,7 +140,7 @@ export interface DesktopAdapterOptions {
 export type DesktopInterfaceTarget = 'native' | 'svelte';
 
 /** Native file-dialog purposes understood by the `pickPath` IPC method. */
-export type DesktopPickPurpose = 'level' | 'engine' | 'resources' | 'output';
+export type DesktopPickPurpose = 'level' | 'engine' | 'resources' | 'output' | 'replay';
 
 export type DesktopPathHandle = Extract<ResourceHandle, { kind: 'path_token' }>;
 
@@ -159,10 +159,25 @@ export interface DesktopChartBundle {
   skinName?: string;
 }
 
+/**
+ * Replay-touch overlay settings for `setReplayTouch`. `replayPath` is a
+ * `pickPath('replay')` handle; `null` clears the replay file. Omitted fields
+ * keep their native values.
+ */
+export interface DesktopReplayTouchConfig {
+  enabled?: boolean;
+  opacity?: number;
+  radius?: number;
+  thickness?: number;
+  replayPath?: DesktopPathHandle | null;
+}
+
 export interface DesktopRendererAdapter extends RendererBackendAdapter {
   loadChartResources(bundle: DesktopChartBundle): Promise<ChartLoadResult>;
   submitExport(request: ExportSubmitRequest): Promise<{ jobId: ExportJobId }>;
   pickPath(purpose: DesktopPickPurpose): Promise<DesktopPathPick>;
+  setReplayTouch(config: DesktopReplayTouchConfig): Promise<void>;
+  applyProfile(id: string): Promise<void>;
   requestInterfaceSwitch(target: DesktopInterfaceTarget): Promise<void>;
   restartApplication(): Promise<void>;
   handleIncomingMessage(raw: string): void;
@@ -293,6 +308,26 @@ export function requirePathHandle(
     throw createApiError('invalid_argument', `${field} path token must be a non-empty string`, true, { field });
   }
   return { kind: 'path_token', token: handle.token };
+}
+
+/**
+ * Decode a native profile summary. Native profiles store the full native
+ * configuration; the WebView receives it with every path redacted and reads
+ * only the identity fields, so the config is typed loosely here.
+ */
+function decodeProfileWire(value: unknown): RenderProfile {
+  const malformed = () => createApiError('internal_error', 'Malformed profile result', false);
+  if (typeof value !== 'object' || value === null) throw malformed();
+  const wire = value as { id?: unknown; name?: unknown; updatedUnixTimeMs?: unknown; config?: unknown };
+  if (typeof wire.id !== 'string' || typeof wire.name !== 'string') throw malformed();
+  const updatedMs = Number(wire.updatedUnixTimeMs);
+  const updatedAtIso = Number.isFinite(updatedMs) && updatedMs > 0 ? new Date(updatedMs).toISOString() : '';
+  return {
+    id: wire.id,
+    name: wire.name,
+    updatedAtIso,
+    config: (wire.config ?? {}) as RenderConfigPayload
+  };
 }
 
 interface PendingCall {
@@ -441,6 +476,22 @@ export function createDesktopRendererAdapter(
       const label = typeof result.label === 'string' ? result.label : undefined;
       return { cancelled: false, handle: { kind: 'path_token', token: result.token, label } } as const;
     },
+    async setReplayTouch(config: DesktopReplayTouchConfig) {
+      const { replayPath, ...rest } = config;
+      const payload: Record<string, unknown> = { ...rest };
+      if (replayPath === null) {
+        payload.replayPath = null;
+      } else if (replayPath !== undefined) {
+        payload.replayPath = requirePathHandle(replayPath, 'replayPath', true);
+      }
+      await call<void>('setReplayTouch', payload);
+    },
+    async applyProfile(id: string) {
+      if (typeof id !== 'string' || id.trim() === '') {
+        throw createApiError('invalid_argument', 'profile id must not be empty', true);
+      }
+      await call<void>('applyProfile', { id });
+    },
     async previewInit(opts: PreviewInitOptions) {
       return call<PreviewState>('previewInit', opts);
     },
@@ -482,14 +533,16 @@ export function createDesktopRendererAdapter(
       await call<void>('previewDispose');
     },
     async listProfiles() {
-      return call<RenderProfile[]>('listProfiles');
+      const items = await call<unknown>('listProfiles');
+      if (!Array.isArray(items)) {
+        throw createApiError('internal_error', 'listProfiles must return an array', false);
+      }
+      return items.map(decodeProfileWire);
     },
     async saveProfile(profile: RenderProfile) {
-      const errors = validateRenderConfigPayload(profile.config);
-      if (errors.length > 0) {
-        throw createApiError('invalid_config', errors.join('; '), true, { errors });
-      }
-      return call<RenderProfile>('saveProfile', profile);
+      // Native profiles capture the active native configuration; the shell
+      // sends only the name so no WebView-held configuration reaches the store.
+      return decodeProfileWire(await call<unknown>('saveProfile', { name: profile.name }));
     },
     async deleteProfile(id: string) {
       await call<void>('deleteProfile', { id });

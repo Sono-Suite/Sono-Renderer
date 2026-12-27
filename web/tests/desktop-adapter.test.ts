@@ -16,6 +16,7 @@ import {
   type DesktopIpcRequest,
   type DesktopIpcTransport
 } from '../src/lib/renderer/desktop-adapter.ts';
+import type { ChartPresentationConfig } from '../src/lib/renderer/chart-presentation.ts';
 
 function sampleConfig(): RenderConfigPayload {
   return {
@@ -325,5 +326,120 @@ test('desktop pickPath returns an opaque token for a selection and a cancelled m
     JSON.stringify({ protocolVersion: 1, kind: 'response', id: sent[2].id, ok: true, result: { cancelled: false } })
   );
   await assert.rejects(bad, (err: unknown) => isApiError(err) && err.code === 'internal_error');
+  adapter.dispose();
+});
+
+function replyOk(adapter: ReturnType<typeof createDesktopRendererAdapter>, id: number, result: unknown) {
+  adapter.handleIncomingMessage(JSON.stringify({ protocolVersion: 1, kind: 'response', id, ok: true, result }));
+}
+
+test('desktop pickPath accepts the replay purpose and sends only the purpose', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const picked = adapter.pickPath('replay');
+  assert.deepEqual(sent[0].params, { purpose: 'replay' });
+  replyOk(adapter, sent[0].id, { cancelled: false, token: 'path-4', label: 'replay.gz' });
+  assert.deepEqual(await picked, { cancelled: false, handle: { kind: 'path_token', token: 'path-4', label: 'replay.gz' } });
+  adapter.dispose();
+});
+
+test('desktop setReplayTouch forwards tokens, clears on null and rejects browser File handles', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const set = adapter.setReplayTouch({ enabled: true, opacity: 0.5, replayPath: { kind: 'path_token', token: 'path-4' } });
+  assert.equal(sent[0].method, 'setReplayTouch');
+  assert.deepEqual(sent[0].params, { enabled: true, opacity: 0.5, replayPath: { kind: 'path_token', token: 'path-4' } });
+  replyOk(adapter, sent[0].id, undefined);
+  await set;
+
+  const clear = adapter.setReplayTouch({ replayPath: null });
+  assert.deepEqual(sent[1].params, { replayPath: null });
+  replyOk(adapter, sent[1].id, undefined);
+  await clear;
+
+  const untouched = adapter.setReplayTouch({ opacity: 0.2 });
+  assert.deepEqual(sent[2].params, { opacity: 0.2 });
+  replyOk(adapter, sent[2].id, undefined);
+  await untouched;
+
+  await assert.rejects(
+    adapter.setReplayTouch({ replayPath: { kind: 'file', file: {} as never } as never }),
+    (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
+  );
+  assert.equal(sent.length, 3);
+  adapter.dispose();
+});
+
+test('desktop applyProfile sends only the id and rejects empty ids', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const applied = adapter.applyProfile('profile-1');
+  assert.deepEqual(sent[0].params, { id: 'profile-1' });
+  replyOk(adapter, sent[0].id, { applied: true, id: 'profile-1', name: 'Default' });
+  await applied;
+  await assert.rejects(adapter.applyProfile('   '), (err: unknown) => isApiError(err) && err.code === 'invalid_argument');
+  assert.equal(sent.length, 1);
+  adapter.dispose();
+});
+
+test('desktop listProfiles decodes native summaries and saveProfile sends only the name', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+
+  const listed = adapter.listProfiles();
+  replyOk(adapter, sent[0].id, [
+    { id: 'p1', name: 'Main', updatedUnixTimeMs: '1767225600000', config: { level: null, width: 1920 } }
+  ]);
+  const profiles = await listed;
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].id, 'p1');
+  assert.equal(profiles[0].updatedAtIso, '2026-01-01T00:00:00.000Z');
+  assert.equal(JSON.stringify(profiles[0]).includes('C:/'), false);
+
+  const saved = adapter.saveProfile({
+    id: '',
+    name: 'Copy',
+    updatedAtIso: '',
+    config: { ...sampleConfig(), backend: 'wgpu' }
+  });
+  assert.deepEqual(sent[1].params, { name: 'Copy' });
+  replyOk(adapter, sent[1].id, { id: 'p2', name: 'Copy', updatedUnixTimeMs: 'nope', config: {} });
+  const copy = await saved;
+  assert.equal(copy.id, 'p2');
+  assert.equal(copy.updatedAtIso, '');
+
+  const malformed = adapter.listProfiles();
+  replyOk(adapter, sent[2].id, { not: 'an array' });
+  await assert.rejects(malformed, (err: unknown) => isApiError(err) && err.code === 'internal_error');
+  adapter.dispose();
+});
+
+test('desktop setPresentation and setWatermark pass shell summaries through unchanged', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const presentation = {
+    enabled: true,
+    introEnabled: true,
+    resultsEnabled: true,
+    onlyOnFullChart: true,
+    metadataOverrides: {},
+    style: {},
+    intro: { durationSeconds: 5, transitionSeconds: 0 },
+    results: { durationSeconds: 380 / 60, transitionSeconds: 0 },
+    resultsSource: 'auto',
+    aspectMode: '16:9'
+  } as unknown as ChartPresentationConfig;
+
+  const pres = adapter.setPresentation(presentation);
+  assert.equal(sent[0].method, 'setPresentation');
+  assert.deepEqual(sent[0].params, presentation);
+  replyOk(adapter, sent[0].id, undefined);
+  await pres;
+
+  const wm = adapter.setWatermark({ enabled: false, mode: 'stationary_bottom_left', opacity: 0.5 });
+  assert.deepEqual(sent[1].params, { enabled: false, mode: 'stationary_bottom_left', opacity: 0.5 });
+  replyOk(adapter, sent[1].id, undefined);
+  await wm;
   adapter.dispose();
 });

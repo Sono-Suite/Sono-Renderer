@@ -439,11 +439,16 @@ fn pick_path(state: &Arc<Mutex<DesktopUiState>>, id: u64, params: &Value) -> Ipc
             .add_filter("WebM video", &["webm"])
             .set_file_name("sono-export.mp4")
             .save_file(),
+        "replay" => rfd::FileDialog::new()
+            .set_title("Select Sonolus replay data")
+            .add_filter("Replay data", &["gz", "json"])
+            .add_filter("All files", &["*"])
+            .pick_file(),
         _ => {
             return IpcResponse::err(
                 id,
                 "invalid_argument",
-                "purpose must be 'level', 'engine', 'resources', or 'output'",
+                "purpose must be 'level', 'engine', 'resources', 'output', or 'replay'",
             )
         }
     };
@@ -523,6 +528,158 @@ fn load_chart_resources(state: &mut DesktopUiState, id: u64, params: &Value) -> 
     )
 }
 
+/// Keys whose values are filesystem paths (or path-bearing maps). The WebView
+/// only ever receives these redacted; native code keeps the real values.
+const REDACTED_KEYS: [&str; 9] = [
+    "engine",
+    "resources",
+    "level",
+    "music",
+    "mv",
+    "output",
+    "assets",
+    "fonts",
+    "resource_overrides",
+];
+/// Substrings that mark a key as path-bearing (`cover_path`, `events_file`, `asset_root`, ...).
+const REDACTED_KEY_FRAGMENTS: [&str; 4] = ["path", "file", "root", "pack"];
+
+/// Serialize a native configuration for the WebView with every path removed.
+fn redacted_config_json(config: &crate::render::RenderConfig) -> Value {
+    let mut value = serde_json::to_value(config).unwrap_or_else(|_| json!({}));
+    redact_paths(&mut value);
+    value
+}
+
+fn redact_paths(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                let lower = key.to_ascii_lowercase();
+                let fragment = REDACTED_KEY_FRAGMENTS.iter().any(|f| lower.contains(f));
+                if fragment || REDACTED_KEYS.contains(&lower.as_str()) {
+                    *child = Value::Null;
+                } else {
+                    redact_paths(child);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(redact_paths),
+        _ => {}
+    }
+}
+
+/// Read an optional field: `Ok(None)` when absent, a typed error when present but wrong.
+fn optional_field<'a, T>(
+    params: &'a Value,
+    key: &str,
+    expected: &str,
+    read: impl FnOnce(&'a Value) -> Option<T>,
+) -> std::result::Result<Option<T>, String> {
+    match params.get(key) {
+        None => Ok(None),
+        Some(value) => read(value)
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be {expected}")),
+    }
+}
+
+/// Apply a camelCase `RenderConfigPayload` onto the native configuration.
+/// Only the fields the shell sends are touched: chart paths, replay and
+/// watermark assets, presentation and HUD layout keep their native values.
+fn apply_settings_payload(
+    config: &mut crate::render::RenderConfig,
+    params: &Value,
+) -> std::result::Result<(), String> {
+    if !params.is_object() {
+        return Err("settings payload must be an object".into());
+    }
+    let u32_field = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+    let f64_field = |v: &Value| v.as_f64().filter(|n| n.is_finite());
+    if let Some(v) = optional_field(params, "width", "an integer", u32_field)? {
+        config.width = v;
+    }
+    if let Some(v) = optional_field(params, "height", "an integer", u32_field)? {
+        config.height = v;
+    }
+    if let Some(v) = optional_field(params, "fps", "an integer", u32_field)? {
+        config.fps = v;
+    }
+    if let Some(v) = optional_field(params, "videoCrf", "an integer", |v| {
+        v.as_u64().and_then(|n| u8::try_from(n).ok())
+    })? {
+        config.video_crf = v;
+    }
+    if let Some(v) = optional_field(params, "startTime", "a finite number", f64_field)? {
+        config.start_time = v;
+    }
+    if let Some(v) = optional_field(params, "duration", "a finite number", f64_field)? {
+        config.duration = v;
+    }
+    if let Some(v) = optional_field(params, "playbackSpeed", "a finite number", f64_field)? {
+        config.playback_speed = v;
+    }
+    if let Some(v) = optional_field(params, "bgmVolume", "a finite number", f64_field)? {
+        config.bgm_volume = v;
+    }
+    if let Some(v) = optional_field(params, "sfxVolume", "a finite number", f64_field)? {
+        config.sfx_volume = v;
+    }
+    if let Some(v) = optional_field(params, "mvBackground", "a finite number", f64_field)? {
+        config.mv_background = v;
+    }
+    let bool_field = |v: &Value| v.as_bool();
+    if let Some(v) = optional_field(params, "wholeChart", "a boolean", bool_field)? {
+        config.whole_chart = v;
+    }
+    if let Some(v) = optional_field(params, "mvEnabled", "a boolean", bool_field)? {
+        config.mv_enabled = v;
+    }
+    if let Some(v) = optional_field(params, "hwMvDecode", "a boolean", bool_field)? {
+        config.hw_mv_decode = v;
+    }
+    if let Some(v) = optional_field(params, "hwVideoEncode", "a boolean", bool_field)? {
+        config.hw_video_encode = v;
+    }
+    if let Some(v) = optional_field(params, "experimentalVmEnabled", "a boolean", bool_field)? {
+        config.experimental_vm_enabled = v;
+    }
+    // Enum fields reuse the enums' own serde names (`cpu`, `kebab-case`, `hud_render_mode`).
+    if let Some(v) = optional_field(params, "backend", "a backend name", |v| {
+        serde_json::from_value(v.clone()).ok()
+    })? {
+        config.backend = v;
+    }
+    if let Some(v) = optional_field(params, "executionMode", "an execution mode", |v| {
+        serde_json::from_value(v.clone()).ok()
+    })? {
+        config.execution_mode = v;
+    }
+    if let Some(v) = optional_field(params, "audioSpeedMode", "an audio speed mode", |v| {
+        serde_json::from_value(v.clone()).ok()
+    })? {
+        config.audio_speed_mode = v;
+    }
+    if let Some(v) = optional_field(params, "hudMode", "a HUD mode", |v| {
+        serde_json::from_value(v.clone()).ok()
+    })? {
+        config.ui.hud_render_mode = v;
+    }
+    Ok(())
+}
+
+/// Keep native-only path and asset state when a configuration is replaced
+/// wholesale (profile application). Chart selection and output stay in Rust.
+fn preserve_native_paths(
+    next: &mut crate::render::RenderConfig,
+    current: &crate::render::RenderConfig,
+) {
+    next.level = current.level.clone();
+    next.engine = current.engine.clone();
+    next.resources = current.resources.clone();
+    next.output = current.output.clone();
+}
+
 /// Start a native export. Progress, completion, cancellation, and errors are
 /// pushed to the WebView as `kind: "event"` envelopes through `sink`.
 fn submit_export(
@@ -548,19 +705,18 @@ fn submit_export(
         }
         return IpcResponse::err(id, "not_loaded", "load a chart before exporting");
     }
-    let mut config: crate::render::RenderConfig = match params.get("config") {
-        Some(raw) if !raw.is_null() => match serde_json::from_value(raw.clone()) {
-            Ok(c) => c,
-            Err(err) => {
-                return IpcResponse::err(
-                    id,
-                    "invalid_argument",
-                    format!("invalid export config: {err}"),
-                )
-            }
-        },
-        _ => state_ref.config.clone(),
-    };
+    // The payload is the camelCase shell settings; native state supplies everything else
+    // (presentation, watermark, replay, profiles and all chart/asset paths).
+    let mut config = state_ref.config.clone();
+    if let Some(raw) = params.get("config").filter(|raw| !raw.is_null()) {
+        if let Err(msg) = apply_settings_payload(&mut config, raw) {
+            return IpcResponse::err(
+                id,
+                "invalid_argument",
+                format!("invalid export config: {msg}"),
+            );
+        }
+    }
     // Chart paths belong to the native loader; the WebView cannot override them.
     config.level = state_ref.config.level.clone();
     config.engine = state_ref.config.engine.clone();
@@ -706,10 +862,7 @@ pub fn dispatch_ipc_with_sink(
             Ok(v) => IpcResponse::success(req.id, v),
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
         },
-        "getSettings" => match serde_json::to_value(&guard.config) {
-            Ok(v) => IpcResponse::success(req.id, v),
-            Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
-        },
+        "getSettings" => IpcResponse::success(req.id, redacted_config_json(&guard.config)),
         "resetSettings" => {
             let loaded = (
                 guard.config.level.clone(),
@@ -723,10 +876,7 @@ pub fn dispatch_ipc_with_sink(
                 guard.config.resources,
             ) = loaded;
             guard.service.reset_render_config();
-            match serde_json::to_value(&guard.config) {
-                Ok(v) => IpcResponse::success(req.id, v),
-                Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
-            }
+            IpcResponse::success(req.id, redacted_config_json(&guard.config))
         }
         "getPreviewState" => match serde_json::to_value(&guard.service.preview_state) {
             Ok(v) => IpcResponse::success(req.id, v),
@@ -884,40 +1034,39 @@ pub fn dispatch_ipc_with_sink(
             }
         }
         "setSettings" => {
-            let mut candidate: crate::render::RenderConfig =
-                match serde_json::from_value(req.params.clone()) {
-                    Ok(c) => c,
-                    Err(err) => {
-                        return IpcResponse::err(
-                            req.id,
-                            "invalid_argument",
-                            format!("invalid RenderConfig: {err}"),
-                        )
-                    }
-                };
+            // Field-wise merge onto native state: a settings payload never replaces
+            // presentation, watermark, replay, UI layout or any path-bearing field.
+            let mut candidate = guard.config.clone();
+            if let Err(msg) = apply_settings_payload(&mut candidate, &req.params) {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    format!("invalid settings: {msg}"),
+                );
+            }
             if let Err(err) = guard.service.validate_export(&candidate) {
                 return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
             }
-            // Chart paths are owned by the native loader; a settings payload must not clear them.
-            candidate.level = guard.config.level.clone();
-            candidate.engine = guard.config.engine.clone();
-            candidate.resources = guard.config.resources.clone();
-            candidate.output = guard.config.output.clone();
             guard.config = candidate;
             IpcResponse::success(req.id, json!({ "updated": true }))
         }
         "setWatermark" => {
-            let candidate: crate::watermark::WatermarkConfig =
-                match serde_json::from_value(req.params.clone()) {
-                    Ok(c) => c,
-                    Err(err) => {
-                        return IpcResponse::err(
-                            req.id,
-                            "invalid_argument",
-                            format!("invalid WatermarkConfig: {err}"),
-                        )
-                    }
-                };
+            // Shell summary (`WatermarkConfigSummary`): only the master switch and the
+            // attribution opacity are settable; the attribution text and asset/font
+            // paths stay native (egui parity: attribution text is fixed).
+            let mut candidate = guard.config.watermark.clone();
+            match optional_field(&req.params, "enabled", "a boolean", Value::as_bool) {
+                Ok(Some(enabled)) => candidate.enabled = enabled,
+                Ok(None) => {}
+                Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+            }
+            match optional_field(&req.params, "opacity", "a finite number", |v| {
+                v.as_f64().filter(|n| n.is_finite())
+            }) {
+                Ok(Some(opacity)) => candidate.attribution.opacity = opacity,
+                Ok(None) => {}
+                Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+            }
             if let Err(err) = candidate.validate() {
                 return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
             }
@@ -925,7 +1074,7 @@ pub fn dispatch_ipc_with_sink(
             IpcResponse::success(req.id, json!({ "updated": true }))
         }
         "setPresentation" => {
-            let candidate: crate::chart_presentation::ChartPresentationConfig =
+            let mut candidate: crate::chart_presentation::ChartPresentationConfig =
                 match serde_json::from_value(req.params.clone()) {
                     Ok(c) => c,
                     Err(err) => {
@@ -936,11 +1085,104 @@ pub fn dispatch_ipc_with_sink(
                         )
                     }
                 };
+            // Cover and asset-pack files are native-selected, never WebView-supplied paths.
+            candidate.metadata_overrides.cover_path = guard
+                .config
+                .presentation
+                .metadata_overrides
+                .cover_path
+                .clone();
+            candidate.style.asset_pack_path =
+                guard.config.presentation.style.asset_pack_path.clone();
             if let Err(err) = candidate.validate() {
                 return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
             }
             guard.config.presentation = candidate;
             IpcResponse::success(req.id, json!({ "updated": true }))
+        }
+        "setReplayTouch" => {
+            // `replayPath` is a pickPath token (purpose "replay"), or null to clear it.
+            let mut candidate = guard.config.replay_touch.clone();
+            let fields = (
+                optional_field(&req.params, "enabled", "a boolean", Value::as_bool),
+                optional_field(&req.params, "opacity", "a finite number", |v| {
+                    v.as_f64().filter(|n| n.is_finite())
+                }),
+                optional_field(&req.params, "radius", "a finite number", |v| {
+                    v.as_f64().filter(|n| n.is_finite())
+                }),
+                optional_field(&req.params, "thickness", "a finite number", |v| {
+                    v.as_f64().filter(|n| n.is_finite())
+                }),
+            );
+            let (enabled, opacity, radius, thickness) = match fields {
+                (Ok(a), Ok(b), Ok(c), Ok(d)) => (a, b, c, d),
+                (Err(msg), ..) | (_, Err(msg), ..) | (_, _, Err(msg), _) | (_, _, _, Err(msg)) => {
+                    return IpcResponse::err(req.id, "invalid_argument", msg)
+                }
+            };
+            if let Some(v) = enabled {
+                candidate.enabled = v;
+            }
+            if let Some(v) = opacity {
+                candidate.opacity = v;
+            }
+            if let Some(v) = radius {
+                candidate.radius = v;
+            }
+            if let Some(v) = thickness {
+                candidate.thickness = v;
+            }
+            match req.params.get("replayPath") {
+                None => {}
+                Some(Value::Null) => candidate.replay_path = None,
+                Some(raw) => match guard.resolve_token(raw) {
+                    Ok(path) => candidate.replay_path = path,
+                    Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+                },
+            }
+            if let Err(err) = candidate.validate() {
+                return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+            }
+            if candidate.enabled {
+                if let Err(err) = crate::replay_touch::load_replay_touch_track(&candidate) {
+                    return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+                }
+            }
+            guard.config.replay_touch = candidate;
+            IpcResponse::success(req.id, json!({ "updated": true }))
+        }
+        "applyProfile" => {
+            let selector = req
+                .params
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if selector.is_empty() {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "profile id must not be empty",
+                );
+            }
+            match crate::config_profiles::ConfigProfileManager::open_default()
+                .and_then(|mgr| mgr.get(selector))
+            {
+                Ok(profile) => {
+                    let mut next = profile.config;
+                    preserve_native_paths(&mut next, &guard.config);
+                    if let Err(err) = guard.service.validate_export(&next) {
+                        return IpcResponse::err(req.id, "invalid_argument", format!("{err:#}"));
+                    }
+                    guard.config = next;
+                    IpcResponse::success(
+                        req.id,
+                        json!({ "applied": true, "id": profile.id, "name": profile.name }),
+                    )
+                }
+                Err(err) => IpcResponse::err(req.id, "not_found", format!("{err:#}")),
+            }
         }
         "loadChartResources" => load_chart_resources(&mut guard, req.id, &req.params),
         "captureFrame" => capture_frame(&mut guard, req.id, &req.params),
@@ -951,8 +1193,12 @@ pub fn dispatch_ipc_with_sink(
                 let items: Vec<Value> = profiles
                     .into_iter()
                     .map(|p| {
-                        let config = serde_json::to_value(&p.config).unwrap_or_else(|_| json!({}));
-                        json!({ "id": p.id, "name": p.name, "config": config })
+                        json!({
+                            "id": p.id,
+                            "name": p.name,
+                            "updatedUnixTimeMs": p.updated_unix_time_ms.to_string(),
+                            "config": redacted_config_json(&p.config),
+                        })
                     })
                     .collect();
                 IpcResponse::success(req.id, Value::Array(items))
@@ -973,31 +1219,28 @@ pub fn dispatch_ipc_with_sink(
                     "profile name must not be empty",
                 );
             }
-            let config = if let Some(raw_config) = req.params.get("config") {
-                match serde_json::from_value::<crate::render::RenderConfig>(raw_config.clone()) {
-                    Ok(c) => c,
-                    Err(err) => {
-                        return IpcResponse::err(
-                            req.id,
-                            "invalid_argument",
-                            format!("invalid profile config: {err}"),
-                        )
-                    }
-                }
-            } else {
-                guard.config.clone()
-            };
+            // Profiles always capture the native configuration. A WebView-supplied
+            // config could carry arbitrary asset paths into the profile store.
+            if req.params.get("config").is_some_and(|raw| !raw.is_null()) {
+                return IpcResponse::err(
+                    req.id,
+                    "invalid_argument",
+                    "saveProfile saves the native configuration; send only a name",
+                );
+            }
+            let config = guard.config.clone();
             match crate::config_profiles::ConfigProfileManager::open_default()
                 .and_then(|mgr| mgr.create(name, config))
             {
-                Ok(profile) => {
-                    let config =
-                        serde_json::to_value(&profile.config).unwrap_or_else(|_| json!({}));
-                    IpcResponse::success(
-                        req.id,
-                        json!({ "id": profile.id, "name": profile.name, "config": config }),
-                    )
-                }
+                Ok(profile) => IpcResponse::success(
+                    req.id,
+                    json!({
+                        "id": profile.id,
+                        "name": profile.name,
+                        "updatedUnixTimeMs": profile.updated_unix_time_ms.to_string(),
+                        "config": redacted_config_json(&profile.config),
+                    }),
+                ),
                 Err(err) => IpcResponse::err(req.id, "io_error", format!("{err:#}")),
             }
         }
@@ -1823,5 +2066,208 @@ mod tests {
             load_bad_token.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+    }
+
+    fn ipc(state: &Arc<Mutex<DesktopUiState>>, id: u64, method: &str, params: &str) -> IpcResponse {
+        dispatch_ipc(
+            state,
+            &format!(r#"{{"protocolVersion":1,"id":{id},"method":"{method}","params":{params}}}"#),
+        )
+    }
+
+    #[test]
+    fn settings_payload_merges_camel_case_fields_and_keeps_native_state() {
+        let (_dir, state) = test_service();
+        {
+            let mut guard = state.lock().unwrap();
+            guard.config.presentation.enabled = true;
+            guard.config.watermark.enabled = true;
+            guard.config.level = PathBuf::from("native/level.json");
+        }
+        let ok = ipc(
+            &state,
+            90,
+            "setSettings",
+            r#"{"protocolVersion":1,"backend":"cpu","executionMode":"interpreter","width":1280,"height":720,"fps":30,"startTime":2.5,"duration":12.0,"wholeChart":false,"videoCrf":20,"playbackSpeed":0.5,"audioSpeedMode":"mute","hudMode":"fast","bgmVolume":0.5,"sfxVolume":0.25,"mvEnabled":false,"mvBackground":100,"hwMvDecode":false,"hwVideoEncode":false,"experimentalVmEnabled":false}"#,
+        );
+        assert!(ok.ok, "{:?}", ok.error);
+        {
+            let guard = state.lock().unwrap();
+            let c = &guard.config;
+            assert_eq!((c.width, c.height, c.fps), (1280, 720, 30));
+            assert_eq!(
+                (c.start_time, c.duration, c.playback_speed),
+                (2.5, 12.0, 0.5)
+            );
+            assert_eq!(
+                c.audio_speed_mode,
+                crate::export_timeline::AudioSpeedMode::Mute
+            );
+            assert_eq!(c.ui.hud_render_mode, crate::render_ui::HudRenderMode::Fast);
+            assert_eq!((c.bgm_volume, c.sfx_volume), (0.5, 0.25));
+            // Native-only state survives a shell settings round trip.
+            assert!(c.presentation.enabled);
+            assert!(c.watermark.enabled);
+            assert_eq!(c.level, PathBuf::from("native/level.json"));
+        }
+
+        let bad_type = ipc(&state, 91, "setSettings", r#"{"width":"wide"}"#);
+        assert!(!bad_type.ok);
+        assert_eq!(
+            bad_type.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert!(bad_type.error.as_ref().unwrap().message.contains("width"));
+
+        let bad_mode = ipc(&state, 92, "setSettings", r#"{"executionMode":"turbo"}"#);
+        assert_eq!(
+            bad_mode.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        assert_eq!(state.lock().unwrap().config.width, 1280);
+    }
+
+    #[test]
+    fn presentation_and_watermark_ipc_keep_paths_and_validate_ranges() {
+        let (_dir, state) = test_service();
+        let pres = ipc(
+            &state,
+            100,
+            "setPresentation",
+            r#"{"enabled":true,"introEnabled":true,"resultsEnabled":false,"intro":{"durationSeconds":0.0},"metadataOverrides":{"coverPath":"C:/secret/cover.png"},"style":{"assetPackPath":"C:/secret/pack"}}"#,
+        );
+        assert!(pres.ok, "{:?}", pres.error);
+        {
+            let guard = state.lock().unwrap();
+            assert!(guard.config.presentation.enabled);
+            assert_eq!(guard.config.presentation.intro.duration_seconds, 0.0);
+            assert!(guard
+                .config
+                .presentation
+                .metadata_overrides
+                .cover_path
+                .is_none());
+            assert!(guard.config.presentation.style.asset_pack_path.is_none());
+        }
+
+        let wm = ipc(
+            &state,
+            101,
+            "setWatermark",
+            r#"{"enabled":false,"opacity":0.5}"#,
+        );
+        assert!(wm.ok, "{:?}", wm.error);
+        {
+            let guard = state.lock().unwrap();
+            assert!(!guard.config.watermark.enabled);
+            assert_eq!(guard.config.watermark.attribution.opacity, 0.5);
+        }
+        let wm_bad = ipc(&state, 102, "setWatermark", r#"{"opacity":"high"}"#);
+        assert_eq!(
+            wm_bad.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn replay_touch_ipc_resolves_tokens_only() {
+        let (_dir, state) = test_service();
+        let set = ipc(
+            &state,
+            110,
+            "setReplayTouch",
+            r#"{"enabled":false,"opacity":0.4}"#,
+        );
+        assert!(set.ok, "{:?}", set.error);
+        assert_eq!(state.lock().unwrap().config.replay_touch.opacity, 0.4);
+
+        // A raw path string is not a token and must be rejected.
+        let raw = ipc(
+            &state,
+            111,
+            "setReplayTouch",
+            r#"{"replayPath":"C:/secret/replay.gz"}"#,
+        );
+        assert_eq!(raw.error.as_ref().map(|e| e.code), Some("invalid_argument"));
+        // An unknown token is rejected as well.
+        let unknown = ipc(
+            &state,
+            112,
+            "setReplayTouch",
+            r#"{"replayPath":{"kind":"path_token","token":"path-999"}}"#,
+        );
+        assert_eq!(
+            unknown.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+        // Enabling without a replay file cannot succeed.
+        let enable = ipc(&state, 113, "setReplayTouch", r#"{"enabled":true}"#);
+        assert!(!enable.ok);
+        assert!(state
+            .lock()
+            .unwrap()
+            .config
+            .replay_touch
+            .replay_path
+            .is_none());
+
+        let replay_pick = ipc(&state, 114, "pickPath", r#"{"purpose":"bogus"}"#);
+        assert_eq!(
+            replay_pick.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn get_settings_never_exposes_path_fields() {
+        let (_dir, state) = test_service();
+        {
+            let mut guard = state.lock().unwrap();
+            guard.config.level = PathBuf::from("C:/secret/level.json");
+            guard.config.music = Some(PathBuf::from("C:/secret/song.mp3"));
+            guard.config.replay_touch.replay_path = Some(PathBuf::from("C:/secret/replay.gz"));
+        }
+        let settings = ipc(&state, 120, "getSettings", "null");
+        assert!(settings.ok);
+        let value = settings.result.expect("settings result");
+        assert!(value["level"].is_null());
+        assert!(value["music"].is_null());
+        assert!(value["replayTouch"].is_null() || value["replay_touch"]["replay_path"].is_null());
+        assert!(!value.to_string().contains("C:/secret"));
+    }
+
+    #[test]
+    fn redact_paths_and_native_path_preservation_are_pure() {
+        let mut value = json!({
+            "level": "C:/a.json",
+            "resource_overrides": { "particles": "C:/p" },
+            "watermark": { "assets": { "logo": "C:/logo.png" }, "enabled": true },
+            "presentation": { "metadata_overrides": { "cover_path": "C:/cover.png", "title": "Song" } },
+            "list": [ { "output": "C:/out.mp4" } ],
+        });
+        redact_paths(&mut value);
+        assert!(value["level"].is_null());
+        assert!(value["resource_overrides"]["particles"].is_null());
+        assert!(value["watermark"]["assets"].is_null());
+        assert_eq!(value["watermark"]["enabled"], json!(true));
+        assert!(value["presentation"]["metadata_overrides"]["cover_path"].is_null());
+        assert_eq!(
+            value["presentation"]["metadata_overrides"]["title"],
+            json!("Song")
+        );
+        assert!(value["list"][0]["output"].is_null());
+
+        let current = crate::render::RenderConfig {
+            level: PathBuf::from("native/level.json"),
+            output: Some(PathBuf::from("native/out.mp4")),
+            ..Default::default()
+        };
+        let mut next = crate::render::RenderConfig {
+            level: PathBuf::from("WebView/injected.json"),
+            ..Default::default()
+        };
+        preserve_native_paths(&mut next, &current);
+        assert_eq!(next.level, PathBuf::from("native/level.json"));
+        assert_eq!(next.output, Some(PathBuf::from("native/out.mp4")));
     }
 }

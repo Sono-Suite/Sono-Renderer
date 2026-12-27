@@ -11,16 +11,23 @@
     createDesktopRendererAdapter,
     type DesktopPathHandle,
     type DesktopPickPurpose,
-    type DesktopRendererAdapter
+    type DesktopRendererAdapter,
+    type DesktopReplayTouchConfig
   } from '$lib/renderer/desktop-adapter';
   import { createWryDesktopTransport, isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import { defaultSettingValue } from '$lib/renderer/settings-schema';
+  import {
+    defaultChartPresentationConfig,
+    MAX_STAGE_DURATION_SECONDS,
+    type ChartPresentationConfig
+  } from '$lib/renderer/chart-presentation';
   import {
     API_PROTOCOL_VERSION,
     isApiError,
     type CapturedFrame,
     type ChartLoadResult,
     type RenderConfigPayload,
+    type RenderProfile,
     type RendererApiEvent
   } from '$lib/renderer/api-contract';
 
@@ -39,9 +46,10 @@
   const PREVIEW_HEIGHT = 1080;
   const STEP_SECONDS = 1 / 60;
   const UNAVAILABLE_FEATURES = [
-    'Replay visualization',
-    'Chart presentation (4:3, interactive, endings)',
-    'Watermark editing and saved profiles',
+    'Chart presentation 4:3 and auto aspect modes (16:9 only)',
+    'Watermark text, font and moving-mark editing (attribution is fixed)',
+    'Applying a profile does not re-read the controls on this panel',
+    'Automatic chart duration (enter the export duration manually)',
     'Music, MV, and background in preview (export uses native defaults)',
     'Preview audio',
     'Browser codecs (WebCodecs / ffmpeg pipelines)',
@@ -65,6 +73,14 @@
   let durationSeconds = $state(10);
   let exportJob = $state<ExportView | null>(null);
   let canvas = $state<HTMLCanvasElement | undefined>(undefined);
+  /** Chart presentation summary sent via `setPresentation`; defaults match the native defaults (disabled). */
+  let presentation = $state<ChartPresentationConfig>(defaultChartPresentationConfig());
+  let replayFile = $state<DesktopPathHandle | null>(null);
+  let replayEnabled = $state(false);
+  let watermarkEnabled = $state(true);
+  let profiles = $state<RenderProfile[]>([]);
+  let profileName = $state('My profile');
+  let selectedProfileId = $state('');
 
   let renderGeneration = 0;
   let playToken = 0;
@@ -176,6 +192,109 @@
   async function pickOutput() {
     const handle = await pick('output');
     if (handle) output = handle;
+  }
+
+  /** Push the current presentation summary; native code keeps paths and layout. */
+  async function savePresentation() {
+    error = '';
+    try {
+      await requireAdapter().setPresentation($state.snapshot(presentation));
+      status = 'Chart presentation settings updated.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  function setStageSeconds(stage: 'intro' | 'results', raw: number) {
+    if (!Number.isFinite(raw)) {
+      error = `${stage} length must be a number`;
+      return;
+    }
+    presentation[stage].durationSeconds = Math.min(Math.max(0, raw), MAX_STAGE_DURATION_SECONDS);
+    void savePresentation();
+  }
+
+  async function saveReplay(config: DesktopReplayTouchConfig) {
+    error = '';
+    try {
+      await requireAdapter().setReplayTouch(config);
+      status = 'Replay touch settings updated.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function chooseReplay() {
+    const handle = await pick('replay');
+    if (!handle) return;
+    replayFile = handle;
+    replayEnabled = true;
+    await saveReplay({ enabled: true, replayPath: handle });
+  }
+
+  async function clearReplay() {
+    replayFile = null;
+    replayEnabled = false;
+    await saveReplay({ enabled: false, replayPath: null });
+  }
+
+  async function setWatermark(enabled: boolean) {
+    error = '';
+    try {
+      await requireAdapter().setWatermark({ enabled, mode: 'stationary_bottom_left' });
+      watermarkEnabled = enabled;
+      status = 'Watermark settings updated.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function refreshProfiles() {
+    try {
+      profiles = await requireAdapter().listProfiles();
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function saveCurrentProfile() {
+    error = '';
+    try {
+      const saved = await requireAdapter().saveProfile({
+        id: '',
+        name: profileName.trim(),
+        updatedAtIso: '',
+        config: playbackConfig()
+      });
+      selectedProfileId = saved.id;
+      await refreshProfiles();
+      status = `Saved profile "${saved.name}".`;
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function applySelectedProfile() {
+    if (!selectedProfileId) return;
+    error = '';
+    try {
+      await requireAdapter().applyProfile(selectedProfileId);
+      status = 'Profile applied to the native renderer.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function deleteSelectedProfile() {
+    if (!selectedProfileId) return;
+    error = '';
+    try {
+      await requireAdapter().deleteProfile(selectedProfileId);
+      selectedProfileId = '';
+      await refreshProfiles();
+    } catch (reason) {
+      error = messageOf(reason);
+    }
   }
 
   async function loadChart() {
@@ -332,6 +451,7 @@
         .getCapabilities()
         .then(() => {
           status = 'Native renderer connected. Choose a chart level to begin.';
+          void refreshProfiles();
         })
         .catch((reason: unknown) => {
           error = messageOf(reason);
@@ -410,6 +530,70 @@
       <progress class="w-full" max="100" value={exportJob.percentage}></progress>
       <p class="text-sm" role="status">{exportJob.state} · {exportJob.phase} · {exportJob.message}</p>
     {/if}
+  </section>
+
+  <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700" aria-label="Presentation, replay and watermark">
+    <h2 class="font-medium">Presentation, replay and watermark</h2>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" bind:checked={presentation.enabled} onchange={savePresentation} disabled={!connected} />
+      Enable chart presentation (intro and ending screens; off by default)
+    </label>
+    <div class="flex flex-wrap items-center gap-4 pl-6 text-sm">
+      <label class="flex items-center gap-2">
+        <input type="checkbox" bind:checked={presentation.introEnabled} onchange={savePresentation} disabled={!presentation.enabled} />
+        Intro
+      </label>
+      <label class="flex items-center gap-1">
+        Intro length (s)
+        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900" value={presentation.intro.durationSeconds} disabled={!presentation.enabled || !presentation.introEnabled} onchange={(event) => setStageSeconds('intro', Number((event.currentTarget as HTMLInputElement).value))} />
+      </label>
+      <label class="flex items-center gap-2">
+        <input type="checkbox" bind:checked={presentation.resultsEnabled} onchange={savePresentation} disabled={!presentation.enabled} />
+        Ending (results)
+      </label>
+      <label class="flex items-center gap-1">
+        Ending length (s)
+        <input type="number" min="0" max={MAX_STAGE_DURATION_SECONDS} step="0.1" class="w-24 rounded border px-2 py-1 text-slate-900" value={presentation.results.durationSeconds} disabled={!presentation.enabled || !presentation.resultsEnabled} onchange={(event) => setStageSeconds('results', Number((event.currentTarget as HTMLInputElement).value))} />
+      </label>
+      <label class="flex items-center gap-2">
+        <input type="checkbox" bind:checked={presentation.onlyOnFullChart} onchange={savePresentation} disabled={!presentation.enabled} />
+        Only on full-chart exports
+      </label>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <label class="flex items-center gap-2">
+        <input type="checkbox" checked={replayEnabled} disabled={!connected} onchange={(event) => saveReplay({ enabled: (event.currentTarget as HTMLInputElement).checked })} />
+        Replay touch visualization
+      </label>
+      <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={chooseReplay} disabled={!connected}>Replay file…</button>
+      <span>{replayFile?.label ?? 'no replay file'}</span>
+      <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={clearReplay} disabled={!replayFile}>Clear replay</button>
+    </div>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={watermarkEnabled} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLInputElement).checked)} />
+      Show attribution watermark
+    </label>
+  </section>
+
+  <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700" aria-label="Saved profiles">
+    <h2 class="font-medium">Profiles</h2>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <label class="flex items-center gap-1">
+        Name
+        <input type="text" class="w-48 rounded border px-2 py-1 text-slate-900" bind:value={profileName} disabled={!connected} />
+      </label>
+      <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={saveCurrentProfile} disabled={!connected}>Save current settings</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <select class="rounded border px-2 py-1 text-slate-900" bind:value={selectedProfileId} disabled={!connected} aria-label="Saved profile">
+        <option value="">Select a profile…</option>
+        {#each profiles as profile (profile.id)}
+          <option value={profile.id}>{profile.name}</option>
+        {/each}
+      </select>
+      <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={applySelectedProfile} disabled={!selectedProfileId}>Apply</button>
+      <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={deleteSelectedProfile} disabled={!selectedProfileId}>Delete</button>
+    </div>
   </section>
 
   <section class="rounded border border-slate-300 p-3 text-sm dark:border-slate-700">
