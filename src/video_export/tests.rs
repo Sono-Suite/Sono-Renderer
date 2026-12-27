@@ -3010,3 +3010,94 @@ fn watermark_modes_reach_the_mp4_export_path() {
         "custom_only matched none; the moving watermark is not drawn"
     );
 }
+
+#[test]
+fn output_preflight_rejects_directory_without_touching_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("keep.txt");
+    std::fs::write(&marker, b"marker").unwrap();
+    let error = preflight_output_destination(dir.path()).unwrap_err();
+    assert!(
+        error.to_string().contains("is a directory"),
+        "unexpected error: {error:#}"
+    );
+    assert_eq!(std::fs::read(&marker).unwrap(), b"marker");
+}
+
+#[test]
+fn output_preflight_rejects_read_only_file_and_preserves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("locked.mp4");
+    let original = b"existing-read-only-video";
+    std::fs::write(&output, original).unwrap();
+    let mut permissions = std::fs::metadata(&output).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&output, permissions.clone()).unwrap();
+
+    let result = preflight_output_destination(&output);
+
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&output, permissions).unwrap();
+    let error = result.unwrap_err();
+    assert!(
+        error.to_string().contains("cannot be replaced"),
+        "unexpected error: {error:#}"
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), original);
+}
+
+#[test]
+fn output_preflight_accepts_writable_existing_file_without_truncating_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("existing.mp4");
+    let original = b"previous-export";
+    std::fs::write(&output, original).unwrap();
+    preflight_output_destination(&output).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), original);
+}
+
+#[test]
+fn output_preflight_accepts_missing_file_and_does_not_create_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("not-yet.mp4");
+    preflight_output_destination(&output).unwrap();
+    assert!(!output.exists());
+    let entries = std::fs::read_dir(dir.path()).unwrap().count();
+    assert_eq!(entries, 0);
+}
+
+#[test]
+fn preflight_rejects_default_effect_missing_from_skin_as_render_does() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/nse");
+    let mut config = RenderConfig::default();
+    config.engine = assets.join("next-sekai-engine.zip");
+    config.resources = assets.join("next-sekai-skin.scp");
+    let error = preflight_selected_resources(&config).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("resolving selected effect resource"),
+        "unexpected error: {error:#}"
+    );
+
+    config.resource_overrides.effects = Some(assets.join("next-sekai-defaults.scp"));
+    config.resource_overrides.particles = Some(assets.join("next-sekai-defaults.scp"));
+    config.resource_overrides.background = Some(assets.join("next-sekai-defaults.scp"));
+    preflight_selected_resources(&config)
+        .expect("overrides that supply the selected resources must pass preflight");
+}
+
+#[test]
+fn export_selects_the_overridden_effect_and_background_names() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/nse/next-sekai-engine.zip");
+    let package = crate::formats::load_engine(&engine).unwrap();
+    let overrides = crate::render::ResourceOverrides {
+        effect_name: Some("chosen-effect".into()),
+        particle_name: Some("chosen-particle".into()),
+        background_name: Some("chosen-background".into()),
+        ..Default::default()
+    };
+    let selected = select_resource_names(&package, Some("chosen-skin"), &overrides).unwrap();
+    assert_eq!(selected.skin, "chosen-skin");
+    assert_eq!(selected.effect.as_deref(), Some("chosen-effect"));
+    assert_eq!(selected.particle.as_deref(), Some("chosen-particle"));
+    assert_eq!(selected.background.as_deref(), Some("chosen-background"));
+}

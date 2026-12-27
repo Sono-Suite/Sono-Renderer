@@ -3,6 +3,131 @@ use clap::{Args, Parser, Subcommand};
 use renderer::{compatibility, formats};
 use std::path::PathBuf;
 
+/// Set once a stdout reader has closed (for example `renderer ... | head`).
+/// Later stdout output is discarded so the command still finishes its work.
+static CLI_STDOUT_CLOSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Shadows the std `print!`/`println!` macros for this binary so that a closed
+/// stdout pipe ends stdout output quietly instead of panicking. Other write
+/// errors still panic, exactly as the std macros do.
+macro_rules! println {
+    () => {
+        $crate::cli_stdout_write(format_args!(""), true)
+    };
+    ($($arg:tt)*) => {
+        $crate::cli_stdout_write(format_args!($($arg)*), true)
+    };
+}
+
+macro_rules! print {
+    ($($arg:tt)*) => {
+        $crate::cli_stdout_write(format_args!($($arg)*), false)
+    };
+}
+
+fn cli_stdout_write(args: std::fmt::Arguments<'_>, newline: bool) {
+    let stdout = std::io::stdout();
+    if let Err(error) = write_cli_stdout(&mut stdout.lock(), args, newline, &CLI_STDOUT_CLOSED) {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// Writes one stdout message. A broken pipe marks the reader closed and
+/// succeeds; every other error is returned to the caller.
+fn write_cli_stdout(
+    out: &mut impl std::io::Write,
+    args: std::fmt::Arguments<'_>,
+    newline: bool,
+    closed: &std::sync::atomic::AtomicBool,
+) -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    if closed.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let result = out.write_fmt(args).and_then(|()| {
+        if newline {
+            out.write_all(b"\n")
+        } else {
+            Ok(())
+        }
+    });
+    match result {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {
+            closed.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod cli_stdout_tests {
+    use super::write_cli_stdout;
+    use std::io::{self, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct FailingWriter(io::ErrorKind);
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(self.0))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct RecordingWriter(Vec<u8>);
+
+    impl Write for RecordingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn broken_pipe_marks_stdout_closed_and_is_not_an_error() {
+        let closed = AtomicBool::new(false);
+        let mut writer = FailingWriter(io::ErrorKind::BrokenPipe);
+        write_cli_stdout(&mut writer, format_args!("first line"), true, &closed)
+            .expect("a closed reader must not be reported as a write error");
+        assert!(closed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn output_after_reader_closed_is_discarded_without_touching_stdout() {
+        let closed = AtomicBool::new(true);
+        let mut writer = RecordingWriter(Vec::new());
+        write_cli_stdout(&mut writer, format_args!("ignored"), true, &closed).unwrap();
+        assert!(writer.0.is_empty());
+    }
+
+    #[test]
+    fn other_write_errors_are_still_reported() {
+        let closed = AtomicBool::new(false);
+        let mut writer = FailingWriter(io::ErrorKind::PermissionDenied);
+        let error = write_cli_stdout(&mut writer, format_args!("line"), true, &closed)
+            .expect_err("non-pipe write errors must propagate");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!closed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn newline_is_written_only_for_println_forms() {
+        let closed = AtomicBool::new(false);
+        let mut writer = RecordingWriter(Vec::new());
+        write_cli_stdout(&mut writer, format_args!("a{}", 1), false, &closed).unwrap();
+        write_cli_stdout(&mut writer, format_args!("b"), true, &closed).unwrap();
+        assert_eq!(writer.0, b"a1b\n");
+    }
+}
+
 #[path = "cli/args.rs"]
 mod cli_args;
 #[path = "cli/cache.rs"]
@@ -1809,6 +1934,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             };
             renderer::app_service::AppService::open_default()?.validate_export(&config)?;
             config.validate_export_inputs()?;
+            renderer::video_export::preflight_selected_resources(&config)?;
             print_notification_diagnostics(&config.notifications);
             println!(
                 "valid renderer config: {}x{} at {} FPS; {} execution; UI {}; watermark mode {}",

@@ -271,6 +271,111 @@ fn materialized_watermark(config: &RenderConfig) -> Result<crate::watermark::Wat
     Ok(watermark)
 }
 
+/// Checks, before any rendering, that the final atomic publish can replace
+/// `output`. It never creates, truncates or deletes the destination: an existing
+/// file is opened for writing without truncation only to test access.
+pub(crate) fn preflight_output_destination(output: &Path) -> Result<()> {
+    match fs::metadata(output) {
+        Ok(metadata) if metadata.is_dir() => bail!(
+            "output path is a directory, not an MP4 file: {} (pass a file path such as {})",
+            output.display(),
+            output.join("video.mp4").display()
+        ),
+        Ok(_) => fs::OpenOptions::new()
+            .write(true)
+            .open(output)
+            .map(drop)
+            .with_context(|| {
+                format!(
+                    "output file exists but cannot be replaced: {} (nothing was rendered; make it writable or choose another output path)",
+                    output.display()
+                )
+            }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            Err(error).with_context(|| format!("checking output path {}", output.display()))
+        }
+    }
+}
+
+/// Resource names the export pipeline selects from an engine package.
+pub(crate) struct SelectedResourceNames {
+    pub(crate) skin: String,
+    pub(crate) effect: Option<String>,
+    pub(crate) particle: Option<String>,
+    pub(crate) background: Option<String>,
+}
+
+/// Selects skin, effect, particle and background names exactly as the export
+/// pipeline does: explicit overrides win, then the engine's resource defaults.
+pub(crate) fn select_resource_names(
+    package: &crate::formats::EnginePackage,
+    skin_override: Option<&str>,
+    overrides: &crate::render::ResourceOverrides,
+) -> Result<SelectedResourceNames> {
+    let resource_defaults: std::collections::BTreeMap<_, _> =
+        package.metadata.resource_defaults().into_iter().collect();
+    let skin = skin_override
+        .map(str::to_owned)
+        .or_else(|| resource_defaults.get("skins").cloned())
+        .or_else(|| package.metadata.skin_name.clone())
+        .context("engine has no default skin name")?;
+    let effect = overrides
+        .effect_name
+        .clone()
+        .or_else(|| resource_defaults.get("effects").cloned())
+        .or_else(|| package.metadata.effect_name.clone());
+    let particle = overrides
+        .particle_name
+        .clone()
+        .or_else(|| resource_defaults.get("particles").cloned())
+        .or_else(|| package.metadata.particle_name.clone());
+    let background = overrides
+        .background_name
+        .clone()
+        .or_else(|| resource_defaults.get("backgrounds").cloned())
+        .or_else(|| package.metadata.background_name.clone());
+    Ok(SelectedResourceNames {
+        skin,
+        effect,
+        particle,
+        background,
+    })
+}
+
+/// Loads the named resources the Watch session needs for `config`, using the same
+/// names, sources and loaders as the export pipeline. Nothing is rendered.
+pub fn preflight_selected_resources(config: &RenderConfig) -> Result<()> {
+    let package = crate::formats::load_engine(&config.engine)?;
+    let selected =
+        select_resource_names(&package, config.skin.as_deref(), &config.resource_overrides)?;
+    let overrides = &config.resource_overrides;
+    crate::formats::load_skin_sprite_names(&config.resources, &selected.skin)?;
+    if let Some(name) = selected.effect.as_deref() {
+        crate::formats::load_effect_clip_names(
+            overrides.effects.as_deref().unwrap_or(&config.resources),
+            name,
+        )
+        .with_context(|| format!("resolving selected effect resource {name:?}"))?;
+    }
+    if let Some(name) = selected.particle.as_deref() {
+        crate::formats::load_particle_effect_names(
+            overrides.particles.as_deref().unwrap_or(&config.resources),
+            name,
+        )
+        .with_context(|| format!("resolving selected particle resource {name:?}"))?;
+    }
+    if let Some(name) = selected.background.as_deref() {
+        crate::formats::load_background_runtime_quad(
+            overrides.background.as_deref().unwrap_or(&config.resources),
+            name,
+            f64::from(config.width) / f64::from(config.height),
+        )
+        .with_context(|| format!("resolving selected background resource {name:?}"))?;
+    }
+    Ok(())
+}
+
 fn export_config_with_tools_controlled(
     config: &RenderConfig,
     sink: crate::export_progress::ProgressSink,
@@ -677,28 +782,12 @@ pub(crate) fn probe_chart_duration(config: &RenderConfig) -> Result<f64> {
     )?;
     let package = crate::formats::load_engine(&resolved.engine_path)?;
     let level = crate::formats::load_level(&resolved.level_path)?;
-    let resource_defaults: std::collections::BTreeMap<_, _> =
-        package.metadata.resource_defaults().into_iter().collect();
-    let skin_name = config
-        .skin
-        .as_deref()
-        .or_else(|| resource_defaults.get("skins").map(String::as_str))
-        .or(package.metadata.skin_name.as_deref())
-        .context("engine has no default skin name")?;
-    let effect_name = resource_defaults
-        .get("effects")
-        .map(String::as_str)
-        .or(package.metadata.effect_name.as_deref());
-    let particle_name = config
-        .resource_overrides
-        .particle_name
-        .as_deref()
-        .or_else(|| resource_defaults.get("particles").map(String::as_str))
-        .or(package.metadata.particle_name.as_deref());
-    let background_name = resource_defaults
-        .get("backgrounds")
-        .map(String::as_str)
-        .or(package.metadata.background_name.as_deref());
+    let selected =
+        select_resource_names(&package, config.skin.as_deref(), &config.resource_overrides)?;
+    let skin_name = selected.skin.as_str();
+    let effect_name = selected.effect.as_deref();
+    let particle_name = selected.particle.as_deref();
+    let background_name = selected.background.as_deref();
     let options: Vec<_> = config
         .level_options
         .iter()
@@ -790,6 +879,7 @@ fn export_using_tools_controlled_once(
             request.music.display()
         );
     }
+    preflight_output_destination(request.output)?;
     if let Some(parent) = request
         .output
         .parent()
@@ -837,34 +927,11 @@ fn export_using_tools_controlled_once(
     )?;
     let package = crate::formats::load_engine(&resolved.engine_path)?;
     let level = crate::formats::load_level(&resolved.level_path)?;
-    let resource_defaults: std::collections::BTreeMap<_, _> =
-        package.metadata.resource_defaults().into_iter().collect();
-    let skin_name = request
-        .skin_name
-        .or_else(|| {
-            resource_defaults
-                .get("skins")
-                .map(String::as_str)
-                .or(package.metadata.skin_name.as_deref())
-        })
-        .context("engine has no default skin name")?;
-    let effect_name = resource_defaults
-        .get("effects")
-        .map(String::as_str)
-        .or(package.metadata.effect_name.as_deref());
-    let particle_name = resource_defaults
-        .get("particles")
-        .map(String::as_str)
-        .or(package.metadata.particle_name.as_deref());
-    let particle_name = request
-        .resource_overrides
-        .particle_name
-        .as_deref()
-        .or(particle_name);
-    let background_name = resource_defaults
-        .get("backgrounds")
-        .map(String::as_str)
-        .or(package.metadata.background_name.as_deref());
+    let selected = select_resource_names(&package, request.skin_name, request.resource_overrides)?;
+    let skin_name = selected.skin.as_str();
+    let effect_name = selected.effect.as_deref();
+    let particle_name = selected.particle.as_deref();
+    let background_name = selected.background.as_deref();
     let bgm_offset = level.bgm_offset.unwrap_or(0.0);
     if !bgm_offset.is_finite() {
         bail!("level bgmOffset must be finite");
