@@ -306,6 +306,7 @@ async function run() {
       if (!gpuBlocked) {
         await render(reference.frame_index, 'webgpu');
         gpu = metrics(canvas.getContext('2d')!.getImageData(0, 0, 320, 180).data, expected);
+        if (gpu.pixelsOverTwo > 0) comparisonDiagnosticPngs.push({ name: `gpu-hud-frame-${reference.frame_index}`, data: canvas.toDataURL('image/png').split(',')[1] });
       }
       hudComparisons.push({ frame: reference.frame_index, cpu, gpu, state: frame.presentationState });
     }
@@ -346,6 +347,7 @@ async function run() {
         const baselineRenderMs = performance.now() - baselineStarted;
         if (baselineFrame.backend !== 'webgpu') throw new Error(`Baseline blur GPU frame fell back: ${baselineFrame.backendReason ?? 'unknown reason'}`);
         const baselinePixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data.slice();
+        if (width === 320) { comparisonDiagnosticPngs.push({ name: 'gpu-blur-320-baseline', data: canvas.toDataURL('image/png').split(',')[1] }); comparisonDiagnosticPngs.push({ name: 'cpu-blur-320', data: await base64(await (async () => { const c = new OffscreenCanvas(320, 180); c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(cpuPixels), 320, 180), 0, 0); return c.convertToBlob({ type: 'image/png' }); })()) }); }
         const pairedStarted = performance.now();
         const pairedFrame = await render(highRadiusFrame!, 'webgpu', width, height, false, 'paired');
         const pairedRenderMs = performance.now() - pairedStarted;

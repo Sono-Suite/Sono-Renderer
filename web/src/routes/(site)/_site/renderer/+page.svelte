@@ -15,6 +15,7 @@
   import { exportManager } from '$lib/renderer/export-manager';
   import { defaultReplayTouchOverlayConfig, type ReplayTouchTrack } from '$lib/renderer/replay-touch';
   import { defaultSettingValue, validateSettingValue } from '$lib/renderer/settings-schema';
+  import { defaultChartPresentationConfig, effectiveIntroFrames, effectiveResultsFrames } from '$lib/renderer/chart-presentation';
   import {
     DEFAULT_PLAYBACK_SPEED,
     MAX_PLAYBACK_SPEED,
@@ -306,7 +307,30 @@
   const renderReady = $derived(canStartRender(preflight));
   const renderSummary = $derived(buildRenderSummary(quickRenderInput));
 
-  const seekMax = $derived.by(() => {
+  // Optional intro and results stages (off by default). The same config feeds preview and export.
+  let stageIntroOn = $state(false);
+  let stageResultsOn = $state(false);
+  let stageIntroSeconds = $state(2);
+  let stageResultsSeconds = $state(3);
+  const stageConfig = $derived.by(() => {
+    const base = defaultChartPresentationConfig();
+    return {
+      ...base,
+      enabled: stageIntroOn || stageResultsOn,
+      introEnabled: stageIntroOn,
+      resultsEnabled: stageResultsOn,
+      onlyOnFullChart: false,
+      intro: { ...base.intro, durationSeconds: Math.max(0, Number(stageIntroSeconds) || 0) },
+      results: { ...base.results, durationSeconds: Math.max(0, Number(stageResultsSeconds) || 0) }
+    };
+  });
+  const stageSettingsJson = $derived(stageIntroOn || stageResultsOn ? JSON.stringify(stageConfig) : undefined);
+  const stageFps = $derived(Math.max(1, Math.trunc(Number(fps) || 60)));
+  const stageIntroFrames = $derived(stageIntroOn ? effectiveIntroFrames(stageConfig, stageFps, false) : 0);
+  const stageResultsFrames = $derived(stageResultsOn ? effectiveResultsFrames(stageConfig, stageFps, false) : 0);
+  const stagesActive = $derived(stageIntroFrames + stageResultsFrames > 0);
+
+  const chartFrameCount = $derived.by(() => {
     const safeFps = Math.max(1, Math.trunc(Number(fps) || 60));
     const knownSeconds =
       audioDurationSeconds && Number.isFinite(audioDurationSeconds) && audioDurationSeconds > 0
@@ -316,9 +340,10 @@
           : Number.isFinite(Number(presentationDuration)) && Number(presentationDuration) > 0
             ? Number(presentationDuration)
             : 180;
-    const baseMax = Math.max(safeFps, Math.ceil(knownSeconds * safeFps));
-    return Math.min(1_000_000, Math.max(baseMax, validFrame(frameIndex)));
+    return Math.min(1_000_000, Math.max(safeFps, Math.ceil(knownSeconds * safeFps)));
   });
+  // Timeline length: intro stage, then chart frames, then results stage (stages add nothing when off).
+  const seekMax = $derived(Math.min(1_000_000, Math.max(chartFrameCount + stageIntroFrames + stageResultsFrames, validFrame(frameIndex))));
 
   function deriveDownloadFilename(ext: string): string {
     const raw = levelFile?.name ?? '';
@@ -952,8 +977,9 @@
     target: number,
     effectPlayer?: WatchEffectPlayer,
     audioTimeline = target / fps,
-    audioPlaybackRate = 1
-  ): Promise<RenderedPixels> {
+    audioPlaybackRate = 1,
+    composeStages = false
+  ): Promise<RenderedPixels | undefined> {
     validateRenderSettings();
     if (!client) throw new Error('Renderer worker is not ready.');
     if (!canvas) throw new Error('The renderer canvas is not available.');
@@ -963,7 +989,21 @@
     client.backend = backendMode;
     client.diagnostics = !optInCompiledFastPath;
     usingDirectPreview = false;
-    const frame = await client.renderFrame(target, fps, width, height);
+    if (composeStages && stagesActive) {
+      // Timeline: intro stage, then chart frames, then results stage. Stage frames have no audio events.
+      const introEnd = stageIntroFrames;
+      const chartEnd = introEnd + chartFrameCount;
+      if (target < introEnd) {
+        await drawStageFrame('intro', target, introEnd);
+        return undefined;
+      }
+      if (target >= chartEnd) {
+        await drawStageFrame('results', target - chartEnd, stageResultsFrames);
+        return undefined;
+      }
+    }
+    const chartTarget = composeStages ? target - stageIntroFrames : target;
+    const frame = await client.renderFrame(chartTarget, fps, width, height);
     if (generation !== frameGeneration) {
       frame.bitmap?.close();
       throw new DOMException('Rendering cancelled.', 'AbortError');
@@ -995,7 +1035,7 @@
     } else {
       throw new Error('Renderer returned neither an ImageBitmap nor RGB pixels.');
     }
-    frameIndex = frame.summary.frame_index;
+    frameIndex = frame.summary.frame_index + (composeStages ? stageIntroFrames : 0);
     summary = frame.summary;
     presentationState = frame.presentationState;
     frameTimings = frame.timings ? { ...frame.timings, presentationMs: performance.now() - presentationStarted } : undefined;
@@ -1005,13 +1045,42 @@
     return frame;
   }
 
+  // Paints one intro or results stage frame at the current preview size. The stage uses a black base, as in export.
+  async function drawStageFrame(stage: 'intro' | 'results', localFrame: number, totalFrames: number) {
+    if (!client) throw new Error('Renderer worker is not ready.');
+    if (!canvas) throw new Error('The renderer canvas is not available.');
+    const w = Number(width);
+    const h = Number(height);
+    // The worker must hold the same stage config as export before it renders a stage (the font loads once per session).
+    if (stageSettingsJson) await client.setChartPresentationJson(stageSettingsJson);
+    const rgb = await client.renderChartStage(stage, w, h, localFrame / stageFps, totalFrames / stageFps);
+    if (rgb.length !== w * h * 3) throw new Error('The chart stage renderer returned an RGB buffer with the wrong size.');
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('This browser could not create a 2D canvas context.');
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let source = 0, target = 0; source < rgb.length; source += 3, target += 4) {
+      rgba[target] = rgb[source];
+      rgba[target + 1] = rgb[source + 1];
+      rgba[target + 2] = rgb[source + 2];
+      rgba[target + 3] = 255;
+    }
+    context.putImageData(new ImageData(rgba, w, h), 0, 0);
+    summary = null;
+    presentationState = null;
+    frameTimings = undefined;
+    backendDiagnostic = 'Chart stage preview (composed from the renderer worker, not gameplay).';
+    status = `Previewing the ${stage} stage: frame ${localFrame + 1} of ${totalFrames}.`;
+  }
+
   async function presentDirectPreview(
     target: number,
     effectPlayer?: WatchEffectPlayer,
     audioTimeline = target / fps,
     audioPlaybackRate = 1
   ): Promise<boolean> {
-    if (!client) return false;
+    if (!client || stagesActive) return false;
     client.backend = backendMode;
     client.diagnostics = !optInCompiledFastPath;
     const generation = frameGeneration;
@@ -1040,7 +1109,7 @@
     busy = true;
     error = '';
     try {
-      await drawFrame(validFrame(frameIndex));
+      await drawFrame(validFrame(frameIndex), undefined, undefined, 1, true);
     } catch (reason) {
       error = messageOf(reason);
       status = 'Rendering stopped.';
@@ -1102,6 +1171,11 @@
   }
 
   async function togglePlayback() {
+    if (!playing && stagesActive) {
+      // BGM and effect audio are not shifted into the stage timeline in preview, so playback is held back.
+      status = 'Playback is paused while an intro or results stage is enabled. Scrub the timeline instead.';
+      return;
+    }
     if (playing) {
       playing = false;
       client?.cancelPending();
@@ -1316,7 +1390,8 @@
         renderPrefetch: optInRenderPrefetch,
         compiledFastPath: optInCompiledFastPath,
         backend: backendMode, options: configuredEngineFile === engineFile ? optionValues.map((value, index) => [index, Number(value)]) : [],
-        watermarkConfig: $state.snapshot(watermarkSettings)
+        watermarkConfig: $state.snapshot(watermarkSettings),
+        chartPresentationJson: stageSettingsJson
       };
       const result = await exportManager.start(exportFiles, exportSettings, base, fileHandle);
       if (!fileHandle) downloadBlob(result.blob, deriveDownloadFilename(result.extension));
@@ -1753,7 +1828,7 @@
         </div>
       </div>
       <!-- Right: grouped settings. Everyday use needs sections 1 and 2; 3 and 4 hold looks and expert controls. -->
-      <aside class="grid min-w-0 content-start gap-3 md:grid-cols-2 lg:grid-cols-1" aria-label="Render settings">
+      <aside class="grid min-w-0 content-start gap-3 lg:grid-cols-1" aria-label="Render settings">
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="inputs" bind:open={chartSectionOpen}>
           <summary class="cursor-pointer text-lg font-bold">1. Inputs <span class="ml-2 text-sm font-normal text-slate-500">Chart, music and optional background video</span></summary>
           <div class="mt-4 grid gap-4">
@@ -1782,7 +1857,7 @@
         </label>
         <label class="grid gap-2 font-semibold">
           <span>Remote MV URL (optional)</span>
-          <input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="url" placeholder="https://media.example/video.mp4" bind:value={mvUrl} oninput={() => { mvFile = null; }} onchange={refreshMvPreview} disabled={busy} />
+          <input class="w-full min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="url" placeholder="https://media.example/video.mp4" bind:value={mvUrl} oninput={() => { mvFile = null; }} onchange={refreshMvPreview} disabled={busy} />
           <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Remote servers must allow cross-origin media reads and byte-range requests.</small>
         </label>
         <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={mvEnabled} onchange={refreshMvPreview} disabled={busy} />Use MV as the background layer</label>
@@ -1817,6 +1892,14 @@
             </label>
           </div>
             </div>
+            <fieldset class="grid gap-2 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
+              <legend class="px-1 text-sm font-semibold">Chart stages (off by default)</legend>
+              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageIntroOn} disabled={busy} />Intro stage before the chart</label>
+              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Intro length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageIntroSeconds} disabled={busy || !stageIntroOn} /></label>
+              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageResultsOn} disabled={busy} />Results stage after the chart</label>
+              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Results length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageResultsSeconds} disabled={busy || !stageResultsOn} /></label>
+              <p class="m-0 text-sm text-slate-600 dark:text-slate-300">The preview timeline and export both include enabled stages. Preview playback is paused while a stage is enabled; scrub the timeline instead.</p>
+            </fieldset>
             <div class="export-controls flex flex-wrap items-end gap-3">
               {#if exportMode === 'offline'}
         <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
