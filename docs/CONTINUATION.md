@@ -86,3 +86,16 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   audio and real-time playback in the shell. Application audit assigned.
 - Post-v1.2.0 campaign is now the v1.2.1 campaign (amendment in its spec and
   tracker); publishing v1.2.1 needs separate authorization.
+- NEXT free slot (owner request, read-only, report before any implementation):
+  audit (1) a reusable external backend API: loading, sessions, frames, preview,
+  playback/seek, preview audio sync, export submit/progress/cancel/errors,
+  config/profiles/experimental, CPU/GPU selection, disposal; separate
+  AppService, Rust library, browser WASM, desktop IPC, headless CLI protocol and
+  externally accessible APIs; can an independent frontend use it without
+  reimplementing rendering? (2) watermark policy: app options default /
+  custom+default / none; API options default / custom+default / custom only /
+  none; no hidden or mandatory branding; check egui, browser, Svelte, CLI,
+  headless, Rust/WASM by actual rendering; typography, placement, scaling, export
+  consistency. Classify each as implemented+verified, partially verified,
+  incomplete or absent, with paths, fields, test evidence and v1.2.0/v1.2.1
+  coverage.
