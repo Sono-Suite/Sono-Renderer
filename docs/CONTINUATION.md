@@ -79,6 +79,11 @@ Open:
   reference, AUD-004 AUTO badge, results-stage preview untested, preview audio not
   shifted for the intro, Firefox check not rerun since the config fix.
 
+DOC-DISC-01 residue (2026-12-27): the history correction skipped files without a
+listed extension. Current files are fixed on `dev`; `main`, the tags and older
+history still carry a few lines. Finish this before creating the v1.2.0 tag, with a
+mirror backup first. Private detail: `TestingSuite/vm-research/rewrite/`.
+
 Release notes for v1.2.0 must mention: AUD-015 (watermark ignored by video export),
 GPU MV colour now identical to CPU, AP ending transition, safe-area values, replay flag, and the UI
 configuration block.
