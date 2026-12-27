@@ -1131,6 +1131,9 @@ decisions stay as historical record.
 | Chart load, preview, playback, audio, settings, export, cancel, replay, recovery, egui fallback, save dialog | OWNER_VERIFICATION_REQUIRED |
 | Replay visualization, presentation, watermark/profiles, preview audio, real-time playback in the shell; `durationSeconds` probe | KNOWN_LIMITATION until implemented |
 
+Later clarification: the last row above is unfinished implementation work, not
+an accepted limitation (OV-03, POST_V1_2_0_TRACKER CF-01/02).
+
 Owner confirmation 2026-12-27: attempt Windows and Linux certification wherever
 reasonably possible. If it cannot be completed, `owner_certification_waiver` is
 explicitly authorized for v1.2.0 without further approval. Document the exact

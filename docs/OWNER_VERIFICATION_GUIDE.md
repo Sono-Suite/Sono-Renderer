@@ -34,7 +34,7 @@ executing it, unless the row says otherwise.
 | A | Experimental Svelte desktop: packaged startup, IPC, file picker | FP-4-01, CA-8-05 | PARTIALLY_VERIFIED | [A](#a-experimental-svelte-desktop) |
 | A2 | Svelte desktop: WebView resize correction | FP-4-01 | ENVIRONMENT_UNVERIFIED | [A](#a-experimental-svelte-desktop) |
 | A3 | Svelte desktop: chart load, preview, playback, settings, export, cancel, replay, recovery, egui fallback, save dialog | FP-4-01, FP-4-16, FP-4-17 | OWNER_VERIFICATION_REQUIRED | [A](#a-experimental-svelte-desktop) |
-| A4 | Svelte desktop: replay visualization, presentation, watermark/profiles, preview audio, real-time playback, `durationSeconds` probe | FP-4-13 | KNOWN_LIMITATION | [A](#a-experimental-svelte-desktop) |
+| A4 | Svelte desktop: replay visualization, presentation, watermark/profiles, preview audio, real-time playback, `durationSeconds` probe | FP-4-13 | Open implementation work | [A](#a-experimental-svelte-desktop) |
 | B | Browser export and WebGPU capture (Chromium/Edge) | VM-8-19, FP-3-17 | OWNER_VERIFICATION_REQUIRED | [B](#b-browser-export-and-webgpu-capture) |
 | C | Firefox | VM-8-19, FP-2-28 | OWNER_VERIFICATION_REQUIRED | [C](#c-firefox) |
 | D | Real-client replay compatibility | FP-6-11, CA-7-04 | OWNER_VERIFICATION_REQUIRED | [D](#d-real-client-replay-compatibility) |
@@ -101,7 +101,7 @@ dated note and the tracker):
   `--features svelte-ui`; otherwise egui starts with a warning.
 - The user-facing toggle is deferred for v1.2.0. `src/gui.rs` (around line 16180)
   says saved `experimental_svelte_ui` preferences are ignored to avoid a 404
-  screen. So "Settings change then relaunch" cannot be done from the GUI; see A4.
+  screen. So "Settings change then relaunch" cannot yet be done from the GUI.
 - `renderer` route: `RENDERER_ROUTE_PATH = "/renderer"` in `src/svelte_ui.rs`.
 
 **Existing evidence:** Packaged startup, bundled assets, native IPC and one
@@ -171,10 +171,11 @@ exists beside the executable before launching.
 `workspace_preferences.json`); the console output if launched from a terminal;
 DevTools port 9333 if you enabled the WebView2 argument.
 
-**Known limitations:** A4 items are not implemented in the shell: replay
+**Open work (A4):** not yet implemented in the shell: replay
 visualization, presentation, watermark and profiles, preview audio, real-time
 playback, and the `durationSeconds` probe. The settings toggle is not reachable
-from the GUI in v1.2.0. Both are KNOWN_LIMITATION until implemented.
+from the GUI until end-to-end validation succeeds (FP-4-20). This is unfinished
+implementation, not an accepted limitation.
 
 **Recovery:** if the app hangs, stop the recorded process ID only. Delete the
 throwaway folder. Your real profile is never touched by these steps.

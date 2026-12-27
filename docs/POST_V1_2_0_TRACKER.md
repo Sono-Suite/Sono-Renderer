@@ -11,6 +11,20 @@ Unfinished VM and performance requirements from
 their priority and evidence. The stopping point is a verified, unpublished
 release candidate ([GOAL.md](GOAL.md)).
 
+Owner clarification 2026-12-27. No v1.2.1-specific implementation before
+verified v1.2.0 publication; prepare and verify the candidate autonomously;
+publishing needs separate approval.
+
+| ID | Requirement | Status |
+| --- | --- | --- |
+| CF-01 | On verified v1.2.0 publication, reconcile and carry forward every unresolved in-scope implementation requirement, confirmed defect, incomplete verification item and open investigation, with evidence and priority. Publication does not pass a criterion or turn unfinished work into an accepted limitation. | Planned |
+| CF-02 | Classify each item as exactly one of: permanent exclusion, explicitly accepted limitation, version-specific waiver, unavailable verification evidence, or unfinished implementation. | Planned |
+| CF-03 | Continue VM verification, correctness, optimization and visual regression work in the established phase order. | Planned |
+| CF-04 | Complete outstanding frontend parity, shared settings integration, presentation, replay and reliability work. | Planned |
+| CF-05 | Accepted limitation: AP audio starts early at non-default ending length. Replacing the time stretcher still needs owner authorization. | Planned |
+| CF-06 | v1.2.0 hardware and certification waivers do not extend to v1.2.1. | Planned |
+| CF-07 | Integrate carried work with the 14 feature groups, the legacy subsystem audit and the external renderer API; fix foundational correctness and reliability before features that depend on them; run independent work concurrently. | Planned |
+
 ## Owner amendment 2026-12-27: designated v1.2.1
 
 The campaign tracked here is the **v1.2.1 development campaign**. All fourteen feature
