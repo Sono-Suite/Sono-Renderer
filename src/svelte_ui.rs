@@ -509,15 +509,26 @@ fn load_chart_resources(state: &mut DesktopUiState, id: u64, params: &Value) -> 
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "desktop-chart".to_string());
     let mut warnings = resolved.warnings.clone();
-    // The desktop loader does not probe the chart schedule end, so duration stays 0 (unknown).
-    warnings
-        .push("durationSeconds is not probed on desktop; set the export duration manually".into());
+    // Unknown duration stays 0 with a warning; the shell then requires a manual value.
+    let duration_seconds = match crate::video_export::probe_chart_duration(&state.config) {
+        Ok(seconds) if seconds.is_finite() && seconds >= 0.0 => seconds,
+        Ok(_) => {
+            warnings.push("durationSeconds is not finite; set the export duration manually".into());
+            0.0
+        }
+        Err(err) => {
+            warnings.push(format!(
+                "durationSeconds could not be probed ({err:#}); set the export duration manually"
+            ));
+            0.0
+        }
+    };
     let md = &resolved.metadata;
     IpcResponse::success(
         id,
         json!({
             "chartId": chart_id,
-            "durationSeconds": 0.0,
+            "durationSeconds": duration_seconds,
             "title": md.title,
             "artists": md.artists,
             "author": md.author,

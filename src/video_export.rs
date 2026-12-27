@@ -647,6 +647,89 @@ fn export_using_tools_controlled(
     })
 }
 
+/// Whole-chart schedule end in seconds for the chart configured in `config`.
+/// Reuses the whole-chart discovery path (`export_end::discover`) with the same
+/// engine/level/resource setup as export. Only chart schedule evidence is
+/// measured; SFX and BGM tails are not added.
+pub(crate) fn probe_chart_duration(config: &RenderConfig) -> Result<f64> {
+    let mut resource_cache = crate::resource_resolver::ResourceCache::default();
+    let resolved = crate::resource_resolver::resolve_local_chart_resources(
+        &mut resource_cache,
+        &config.level,
+        (!config.engine.as_os_str().is_empty()).then_some(config.engine.as_path()),
+        None,
+        None,
+        &Default::default(),
+    )?;
+    let package = crate::formats::load_engine(&resolved.engine_path)?;
+    let level = crate::formats::load_level(&resolved.level_path)?;
+    let resource_defaults: std::collections::BTreeMap<_, _> =
+        package.metadata.resource_defaults().into_iter().collect();
+    let skin_name = config
+        .skin
+        .as_deref()
+        .or_else(|| resource_defaults.get("skins").map(String::as_str))
+        .or(package.metadata.skin_name.as_deref())
+        .context("engine has no default skin name")?;
+    let effect_name = resource_defaults
+        .get("effects")
+        .map(String::as_str)
+        .or(package.metadata.effect_name.as_deref());
+    let particle_name = config
+        .resource_overrides
+        .particle_name
+        .as_deref()
+        .or_else(|| resource_defaults.get("particles").map(String::as_str))
+        .or(package.metadata.particle_name.as_deref());
+    let background_name = resource_defaults
+        .get("backgrounds")
+        .map(String::as_str)
+        .or(package.metadata.background_name.as_deref());
+    let options: Vec<_> = config
+        .level_options
+        .iter()
+        .map(|item| (item.index, item.value))
+        .collect();
+    let mut discovery = crate::offline::EventSession::new_configured_with_sources(
+        &package.watch,
+        &package.rom,
+        &package.configuration,
+        &level,
+        &config.resources,
+        skin_name,
+        background_name,
+        effect_name,
+        particle_name,
+        config.width,
+        config.height,
+        config.fps,
+        &options,
+        config.layers.particles,
+        false,
+        false,
+        &config.resource_overrides,
+    )?;
+    discovery.set_execution_mode_with_compile_policy(
+        config.execution_mode,
+        config.compile_sono_gcc_on_demand,
+    );
+    discovery
+        .set_watch_compatibility(config.watch_compatibility_policy, config.watch_random_seed)?;
+    discovery.set_parallel_updates(config.parallel_watch_updates, config.watch_workers)?;
+    let end = crate::export_end::discover(
+        &mut discovery,
+        config.fps,
+        None,
+        &crate::formats::EffectAssets {
+            clips: std::collections::BTreeMap::new(),
+        },
+        &std::collections::BTreeMap::new(),
+        None,
+        &package.watch,
+    )?;
+    Ok(end.watch_end)
+}
+
 fn export_using_tools_controlled_once(
     mut request: ExportRequest<'_>,
     sink: crate::export_progress::ProgressSink,

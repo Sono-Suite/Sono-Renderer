@@ -18,6 +18,11 @@
   import { createWryDesktopTransport, isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import { defaultSettingValue } from '$lib/renderer/settings-schema';
   import {
+    msUntilNextFrame,
+    playbackFinished,
+    playbackPosition
+  } from '$lib/renderer/desktop-playback';
+  import {
     defaultChartPresentationConfig,
     MAX_STAGE_DURATION_SECONDS,
     type ChartPresentationConfig
@@ -314,6 +319,7 @@
         engine: engine ?? undefined,
         resources: resources ?? undefined
       });
+      if (chart.durationSeconds > 0) durationSeconds = chart.durationSeconds;
       await api.setSettings(playbackConfig());
       await api.previewInit({ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, stage: 'gameplay', initialTimeSeconds: 0 });
       previewReady = true;
@@ -358,13 +364,17 @@
     error = '';
     try {
       await requireAdapter().previewPlay();
+      // Position comes from the wall clock, so slow native renders skip frames
+      // rather than lagging; renders are paced to the preview frame interval.
       const origin = timeSeconds;
       const started = performance.now();
       while (playing && token === playToken) {
-        const elapsed = (performance.now() - started) / 1000;
-        const next = Math.min(durationSeconds, origin + elapsed);
+        const renderStarted = performance.now();
+        const next = playbackPosition(origin, started, renderStarted, durationSeconds);
         await renderAt(next);
-        if (next >= durationSeconds) break;
+        if (playbackFinished(next, durationSeconds)) break;
+        const wait = msUntilNextFrame(renderStarted, performance.now());
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
       }
     } catch (reason) {
       error = messageOf(reason);

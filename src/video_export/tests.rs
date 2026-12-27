@@ -2854,3 +2854,30 @@ fn ap_ending_audio_is_stretched_and_cut_with_the_configured_length() {
     // Beyond one instance's range the filter is chained.
     assert!(graph(19.0, 60).contains("atempo=0.5,atempo=0.666666667,"));
 }
+
+#[test]
+fn desktop_chart_duration_probe_is_finite_and_fps_independent() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let engine = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
+    let level = repo.join("TestingSuite/Next Sekai Engine/levels/Various Artists - Baumkuchen x Retry Now/Baumkuchen x Retry Now.json.gz");
+    let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
+    if !engine.is_file() || !level.is_file() || !resources.is_file() {
+        eprintln!("skipping desktop_chart_duration_probe_is_finite_and_fps_independent: local TestingSuite fixtures unavailable");
+        return;
+    }
+    let mut config = RenderConfig::default();
+    config.engine = engine;
+    config.level = level;
+    config.resources = resources;
+    config.width = 320;
+    config.height = 180;
+    config.layers.particles = false;
+    let mut durations = Vec::new();
+    for fps in [30, 60] {
+        config.fps = fps;
+        let seconds = crate::video_export::probe_chart_duration(&config).unwrap();
+        assert!(seconds.is_finite() && seconds > 0.0, "fps {fps}: {seconds}");
+        durations.push(seconds);
+    }
+    assert!((durations[0] - durations[1]).abs() < 1e-9, "{durations:?}");
+}
