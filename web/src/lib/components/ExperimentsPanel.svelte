@@ -1,25 +1,45 @@
 <script lang="ts">
-  import {
-    AUTO_SCALING_WARNING,
-    DEFAULT_ASPECT_MODE,
-    type AspectMode
-  } from '$lib/renderer/aspect-mode';
+  import { AUTO_SCALING_WARNING, type AspectMode } from '$lib/renderer/aspect-mode';
+  import { defaultSettingValue } from '$lib/renderer/settings-schema';
 
   interface Props {
     aspectMode?: AspectMode;
+    /** False until the renderer runtime applies the presentation aspect layout; the control stays visible but cannot be changed. */
+    aspectSupported?: boolean;
     experimentalHalfResolutionBlur?: boolean;
+    /** False until the browser runtime routes half-resolution blur; the control stays visible but cannot be changed. */
+    halfResolutionBlurSupported?: boolean;
     fastHud?: boolean;
     replayTouchEnabled?: boolean;
+    replayTouchFileName?: string | null;
+    replayTouchError?: string;
+    onReplayTouchFile?: (file: File | null) => void;
     onResetDefaults?: () => void;
   }
 
   let {
-    aspectMode = $bindable<AspectMode>(DEFAULT_ASPECT_MODE),
-    experimentalHalfResolutionBlur = $bindable(false),
-    fastHud = $bindable(false),
-    replayTouchEnabled = $bindable(false),
+    aspectMode = $bindable<AspectMode>(defaultSettingValue<AspectMode>('aspectMode')),
+    aspectSupported = false,
+    experimentalHalfResolutionBlur = $bindable(defaultSettingValue<boolean>('experimentalHalfResolutionBlur')),
+    halfResolutionBlurSupported = false,
+    fastHud = $bindable(defaultSettingValue<boolean>('fastHud')),
+    replayTouchEnabled = $bindable(defaultSettingValue<boolean>('replayTouchEnabled')),
+    replayTouchFileName = null,
+    replayTouchError = '',
+    onReplayTouchFile,
     onResetDefaults
   }: Props = $props();
+
+  let replayFileInput: HTMLInputElement | undefined = $state();
+
+  function chooseReplayFile(event: Event) {
+    onReplayTouchFile?.((event.currentTarget as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  function removeReplayFile() {
+    if (replayFileInput) replayFileInput.value = '';
+    onReplayTouchFile?.(null);
+  }
 </script>
 
 <section class="experiments-panel" aria-labelledby="experiments-heading">
@@ -54,26 +74,30 @@
     </p>
     <div class="aspect-options" role="radiogroup" aria-label="Presentation aspect mode">
       <label class="radio-option">
-        <input type="radio" name="aspect-mode" value="16:9" bind:group={aspectMode} />
+        <input type="radio" name="aspect-mode" value="16:9" bind:group={aspectMode} disabled={!aspectSupported} />
         <span>16:9 (Default)</span>
       </label>
       <label class="radio-option">
-        <input type="radio" name="aspect-mode" value="4:3" bind:group={aspectMode} />
+        <input type="radio" name="aspect-mode" value="4:3" bind:group={aspectMode} disabled={!aspectSupported} />
         <span>4:3 <small class="inline-tag">EXPERIMENTAL</small></span>
       </label>
       <label class="radio-option">
-        <input type="radio" name="aspect-mode" value="auto" bind:group={aspectMode} />
+        <input type="radio" name="aspect-mode" value="auto" bind:group={aspectMode} disabled={!aspectSupported} />
         <span>Auto <small class="inline-tag ultra">ULTRA EXPERIMENTAL</small></span>
       </label>
     </div>
-    {#if aspectMode === 'auto'}
+    {#if !aspectSupported}
+      <p class="unsupported-note" data-unsupported="aspect-mode">
+        Not connected in the browser yet: the renderer has no presentation aspect-layout API, so exports always use 16:9.
+      </p>
+    {:else if aspectMode === 'auto'}
       <p class="warning-banner" role="alert">{AUTO_SCALING_WARNING}</p>
     {/if}
   </fieldset>
 
   <div class="experiment-row">
     <label class="toggle-row">
-      <input type="checkbox" bind:checked={experimentalHalfResolutionBlur} />
+      <input type="checkbox" bind:checked={experimentalHalfResolutionBlur} disabled={!halfResolutionBlurSupported} />
       <span class="toggle-body">
         <span class="experiment-title">
           <span>Half-resolution blur</span>
@@ -83,6 +107,11 @@
         <span class="experiment-desc">
           Runs UI glow/backlight blur passes at half resolution for faster preview/export throughput.
         </span>
+        {#if !halfResolutionBlurSupported}
+          <span class="unsupported-note" data-unsupported="half-resolution-blur">
+            Not connected in the browser yet: blur modes are only honoured by the WebGPU debug-validation path.
+          </span>
+        {/if}
       </span>
     </label>
   </div>
@@ -113,10 +142,33 @@
           <span class="badge badge-apply">Hot</span>
         </span>
         <span class="experiment-desc">
-          Draws authentic Sonolus replay touch rings when touch data is present. Never fabricates touches from notes.
+          Draws touch rings from the touch data in a selected replay file, in preview and exported frames. Never fabricates touches from notes. Compatibility with real Sonolus replay files is not verified.
         </span>
       </span>
     </label>
+    {#if replayTouchEnabled}
+      <div class="replay-file">
+        <label class="replay-file-label">
+          <span class="experiment-title">Replay data file (gzip JSON)</span>
+          <input
+            bind:this={replayFileInput}
+            class="replay-file-input"
+            type="file"
+            accept=".gz,application/gzip,application/x-gzip"
+            onchange={chooseReplayFile}
+          />
+        </label>
+        <p class="experiment-desc">
+          {replayTouchFileName ? `Selected: ${replayTouchFileName}` : 'No replay file selected; no touches are drawn.'}
+        </p>
+        {#if replayTouchFileName}
+          <button type="button" class="reset-btn" onclick={removeReplayFile}>Remove replay file</button>
+        {/if}
+        {#if replayTouchError}
+          <p class="warning-banner" role="alert">{replayTouchError}</p>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <footer class="badge-legend" aria-label="Apply mode legend">
@@ -227,6 +279,13 @@
     color: #f87171;
   }
 
+  .unsupported-note {
+    margin: 0.4rem 0 0;
+    font-size: 0.76rem;
+    color: rgba(203, 213, 225, 0.85);
+    font-style: italic;
+  }
+
   .warning-banner {
     margin: 0.55rem 0 0;
     padding: 0.45rem 0.65rem;
@@ -266,6 +325,24 @@
   .badge-apply {
     background: rgba(56, 189, 248, 0.18);
     color: #7dd3fc;
+  }
+
+  .replay-file {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.6rem;
+  }
+
+  .replay-file-label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .replay-file-input {
+    font-size: 0.8rem;
+    color: #e2e8f0;
   }
 
   .badge-legend {

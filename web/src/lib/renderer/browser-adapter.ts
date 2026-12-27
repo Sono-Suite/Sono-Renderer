@@ -32,6 +32,7 @@ import type { ChartPresentationConfig } from './chart-presentation.ts';
 import { defaultChartPresentationConfig } from './chart-presentation.ts';
 import type { RenderedPixels } from './client.ts';
 import type { HudRenderMode } from './export-types.ts';
+import { browserDefaultSettingValue } from './settings-schema.ts';
 
 /** Structural subset of `RendererWorkerClient` required by `BrowserAdapter`. */
 export interface BrowserWorkerClientLike {
@@ -96,8 +97,9 @@ export function createBrowserRendererAdapter(
     backends: ['cpu', 'webgpu'],
     executionModes: ['interpreter'],
     hudModes: ['faithful', 'fast'],
-    hwMvDecode: false,
-    hwVideoEncode: false,
+    // Capability flags come from the shared schema's browser default, so the adapter and the settings registry cannot disagree.
+    hwMvDecode: browserDefaultSettingValue<boolean>('hwMvDecode'),
+    hwVideoEncode: browserDefaultSettingValue<boolean>('hwVideoEncode'),
     directNvenc: false,
     filesystemAccess: false,
     experimentalVm: false,

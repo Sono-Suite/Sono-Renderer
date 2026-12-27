@@ -7,7 +7,8 @@
  */
 
 import { AUTO_SCALING_WARNING, DEFAULT_ASPECT_MODE, type AspectMode } from './aspect-mode.ts';
-import { ATTRIBUTION_TEXT, WATERMARK_FONT_WEIGHT } from './watermark-typography.ts';
+import { WATERMARK_FONT_WEIGHT } from './watermark-typography.ts';
+import { DEFAULT_HARDWARE_ACCELERATION } from './export-types.ts';
 
 export type SettingsCategory =
   | 'General'
@@ -27,6 +28,15 @@ export type SettingsApplyMode = 'live' | 'rebuild' | 'restart';
 
 export type SettingValueType = 'boolean' | 'number' | 'string' | 'enum';
 
+/**
+ * Browser `/renderer` status for a setting:
+ * - `wired`: the value reaches the browser runtime (worker / WASM) and is covered by a consumer.
+ * - `native-only`: depends on desktop-only capability (CUDA/NVDEC, NVENC, native VM, sono-gcc); the browser rejects or ignores it.
+ * - `not-exposed`: intentionally has no browser control (app-level or owned by another UI).
+ * - `unsupported`: a browser control would be dishonest until the runtime exposes the capability (see `browserNote`).
+ */
+export type BrowserSettingStatus = 'wired' | 'native-only' | 'not-exposed' | 'unsupported';
+
 export interface SettingDefinition<T = unknown> {
   id: string;
   label: string;
@@ -42,6 +52,12 @@ export interface SettingDefinition<T = unknown> {
   max?: number;
   integer?: boolean;
   warning?: string;
+  /** Browser-only status; `undefined` means the setting is not part of the browser surface. */
+  browserStatus?: BrowserSettingStatus;
+  /** Explains a non-`wired` browser status in plain language. */
+  browserNote?: string;
+  /** Browser default when it differs from the canonical (desktop) default. */
+  browserDefaultValue?: T;
 }
 
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
@@ -66,7 +82,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'experimental',
     applyMode: 'restart',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'native-only',
+    browserNote: 'Desktop host switch; the browser page is always the browser UI.'
   },
   {
     id: 'locale',
@@ -77,7 +95,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'stable',
     applyMode: 'live',
     valueType: 'string',
-    defaultValue: 'en'
+    defaultValue: 'en',
+    browserStatus: 'not-exposed',
+    browserNote: 'No interface translations exist yet.'
   },
 
   // Rendering
@@ -90,8 +110,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'stable',
     applyMode: 'rebuild',
     valueType: 'enum',
-    options: ['auto', 'cpu', 'wgpu', 'webgpu'],
-    defaultValue: 'auto'
+    options: ['auto', 'cpu', 'webgpu'],
+    defaultValue: 'auto',
+    browserStatus: 'wired'
   },
   {
     id: 'width',
@@ -103,9 +124,10 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     applyMode: 'rebuild',
     valueType: 'number',
     min: 1,
-    max: 8192,
+    max: 4096,
     integer: true,
-    defaultValue: 1920
+    defaultValue: 960,
+    browserStatus: 'wired'
   },
   {
     id: 'height',
@@ -117,9 +139,10 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     applyMode: 'rebuild',
     valueType: 'number',
     min: 1,
-    max: 8192,
+    max: 4096,
     integer: true,
-    defaultValue: 1080
+    defaultValue: 540,
+    browserStatus: 'wired'
   },
   {
     id: 'fps',
@@ -133,7 +156,8 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     min: 1,
     max: 240,
     integer: true,
-    defaultValue: 60
+    defaultValue: 60,
+    browserStatus: 'wired'
   },
 
   // Performance & Hardware
@@ -146,7 +170,10 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'stable',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: true
+    defaultValue: true,
+    browserStatus: 'native-only',
+    browserNote: 'CUDA/NVDEC is desktop-only; the browser always decodes MV in software.',
+    browserDefaultValue: false
   },
   {
     id: 'hwVideoEncode',
@@ -157,18 +184,35 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'stable',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: true
+    defaultValue: true,
+    browserStatus: 'native-only',
+    browserNote: 'Direct NVENC is desktop-only; the browser uses WebCodecs or FFmpeg.',
+    browserDefaultValue: false
+  },
+  {
+    id: 'exportHardware',
+    label: 'Browser export hardware acceleration',
+    description: 'Browser WebCodecs encoder preference. Prefers hardware encoders and falls back to software when unsupported.',
+    category: 'Performance & Hardware',
+    scope: 'Render',
+    stability: 'stable',
+    applyMode: 'rebuild',
+    valueType: 'enum',
+    options: ['no-preference', 'prefer-hardware', 'prefer-software'],
+    defaultValue: DEFAULT_HARDWARE_ACCELERATION,
+    browserStatus: 'wired'
   },
   {
     id: 'fastHud',
     label: 'Fast HUD mode',
     description: 'Uses the streamlined gameplay HUD rendering path.',
-    category: 'Performance & Hardware',
+    category: 'Experiments',
     scope: 'Preview',
     stability: 'stable',
     applyMode: 'live',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'wired'
   },
 
   // Audio & Video
@@ -183,7 +227,8 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     valueType: 'number',
     min: 0,
     max: 1,
-    defaultValue: 1
+    defaultValue: 1,
+    browserStatus: 'wired'
   },
   {
     id: 'sfxVolume',
@@ -196,7 +241,8 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     valueType: 'number',
     min: 0,
     max: 1,
-    defaultValue: 1
+    defaultValue: 1,
+    browserStatus: 'wired'
   },
   {
     id: 'videoCrf',
@@ -210,7 +256,8 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     min: 0,
     max: 51,
     integer: true,
-    defaultValue: 18
+    defaultValue: 18,
+    browserStatus: 'wired'
   },
 
   // Presentation
@@ -220,10 +267,12 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     description: 'Master toggle for pre-chart intro and post-chart AP/ending screens.',
     category: 'Presentation',
     scope: 'Project',
-    stability: 'stable',
+    stability: 'experimental',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'not-exposed',
+    browserNote: 'Presentation intro/ending controls are provided by the chart presentation UI.'
   },
   {
     id: 'aspectMode',
@@ -236,7 +285,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     valueType: 'enum',
     options: ['16:9', '4:3', 'auto'] satisfies AspectMode[],
     defaultValue: DEFAULT_ASPECT_MODE,
-    warning: AUTO_SCALING_WARNING
+    warning: AUTO_SCALING_WARNING,
+    browserStatus: 'unsupported',
+    browserNote: 'The browser renderer has no presentation aspect-layout API yet, so the selection cannot reach the runtime. Exports use 16:9.'
   },
 
   // Watermark
@@ -249,23 +300,65 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'stable',
     applyMode: 'live',
     valueType: 'boolean',
-    defaultValue: true
+    defaultValue: true,
+    browserStatus: 'wired'
+  },
+  {
+    id: 'watermarkMovingEnabled',
+    label: 'Moving text watermark',
+    description: 'Adds the optional moving text watermark. The attribution line stays fixed.',
+    category: 'Watermark',
+    scope: 'Project',
+    stability: 'experimental',
+    applyMode: 'live',
+    valueType: 'boolean',
+    defaultValue: false,
+    browserStatus: 'wired'
   },
   {
     id: 'watermarkText',
-    label: 'Watermark text',
-    description: 'Default attribution text rendered with bundled Noto Sans JP ExtraBold.',
+    label: 'Moving watermark text',
+    description: 'Text drawn by the optional moving watermark (used only when the moving text watermark is on).',
+    category: 'Watermark',
+    scope: 'Project',
+    stability: 'experimental',
+    applyMode: 'live',
+    valueType: 'string',
+    defaultValue: 'Sono-Renderer',
+    browserStatus: 'wired'
+  },
+  {
+    id: 'watermarkFontSize',
+    label: 'Attribution font size',
+    description: 'Font size of the attribution line in pixels.',
     category: 'Watermark',
     scope: 'Project',
     stability: 'stable',
     applyMode: 'live',
-    valueType: 'string',
-    defaultValue: ATTRIBUTION_TEXT
+    valueType: 'number',
+    min: 6,
+    max: 96,
+    defaultValue: 27,
+    browserStatus: 'wired'
+  },
+  {
+    id: 'watermarkOpacity',
+    label: 'Attribution opacity',
+    description: 'Opacity of the attribution line (0 to 1).',
+    category: 'Watermark',
+    scope: 'Project',
+    stability: 'stable',
+    applyMode: 'live',
+    valueType: 'number',
+    min: 0,
+    max: 1,
+    defaultValue: 0.72,
+    browserStatus: 'wired'
   },
   {
     id: 'watermarkFontWeight',
     label: 'Watermark font weight',
-    description: 'Variable font weight locked to ExtraBold 800 by default.',
+    description: 'Font weight of the attribution line. Locked to ExtraBold 800 in this renderer.',
     category: 'Watermark',
     scope: 'Project',
     stability: 'stable',
@@ -274,7 +367,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     min: 100,
     max: 900,
     integer: true,
-    defaultValue: WATERMARK_FONT_WEIGHT
+    defaultValue: WATERMARK_FONT_WEIGHT,
+    browserStatus: 'unsupported',
+    browserNote: 'The runtime has no weight parameter; attribution text is locked to Noto Sans JP ExtraBold 800.'
   },
 
   // Experiments
@@ -287,7 +382,8 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'experimental',
     applyMode: 'live',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'wired'
   },
   {
     id: 'experimentalHalfResolutionBlur',
@@ -298,7 +394,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'experimental',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'unsupported',
+    browserNote: 'The WebGPU renderer only honours blur modes in its debug-validation path; no browser runtime route exists yet.'
   },
   {
     id: 'additiveBlending',
@@ -309,7 +407,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'experimental',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'unsupported',
+    browserNote: 'No browser runtime toggle exists; particle blend modes come from the chart data.'
   },
 
   // Advanced
@@ -323,7 +423,9 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     applyMode: 'rebuild',
     valueType: 'enum',
     options: ['interpreter', 'sono-gcc'],
-    defaultValue: 'interpreter'
+    defaultValue: 'interpreter',
+    browserStatus: 'native-only',
+    browserNote: 'The browser runs the optimized interpreter only; sono-gcc is rejected by the browser adapter.'
   },
   {
     id: 'experimentalVmEnabled',
@@ -334,13 +436,32 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     stability: 'experimental',
     applyMode: 'rebuild',
     valueType: 'boolean',
-    defaultValue: false
+    defaultValue: false,
+    browserStatus: 'native-only',
+    browserNote: 'Experimental VM extensions are native-only; the browser adapter rejects them.'
   }
 ] as const;
 
 const DEFINITION_MAP = new Map<string, SettingDefinition>(
   SETTING_DEFINITIONS.map((def) => [def.id, def])
 );
+
+/**
+ * Canonical default for the browser `/renderer` surface. Settings that are native-only
+ * use their desktop default unless the entry declares `browserDefaultValue`.
+ */
+export function browserDefaultSettingValue<T = unknown>(id: string): T {
+  const def = DEFINITION_MAP.get(id);
+  if (!def) {
+    throw new Error(`Unknown setting id: ${id}`);
+  }
+  return (def.browserDefaultValue ?? def.defaultValue) as T;
+}
+
+/** Browser status for a setting ID, or `undefined` when the entry is not part of the browser surface. */
+export function browserSettingStatus(id: string): BrowserSettingStatus | undefined {
+  return DEFINITION_MAP.get(id)?.browserStatus;
+}
 
 /** Return a map of default setting values filtered to the given `scope`. */
 export function defaultSettingsByScope(scope: SettingsScope): Record<string, unknown> {
@@ -351,6 +472,15 @@ export function defaultSettingsByScope(scope: SettingsScope): Record<string, unk
     }
   }
   return out;
+}
+
+/** Return the canonical default for a setting ID. Throws for unknown IDs so typos fail loudly. */
+export function defaultSettingValue<T = unknown>(id: string): T {
+  const def = DEFINITION_MAP.get(id);
+  if (!def) {
+    throw new Error(`Unknown setting id: ${id}`);
+  }
+  return def.defaultValue as T;
 }
 
 /** Validate a single setting value by canonical ID. Returns an error string or `null`. */

@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const webRoot = resolve(import.meta.dirname, '..');
+const read = (rel: string) => readFileSync(resolve(webRoot, rel), 'utf8');
+const pagePath = 'src/routes/(site)/_site/renderer/+page.svelte';
+const panelPath = 'src/lib/components/ExperimentsPanel.svelte';
+const desktopPath = 'src/lib/components/DesktopRenderer.svelte';
+
+test('browser renderer page adopts canonical settings schema for defaults and restore validation', () => {
+  const src = read(pagePath);
+  assert.match(src, /import \{ defaultSettingValue, validateSettingValue \} from '\$lib\/renderer\/settings-schema';/);
+  for (const id of ['width', 'height', 'fps', 'backend', 'exportHardware', 'videoCrf', 'aspectMode', 'replayTouchEnabled']) {
+    assert.match(src, new RegExp(`defaultSettingValue[<(][^)]*\\)?\\('${id}'\\)`), `page must read ${id} default from schema`);
+  }
+  for (const id of ['width', 'height', 'fps', 'backend', 'exportHardware', 'videoCrf']) {
+    assert.match(src, new RegExp(`validateSettingValue\\('${id}'`), `page must validate restored ${id} via schema`);
+  }
+  // Hardware default must come from the schema (which mirrors DEFAULT_HARDWARE_ACCELERATION), not a literal.
+  assert.doesNotMatch(src, /DEFAULT_HARDWARE_ACCELERATION/);
+  assert.doesNotMatch(src, /\$state\((960|540|60|18)\)/);
+});
+
+test('ExperimentsPanel defaults come from the schema and keep experiments disabled', () => {
+  const src = read(panelPath);
+  assert.match(src, /import \{ defaultSettingValue \} from '\$lib\/renderer\/settings-schema';/);
+  assert.match(src, /experimentalHalfResolutionBlur = \$bindable\(defaultSettingValue<boolean>\('experimentalHalfResolutionBlur'\)\)/);
+  assert.match(src, /replayTouchEnabled = \$bindable\(defaultSettingValue<boolean>\('replayTouchEnabled'\)\)/);
+  assert.doesNotMatch(src, /DEFAULT_ASPECT_MODE/);
+});
+
+test('DesktopRenderer playback config reads shared defaults where the desktop shares them', () => {
+  const src = read(desktopPath);
+  assert.match(src, /import \{ defaultSettingValue \} from '\$lib\/renderer\/settings-schema';/);
+  assert.match(src, /fps: defaultSettingValue<number>\('fps'\)/);
+  assert.match(src, /videoCrf: defaultSettingValue<number>\('videoCrf'\)/);
+  assert.match(src, /executionMode: defaultSettingValue</);
+  // Desktop-only overrides stay explicit: native preview/export is fixed at 1920x1080 and hardware flags are off.
+  assert.match(src, /width: 1920,/);
+  assert.match(src, /hwVideoEncode: false,/);
+});

@@ -69,6 +69,15 @@ type RendererSession = {
   set_watermark_enabled(enabled: boolean): void;
 };
 
+/**
+ * Watermark config export is newer than some committed WASM bundles. It is kept out of
+ * `RendererSession` until `npm --prefix web run renderer:wasm` regenerates the bindings,
+ * so the worker probes for it and reports `unsupported` instead of failing.
+ */
+type OptionalRendererSessionMethods = {
+  set_watermark_config_json?: (json: string) => void;
+};
+
 type RendererBindings = {
   default: (input?: URL) => Promise<{ memory?: WebAssembly.Memory }>;
   RendererSession: new () => RendererSession;
@@ -200,6 +209,19 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         requireSession().set_watermark_enabled(request.enabled ?? true);
         result = true;
         break;
+      case 'watermark_config_support':
+        result = typeof (requireSession() as unknown as OptionalRendererSessionMethods).set_watermark_config_json === 'function';
+        break;
+      case 'set_watermark_config': {
+        const session = requireSession();
+        const setConfig = (session as unknown as OptionalRendererSessionMethods).set_watermark_config_json;
+        if (typeof setConfig !== 'function') {
+          throw new Error('This renderer build predates watermark text and size controls. Rebuild the renderer WASM with npm --prefix web run renderer:wasm.');
+        }
+        setConfig.call(session, request.json ?? '');
+        result = true;
+        break;
+      }
       case 'attach_preview_canvas':
         previewCanvas = request.canvas;
         if (gpu) {

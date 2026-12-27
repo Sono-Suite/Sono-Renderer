@@ -6,8 +6,10 @@ import {
   defaultSettingsByScope,
   groupSettingsByCategory,
   validateSettingValue,
-  validateSettingsSnapshot
+  validateSettingsSnapshot,
+  defaultSettingValue
 } from '../src/lib/renderer/settings-schema.ts';
+import { DEFAULT_HARDWARE_ACCELERATION } from '../src/lib/renderer/export-types.ts';
 
 test('all 8 categories are populated with unique IDs and valid metadata', () => {
   const groups = groupSettingsByCategory();
@@ -72,4 +74,51 @@ test('experimentalSvelteUi and aspectMode carry accurate restart and ultra-exper
   assert.deepEqual(aspectMode.options, ['16:9', '4:3', 'auto']);
   assert.equal(aspectMode.defaultValue, '16:9');
   assert.ok(aspectMode.warning && aspectMode.warning.includes('ULTRA EXPERIMENTAL'));
+});
+
+test('browser-facing defaults match the live browser renderer page', () => {
+  // Mirrors web/src/routes/(site)/_site/renderer/+page.svelte initial state and validateRenderSettings bounds.
+  assert.equal(defaultSettingValue('width'), 960);
+  assert.equal(defaultSettingValue('height'), 540);
+  assert.equal(defaultSettingValue('fps'), 60);
+  assert.equal(defaultSettingValue('backend'), 'auto');
+  assert.equal(defaultSettingValue('bgmVolume'), 1);
+  assert.equal(defaultSettingValue('sfxVolume'), 1);
+  assert.equal(defaultSettingValue('videoCrf'), 18);
+  assert.equal(defaultSettingValue('watermarkEnabled'), true);
+  assert.equal(validateSettingValue('width', 4096), null);
+  assert.ok(validateSettingValue('width', 4097));
+  assert.equal(validateSettingValue('height', 4096), null);
+  assert.ok(validateSettingValue('height', 4097));
+});
+
+test('exportHardware default agrees with export-types DEFAULT_HARDWARE_ACCELERATION', () => {
+  assert.equal(DEFAULT_HARDWARE_ACCELERATION, 'prefer-hardware');
+  assert.equal(defaultSettingValue('exportHardware'), DEFAULT_HARDWARE_ACCELERATION);
+  assert.equal(validateSettingValue('exportHardware', DEFAULT_HARDWARE_ACCELERATION), null);
+  assert.equal(validateSettingValue('exportHardware', 'no-preference'), null);
+  assert.equal(validateSettingValue('exportHardware', 'prefer-software'), null);
+  assert.ok(validateSettingValue('exportHardware', 'always'));
+});
+
+test('backend options match the browser page (no wgpu option)', () => {
+  const backend = SETTING_DEFINITIONS.find((d) => d.id === 'backend');
+  assert.deepEqual(backend?.options, ['auto', 'cpu', 'webgpu']);
+  assert.ok(validateSettingValue('backend', 'wgpu'));
+});
+
+test('experimental settings default to disabled and fastHud is grouped with Experiments', () => {
+  for (const def of SETTING_DEFINITIONS) {
+    if (def.stability !== 'stable' && def.valueType === 'boolean') {
+      assert.equal(def.defaultValue, false, `experimental boolean ${def.id} must default to off`);
+    }
+  }
+  const presentation = SETTING_DEFINITIONS.find((d) => d.id === 'presentationEnabled');
+  assert.equal(presentation?.stability, 'experimental');
+  assert.equal(presentation?.defaultValue, false);
+  assert.equal(SETTING_DEFINITIONS.find((d) => d.id === 'fastHud')?.category, 'Experiments');
+});
+
+test('defaultSettingValue rejects unknown IDs instead of returning undefined', () => {
+  assert.throws(() => defaultSettingValue('concurrent_sfx_prepass'), /Unknown setting id/);
 });

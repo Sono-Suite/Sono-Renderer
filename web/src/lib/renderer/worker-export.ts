@@ -4,14 +4,20 @@ import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
 import { WebMMuxer, StreamingWebMMuxer } from './webm';
 import { PcmSpool } from './pcm-spool';
 import type { ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
+import { resolveHardwareAccelerationPreference } from './export-types.ts';
+import { defaultReplayTouchOverlayConfig } from './replay-touch';
 import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './export-progress';
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
 import { mapWithConcurrency } from './concurrency';
 import { probeVideoEncoderConfig } from './video-codec-probe';
 import { loadWatermarkFontFace } from './watermark-typography';
+import { watermarkRuntimeConfigJson, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from './components/watermark-runtime';
 
 type Decode = (bytes: ArrayBuffer) => Promise<PcmClip>;
-export async function runWorkerExport(files: ExportFiles, settings: ExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
+/** Export settings plus the optional watermark text/size controls from the browser page. */
+export type WorkerExportSettings = ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings };
+
+export async function runWorkerExport(files: ExportFiles, settings: WorkerExportSettings, base: string, signal: AbortSignal, decode: Decode, progress: (value: ExportTelemetry) => void, expose: (client: RendererWorkerClient) => void, fileHandle?: FileSystemFileHandle): Promise<ExportResult> {
   const started = performance.now();
   const telemetry: ExportTelemetry = { phase: 'preparation', frames: 0, totalFrames: 0, chartTime: 0, frameProgress: 0, workflowStep: 1, workflowSteps: 7, phaseProgress: null, phaseElapsedMs: 0, lastProgressElapsedMs: 0, phaseTimingsMs: {}, elapsedMs: 0, throughput: 0, etaSeconds: null, workerStatus: 'running', outputBytes: 0, diagnostics: { watchdogWarnings: 0 }, evaluationMs: 0, rasterMs: 0, encodingMs: 0 };
   let lastProgress = 0;
@@ -86,6 +92,14 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
       await loadWatermarkFontFace();
     }
     await client.setWatermarkEnabled(watermarkEnabled);
+    if (settings.watermarkConfig) {
+      const watermarkConfig = { ...settings.watermarkConfig, enabled: watermarkEnabled };
+      if (await client.watermarkConfigSupported()) {
+        await client.setWatermarkConfigJson(watermarkRuntimeConfigJson(watermarkConfig));
+      } else if (!watermarkRuntimeIsDefault(watermarkConfig)) {
+        warnings.push('Watermark text and size settings were not applied: this renderer build predates them. Rebuild the renderer WASM, then export again.');
+      }
+    }
     if (files.presentation) { await client.loadPresentation(files.presentation); await client.setPresentationOptions(settings.hud, settings.animateScore, settings.presentationDuration, settings.hudRenderMode === 'fast'); }
     if (settings.mvEnabled) {
       const source = files.mv ?? files.mvUrl;
@@ -95,6 +109,13 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
     }
     const bgmOffset = await client.bgmOffsetSeconds();
     await client.setMvOptions(settings.mvEnabled, settings.mvBrightness, settings.mvEnabled && settings.mvFollowRuntimeBackground, bgmOffset);
+    // Replay touches are composited only when explicitly enabled; otherwise no replay file is read and output is unchanged.
+    if (settings.replayTouchOverlay) {
+      if (!files.replayTouches) throw new Error('Replay touch overlay is enabled, but no replay file was selected.');
+      const track = await client.loadReplayTouchFile(files.replayTouches);
+      client.setReplayTouchConfig({ ...defaultReplayTouchOverlayConfig(), enabled: true });
+      client.setReplayTouchTrack(track);
+    }
     emit('preparation', 'Decoding local audio without an audio playback context.', true);
     const clips = new Map<number, PcmClip>(), names = new Map<string, PcmClip>();
     const bgmPromise = (settings.audio || settings.entireChart) && files.bgm
@@ -182,7 +203,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
       height: settings.height,
       fps: settings.fps,
       bitrate: settings.bitrate,
-      hardwareAcceleration: settings.hardwareAcceleration,
+      hardwareAcceleration: resolveHardwareAccelerationPreference(settings.hardwareAcceleration),
       directMp4,
       software,
       videoCodec: settings.videoCodec,
@@ -294,6 +315,7 @@ export async function runWorkerExport(files: ExportFiles, settings: ExportSettin
             void promise.catch(() => {});
             prefetched = { chartFrame: nextChartFrame, promise };
           }
+          if (settings.replayTouchOverlay && !rendered.rgb) throw new Error('Replay touch overlay needs RGB readback, but this frame used the bitmap path. Choose the CPU rendering backend to export with replay touches.');
           collect(rendered.audioEvents); telemetry.backend = rendered.backend;
           if (rendered.renderPath) telemetry.diagnostics.renderPath = rendered.renderPath;
           if (rendered.adapterInfo) telemetry.diagnostics.adapterInfo = rendered.adapterInfo;

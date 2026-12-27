@@ -3,6 +3,7 @@ import type { RendererBackendAdapter } from './api-contract';
 import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
 import {
   createReplayTouchOverlay,
+  decodeReplayTouchesFile,
   defaultReplayTouchOverlayConfig,
   type ReplayTouchOverlayConfig,
   type ReplayTouchOverlayHandle,
@@ -195,6 +196,15 @@ export class RendererWorkerClient {
     this.replayTouchOverlay = track ? createReplayTouchOverlay(track, this.replayTouchConfig) : null;
   }
 
+  /**
+   * Decode a user-selected Sonolus replay `.json.gz` File into a touch track using the
+   * same 64 MiB compressed/decompressed limits as native loading. Does not attach the
+   * track; callers pass the result to `setReplayTouchTrack`.
+   */
+  loadReplayTouchFile(file: File): Promise<ReplayTouchTrack> {
+    return decodeReplayTouchesFile(file);
+  }
+
   /** Update replay touch overlay settings (strict no-op when `config.enabled` is `false`). */
   setReplayTouchConfig(config: ReplayTouchOverlayConfig): void {
     this.replayTouchConfig = { ...config };
@@ -240,6 +250,18 @@ export class RendererWorkerClient {
   async setWatermarkEnabled(enabled: boolean): Promise<void> {
     await this.ready;
     await this.send('set_watermark_enabled', { enabled });
+  }
+
+  /** True when the loaded renderer WASM exposes `set_watermark_config_json` (older bundles do not). */
+  async watermarkConfigSupported(): Promise<boolean> {
+    await this.ready;
+    return (await this.send('watermark_config_support', {})) === true;
+  }
+
+  /** Replace the attribution/moving watermark configuration with a `WatermarkConfig` JSON document. */
+  async setWatermarkConfigJson(json: string): Promise<void> {
+    await this.ready;
+    await this.send('set_watermark_config', { json });
   }
 
   async evaluateFrame(frameIndex: number, fps: number, width: number, height: number): Promise<FrameAudioEvents[]> {

@@ -1,9 +1,11 @@
+import { DEFAULT_HARDWARE_ACCELERATION } from './export-types.ts';
+
 export interface VideoCodecProbeParams {
   width: number;
   height: number;
   fps: number;
   bitrate: number;
-  hardwareAcceleration: HardwarePreference;
+  hardwareAcceleration?: HardwarePreference;
   directMp4: boolean;
   software: boolean;
   videoCodec: 'avc' | 'vp8' | 'vp9';
@@ -83,7 +85,7 @@ export function videoCodecCandidates(params: Pick<VideoCodecProbeParams, 'width'
 
 /**
  * Probes WebCodecs `VideoEncoder` configurations, preferring:
- * 1. Caller `hardwareAcceleration` (falling back to `'no-preference'` if unsupported)
+ * 1. Caller `hardwareAcceleration` (defaults to `'prefer-hardware'`; falls back to `'no-preference'` if unsupported)
  * 2. `latencyMode: 'quality'` before `'realtime'`
  * 3. Codec candidates in order (`h264CodecCandidates` for MP4, VP9/VP8 for WebM)
  */
@@ -92,10 +94,12 @@ export async function probeVideoEncoderConfig(
   isConfigSupported: (config: VideoEncoderConfig) => Promise<{ supported?: boolean }> = (c) => VideoEncoder.isConfigSupported(c),
 ): Promise<VideoEncoderConfig | undefined> {
   const codecs = videoCodecCandidates(params);
+  // Hardware is preferred by default but never required: 'no-preference' is always the final fallback.
+  const preference = params.hardwareAcceleration ?? DEFAULT_HARDWARE_ACCELERATION;
   const hwPrefs: HardwarePreference[] =
-    params.hardwareAcceleration === 'no-preference'
+    preference === 'no-preference'
       ? ['no-preference']
-      : [params.hardwareAcceleration, 'no-preference'];
+      : [preference, 'no-preference'];
   const latencyModes: LatencyMode[] = ['quality', 'realtime'];
 
   for (const hardwareAcceleration of hwPrefs) {
