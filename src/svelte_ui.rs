@@ -34,6 +34,7 @@ pub struct IpcRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcResponse {
+    pub kind: &'static str,
     pub protocol_version: u32,
     pub id: u64,
     pub ok: bool,
@@ -48,11 +49,13 @@ pub struct IpcResponse {
 pub struct IpcError {
     pub code: &'static str,
     pub message: String,
+    pub recoverable: bool,
 }
 
 impl IpcResponse {
     fn success(id: u64, result: Value) -> Self {
         Self {
+            kind: "response",
             protocol_version: PROTOCOL_VERSION,
             id,
             ok: true,
@@ -62,7 +65,9 @@ impl IpcResponse {
     }
 
     fn err(id: u64, code: &'static str, message: impl Into<String>) -> Self {
+        let recoverable = matches!(code, "invalid_argument" | "io_error");
         Self {
+            kind: "response",
             protocol_version: PROTOCOL_VERSION,
             id,
             ok: false,
@@ -70,6 +75,7 @@ impl IpcResponse {
             error: Some(IpcError {
                 code,
                 message: message.into(),
+                recoverable,
             }),
         }
     }
@@ -195,6 +201,15 @@ pub fn dispatch_ipc(service: &Arc<Mutex<AppService>>, raw: &str) -> IpcResponse 
     };
     match req.method.as_str() {
         "getCapabilities" => IpcResponse::success(req.id, desktop_capabilities_json()),
+        "getDiagnostics" => IpcResponse::success(
+            req.id,
+            json!({
+                "platform": "desktop",
+                "protocolVersion": PROTOCOL_VERSION,
+                "activeJobs": 0,
+                "rendererVersion": env!("CARGO_PKG_VERSION"),
+            }),
+        ),
         "getPreferences" => match serde_json::to_value(&guard.preferences) {
             Ok(v) => IpcResponse::success(req.id, v),
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
@@ -373,6 +388,7 @@ mod tests {
             &service,
             r#"{"protocolVersion":1,"id":1,"method":"getCapabilities"}"#,
         );
+        assert_eq!(caps.kind, "response");
         assert!(caps.ok);
         assert_eq!(caps.id, 1);
         assert_eq!(
@@ -380,52 +396,89 @@ mod tests {
             Some("desktop")
         );
 
+        let diag = dispatch_ipc(
+            &service,
+            r#"{"protocolVersion":1,"id":6,"method":"getDiagnostics"}"#,
+        );
+        assert_eq!(diag.kind, "response");
+        assert!(diag.ok);
+        assert_eq!(diag.id, 6);
+        assert_eq!(
+            diag.result.as_ref().and_then(|v| v["platform"].as_str()),
+            Some("desktop")
+        );
+        assert_eq!(
+            diag.result
+                .as_ref()
+                .and_then(|v| v["protocolVersion"].as_u64()),
+            Some(u64::from(PROTOCOL_VERSION))
+        );
+        assert_eq!(
+            diag.result.as_ref().and_then(|v| v["activeJobs"].as_u64()),
+            Some(0)
+        );
+        assert_eq!(
+            diag.result
+                .as_ref()
+                .and_then(|v| v["rendererVersion"].as_str()),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+
         let prefs = dispatch_ipc(
             &service,
             r#"{"protocolVersion":1,"id":2,"method":"getPreferences"}"#,
         );
+        assert_eq!(prefs.kind, "response");
         assert!(prefs.ok);
         assert_eq!(prefs.id, 2);
         assert!(prefs.result.is_some());
 
         let bad_json = dispatch_ipc(&service, "{not valid json");
+        assert_eq!(bad_json.kind, "response");
         assert!(!bad_json.ok);
         assert_eq!(
             bad_json.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+        assert_eq!(bad_json.error.as_ref().map(|e| e.recoverable), Some(true));
 
         let bad_ver = dispatch_ipc(
             &service,
             r#"{"protocolVersion":99,"id":3,"method":"getCapabilities"}"#,
         );
+        assert_eq!(bad_ver.kind, "response");
         assert!(!bad_ver.ok);
         assert_eq!(bad_ver.id, 3);
         assert_eq!(
             bad_ver.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+        assert_eq!(bad_ver.error.as_ref().map(|e| e.recoverable), Some(true));
 
         let unknown = dispatch_ipc(
             &service,
             r#"{"protocolVersion":1,"id":4,"method":"doesNotExist"}"#,
         );
+        assert_eq!(unknown.kind, "response");
         assert!(!unknown.ok);
         assert_eq!(unknown.id, 4);
         assert_eq!(
             unknown.error.as_ref().map(|e| e.code),
             Some("unsupported_capability")
         );
+        assert_eq!(unknown.error.as_ref().map(|e| e.recoverable), Some(false));
 
         let bad_switch = dispatch_ipc(
             &service,
             r#"{"protocolVersion":1,"id":5,"method":"requestInterfaceSwitch","params":{"target":"invalid"}}"#,
         );
+        assert_eq!(bad_switch.kind, "response");
         assert!(!bad_switch.ok);
         assert_eq!(bad_switch.id, 5);
         assert_eq!(
             bad_switch.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+        assert_eq!(bad_switch.error.as_ref().map(|e| e.recoverable), Some(true));
     }
 }

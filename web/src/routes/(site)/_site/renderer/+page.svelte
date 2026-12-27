@@ -25,6 +25,8 @@
     type ExportResult
   } from '$lib/renderer/export-types';
   import { estimatePcmBytes, LARGE_PCM_WARNING_BYTES } from '$lib/renderer/offline-audio';
+  import ExperimentsPanel from '$lib/components/ExperimentsPanel.svelte';
+  import { DEFAULT_ASPECT_MODE, type AspectMode } from '$lib/renderer/aspect-mode';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
   type EngineOption = {
@@ -88,6 +90,16 @@
   let loadedPresentation: File | null = null;
   let hudEnabled = $state(true);
   let hudRenderMode = $state<'faithful' | 'fast'>('faithful');
+  let aspectMode = $state<AspectMode>(DEFAULT_ASPECT_MODE);
+  let experimentalHalfResolutionBlur = $state(false);
+  let replayTouchEnabled = $state(false);
+  function resetExperimentDefaults(): void {
+    aspectMode = DEFAULT_ASPECT_MODE;
+    experimentalHalfResolutionBlur = false;
+    hudRenderMode = 'faithful';
+    replayTouchEnabled = false;
+    persistRenderSettings();
+  }
   let watermarkEnabled = $state(true);
   let animateScore = $state(true);
   let presentationDuration = $state(180);
@@ -1714,6 +1726,21 @@
             <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
             <output>{Math.round(sfxVolume * 100)}%</output>
           </label>
+        </div>
+        <div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <ExperimentsPanel
+            bind:aspectMode
+            bind:experimentalHalfResolutionBlur
+            bind:replayTouchEnabled
+            bind:fastHud={
+              () => hudRenderMode === 'fast',
+              (enabled) => {
+                hudRenderMode = enabled ? 'fast' : 'faithful';
+                persistRenderSettings();
+              }
+            }
+            onResetDefaults={resetExperimentDefaults}
+          />
         </div>
       </details>
 

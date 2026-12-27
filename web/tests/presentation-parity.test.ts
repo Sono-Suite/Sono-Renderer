@@ -13,49 +13,49 @@ const EXPECTED_COORDS: Array<{ label: string; x: string; y: string; rustPattern:
     label: 'cover jacket',
     x: '-618.0',
     y: '245.0',
-    rustPattern: /overlay_to_px\(\s*-618\.0\b[^,]*,\s*245\.0\b/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-618\.0\b[^,]*,\s*245\.0\b/,
     tsPattern: /coverJacket:\s*\{\s*x:\s*-618\.0,\s*y:\s*245\.0\s*\}/
   },
   {
     label: 'difficulty backing',
     x: '-661.5',
     y: '288.0',
-    rustPattern: /overlay_to_px\(\s*-661\.5,\s*288\.0\b/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-661\.5,\s*288\.0\b/,
     tsPattern: /difficultyBacking:\s*\{\s*x:\s*-661\.5,\s*y:\s*288\.0\s*\}/
   },
   {
     label: 'difficulty text',
     x: '-845.0',
     y: '422.0',
-    rustPattern: /overlay_to_px\(\s*-845\.0,\s*422\.0\b/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-845\.0,\s*422\.0\b/,
     tsPattern: /difficultyText:\s*\{\s*x:\s*-845\.0,\s*y:\s*422\.0\s*\}/
   },
   {
     label: 'subtitle',
     x: '-380.0',
     y: '200.0',
-    rustPattern: /overlay_to_px\(\s*-380\.0,\s*200\.0\b/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-380\.0,\s*200\.0\b/,
     tsPattern: /subtitle:\s*\{\s*x:\s*-380\.0,\s*y:\s*200\.0\s*\}/
   },
   {
     label: 'title',
     x: '-378.5',
     y: '274.0',
-    rustPattern: /overlay_to_px\(\s*-378\.5,\s*(?:if four_three \{\s*349\.0\s*\} else \{\s*274\.0\s*\}|274\.0)/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-378\.5,\s*(?:if four_three \{\s*349\.0\s*\} else \{\s*274\.0\s*\}|274\.0)/,
     tsPattern: /title:\s*\{\s*x:\s*-378\.5,\s*y:\s*274\.0\s*\}/
   },
   {
     label: 'artists',
     x: '-380.0',
     y: '364.5',
-    rustPattern: /overlay_to_px\(\s*-380\.0,\s*364\.5\b/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-380\.0,\s*364\.5\b/,
     tsPattern: /artists:\s*\{\s*x:\s*-380\.0,\s*y:\s*364\.5\s*\}/
   },
   {
     label: 'author',
     x: '-380.0',
     y: '413.0',
-    rustPattern: /overlay_to_px\(\s*-380\.0,\s*(?:if four_three \{\s*413\.5\s*\} else \{\s*413\.0\s*\}|413\.0)/,
+    rustPattern: /overlay_to_px(?:_for_mode)?\(\s*-380\.0,\s*(?:if four_three \{\s*413\.5\s*\} else \{\s*413\.0\s*\}|413\.0)/,
     tsPattern: /author:\s*\{\s*x:\s*-380\.0,\s*y:\s*413\.0\s*\}/
   }
 ];

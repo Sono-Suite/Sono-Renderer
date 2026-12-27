@@ -36,24 +36,115 @@ pub fn is_4_3(width: u32, height: u32) -> bool {
     width.saturating_mul(3) <= height.saturating_mul(4)
 }
 
+/// Resolved presentation coordinate layout for a target canvas and `AspectMode`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverlayLayout {
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub offset_y: f64,
+    pub scale: f64,
+    pub is_four_three: bool,
+}
+
+/// Compute presentation overlay layout matching `web/src/lib/renderer/aspect-mode.ts`:
+/// - `SixteenNine` (default): exact `16:9` path (falling back to `4:3` only when the
+///   canvas itself is explicitly `4:3`, preserving legacy coordinate-test behavior).
+/// - `FourThree`: explicit `main2_4-3_1440x1080.object` layout (`Y=+135`, `scale=0.75`).
+/// - `Auto`: uniform-scale smooth interpolation between `16:9` and `4:3` references.
+pub fn effective_overlay_layout(
+    width: u32,
+    height: u32,
+    mode: crate::chart_presentation::AspectMode,
+) -> OverlayLayout {
+    use crate::chart_presentation::AspectMode;
+    let w = f64::from(width.max(1));
+    let h = f64::from(height.max(1));
+    match mode {
+        AspectMode::SixteenNine => {
+            if is_4_3(width, height) {
+                OverlayLayout {
+                    origin_x: w * 0.5,
+                    origin_y: h * 0.5,
+                    offset_y: 135.0,
+                    scale: (h / 1080.0) * 0.75,
+                    is_four_three: true,
+                }
+            } else {
+                OverlayLayout {
+                    origin_x: w * 0.5,
+                    origin_y: h * 0.5,
+                    offset_y: 0.0,
+                    scale: h / 1080.0,
+                    is_four_three: false,
+                }
+            }
+        }
+        AspectMode::FourThree => {
+            let fit = (w / 1440.0).min(h / 1080.0);
+            OverlayLayout {
+                origin_x: w * 0.5,
+                origin_y: h * 0.5,
+                offset_y: 135.0,
+                scale: fit * 0.75,
+                is_four_three: true,
+            }
+        }
+        AspectMode::Auto => {
+            const ASPECT_16_9: f64 = 16.0 / 9.0;
+            const ASPECT_4_3: f64 = 4.0 / 3.0;
+            let aspect = w / h;
+            let t = ((ASPECT_16_9 - aspect) / (ASPECT_16_9 - ASPECT_4_3)).clamp(0.0, 1.0);
+            let ref_w = 1920.0 + (1440.0 - 1920.0) * t;
+            let offset_y = 135.0 * t;
+            let base_scale = 1.0 + (0.75 - 1.0) * t;
+            let fit = (w / ref_w).min(h / 1080.0);
+            OverlayLayout {
+                origin_x: w * 0.5,
+                origin_y: h * 0.5,
+                offset_y,
+                scale: fit * base_scale,
+                is_four_three: aspect <= ASPECT_4_3 + 1e-4,
+            }
+        }
+    }
+}
+
+/// Convert `Sono-Overlay` center-origin coordinates to buffer pixels under `mode`.
+#[inline]
+fn overlay_to_px_for_mode(
+    ox: f64,
+    oy: f64,
+    width: u32,
+    height: u32,
+    mode: crate::chart_presentation::AspectMode,
+) -> [f64; 2] {
+    let layout = effective_overlay_layout(width, height, mode);
+    if mode == crate::chart_presentation::AspectMode::SixteenNine && !layout.is_four_three {
+        [
+            (960.0 + ox) * (f64::from(width) / 1920.0),
+            (540.0 + oy) * (f64::from(height) / 1080.0),
+        ]
+    } else {
+        [
+            layout.origin_x + ox * layout.scale,
+            layout.origin_y + (oy + layout.offset_y) * layout.scale,
+        ]
+    }
+}
+
 /// Convert `Sono-Overlay` center-origin coordinates to buffer pixels.
 ///
 /// - `16:9` (`main2_16-9_1920x1080.object`): origin `(960, 540)`, scale `1.0`.
 /// - `4:3` (`main2_4-3_1440x1080.object`): center origin, offset `(0, +135)`, scale `0.75`.
 #[inline]
 fn overlay_to_px(ox: f64, oy: f64, width: u32, height: u32) -> [f64; 2] {
-    if is_4_3(width, height) {
-        let s = f64::from(height) / 1080.0;
-        [
-            f64::from(width) * 0.5 + ox * 0.75 * s,
-            540.0 * s + (oy + 135.0) * 0.75 * s,
-        ]
-    } else {
-        [
-            (960.0 + ox) * (f64::from(width) / 1920.0),
-            (540.0 + oy) * (f64::from(height) / 1080.0),
-        ]
-    }
+    overlay_to_px_for_mode(
+        ox,
+        oy,
+        width,
+        height,
+        crate::chart_presentation::AspectMode::SixteenNine,
+    )
 }
 
 /// Smooth-step eased transition alpha in `0.0..=1.0`.
@@ -338,8 +429,20 @@ fn draw_overlay_song_block(
     opacity: f64,
     include_author: bool,
 ) {
-    let sx = f64::from(width) / 1920.0;
-    let sy = f64::from(height) / 1080.0;
+    let mode = config.aspect_mode;
+    let layout = effective_overlay_layout(width, height, mode);
+    let sx = if mode == crate::chart_presentation::AspectMode::SixteenNine && !layout.is_four_three
+    {
+        f64::from(width) / 1920.0
+    } else {
+        layout.scale
+    };
+    let sy = if mode == crate::chart_presentation::AspectMode::SixteenNine && !layout.is_four_three
+    {
+        f64::from(height) / 1080.0
+    } else {
+        layout.scale
+    };
     let unit = sy.max(0.25);
     let accent = config.style.accent_color;
     let text_color = config.style.text_color;
@@ -365,7 +468,7 @@ fn draw_overlay_song_block(
     let diff_color = difficulty_pill_color(metadata.difficulty.as_deref(), accent);
 
     // Difficulty backing PNG at Sono-Overlay (-661.5, +288.0).
-    let diff_center = overlay_to_px(-661.5, 288.0, width, height);
+    let diff_center = overlay_to_px_for_mode(-661.5, 288.0, width, height, mode);
     let cover_size = (0.26 * f64::from(height)).max(48.0);
     if let Some(bg_bmp) = cached_difficulty_bg(metadata.difficulty.as_deref()) {
         let scale = (cover_size * 1.18) / f64::from(bg_bmp.height.max(1));
@@ -405,7 +508,8 @@ fn draw_overlay_song_block(
     }
 
     // Cover artwork at Sono-Overlay (-618.0, +245.0) + slide-in.
-    let cover_center = overlay_to_px(-618.0 + cover_dx, 245.0 + cover_dy, width, height);
+    let cover_center =
+        overlay_to_px_for_mode(-618.0 + cover_dx, 245.0 + cover_dy, width, height, mode);
     let cover_x = cover_center[0] - cover_size * 0.5;
     let cover_y = cover_center[1] - cover_size * 0.5;
     let cover_r = (cover_size * 0.04).max(3.0);
@@ -491,11 +595,11 @@ fn draw_overlay_song_block(
     );
 
     // Difficulty label centered inside bottom edge of Sono-Overlay difficulty backing.
-    let four_three = is_4_3(width, height);
+    let four_three = layout.is_four_three;
     let diff_pos = if four_three {
-        overlay_to_px(-855.0, 511.0, width, height)
+        overlay_to_px_for_mode(-855.0, 511.0, width, height, mode)
     } else {
-        overlay_to_px(-845.0, 422.0, width, height)
+        overlay_to_px_for_mode(-845.0, 422.0, width, height, mode)
     };
     let diff_text = match (metadata.difficulty.as_deref(), metadata.level.as_deref()) {
         (Some(d), Some(l)) => format!("{}  {}", d.to_ascii_uppercase(), l),
@@ -520,12 +624,14 @@ fn draw_overlay_song_block(
     }
 
     // Text column right of cover matching Sono-Overlay exact coordinates.
-    let text_max_w =
-        (f64::from(width) - overlay_to_px(-380.0, 0.0, width, height)[0] - 48.0 * sx).max(120.0);
+    let text_max_w = (f64::from(width)
+        - overlay_to_px_for_mode(-380.0, 0.0, width, height, mode)[0]
+        - 48.0 * sx)
+        .max(120.0);
 
     // Subtitle/extra line at (-380.0, +200.0).
     if let Some(subtitle) = metadata.subtitle.as_deref() {
-        let pos = overlay_to_px(-380.0, 200.0, width, height);
+        let pos = overlay_to_px_for_mode(-380.0, 200.0, width, height, mode);
         draw_text_left(
             rgb,
             width,
@@ -542,11 +648,12 @@ fn draw_overlay_song_block(
     }
 
     // Song title at (-378.5, +274.0) on 16:9 or (-378.5, +349.0) on 4:3.
-    let title_pos = overlay_to_px(
+    let title_pos = overlay_to_px_for_mode(
         -378.5,
         if four_three { 349.0 } else { 274.0 },
         width,
         height,
+        mode,
     );
     let title = metadata.title.as_deref().unwrap_or("UNTITLED CHART");
     let title_size = (config.style.font_size * sy * 1.18).clamp(14.0, 88.0);
@@ -566,7 +673,7 @@ fn draw_overlay_song_block(
 
     // Artists / composer (`description-1`) at (-380.0, +364.5).
     if let Some(artists) = metadata.artists.as_deref() {
-        let pos = overlay_to_px(-380.0, 364.5, width, height);
+        let pos = overlay_to_px_for_mode(-380.0, 364.5, width, height, mode);
         draw_text_left(
             rgb,
             width,
@@ -585,11 +692,12 @@ fn draw_overlay_song_block(
     // Chart author (`description-2`) at (-380.0, +413.0) on 16:9 or (-380.0, +413.5) on 4:3.
     if include_author {
         if let Some(author) = metadata.author.as_deref() {
-            let pos = overlay_to_px(
+            let pos = overlay_to_px_for_mode(
                 -380.0,
                 if four_three { 413.5 } else { 413.0 },
                 width,
                 height,
+                mode,
             );
             let label = format!("CHART: {author}");
             draw_text_left(
@@ -723,7 +831,7 @@ pub fn render_intro_frame(
     //    X=0, Y: +1500 -> 0 (decel), scale 150%, opacity 10% (AviUtl2 透明度=90).
     if let Some(grad) = cached_start_grad() {
         if let Some(oy) = intro_sweep_y_offset(local_seconds) {
-            let center = overlay_to_px(0.0, oy, width, height);
+            let center = overlay_to_px_for_mode(0.0, oy, width, height, config.aspect_mode);
             let draw_w = f64::from(width) * 1.5;
             let draw_h = f64::from(height) * 1.5;
             render_watermark_image(
@@ -740,7 +848,7 @@ pub fn render_intro_frame(
             );
         }
     } else if let Some(oy) = intro_sweep_y_offset(local_seconds) {
-        let sweep_y = overlay_to_px(0.0, oy, width, height)[1];
+        let sweep_y = overlay_to_px_for_mode(0.0, oy, width, height, config.aspect_mode)[1];
         fill_rounded_rect_rgba(
             rgb,
             width,
@@ -877,8 +985,20 @@ pub fn render_results_frame_with_video(
     if width == 0 || height == 0 || rgb.len() < (width as usize * height as usize * 3) {
         return;
     }
-    let sx = f64::from(width) / 1920.0;
-    let sy = f64::from(height) / 1080.0;
+    let mode = config.aspect_mode;
+    let layout = effective_overlay_layout(width, height, mode);
+    let sx = if mode == crate::chart_presentation::AspectMode::SixteenNine && !layout.is_four_three
+    {
+        f64::from(width) / 1920.0
+    } else {
+        layout.scale
+    };
+    let sy = if mode == crate::chart_presentation::AspectMode::SixteenNine && !layout.is_four_three
+    {
+        f64::from(height) / 1080.0
+    } else {
+        layout.scale
+    };
     let unit = sy.max(0.25);
     let accent = config.style.accent_color;
     let entry_alpha = match config.style.animation_preset {
@@ -1318,5 +1438,29 @@ mod tests {
         render_ap_ending_frame(&mut end_16, &ap_16, 0.50);
         assert!(end_16[0].abs_diff(121) <= 1);
         assert_ne!(end_16, base_16);
+    }
+
+    #[test]
+    fn auto_aspect_mode_renders_all_canonical_resolutions_cleanly() {
+        let mut cfg = sample_config();
+        cfg.aspect_mode = crate::chart_presentation::AspectMode::Auto;
+        let meta = sample_metadata();
+        let jacket = sample_jacket();
+
+        for (w, h) in [
+            (1920u32, 1080u32),
+            (1440u32, 1080u32),
+            (1920u32, 1200u32),
+            (1080u32, 1080u32),
+            (2560u32, 1080u32),
+            (1080u32, 1920u32),
+        ] {
+            let layout = effective_overlay_layout(w, h, cfg.aspect_mode);
+            assert!(layout.scale.is_finite() && layout.scale > 0.0);
+            assert!(layout.offset_y.is_finite() && (0.0..=135.0).contains(&layout.offset_y));
+            let mut buf = vec![32u8; (w * h * 3) as usize];
+            render_intro_frame(&mut buf, w, h, &cfg, &meta, Some(&jacket), 1.5, 5.0);
+            assert!(is_non_uniform(&buf), "auto intro blank at {w}x{h}");
+        }
     }
 }
