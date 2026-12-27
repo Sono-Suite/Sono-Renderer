@@ -138,6 +138,8 @@ export class RendererWorkerClient {
   private readonly worker: Worker;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
+  /** Set once the worker reports a fatal error; the worker is then terminated and never reused. */
+  private failure: Error | null = null;
   readonly ready: Promise<void>;
   onProgress?: (progress: { frameIndex: number; target: number }) => void;
   backend: 'auto' | 'cpu' | 'webgpu' = 'auto';
@@ -156,9 +158,7 @@ export class RendererWorkerClient {
       else request.reject(new Error(event.data.error ?? 'Renderer worker failed'));
     };
     this.worker.onerror = (event) => {
-      const error = new Error(event.message || 'Renderer worker failed to start');
-      for (const request of this.pending.values()) request.reject(error);
-      this.pending.clear();
+      this.fail(new Error(event.message || 'Renderer worker failed to start'));
     };
     this.ready = this.send('initialize', { basePath }).then(() => undefined);
   }
@@ -340,7 +340,16 @@ export class RendererWorkerClient {
     return this.send(type, { bytes, ...extraPayload }, [bytes]).then(() => undefined);
   }
 
+  /** Reject everything in flight and make later requests fail fast instead of waiting on a dead worker. */
+  private fail(error: Error): void {
+    this.failure ??= error;
+    this.worker.terminate();
+    for (const request of this.pending.values()) request.reject(error);
+    this.pending.clear();
+  }
+
   private send(type: string, payload: Record<string, unknown>, transfer: Transferable[] = []): Promise<unknown> {
+    if (this.failure) return Promise.reject(this.failure);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

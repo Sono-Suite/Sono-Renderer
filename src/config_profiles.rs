@@ -466,6 +466,56 @@ fn reject_unknown_config_fields(value: Option<&serde_json::Value>, location: &st
             "unknown field {field:?} in {location}; refusing to silently discard profile settings"
         );
     }
+    // Nested keys: anything serde ignores is absent from the typed config's round trip, so a
+    // stored key missing there would be dropped on the next save. Typed deserialization errors
+    // are left to the caller's existing parse error.
+    let Ok(typed) =
+        serde_json::from_value::<RenderConfig>(serde_json::Value::Object(object.clone()))
+    else {
+        return Ok(());
+    };
+    // `presentation` accepts camelCase aliases that re-save under canonical names, so its keys
+    // cannot be compared by name against the round trip without an alias table.
+    let mut raw = object.clone();
+    raw.remove("presentation");
+    let typed = serde_json::to_value(typed)?;
+    reject_unknown_nested_fields(&serde_json::Value::Object(raw), &typed, location)
+}
+
+fn reject_unknown_nested_fields(
+    raw: &serde_json::Value,
+    typed: &serde_json::Value,
+    location: &str,
+) -> Result<()> {
+    match (raw, typed) {
+        (serde_json::Value::Object(raw), serde_json::Value::Object(typed)) => {
+            for (key, raw_value) in raw {
+                let location = format!("{location}.{key}");
+                match typed.get(key) {
+                    Some(typed_value) => {
+                        reject_unknown_nested_fields(raw_value, typed_value, &location)?
+                    }
+                    // Unset optional settings are omitted on save, so a stored null loses nothing.
+                    None if raw_value.is_null() => {}
+                    None => bail!(
+                        "unknown field {key:?} in {location}; refusing to silently discard profile settings"
+                    ),
+                }
+            }
+        }
+        (serde_json::Value::Array(raw), serde_json::Value::Array(typed))
+            if raw.len() == typed.len() =>
+        {
+            for (index, (raw_value, typed_value)) in raw.iter().zip(typed).enumerate() {
+                reject_unknown_nested_fields(
+                    raw_value,
+                    typed_value,
+                    &format!("{location}[{index}]"),
+                )?;
+            }
+        }
+        _ => {}
+    }
     Ok(())
 }
 
@@ -493,6 +543,18 @@ fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<()> {
 
 struct StoreLock {
     path: PathBuf,
+    /// Unique per acquisition; the lock file is only removed while it still holds this token.
+    token: String,
+}
+
+fn new_lock_token() -> String {
+    static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let counter = NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{nanos:x}-{counter:x}", std::process::id())
 }
 
 impl StoreLock {
@@ -506,6 +568,7 @@ impl StoreLock {
         lock_name.push(".lock");
         let path = PathBuf::from(lock_name);
         let deadline = Instant::now() + LOCK_WAIT_LIMIT;
+        let token = new_lock_token();
         loop {
             match fs::OpenOptions::new()
                 .write(true)
@@ -513,9 +576,9 @@ impl StoreLock {
                 .open(&path)
             {
                 Ok(mut file) => {
-                    writeln!(file, "{}", std::process::id())?;
+                    writeln!(file, "{token}")?;
                     file.sync_all()?;
-                    return Ok(Self { path });
+                    return Ok(Self { path, token });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     let stale = fs::metadata(&path)
@@ -545,7 +608,13 @@ impl StoreLock {
 
 impl Drop for StoreLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // A holder that was judged stale may have had its lock taken over by another process;
+        // only remove the file while it still carries this acquisition's token.
+        let owned =
+            fs::read_to_string(&self.path).is_ok_and(|contents| contents.trim_end() == self.token);
+        if owned {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -743,10 +812,57 @@ mod tests {
         assert!(!temp.path().join("profiles.json.lock").exists());
     }
 
-    // Reproduces AUD-008 (open): only top-level config keys are checked, so a nested unknown
-    // field is accepted and silently dropped on the next save. Run with --ignored.
+    // Reproduces AUD-012 (suspected): a holder whose lock was judged stale must not delete a
+    // lock that another process acquired after the takeover when it finally drops.
     #[test]
-    #[ignore = "AUD-008 known defect: nested unknown profile fields are accepted"]
+    fn stale_lock_holder_does_not_delete_successor_lock() {
+        let temp = TempDir::new().unwrap();
+        let store = temp.path().join("profiles.json");
+        let lock_path = temp.path().join("profiles.json.lock");
+        let stale = StoreLock::acquire(&store).unwrap();
+        let long_ago = SystemTime::now() - Duration::from_secs(120);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&lock_path)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        let successor = StoreLock::acquire(&store).unwrap();
+        let successor_contents = fs::read_to_string(&lock_path).unwrap();
+        drop(stale);
+        assert!(
+            lock_path.exists(),
+            "dropping the stale holder removed the successor's lock"
+        );
+        assert_eq!(fs::read_to_string(&lock_path).unwrap(), successor_contents);
+        drop(successor);
+        assert!(!lock_path.exists());
+    }
+
+    // AUD-008 regression: nested unknown fields were accepted and silently dropped on save.
+    #[test]
+    fn profiles_missing_optional_nested_fields_still_load() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("profiles.json");
+        let manager = ConfigProfileManager::open_at(&path).unwrap();
+        manager.create("Older", RenderConfig::default()).unwrap();
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // Earlier versions wrote fewer keys; serde defaults fill the gaps on load.
+        document["profiles"][0]["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("presentation");
+        document["profiles"][0]["config"]["ui"]
+            .as_object_mut()
+            .unwrap()
+            .remove("hud_render_mode");
+        fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+        let reopened = ConfigProfileManager::open_at(&path).unwrap();
+        assert_eq!(reopened.list().unwrap().len(), 1);
+    }
+
+    #[test]
     fn nested_unknown_config_fields_are_refused_not_silently_dropped() {
         let temp = TempDir::new().unwrap();
         let path = temp.path().join("profiles.json");
