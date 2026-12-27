@@ -18,6 +18,11 @@ authoritative oracle" is obsolete. Agents started in the previous session were
 shown that cached copy, which is why the old rule kept reappearing. State the
 current policy in every worker brief anyway.
 
+**Delegated decisions (owner, 2026-12-27):** see "Delegated engineering
+decisions" in `AGENTS.md`. The AP results transition and NV12 parity items are
+ordinary fixes, not owner decisions: keep the reference default and every existing
+tolerance and waiver scope.
+
 ## Repository state
 
 - Branch `dev`. History was corrected on 2026-12-27, so earlier commit hashes

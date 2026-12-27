@@ -45,6 +45,23 @@ Establish rendering, performance, and memory baselines before refactoring. Perfo
 changes for floating-point, NaN, memory-layout, allocation, and platform
 effects instead of applying them mechanically.
 
+## Delegated engineering decisions (permanent)
+
+Within an authorized campaign scope, ordinary engineering decisions belong to the
+agents. Do not ask the owner about implementation choices, correctness fixes,
+internal architecture, worker file ownership or investigation of existing defects.
+Choose a reasonable, evidence-supported option, test it and record the reason.
+Where established default behaviour must be kept, first look for a design that
+keeps it and still makes an explicit setting work.
+
+Owner approval is required only for what `docs/GOAL.md` and this file name:
+protected Testing VM semantics, publication and release boundaries, destructive
+operations, scope changes, waivers, foreground input and the like. Do not invent
+further approval steps. Record an item that does need the owner in the campaign
+records and continue all independent work. Unavailable external evidence is not a
+reason to stop: exhaust what can be done, then state the uncertainty and the
+residual check precisely. Include this in worker briefs.
+
 ## Reference direction (permanent)
 
 **The Testing VM is always the independent semantic reference. Production
