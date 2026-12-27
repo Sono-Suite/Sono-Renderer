@@ -18,6 +18,11 @@
   import { createWryDesktopTransport, isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import { defaultSettingValue } from '$lib/renderer/settings-schema';
   import {
+    PLAYBACK_SPEED_PRESETS,
+    type AudioSpeedMode,
+    type HudRenderMode
+  } from '$lib/renderer/export-types';
+  import {
     msUntilNextFrame,
     playbackFinished,
     playbackPosition
@@ -45,6 +50,9 @@
     totalFrames: number;
     percentage: number;
     message: string;
+    /** Native estimate in seconds; null until frames have been rendered. */
+    etaSeconds: number | null;
+    framesPerSecond: number;
   };
 
   /** Preview is one native CPU render per seek step; playback is not real-time. */
@@ -90,6 +98,13 @@
   let profiles = $state<RenderProfile[]>([]);
   let profileName = $state('My profile');
   let chartId = $state('');
+  // Export and playback settings the shell exposes; sent through `setSettings` and validated natively.
+  let backend = $state<'cpu' | 'wgpu'>('cpu');
+  let outputWidth = $state(1920);
+  let outputHeight = $state(1080);
+  let hudMode = $state<HudRenderMode>('faithful');
+  let playbackSpeed = $state(1);
+  let audioSpeedMode = $state<AudioSpeedMode>('preserve-pitch');
   let selectedProfileId = $state('');
 
   let renderGeneration = 0;
@@ -116,18 +131,18 @@
   function playbackConfig(): RenderConfigPayload {
     return {
       protocolVersion: API_PROTOCOL_VERSION,
-      backend: 'cpu',
+      backend,
       executionMode: defaultSettingValue<RenderConfigPayload['executionMode']>('executionMode'),
-      width: 1920,
-      height: 1080,
+      width: outputWidth,
+      height: outputHeight,
       fps: defaultSettingValue<number>('fps'),
       startTime: 0,
       duration: Math.max(0.1, durationSeconds),
       wholeChart: false,
       videoCrf: defaultSettingValue<number>('videoCrf'),
-      playbackSpeed: 1,
-      audioSpeedMode: 'preserve-pitch',
-      hudMode: 'faithful',
+      playbackSpeed,
+      audioSpeedMode,
+      hudMode,
       bgmVolume: defaultSettingValue<number>('bgmVolume'),
       sfxVolume: defaultSettingValue<number>('sfxVolume'),
       mvEnabled: false,
@@ -435,7 +450,9 @@
         completedFrames: 0,
         totalFrames: 0,
         percentage: 0,
-        message: 'Export started'
+        message: 'Export started',
+        etaSeconds: null,
+        framesPerSecond: 0
       };
     } catch (reason) {
       error = messageOf(reason);
@@ -465,6 +482,8 @@
           completedFrames: event.completedFrames,
           totalFrames: event.totalFrames,
           percentage: event.percentage,
+          etaSeconds: event.etaSeconds,
+          framesPerSecond: event.framesPerSecond,
           message: `${Math.round(event.percentage)}%`
         };
         break;
@@ -582,7 +601,7 @@
     </div>
     {#if exportJob}
       <progress class="w-full" max="100" value={exportJob.percentage}></progress>
-      <p class="text-sm" role="status">{exportJob.state} · {exportJob.phase} · {exportJob.message}</p>
+      <p class="text-sm" role="status">{exportJob.state} · {exportJob.phase} · {exportJob.message}{exportJob.state === 'running' && exportJob.framesPerSecond > 0 ? ` · ${exportJob.framesPerSecond.toFixed(1)} fps` : ''}{exportJob.state === 'running' && exportJob.etaSeconds !== null ? ` · ETA ${Math.ceil(exportJob.etaSeconds)} s` : ''}</p>
     {/if}
   </section>
 
@@ -631,6 +650,51 @@
         <option value="none">No watermark</option>
       </select>
     </label>
+  </section>
+
+  <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700" aria-label="Output and playback settings">
+    <h2 class="font-medium">Output and playback</h2>
+    <div class="flex flex-wrap items-center gap-3 text-sm">
+      <label class="flex items-center gap-1">
+        <span>Backend</span>
+        <select bind:value={backend} disabled={!connected}>
+          <option value="cpu">CPU (deterministic)</option>
+          <option value="wgpu">GPU (wgpu)</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-1">
+        <span>Width</span>
+        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={outputWidth} disabled={!connected} />
+      </label>
+      <label class="flex items-center gap-1">
+        <span>Height</span>
+        <input type="number" min="2" max="8192" step="2" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={outputHeight} disabled={!connected} />
+      </label>
+      <label class="flex items-center gap-1">
+        <span>HUD</span>
+        <select bind:value={hudMode} disabled={!connected}>
+          <option value="faithful">Faithful HUD (default)</option>
+          <option value="fast">Fast HUD (experimental)</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-1">
+        <span>Playback speed</span>
+        <select bind:value={playbackSpeed} disabled={!connected}>
+          {#each PLAYBACK_SPEED_PRESETS as preset}
+            <option value={preset}>{preset}×</option>
+          {/each}
+        </select>
+      </label>
+      <label class="flex items-center gap-1">
+        <span>Audio speed</span>
+        <select bind:value={audioSpeedMode} disabled={!connected}>
+          <option value="preserve-pitch">Preserve pitch (default)</option>
+          <option value="pitch-shift">Pitch shift</option>
+          <option value="mute">Mute</option>
+        </select>
+      </label>
+    </div>
+    <p class="text-xs text-slate-600 dark:text-slate-400">Changes apply to the next export; the native side validates each value and reports rejections here.</p>
   </section>
 
   <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700" aria-label="Saved profiles">

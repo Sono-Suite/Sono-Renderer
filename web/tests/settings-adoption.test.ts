@@ -37,8 +37,9 @@ test('DesktopRenderer playback config reads shared defaults where the desktop sh
   assert.match(src, /fps: defaultSettingValue<number>\('fps'\)/);
   assert.match(src, /videoCrf: defaultSettingValue<number>\('videoCrf'\)/);
   assert.match(src, /executionMode: defaultSettingValue</);
-  // Desktop-only overrides stay explicit: native preview/export is fixed at 1920x1080 and hardware flags are off.
-  assert.match(src, /width: 1920,/);
+  // Desktop-only overrides stay explicit: the native default output is 1920x1080 (user-editable in the shell), and hardware flags are off.
+  assert.match(src, /let outputWidth = \$state\(1920\);/);
+  assert.match(src, /width: outputWidth,/);
   assert.match(src, /hwVideoEncode: false,/);
 });
 

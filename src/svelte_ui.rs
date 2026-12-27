@@ -876,6 +876,160 @@ fn submit_export(
     IpcResponse::success(id, json!({ "jobId": job_id, "status": "started" }))
 }
 
+/// Chart acquisition step. Production passes `app_service::acquire_chart_outcome`;
+/// tests pass a local stub so no network is used.
+type AcquireFn = fn(
+    &str,
+    Option<&str>,
+    &Path,
+    bool,
+) -> anyhow::Result<crate::app_service::ChartAcquisitionOutcome>;
+
+static ACQUISITION_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Directory for an acquired chart: the request's `destDir`, else the user data root.
+fn acquire_dest_dir(params: &Value, chart_id: &str) -> PathBuf {
+    let sanitized_id: String = chart_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    params
+        .get("destDir")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            crate::store_paths::user_data_root()
+                .join("acquired-charts")
+                .join(sanitized_id)
+        })
+}
+
+/// IPC result for an acquisition. Acquired files become path tokens (level, bgm,
+/// cover, infoJson); raw paths never cross IPC. Takes the state lock only briefly.
+fn acquired_chart_result(
+    state: &Arc<Mutex<DesktopUiState>>,
+    outcome: &crate::app_service::ChartAcquisitionOutcome,
+) -> Result<Value, String> {
+    let mut guard = state
+        .lock()
+        .map_err(|_| "DesktopUiState lock poisoned".to_owned())?;
+    let tokens = outcome.paths.as_ref().map(|paths| {
+        let entries = [
+            ("level", Some(paths.level_data_path.clone())),
+            ("bgm", paths.bgm_path.clone()),
+            ("cover", paths.cover_path.clone()),
+            ("infoJson", Some(paths.info_json_path.clone())),
+        ];
+        let mut map = serde_json::Map::new();
+        for (key, path) in entries {
+            let Some(path) = path else { continue };
+            let label = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let token = guard.issue_token(path);
+            map.insert(
+                key.to_owned(),
+                json!({ "kind": "path_token", "token": token, "label": label }),
+            );
+        }
+        Value::Object(map)
+    });
+    drop(guard);
+    let mut value = serde_json::to_value(outcome).map_err(|err| err.to_string())?;
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("paths");
+        if let Some(tokens) = tokens {
+            obj.insert("paths".to_owned(), tokens);
+        }
+    }
+    Ok(value)
+}
+
+/// Start `acquireChart`. Without `fetch` the outcome is returned at once (no network).
+/// With `fetch` the download runs on a worker thread that never holds the state lock;
+/// the result is pushed as an `acquireChart` event carrying `acquisitionId`. Downloads
+/// are bounded by the acquisition timeouts in `chart_acquisition`.
+fn start_acquire_chart(
+    state: &Arc<Mutex<DesktopUiState>>,
+    id: u64,
+    params: &Value,
+    sink: &EventSink,
+    acquire: AcquireFn,
+) -> IpcResponse {
+    let chart_id = params
+        .get("chartId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_owned();
+    if chart_id.is_empty() {
+        return IpcResponse::err(id, "invalid_argument", "chartId must be a non-empty string");
+    }
+    let instance = params
+        .get("instance")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let fetch = params
+        .get("fetch")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let dest_dir = acquire_dest_dir(params, &chart_id);
+    if !fetch {
+        return match acquire(&chart_id, instance.as_deref(), &dest_dir, false) {
+            Ok(outcome) => match acquired_chart_result(state, &outcome) {
+                Ok(value) => IpcResponse::success(id, value),
+                Err(msg) => IpcResponse::err(id, "internal_error", msg),
+            },
+            Err(err) => IpcResponse::err(id, "invalid_argument", format!("{err:#}")),
+        };
+    }
+    let acquisition_id = format!(
+        "acquire-{}",
+        ACQUISITION_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let worker_state = Arc::clone(state);
+    let worker_sink = Arc::clone(sink);
+    let worker_id = acquisition_id.clone();
+    std::thread::spawn(move || {
+        let event = match acquire(&chart_id, instance.as_deref(), &dest_dir, true) {
+            Ok(outcome) => match acquired_chart_result(&worker_state, &outcome) {
+                Ok(result) => json!({
+                    "event": "acquireChart",
+                    "acquisitionId": worker_id,
+                    "ok": true,
+                    "result": result,
+                }),
+                Err(msg) => json!({
+                    "event": "acquireChart",
+                    "acquisitionId": worker_id,
+                    "ok": false,
+                    "error": { "code": "internal_error", "message": msg, "recoverable": true },
+                }),
+            },
+            Err(err) => json!({
+                "event": "acquireChart",
+                "acquisitionId": worker_id,
+                "ok": false,
+                "error": { "code": "io_error", "message": format!("{err:#}"), "recoverable": true },
+            }),
+        };
+        worker_sink(event_envelope(event));
+    });
+    IpcResponse::success(
+        id,
+        json!({ "acquisitionId": acquisition_id, "status": "started" }),
+    )
+}
+
 /// Dispatch one validated IPC request against the shared `DesktopUiState`.
 /// Responses only; use `dispatch_ipc_with_sink` when export events must be pushed.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -905,6 +1059,15 @@ pub fn dispatch_ipc_with_sink(
     }
     if req.method == "pickPath" {
         return pick_path(state, req.id, &req.params);
+    }
+    if req.method == "acquireChart" {
+        return start_acquire_chart(
+            state,
+            req.id,
+            &req.params,
+            sink,
+            crate::app_service::acquire_chart_outcome,
+        );
     }
     let mut guard = match state.lock() {
         Ok(g) => g,
@@ -1037,101 +1200,6 @@ pub fn dispatch_ipc_with_sink(
             Ok(v) => IpcResponse::success(req.id, v),
             Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
         },
-        "acquireChart" => {
-            let chart_id = req
-                .params
-                .get("chartId")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            if chart_id.is_empty() {
-                return IpcResponse::err(
-                    req.id,
-                    "invalid_argument",
-                    "chartId must be a non-empty string",
-                );
-            }
-            let instance = req.params.get("instance").and_then(|v| v.as_str());
-            let fetch = req
-                .params
-                .get("fetch")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let sanitized_id: String = chart_id
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect();
-            let dest_dir = req
-                .params
-                .get("destDir")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    crate::store_paths::user_data_root()
-                        .join("acquired-charts")
-                        .join(sanitized_id)
-                });
-            match guard
-                .service
-                .acquire_chart(chart_id, instance, &dest_dir, fetch)
-            {
-                Ok(outcome) => {
-                    // Acquired file paths never cross IPC: each becomes a path token that
-                    // `loadChartResources` (level) or a later pick can use.
-                    let tokens = outcome.paths.as_ref().map(|paths| {
-                        let entries = [
-                            ("level", Some(paths.level_data_path.clone())),
-                            ("bgm", paths.bgm_path.clone()),
-                            ("cover", paths.cover_path.clone()),
-                            ("infoJson", Some(paths.info_json_path.clone())),
-                        ];
-                        let mut map = serde_json::Map::new();
-                        for (key, path) in entries {
-                            let Some(path) = path else { continue };
-                            let label = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            let token = guard.issue_token(path);
-                            map.insert(
-                                key.to_owned(),
-                                json!({ "kind": "path_token", "token": token, "label": label }),
-                            );
-                        }
-                        Value::Object(map)
-                    });
-                    match serde_json::to_value(&outcome) {
-                        Ok(mut v) => {
-                            if let Some(obj) = v.as_object_mut() {
-                                obj.remove("paths");
-                                if let Some(tokens) = tokens {
-                                    obj.insert("paths".to_owned(), tokens);
-                                }
-                            }
-                            IpcResponse::success(req.id, v)
-                        }
-                        Err(err) => IpcResponse::err(req.id, "internal_error", err.to_string()),
-                    }
-                }
-                Err(err) => IpcResponse::err(
-                    req.id,
-                    if fetch {
-                        "io_error"
-                    } else {
-                        "invalid_argument"
-                    },
-                    format!("{err:#}"),
-                ),
-            }
-        }
         "setSettings" => {
             // Field-wise merge onto native state: a settings payload never replaces
             // presentation, watermark, replay, UI layout or any path-bearing field.
@@ -2282,6 +2350,101 @@ mod tests {
         let guard = state.lock().unwrap();
         assert!(guard.output_tokens.contains(&output_choice));
         assert!(guard.path_tokens.contains_key(&output_choice));
+    }
+
+    static STUB_ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static STUB_RELEASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Local stand-in for a slow download: holds until released (bounded), no network.
+    fn blocking_acquire_stub(
+        _chart_id: &str,
+        _instance: Option<&str>,
+        _dest_dir: &Path,
+        _fetch: bool,
+    ) -> anyhow::Result<crate::app_service::ChartAcquisitionOutcome> {
+        STUB_ENTERED.store(true, std::sync::atomic::Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        while !STUB_RELEASE.load(std::sync::atomic::Ordering::SeqCst) {
+            if started.elapsed() > std::time::Duration::from_secs(10) {
+                anyhow::bail!("stub acquisition timed out");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        anyhow::bail!("stub acquisition finished without network")
+    }
+
+    #[test]
+    fn acquire_chart_download_does_not_hold_the_state_lock() {
+        use std::sync::atomic::Ordering;
+        let (_dir, state) = test_service();
+        let events = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink_events = Arc::clone(&events);
+        let sink: EventSink = Arc::new(move |raw: String| {
+            sink_events.lock().unwrap().push(raw);
+        });
+
+        let started = start_acquire_chart(
+            &state,
+            70,
+            &json!({ "chartId": "sekai-best-123", "fetch": true }),
+            &sink,
+            blocking_acquire_stub,
+        );
+        assert!(started.ok);
+        let acquisition_id = started
+            .result
+            .as_ref()
+            .and_then(|v| v["acquisitionId"].as_str())
+            .expect("acquisition id")
+            .to_owned();
+
+        let wait_started = std::time::Instant::now();
+        while !STUB_ENTERED.load(Ordering::SeqCst) {
+            assert!(
+                wait_started.elapsed() < std::time::Duration::from_secs(5),
+                "worker never started"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        // While the download is in flight, another IPC call completes.
+        let caps = dispatch_ipc(
+            &state,
+            r#"{"protocolVersion":1,"id":71,"method":"getCapabilities","params":{}}"#,
+        );
+        assert!(caps.ok);
+        assert!(!STUB_RELEASE.load(Ordering::SeqCst));
+
+        STUB_RELEASE.store(true, Ordering::SeqCst);
+        let wait_event = std::time::Instant::now();
+        loop {
+            let found = events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|raw| raw.contains(&acquisition_id) && raw.contains("acquireChart"));
+            if found {
+                break;
+            }
+            assert!(
+                wait_event.elapsed() < std::time::Duration::from_secs(5),
+                "no acquireChart event"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|raw| raw.contains(&acquisition_id))
+            .cloned()
+            .unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["kind"], "event");
+        assert_eq!(value["event"]["ok"], false);
+        assert_eq!(value["event"]["error"]["code"], "io_error");
+        // The state lock is free again after the acquisition ends.
+        assert!(state.lock().is_ok());
     }
 
     fn ipc(state: &Arc<Mutex<DesktopUiState>>, id: u64, method: &str, params: &str) -> IpcResponse {

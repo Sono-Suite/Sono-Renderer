@@ -1145,6 +1145,16 @@ starts a real export and is not exercised by a test); `npm --prefix web run chec
 Parity matrix rows for replay, watermark mode and overwrite corrected in
 `docs/RENDERER_UI_FEATURE_PARITY.md`.
 
+Svelte desktop follow-up (2026-12-27): `acquireChart` runs off the IPC state lock
+(`start_acquire_chart`, `acquisitionId` plus an `acquireChart` event; test
+`acquire_chart_download_does_not_hold_the_state_lock` uses a local stub, no network);
+the shell has a chart ID input, backend, output size, HUD mode, playback speed and
+audio speed controls, and shows export fps and ETA from the native progress event.
+Verified only by `svelte_ui::` 22/22, `npm --prefix web test` 263/263 and
+`npm --prefix web run check` 0 errors. Not run in a WebView. Not done: preview audio,
+real-time playback, replay opacity/radius controls, moving the remaining
+`playbackConfig` fields to the shared schema.
+
 Owner confirmation 2026-12-27: attempt Windows and Linux certification wherever
 reasonably possible. If it cannot be completed, `owner_certification_waiver` is
 explicitly authorized for v1.2.0 without further approval. Document the exact

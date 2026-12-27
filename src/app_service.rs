@@ -209,36 +209,7 @@ impl AppService {
         dest_dir: &Path,
         fetch: bool,
     ) -> Result<ChartAcquisitionOutcome> {
-        let trimmed = chart_id.trim();
-        if trimmed.is_empty() {
-            bail!("chartId must be a non-empty string");
-        }
-        let Some((source, level_name)) = parse_chart_reference(trimmed, instance_override) else {
-            bail!("unrecognized chart source prefix or URL for '{trimmed}'");
-        };
-        let info_url = level_info_url(&source, &level_name);
-        if !fetch {
-            return Ok(ChartAcquisitionOutcome {
-                chart_id: level_name,
-                source,
-                level_info_url: info_url,
-                fetched: false,
-                paths: None,
-                metadata_overrides: None,
-            });
-        }
-        let info = fetch_level_info(&source, &level_name, 60)?;
-        let paths = download_chart_bundle(&source, &info, dest_dir, 120)?;
-        let mut metadata_overrides = to_metadata_overrides(&info);
-        metadata_overrides.cover_path = paths.cover_path.clone();
-        Ok(ChartAcquisitionOutcome {
-            chart_id: level_name,
-            source,
-            level_info_url: info_url,
-            fetched: true,
-            paths: Some(paths),
-            metadata_overrides: Some(metadata_overrides),
-        })
+        acquire_chart_outcome(chart_id, instance_override, dest_dir, fetch)
     }
 
     /// Execute a controlled video export with progress reporting and
@@ -252,6 +223,47 @@ impl AppService {
         self.validate_export(config)?;
         export_config_controlled(config, sink, control)
     }
+}
+
+/// Resolve a chart source and, when `fetch` is set, download its bundle into
+/// `dest_dir`. Stateless: it never touches `AppService`, so IPC can run it off the
+/// shared state lock.
+pub fn acquire_chart_outcome(
+    chart_id: &str,
+    instance_override: Option<&str>,
+    dest_dir: &Path,
+    fetch: bool,
+) -> Result<ChartAcquisitionOutcome> {
+    let trimmed = chart_id.trim();
+    if trimmed.is_empty() {
+        bail!("chartId must be a non-empty string");
+    }
+    let Some((source, level_name)) = parse_chart_reference(trimmed, instance_override) else {
+        bail!("unrecognized chart source prefix or URL for '{trimmed}'");
+    };
+    let info_url = level_info_url(&source, &level_name);
+    if !fetch {
+        return Ok(ChartAcquisitionOutcome {
+            chart_id: level_name,
+            source,
+            level_info_url: info_url,
+            fetched: false,
+            paths: None,
+            metadata_overrides: None,
+        });
+    }
+    let info = fetch_level_info(&source, &level_name, 60)?;
+    let paths = download_chart_bundle(&source, &info, dest_dir, 120)?;
+    let mut metadata_overrides = to_metadata_overrides(&info);
+    metadata_overrides.cover_path = paths.cover_path.clone();
+    Ok(ChartAcquisitionOutcome {
+        chart_id: level_name,
+        source,
+        level_info_url: info_url,
+        fetched: true,
+        paths: Some(paths),
+        metadata_overrides: Some(metadata_overrides),
+    })
 }
 
 #[cfg(test)]

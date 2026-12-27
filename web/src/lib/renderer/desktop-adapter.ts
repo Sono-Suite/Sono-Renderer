@@ -16,6 +16,7 @@ import {
   isApiError,
   validateRenderConfigPayload,
   type ApiError,
+  type ApiErrorCode,
   type CapturedFrame,
   type ChartLoadResult,
   type DiagnosticsSnapshot,
@@ -366,6 +367,32 @@ interface PendingCall {
  * Create a validated `DesktopRendererAdapter` speaking JSON-RPC-like envelopes
  * over a Wry IPC transport.
  */
+type AcquisitionOutcome = { kind: 'ok'; result: unknown } | { kind: 'error'; error: ApiError };
+
+/** acquisitionId from an `acquireChart` response that started a download, if any. */
+function acquisitionIdOf(value: unknown): string | undefined {
+  if (value && typeof value === 'object') {
+    const id = (value as { acquisitionId?: unknown }).acquisitionId;
+    if (typeof id === 'string' && id !== '') return id;
+  }
+  return undefined;
+}
+
+/** Decode an `acquireChart` event envelope payload into its acquisition outcome. */
+function acquisitionEventOf(event: unknown): { id: string; outcome: AcquisitionOutcome } | undefined {
+  if (!event || typeof event !== 'object') return undefined;
+  const e = event as Record<string, unknown>;
+  if (e.event !== 'acquireChart' || typeof e.acquisitionId !== 'string') return undefined;
+  if (e.ok === true) return { id: e.acquisitionId, outcome: { kind: 'ok', result: e.result } };
+  const err = (e.error ?? {}) as { code?: unknown; message?: unknown; recoverable?: unknown };
+  const code = (typeof err.code === 'string' ? err.code : 'internal_error') as ApiErrorCode;
+  const message = typeof err.message === 'string' ? err.message : 'chart acquisition failed';
+  return {
+    id: e.acquisitionId,
+    outcome: { kind: 'error', error: createApiError(code, message, err.recoverable === true) }
+  };
+}
+
 export function createDesktopRendererAdapter(
   transport: DesktopIpcTransport,
   options: DesktopAdapterOptions = {}
@@ -385,6 +412,28 @@ export function createDesktopRendererAdapter(
   let disposed = false;
   const pending = new Map<number, PendingCall>();
   const listeners = new Set<(event: RendererApiEvent) => void>();
+
+  /** Fetching acquisitions awaiting their `acquireChart` event, keyed by acquisitionId. */
+  const pendingAcquisitions = new Map<string, (outcome: AcquisitionOutcome) => void>();
+  /** Outcomes that arrived before their `acquireChart` response was processed. */
+  const earlyAcquisitions = new Map<string, AcquisitionOutcome>();
+
+  const settleAcquisition = async (outcome: AcquisitionOutcome): Promise<DesktopAcquiredChart> => {
+    if (outcome.kind === 'error') throw outcome.error;
+    const raw = outcome.result as (DesktopAcquiredChart & { paths?: Record<string, unknown> }) | undefined;
+    if (!raw || typeof raw !== 'object' || typeof raw.chartId !== 'string' || typeof raw.fetched !== 'boolean') {
+      throw createApiError('internal_error', 'acquireChart returned a malformed result', true);
+    }
+    if (raw.paths === undefined) return raw as DesktopAcquiredChart;
+    const paths: NonNullable<DesktopAcquiredChart['paths']> = {
+      level: requirePathHandle(raw.paths.level as DesktopPathHandle | undefined, 'paths.level', true) as DesktopPathHandle
+    };
+    for (const key of ['bgm', 'cover', 'infoJson'] as const) {
+      const handle = raw.paths[key] as DesktopPathHandle | undefined;
+      if (handle !== undefined) paths[key] = requirePathHandle(handle, `paths.${key}`, true) as DesktopPathHandle;
+    }
+    return { ...raw, paths } as DesktopAcquiredChart;
+  };
 
   const emitEvent = (event: RendererApiEvent) => {
     for (const listener of listeners) {
@@ -454,6 +503,17 @@ export function createDesktopRendererAdapter(
     }
 
     if (msg.kind === 'event') {
+      const acquisition = acquisitionEventOf(msg.event);
+      if (acquisition) {
+        const waiter = pendingAcquisitions.get(acquisition.id);
+        if (waiter) {
+          pendingAcquisitions.delete(acquisition.id);
+          waiter(acquisition.outcome);
+        } else {
+          earlyAcquisitions.set(acquisition.id, acquisition.outcome);
+        }
+        return;
+      }
       emitEvent(msg.event);
       return;
     }
@@ -500,19 +560,23 @@ export function createDesktopRendererAdapter(
       }
       const params: Record<string, unknown> = { chartId, fetch: request.fetch === true };
       if (request.instance !== undefined) params.instance = request.instance;
-      const raw = await call<DesktopAcquiredChart & { paths?: Record<string, unknown> }>('acquireChart', params);
-      if (!raw || typeof raw.chartId !== 'string' || typeof raw.fetched !== 'boolean') {
-        throw createApiError('internal_error', 'acquireChart returned a malformed result', true);
+      const started = await call<unknown>('acquireChart', params);
+      const acquisitionId = acquisitionIdOf(started);
+      if (acquisitionId === undefined) {
+        // Non-fetch: the outcome is returned directly.
+        return settleAcquisition({ kind: 'ok', result: started });
       }
-      if (raw.paths === undefined) return raw as DesktopAcquiredChart;
-      const paths: NonNullable<DesktopAcquiredChart['paths']> = {
-        level: requirePathHandle(raw.paths.level as DesktopPathHandle | undefined, 'paths.level', true) as DesktopPathHandle
-      };
-      for (const key of ['bgm', 'cover', 'infoJson'] as const) {
-        const handle = raw.paths[key] as DesktopPathHandle | undefined;
-        if (handle !== undefined) paths[key] = requirePathHandle(handle, `paths.${key}`, true) as DesktopPathHandle;
+      // Download: the outcome arrives as an `acquireChart` event; the UI never blocks on it.
+      const early = earlyAcquisitions.get(acquisitionId);
+      if (early) {
+        earlyAcquisitions.delete(acquisitionId);
+        return settleAcquisition(early);
       }
-      return { ...raw, paths } as DesktopAcquiredChart;
+      return new Promise<DesktopAcquiredChart>((resolve, reject) => {
+        pendingAcquisitions.set(acquisitionId, (outcome) => {
+          settleAcquisition(outcome).then(resolve, reject);
+        });
+      });
     },
     async pickPath(purpose: DesktopPickPurpose) {
       const result = await call<{ cancelled?: unknown; token?: unknown; label?: unknown }>('pickPath', { purpose });

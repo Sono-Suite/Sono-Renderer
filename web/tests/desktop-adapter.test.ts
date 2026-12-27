@@ -444,38 +444,65 @@ test('desktop setPresentation and setWatermark pass shell summaries through unch
   adapter.dispose();
 });
 
-test('desktop acquireChart sends the id, returns path-token handles only and rejects malformed results', async () => {
+function acquireEvent(acquisitionId: string, payload: Record<string, unknown>) {
+  return JSON.stringify({
+    protocolVersion: 1,
+    kind: 'event',
+    event: { protocolVersion: 1, event: 'acquireChart', acquisitionId, ...payload }
+  });
+}
+
+const sekaiBestAcquired = {
+  chartId: 'sekai-best-123',
+  source: { id: 'sekai_best' },
+  levelInfoUrl: 'https://example.invalid/info',
+  fetched: true,
+  paths: {
+    level: { kind: 'path_token', token: 'path-10', label: 'level.json' },
+    bgm: { kind: 'path_token', token: 'path-11', label: 'bgm.mp3' },
+    infoJson: { kind: 'path_token', token: 'path-12', label: 'info.json' }
+  }
+};
+
+test('desktop acquireChart awaits the acquireChart event and returns path-token handles only', async () => {
   const { transport, sent } = createMockTransport('sono://app');
   const adapter = createDesktopRendererAdapter(transport);
 
   const acquired = adapter.acquireChart({ chartId: ' sekai-best-123 ', fetch: true });
   assert.equal(sent[0].method, 'acquireChart');
   assert.deepEqual(sent[0].params, { chartId: 'sekai-best-123', fetch: true });
-  replyOk(adapter, sent[0].id, {
-    chartId: 'sekai-best-123',
-    source: { id: 'sekai_best' },
-    levelInfoUrl: 'https://example.invalid/info',
-    fetched: true,
-    paths: {
-      level: { kind: 'path_token', token: 'path-10', label: 'level.json' },
-      bgm: { kind: 'path_token', token: 'path-11', label: 'bgm.mp3' },
-      infoJson: { kind: 'path_token', token: 'path-12', label: 'info.json' }
-    }
-  });
+  replyOk(adapter, sent[0].id, { acquisitionId: 'acquire-1', status: 'started' });
+  adapter.handleIncomingMessage(acquireEvent('acquire-1', { ok: true, result: sekaiBestAcquired }));
   const result = await acquired;
   assert.equal(result.paths?.level.token, 'path-10');
   assert.equal(result.paths?.bgm?.token, 'path-11');
   assert.equal(result.paths?.cover, undefined);
   assert.equal(JSON.stringify(result).includes('C:'), false);
 
+  // An event that arrives before its response is kept and used.
+  const early = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: true });
+  adapter.handleIncomingMessage(acquireEvent('acquire-2', { ok: true, result: sekaiBestAcquired }));
+  replyOk(adapter, sent[1].id, { acquisitionId: 'acquire-2', status: 'started' });
+  assert.equal((await early).paths?.level.token, 'path-10');
+
+  // A failed download rejects with the native error code.
+  const failed = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: true });
+  replyOk(adapter, sent[2].id, { acquisitionId: 'acquire-3', status: 'started' });
+  adapter.handleIncomingMessage(
+    acquireEvent('acquire-3', { ok: false, error: { code: 'io_error', message: 'offline', recoverable: true } })
+  );
+  await assert.rejects(failed, (err: unknown) => isApiError(err) && err.code === 'io_error');
+
+  // Non-fetch resolves directly from the response, with no event.
   const noFetch = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: false });
-  replyOk(adapter, sent[1].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: false });
+  replyOk(adapter, sent[3].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: false });
   assert.equal((await noFetch).paths, undefined);
 
-  const malformed = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: true });
-  replyOk(adapter, sent[2].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: true, paths: {} });
+  // Malformed results are rejected, and empty IDs never reach IPC.
+  const malformed = adapter.acquireChart({ chartId: 'sekai-best-123', fetch: false });
+  replyOk(adapter, sent[4].id, { chartId: 'sekai-best-123', source: {}, levelInfoUrl: 'x', fetched: true, paths: {} });
   await assert.rejects(malformed, (err: unknown) => isApiError(err) && err.code === 'invalid_argument');
-
   await assert.rejects(adapter.acquireChart({ chartId: '   ', fetch: false }), (err: unknown) => isApiError(err) && err.code === 'invalid_argument');
+  assert.equal(sent.length, 5);
   adapter.dispose();
 });
