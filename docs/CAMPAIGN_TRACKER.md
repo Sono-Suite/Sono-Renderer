@@ -274,9 +274,9 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | --- | --- | --- | --- |
 | FP-3-01 | Make the browser renderer substantially easier to use without reducing its capabilities. | NOT_YET_IMPLEMENTED | — |
 | FP-3-02 | Review the complete workflow from opening the renderer to exporting a finished video. | PARTIALLY_VERIFIED | parity matrix sections 1, 4, 19 |
-| FP-3-03 | Prioritize: A straightforward Quick Render workflow comparable to native desktop. | NOT_YET_IMPLEMENTED | — |
+| FP-3-03 | Prioritize: A straightforward Quick Render workflow comparable to native desktop. | PARTIALLY_VERIFIED | preflight, summary and grouped settings exist; no queue or first-run guidance; no GUI check |
 | FP-3-04 | Prioritize: Clear chart and resource acquisition. | PARTIALLY_VERIFIED | parity matrix sections 1, 4, 19 |
-| FP-3-05 | Prioritize: Automatic resource resolution where supported. | NOT_YET_IMPLEMENTED | — |
+| FP-3-05 | Prioritize: Automatic resource resolution where supported. | PARTIALLY_VERIFIED | bundled engine, resources and presentation pack auto-selected; chart acquisition not automated in the browser |
 | FP-3-06 | Prioritize: Sensible defaults. | PARTIALLY_VERIFIED | web/src/lib/renderer/settings-schema.ts (8 categories) |
 | FP-3-07 | Prioritize: Logical grouping of settings. | PARTIALLY_VERIFIED | web/src/lib/renderer/settings-schema.ts (8 categories) |
 | FP-3-08 | Prioritize: Progressive disclosure of advanced options. | NOT_YET_IMPLEMENTED | — |
@@ -286,8 +286,8 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | FP-3-12 | Prioritize: Elimination of duplicate, confusing or nonfunctional controls. | PARTIALLY_VERIFIED | duplicate controls mostly already removed; desktop export label derived from submitted config; no GUI check |
 | FP-3-13 | Prioritize: Clear validation and actionable error messages. | PARTIALLY_VERIFIED | browser quick-render preflight with tests exists (quick-render-preflight.ts); no GUI check |
 | FP-3-14 | Prioritize: Accurate progress and stage reporting. | PARTIALLY_VERIFIED | phase, step, frame count and progress bar exist; accuracy not measured |
-| FP-3-15 | Prioritize: Appropriate hardware and codec recommendations. | NOT_YET_IMPLEMENTED | — |
-| FP-3-16 | Prioritize: Accessible explanations for unsupported configurations. | NOT_YET_IMPLEMENTED | — |
+| FP-3-15 | Prioritize: Appropriate hardware and codec recommendations. | PARTIALLY_VERIFIED | heuristic encoder recommendation (export-recommendation.ts, web tests 256); no encoder probe |
+| FP-3-16 | Prioritize: Accessible explanations for unsupported configurations. | PARTIALLY_VERIFIED | preflight explains blocking errors; codec-probe failures not surfaced |
 | FP-3-17 | Ordinary users should not need to understand WASM, WebGPU, WebCodecs or internal renderer architecture to export a chart. | OWNER_VERIFICATION_REQUIRED | docs/OWNER_VERIFICATION_GUIDE.md B, K |
 | FP-3-18 | Preserve access to advanced controls. | STANDING_CONSTRAINT | — |
 | FP-3-19 | Do not perform an unnecessary visual redesign or sacrifice functionality for simplicity. | STANDING_CONSTRAINT | — |

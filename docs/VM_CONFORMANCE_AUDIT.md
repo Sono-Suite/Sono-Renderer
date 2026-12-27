@@ -418,9 +418,11 @@ extras `BeatToStartingScaledTime` and `BeatToTimeScale`.
 
 - `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`: mathematical
   definition with hand-written literal tables.
-- `Judge`, `JudgeSimple`: rest mainly on compatibility research that has not been
-  re-reviewed; the public artifact `watch-judgment.json` is still `PARTIAL`.
-  Their class is kept; the re-review is open work.
+- `Judge`, `JudgeSimple`: re-reviewed against compatibility research on
+  2026-12-27 and supported (argument order, Single difference, inclusive
+  windows, NaN gives 0). Compile-side operand order is not established. The
+  production tests listed among their matrix sources are not independent and
+  are to be removed from that list.
 - The matrix has no `production-derived` entry although some behaviour is a
   production or unspecified policy (absent `Draw` depths, reversed `Random`
   bounds, fractional `JumpLoop` selectors). Reclassification is open work.

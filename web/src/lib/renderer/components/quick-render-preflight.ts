@@ -7,6 +7,12 @@
  * passing preflight does not hide a later rejection.
  */
 
+import {
+  ENCODER_PREFERENCE_LABELS,
+  recommendEncoderPreference,
+  type EncoderPreference
+} from '../export-recommendation.ts';
+
 export type PreflightStatus = 'ok' | 'warn' | 'error';
 
 export interface PreflightCheck {
@@ -60,6 +66,8 @@ export interface QuickRenderInput {
   backendMode: 'auto' | 'cpu' | 'webgpu';
   busy: boolean;
   exporting: boolean;
+  /** Current Encoder preference; when omitted, the encoder recommendation is not shown. */
+  exportHardware?: EncoderPreference;
 }
 
 export const MAX_RECORDING_SECONDS = 600;
@@ -192,6 +200,23 @@ export function buildPreflight(input: QuickRenderInput): PreflightCheck[] {
     add({ id: 'touch', label: 'Replay touches', status: 'warn', blocking: true, message: 'The replay file is still being decoded.', action: 'Wait for it to finish, or remove it.' });
   } else if (input.replayTouchEnabled && !input.replayTouchFileSelected) {
     add({ id: 'touch', label: 'Replay touches', status: 'warn', blocking: false, message: 'No replay file selected, so no touches will be drawn.', action: 'Choose a replay file under Advanced, or turn replay touches off.' });
+  }
+
+  if (input.exportMode === 'offline' && input.exportHardware !== undefined) {
+    const rec = recommendEncoderPreference(input.width, input.height, input.fps);
+    const current = ENCODER_PREFERENCE_LABELS[input.exportHardware] ?? ENCODER_PREFERENCE_LABELS['no-preference'];
+    if (rec.preference === input.exportHardware) {
+      add({ id: 'encoder', label: 'Encoder preference', status: 'ok', blocking: false, message: `${current} (recommended for this output)` });
+    } else {
+      add({
+        id: 'encoder',
+        label: 'Encoder preference',
+        status: 'warn',
+        blocking: false,
+        message: `${current}. ${rec.reason}`,
+        action: `Set Encoder preference to ${ENCODER_PREFERENCE_LABELS[rec.preference]} if you want the recommendation.`
+      });
+    }
   }
 
   return checks;

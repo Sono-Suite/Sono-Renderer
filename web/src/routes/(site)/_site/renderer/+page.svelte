@@ -252,8 +252,8 @@
   let optionValues = $state<number[]>([]);
   let engineOptionsLoading = $state(false);
   let configuredEngineFile = $state<File | null>(null);
-  let resourcesInput: HTMLInputElement | null = null;
-  let presentationInput: HTMLInputElement | null = null;
+  let resourcesInput = $state<HTMLInputElement | null>(null);
+  let presentationInput = $state<HTMLInputElement | null>(null);
   let summary = $state<RendererSummary | null>(null);
   let loadedFiles: LoadedFiles | null = null;
   let playbackRun = 0;
@@ -299,7 +299,8 @@
     watermarkEnabled,
     backendMode,
     busy,
-    exporting
+    exporting,
+    exportHardware
   });
   const preflight = $derived(buildPreflight(quickRenderInput));
   const renderReady = $derived(canStartRender(preflight));
