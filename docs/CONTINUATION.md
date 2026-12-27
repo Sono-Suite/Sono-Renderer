@@ -62,17 +62,14 @@ unrelated renderer maintenance may run alongside. These are not release gates.
 - CI now runs the Testing VM oracle and reports skipped fixture tests; the WASM
   JIT executes under `web/scripts/watch-jit-parity-run.mjs` (30 of 39 match).
 - Testing VM baseline: `VM_CONFORMANCE_AUDIT.md` section 16.
-- Running: release archive preparation, application audit and browser settings
-  forwarding (non-VM, three of three); Testing VM guard and research batch A (VM).
-- Finished: browser usability (`d470e93`, `65701d6`), comparison baseline matrix
-  and research session 2 (local records).
-- Queued non-VM, in order, as slots free (tracker OV-01..04, guide section 0):
-  headless browser checks (export, WebGPU, Firefox, layout, checkpoint seek);
-  native frame and audio checks (AP ending, 4:3, arbitrary resolution, combo,
-  watermark); Svelte gaps and hidden-window automation; quiet-window
-  benchmarks; certification.
-- Next test-infrastructure stages: backend adapters, matrix reclassification,
-  missing official operations, CI wiring for the JIT runner.
+- Running (five): release archives, native frame and audio verification, browser
+  presentation forwarding with headless browser checks (non-VM); read-only write
+  investigation (VM-PRO-02) and backend adapters with composition tests (VM).
+- Finished: browser usability, headless protocol and Ctrl+C audit, comparison
+  baseline, Testing VM guard and state comparison, research batch A.
+- Queued: Svelte gaps and hidden-window automation; quiet-window benchmarks;
+  certification; matrix reclassification, missing official operations, CI wiring
+  for the JIT runner.
 
 ## Suspended work and how to resume it
 
