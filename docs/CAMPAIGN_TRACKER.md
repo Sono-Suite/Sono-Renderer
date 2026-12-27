@@ -1475,11 +1475,11 @@ non-blocking policies; it is not a publication gate.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| VR-01 | Preserve baseline evidence before production behaviour changes where practical: record the baseline commit and keep matched renders. For changes already made in v1.2.0, the baseline is the commit before "fix(vm): match Sonolus 1.1.5 Sign, Frac and JudgeSimple". | NOT_YET_IMPLEMENTED |
-| VR-02 | Compare updated production backends with the baseline using identical charts, engines, resources, timestamps and settings, on representative real charts, matched frames and short sequences, across affected native and browser paths. | NOT_YET_IMPLEMENTED |
-| VR-03 | Look only for major regressions: missing or severely distorted gameplay elements; broken note geometry, position, timing or animation; particle, blending, transparency or draw-order failures; missing or corrupted backgrounds, MV or HUD; black or frozen frames or substantial corruption. Minor pixel, antialiasing and unrelated cosmetic differences are out of scope. | NOT_YET_IMPLEMENTED |
+| VR-01 | Preserve baseline evidence before production behaviour changes where practical: record the baseline commit and keep matched renders. For changes already made in v1.2.0, the baseline is the commit before "fix(vm): match Sonolus 1.1.5 Sign, Frac and JudgeSimple". | DONE (baseline `101cf22d`) |
+| VR-02 | Compare updated production backends with the baseline using identical charts, engines, resources, timestamps and settings, on representative real charts, matched frames and short sequences, across affected native and browser paths. | PARTIAL: native CPU and GPU compared on 11 charts, 33 three-second segments (2026-12-27); no matched browser comparison |
+| VR-03 | Look only for major regressions: missing or severely distorted gameplay elements; broken note geometry, position, timing or animation; particle, blending, transparency or draw-order failures; missing or corrupted backgrounds, MV or HUD; black or frozen frames or substantial corruption. Minor pixel, antialiasing and unrelated cosmetic differences are out of scope. | DONE for the native comparison: no major regression (two `larp 64x` cases differ slightly, the rest are identical) |
 | VR-04 | Separate intended semantic corrections from unintended regressions; a difference from historical output is not by itself a defect. | STANDING_CONSTRAINT |
-| VR-05 | Fix confirmed major regressions with targeted regression coverage, preserving established Testing VM semantics and existing tolerances. | NOT_YET_IMPLEMENTED |
+| VR-05 | Fix confirmed major regressions with targeted regression coverage, preserving established Testing VM semantics and existing tolerances. | NOT_APPLICABLE so far: no major regression found |
 
 ## Owner amendment 2026-12-27: reference direction (permanent)
 
@@ -1515,7 +1515,7 @@ unchanged. Completed work is kept.
 | VM-SEQ-01 | Phase 1: finish B0 to B8 research, documentation and inventory reconciliation; resolve independently verifiable Testing VM deficiencies (missing instructions, wrong semantics, weak coverage of edge cases, memory, evaluation order, side effects, lifecycle, numerics); expected values independent of production; unresolved semantics documented, not guessed. The Testing VM is not optimized for speed; protected semantics need authorization. | NOT_YET_IMPLEMENTED — in progress |
 | VM-SEQ-02 | Phase 2: correct the interpreter, compiled graph, Sono-GCC and WASM JIT against established expectations; verify actual execution paths (compiled or fallback) and add regression coverage. Never change the Testing VM to pass production. | NOT_YET_IMPLEMENTED |
 | VM-SEQ-03 | Phase 3: once correctness work is reasonably complete, optimize production (dispatch, memory access, coverage, specialization, fusion, caching), driven by measured bottlenecks and representative workloads, keeping only changes backed by independent regression tests, differential comparison and reproducible measurements. | NOT_YET_IMPLEMENTED |
-| VM-SEQ-04 | Phase 4: run the major visual regression audit (VR-01..05) on native and browser paths and fix confirmed major regressions. | NOT_YET_IMPLEMENTED |
+| VM-SEQ-04 | Phase 4: run the major visual regression audit (VR-01..05) on native and browser paths and fix confirmed major regressions. | PARTIAL: native audit done with no major regression; browser comparison carries to v1.2.1 |
 
 Substantive production VM optimization does not start during Phase 1.
 Reproduction tests, evidence collection, baseline measurements and unrelated
