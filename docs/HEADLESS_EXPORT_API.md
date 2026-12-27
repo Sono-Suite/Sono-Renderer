@@ -19,7 +19,7 @@ Returns a single JSON object on `stdout`:
   "backends": ["cpu", "wgpu"],
   "execution_modes": ["interpreter", "sono-gcc"],
   "hud_modes": ["faithful", "fast"],
-  "watermark_modes": ["stationary_bottom_left", "moving_background"],
+  "watermark_modes": ["default", "custom_with_default", "custom_only", "none"],
   "mv_decode": [
     "cuda_nvdec_nv12",
     "software_nv12_packet_pts",
@@ -70,6 +70,22 @@ The configuration schema is Sono-Renderer's standard shared `RenderConfig` JSON,
 - Level, engine, skin, particle, effect, background, MV, and audio resources.
 - Resolution, FPS, frame range, playback speed, video codec/CRF/preset/encoder backend (`cpu` / `wgpu`).
 - Presentation HUD mode (`faithful` / `fast`), attribution & optional custom watermark settings.
+- Watermark mode (`watermark.enabled`, `watermark.attribution.enabled`, `watermark.moving.enabled`), selected with the shared mode table below. The CLI flag `--watermark-mode <MODE>` and the `set_watermark_mode` WASM/API call use the same identifiers.
+
+### Watermark modes (v1.2.0)
+
+| Mode id | Visible output | Switches (`enabled` / `attribution.enabled` / `moving.enabled`) |
+|---|---|---|
+| `default` | Default Sono-Renderer attribution only | `true` / `true` / `false` |
+| `custom_with_default` | Custom moving watermark alongside the default attribution | `true` / `true` / `true` |
+| `custom_only` | Custom moving watermark only | `true` / `false` / `true` |
+| `none` | No watermark | `false` / (unchanged) / (unchanged) |
+
+- `custom_only` is available to the backend, CLI, JSON, and WASM configuration without privilege checks. The official graphical applications offer only `default`, `custom_with_default`, and `none`; a loaded `custom_only` configuration is preserved until one of those three is chosen.
+- Selecting a mode changes only the three switches; custom text, size, layout, and assets are kept.
+- Saved configurations are unchanged: `attribution.enabled` defaults to `true` when absent, so existing files keep their previous output.
+- Pre-v1.2.0 shell identifiers `stationary_bottom_left` (= `default`) and `moving_background` (= `custom_with_default`) are accepted as aliases.
+- Capabilities are additive: `watermark_modes` now lists the four ids above; the earlier two identifiers are no longer advertised.
 - Execution mode (`interpreter` / `sono-gcc`) and opt-in `experimental_vm_enabled` (default `false`).
 - Independent hardware acceleration toggles: `hw_mv_decode` (default `true`, CUDA/NVDEC with automatic Gate 0 SW NV12 fallback) and `hw_video_encode` (default `true`, Direct NVENC with automatic FFmpeg fallback).
 

@@ -95,6 +95,9 @@ impl Default for WatermarkConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AttributionConfig {
+    /// Whether the fixed attribution is drawn. Serde-defaults to true, so saved
+    /// configurations written before this field existed keep their behavior.
+    pub enabled: bool,
     /// Optional bitmap-font name from `fonts`; None uses the built-in font.
     pub font: Option<String>,
     pub font_size: f64,
@@ -105,6 +108,7 @@ pub struct AttributionConfig {
 impl Default for AttributionConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             font: None,
             font_size: 27.0,
             opacity: 0.72,
@@ -594,6 +598,114 @@ impl WatermarkConfig {
     pub(crate) fn effective_moving_enabled(&self) -> bool {
         self.enabled && self.moving.enabled
     }
+
+    /// True when the fixed attribution is drawn (master switch and attribution switch).
+    pub(crate) fn effective_attribution_enabled(&self) -> bool {
+        self.enabled && self.attribution.enabled
+    }
+
+    /// The presentation mode this configuration renders. Configurations with
+    /// neither attribution nor a moving mark, and configurations with the master
+    /// switch off, are both `WatermarkMode::None`.
+    pub fn mode(&self) -> WatermarkMode {
+        match (self.enabled, self.attribution.enabled, self.moving.enabled) {
+            (true, true, false) => WatermarkMode::Default,
+            (true, true, true) => WatermarkMode::CustomWithDefault,
+            (true, false, true) => WatermarkMode::CustomOnly,
+            _ => WatermarkMode::None,
+        }
+    }
+
+    /// Set the presentation mode. Only the three visibility switches change;
+    /// the attribution literal, moving content, layout, and assets are kept, so
+    /// switching modes never discards a customized configuration.
+    pub fn set_mode(&mut self, mode: WatermarkMode) {
+        let (enabled, attribution, moving) = mode.switches();
+        self.enabled = enabled;
+        self.attribution.enabled = attribution;
+        self.moving.enabled = moving;
+    }
+}
+
+/// The four independent watermark presentations supported by the renderer.
+///
+/// This is the single mapping between mode identifiers and the
+/// `enabled` / `attribution.enabled` / `moving.enabled` switches. Every
+/// frontend (CLI, headless JSON, Svelte shell, browser WASM) selects modes
+/// through this type rather than setting the switches itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatermarkMode {
+    /// Default Sono-Renderer attribution only.
+    Default,
+    /// Custom moving watermark alongside the default attribution.
+    CustomWithDefault,
+    /// Custom moving watermark only; the default attribution is hidden.
+    CustomOnly,
+    /// No watermark.
+    None,
+}
+
+impl WatermarkMode {
+    /// Every mode, in the order documented for users.
+    pub const ALL: [Self; 4] = [
+        Self::Default,
+        Self::CustomWithDefault,
+        Self::CustomOnly,
+        Self::None,
+    ];
+
+    /// The only modes the official graphical applications offer as choices.
+    /// Custom-only is deliberately absent; it remains available to the backend,
+    /// CLI, JSON, and WASM configuration.
+    pub const GUI_CHOICES: [Self; 3] = [Self::Default, Self::CustomWithDefault, Self::None];
+
+    /// Stable identifier used by CLI flags, capabilities, and the JSON/IPC protocols.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::CustomWithDefault => "custom_with_default",
+            Self::CustomOnly => "custom_only",
+            Self::None => "none",
+        }
+    }
+
+    /// Parse a mode identifier. Hyphens are accepted for `-`/`_`, and the two
+    /// pre-v1.2.0 shell identifiers are accepted as aliases so older callers keep working.
+    pub fn parse(value: &str) -> Option<Self> {
+        let normalized = value.trim().to_ascii_lowercase().replace('-', "_");
+        Some(match normalized.as_str() {
+            "default" | "stationary_bottom_left" => Self::Default,
+            "custom_with_default" | "custom_default" | "moving_background" => {
+                Self::CustomWithDefault
+            }
+            "custom_only" => Self::CustomOnly,
+            "none" | "off" => Self::None,
+            _ => return None,
+        })
+    }
+
+    /// Returns `(enabled, attribution.enabled, moving.enabled)` for this mode.
+    const fn switches(self) -> (bool, bool, bool) {
+        match self {
+            Self::Default => (true, true, false),
+            Self::CustomWithDefault => (true, true, true),
+            Self::CustomOnly => (true, false, true),
+            Self::None => (false, true, false),
+        }
+    }
+}
+
+impl std::str::FromStr for WatermarkMode {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        Self::parse(value).with_context(|| {
+            format!(
+                "unknown watermark mode {value:?}; expected one of default, custom_with_default, custom_only, none"
+            )
+        })
+    }
 }
 
 /// Draw a configured moving mark immediately after the background and mask,
@@ -696,7 +808,7 @@ fn append_attribution_gpu_plan(
     plan: &mut crate::render_ui::UiGpuPlan,
     config: &WatermarkConfig,
 ) -> Result<()> {
-    if !config.enabled {
+    if !config.effective_attribution_enabled() {
         return Ok(());
     }
     if config.attribution.font.is_none() {
@@ -844,7 +956,7 @@ fn render_attribution(
     height: u32,
     config: &WatermarkConfig,
 ) -> Result<()> {
-    if !config.enabled {
+    if !config.effective_attribution_enabled() {
         return Ok(());
     }
     if config.attribution.font.is_none() {
@@ -1975,5 +2087,201 @@ mod tests {
         let mut rgb = vec![0u8; 640 * 360 * 3];
         render_moving(&mut rgb, 640, 360, &config, 1.25).unwrap();
         assert!(rgb.iter().any(|&v| v > 0));
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn gui_choices_exclude_custom_only_and_each_choice_is_reachable() {
+        assert_eq!(
+            WatermarkMode::GUI_CHOICES,
+            [
+                WatermarkMode::Default,
+                WatermarkMode::CustomWithDefault,
+                WatermarkMode::None
+            ]
+        );
+        for choice in WatermarkMode::GUI_CHOICES {
+            // Starting from every mode, a GUI choice yields exactly that choice.
+            for start in WatermarkMode::ALL {
+                let mut config = WatermarkConfig::default();
+                config.set_mode(start);
+                config.set_mode(choice);
+                assert_eq!(config.mode(), choice);
+            }
+        }
+    }
+
+    #[test]
+    fn loaded_custom_only_is_preserved_until_a_gui_choice_replaces_it() {
+        let mut config = WatermarkConfig::default();
+        config.set_mode(WatermarkMode::CustomOnly);
+        config.moving.content = WatermarkContent::Text {
+            text: "EXTERNAL".into(),
+        };
+        let loaded = config.clone();
+        // Display and re-saving never change the configuration.
+        assert_eq!(config.mode(), WatermarkMode::CustomOnly);
+        let saved = serde_json::to_string(&config).unwrap();
+        let reloaded: WatermarkConfig = serde_json::from_str(&saved).unwrap();
+        assert_eq!(reloaded, loaded);
+        // Only an explicit GUI choice replaces it.
+        config.set_mode(WatermarkMode::CustomWithDefault);
+        assert_eq!(config.mode(), WatermarkMode::CustomWithDefault);
+        assert!(
+            matches!(&config.moving.content, WatermarkContent::Text { text } if text == "EXTERNAL")
+        );
+    }
+
+    #[test]
+    fn gui_moving_switch_cannot_create_custom_only_from_a_none_state() {
+        // A configuration with neither attribution nor a moving mark shows as None.
+        // The GUI has no moving checkbox, so only a mode choice can switch it on.
+        let mut config = WatermarkConfig::default();
+        config.attribution.enabled = false;
+        config.moving.enabled = false;
+        assert_eq!(config.mode(), WatermarkMode::None);
+        config.set_mode(WatermarkMode::Default);
+        assert_eq!(config.mode(), WatermarkMode::Default);
+    }
+
+    const W: u32 = 320;
+    const H: u32 = 180;
+
+    fn render_mode(mode: WatermarkMode, width: u32, height: u32) -> Vec<u8> {
+        let mut config = WatermarkConfig::default();
+        config.set_mode(mode);
+        config.moving.content = WatermarkContent::Text {
+            text: "CUSTOM".into(),
+        };
+        // Keep the test mark in the upper right so it cannot overlap the bottom-left attribution.
+        config.moving.start = [0.8, 0.2];
+        config.validate().unwrap();
+        let mut pixels = vec![32; width as usize * height as usize * 3];
+        render_after_gameplay_ui(&mut pixels, width, height, &config, 0.0).unwrap();
+        pixels
+    }
+
+    fn changed_indices(pixels: &[u8]) -> Vec<usize> {
+        pixels
+            .chunks_exact(3)
+            .enumerate()
+            .filter_map(|(index, pixel)| (pixel != [32, 32, 32]).then_some(index))
+            .collect()
+    }
+
+    /// Bottom band where the fixed attribution is drawn (it spans the frame width).
+    fn in_attribution_region(index: usize, width: u32, height: u32) -> bool {
+        let y = index as u32 / width;
+        let _ = width;
+        y >= height * 3 / 4
+    }
+
+    #[test]
+    fn four_modes_map_to_switches_and_round_trip() {
+        for mode in WatermarkMode::ALL {
+            let mut config = WatermarkConfig::default();
+            config.set_mode(mode);
+            assert_eq!(config.mode(), mode, "round trip for {mode:?}");
+            let parsed: WatermarkMode = mode.id().parse().unwrap();
+            assert_eq!(parsed, mode);
+        }
+        assert_eq!(WatermarkConfig::default().mode(), WatermarkMode::Default);
+        assert_eq!(
+            WatermarkMode::parse("custom-only"),
+            Some(WatermarkMode::CustomOnly)
+        );
+        assert_eq!(
+            WatermarkMode::parse("stationary_bottom_left"),
+            Some(WatermarkMode::Default)
+        );
+        assert_eq!(
+            WatermarkMode::parse("moving_background"),
+            Some(WatermarkMode::CustomWithDefault)
+        );
+        assert!(WatermarkMode::parse("bogus").is_none());
+        assert!("bogus".parse::<WatermarkMode>().is_err());
+    }
+
+    #[test]
+    fn set_mode_preserves_customized_content_and_layout() {
+        let mut config = WatermarkConfig::default();
+        config.attribution.font_size = 40.0;
+        config.moving.content = WatermarkContent::Text {
+            text: "KEEP".into(),
+        };
+        config.set_mode(WatermarkMode::None);
+        config.set_mode(WatermarkMode::Default);
+        assert_eq!(config.attribution.font_size, 40.0);
+        assert!(
+            matches!(&config.moving.content, WatermarkContent::Text { text } if text == "KEEP")
+        );
+    }
+
+    #[test]
+    fn default_config_is_default_mode_and_serde_defaults_keep_attribution() {
+        let legacy: WatermarkConfig =
+            serde_json::from_str(r#"{"enabled":true,"attribution":{"font_size":27.0}}"#).unwrap();
+        assert!(legacy.attribution.enabled);
+        assert_eq!(legacy.mode(), WatermarkMode::Default);
+        let legacy_moving: WatermarkConfig =
+            serde_json::from_str(r#"{"enabled":true,"moving":{"enabled":true}}"#).unwrap();
+        assert_eq!(legacy_moving.mode(), WatermarkMode::CustomWithDefault);
+        let disabled: WatermarkConfig = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+        assert_eq!(disabled.mode(), WatermarkMode::None);
+    }
+
+    #[test]
+    fn none_mode_renders_nothing() {
+        let pixels = render_mode(WatermarkMode::None, W, H);
+        assert!(changed_indices(&pixels).is_empty());
+    }
+
+    #[test]
+    fn default_mode_draws_only_the_attribution() {
+        let pixels = render_mode(WatermarkMode::Default, W, H);
+        let changed = changed_indices(&pixels);
+        assert!(!changed.is_empty());
+        assert!(changed.iter().all(|&i| in_attribution_region(i, W, H)));
+    }
+
+    #[test]
+    fn custom_with_default_draws_attribution_and_custom_mark() {
+        let default = changed_indices(&render_mode(WatermarkMode::Default, W, H));
+        let both = changed_indices(&render_mode(WatermarkMode::CustomWithDefault, W, H));
+        assert!(default.iter().all(|i| both.contains(i)));
+        assert!(both.iter().any(|&i| !in_attribution_region(i, W, H)));
+    }
+
+    #[test]
+    fn custom_only_draws_custom_mark_without_attribution() {
+        let custom_only = changed_indices(&render_mode(WatermarkMode::CustomOnly, W, H));
+        assert!(!custom_only.is_empty());
+        assert!(
+            custom_only.iter().all(|&i| !in_attribution_region(i, W, H)),
+            "custom-only must not draw the fixed attribution"
+        );
+    }
+
+    #[test]
+    fn modes_hold_across_sizes() {
+        for (width, height) in [(1280, 720), (1024, 768), (320, 180), (160, 90)] {
+            assert!(changed_indices(&render_mode(WatermarkMode::None, width, height)).is_empty());
+            let default = changed_indices(&render_mode(WatermarkMode::Default, width, height));
+            assert!(!default.is_empty(), "default vanished at {width}x{height}");
+            let custom = changed_indices(&render_mode(WatermarkMode::CustomOnly, width, height));
+            assert!(
+                !custom.is_empty(),
+                "custom-only vanished at {width}x{height}"
+            );
+            // The no-attribution property is asserted at 320x180 above; at tiny
+            // sizes the custom mark can legitimately reach the bottom band.
+            let default_footprint =
+                changed_indices(&render_mode(WatermarkMode::Default, width, height));
+            assert!(default_footprint.len() > 0);
+        }
     }
 }

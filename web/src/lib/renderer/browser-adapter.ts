@@ -33,6 +33,14 @@ import { defaultChartPresentationConfig } from './chart-presentation.ts';
 import type { RenderedPixels } from './client.ts';
 import type { HudRenderMode } from './export-types.ts';
 import { browserDefaultSettingValue } from './settings-schema.ts';
+import {
+  DEFAULT_WATERMARK_RUNTIME_SETTINGS,
+  WATERMARK_MODE_IDS,
+  watermarkModeSwitches,
+  watermarkRuntimeConfigJson,
+  watermarkRuntimeError,
+  type WatermarkRuntimeSettings
+} from './components/watermark-runtime.ts';
 
 /** Structural subset of `RendererWorkerClient` required by `BrowserAdapter`. */
 export interface BrowserWorkerClientLike {
@@ -56,6 +64,8 @@ export interface BrowserWorkerClientLike {
     fastHud?: boolean
   ): Promise<void>;
   setWatermarkEnabled(enabled: boolean): Promise<void>;
+  watermarkConfigSupported(): Promise<boolean>;
+  setWatermarkConfigJson(json: string): Promise<void>;
   renderFrame(
     frameIndex: number,
     fps: number,
@@ -129,6 +139,8 @@ export function createBrowserRendererAdapter(
   let fps = 60;
   let hudMode: HudRenderMode = 'faithful';
   let presentation: ChartPresentationConfig = defaultChartPresentationConfig();
+  // Last watermark values applied through the adapter; mode changes keep the rest of the configuration.
+  let watermarkState: WatermarkRuntimeSettings = { ...DEFAULT_WATERMARK_RUNTIME_SETTINGS };
   const profiles = new Map<string, RenderProfile>();
   const listeners = new Set<(event: RendererApiEvent) => void>();
   const warnings: string[] = [];
@@ -272,7 +284,33 @@ export function createBrowserRendererAdapter(
     },
 
     async setWatermark(config: WatermarkConfigSummary) {
-      await client.setWatermarkEnabled(config.enabled);
+      // Legacy callers that only set the master switch keep the previous behavior.
+      if (config.mode === undefined) {
+        await client.setWatermarkEnabled(config.enabled);
+        return;
+      }
+      const mode = config.mode === 'stationary_bottom_left' ? 'default'
+        : config.mode === 'moving_background' ? 'custom_with_default'
+        : config.mode;
+      if (!WATERMARK_MODE_IDS.includes(mode)) {
+        throw createApiError('invalid_argument', `Unknown watermark mode: ${String(config.mode)}`, false);
+      }
+      const switches = watermarkModeSwitches(mode);
+      switches.enabled &&= config.enabled;
+      if (!(await client.watermarkConfigSupported())) {
+        await client.setWatermarkEnabled(switches.enabled);
+        return;
+      }
+      const next: WatermarkRuntimeSettings = {
+        ...watermarkState,
+        ...switches,
+        movingText: config.text ?? watermarkState.movingText,
+        attributionOpacity: config.opacity ?? watermarkState.attributionOpacity
+      };
+      const problem = watermarkRuntimeError(next);
+      if (problem) throw createApiError('invalid_argument', problem, false);
+      watermarkState = next;
+      await client.setWatermarkConfigJson(watermarkRuntimeConfigJson(next));
     },
 
     async setPresentation(config: ChartPresentationConfig) {

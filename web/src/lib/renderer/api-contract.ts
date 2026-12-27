@@ -120,11 +120,22 @@ export interface ChartLoadResult {
   warnings: string[];
 }
 
+/** The four renderer watermark modes (`WatermarkMode` in `src/watermark.rs`). */
+export type WatermarkModeId = 'default' | 'custom_with_default' | 'custom_only' | 'none';
+
+/** Pre-v1.2.0 names, still accepted: `default` and `custom_with_default` respectively. */
+export type LegacyWatermarkModeId = 'stationary_bottom_left' | 'moving_background';
+
 export interface WatermarkConfigSummary {
+  /** Master switch. `false` turns the watermark off whatever `mode` says. */
   enabled: boolean;
-  mode: 'stationary_bottom_left' | 'moving_background';
+  /** Preferred selector. Omit it to keep the legacy master-switch behavior. */
+  mode?: WatermarkModeId | LegacyWatermarkModeId;
+  /** Moving custom watermark text (renderer limit: 1..=1024 characters). */
   text?: string;
+  /** Fixed attribution opacity, 0..=1. */
   opacity?: number;
+  /** Explicit attribution switch, applied after `mode` when both are given. */
   showAttribution?: boolean;
 }
 

@@ -48,6 +48,12 @@ function createStubClient() {
     async setWatermarkEnabled(enabled) {
       calls.push({ method: 'setWatermarkEnabled', args: [enabled] });
     },
+    async watermarkConfigSupported() {
+      return false;
+    },
+    async setWatermarkConfigJson(json) {
+      calls.push({ method: 'setWatermarkConfigJson', args: [json] });
+    },
     async renderFrame(frameIndex, fps, width, height) {
       calls.push({ method: 'renderFrame', args: [frameIndex, fps, width, height] });
       const rgb = new Uint8Array([1, 2, 3]).buffer;
@@ -136,6 +142,23 @@ test('browser adapter rejects native-only path tokens, experimentalVm, sono-gcc,
   );
 });
 
+test('browser adapter applies all four watermark modes through the renderer config JSON', async () => {
+  const { client, calls } = createStubClient();
+  const supported = { ...client, async watermarkConfigSupported() { return true; } };
+  const adapter = createBrowserRendererAdapter(supported);
+  await adapter.setWatermark({ enabled: true, mode: 'custom_only', text: 'Only Mark' });
+  const json = JSON.parse(String(calls.find((c) => c.method === 'setWatermarkConfigJson')?.args[0]));
+  assert.equal(json.enabled, true);
+  assert.equal(json.attribution.enabled, false);
+  assert.equal(json.moving.enabled, true);
+  assert.deepEqual(json.moving.content, { kind: 'text', text: 'Only Mark' });
+  await adapter.setWatermark({ enabled: true, mode: 'default' });
+  const restored = JSON.parse(String(calls.filter((c) => c.method === 'setWatermarkConfigJson').at(-1)?.args[0]));
+  assert.equal(restored.attribution.enabled, true);
+  assert.equal(restored.moving.enabled, false);
+  await assert.rejects(adapter.setWatermark({ enabled: true, mode: 'bogus' as never }), { code: 'invalid_argument' });
+});
+
 test('browser adapter delegates load, watermark, presentation, settings, captureFrame, cancel, and dispose', async () => {
   const { client, calls } = createStubClient();
   const adapter = createBrowserRendererAdapter(client);
@@ -150,7 +173,7 @@ test('browser adapter delegates load, watermark, presentation, settings, capture
   assert.equal(loaded.chartId, 'chart.json.gz');
 
   await adapter.previewInit({ width: 640, height: 360, stage: 'gameplay', initialTimeSeconds: 2.0 });
-  await adapter.setWatermark({ enabled: false, mode: 'stationary_bottom_left' });
+  await adapter.setWatermark({ enabled: false, mode: 'none' });
 
   const pres = defaultChartPresentationConfig();
   pres.enabled = true;
@@ -180,4 +203,15 @@ test('browser adapter delegates load, watermark, presentation, settings, capture
     'cancelPending',
     'dispose'
   ]);
+});
+
+test('browser adapter keeps legacy mode names and honors the master switch', async () => {
+  const { client, calls } = createStubClient();
+  const adapter = createBrowserRendererAdapter(client);
+  await adapter.setWatermark({ enabled: false, mode: 'stationary_bottom_left' });
+  await adapter.setWatermark({ enabled: true, mode: 'moving_background' });
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'setWatermarkEnabled').map((c) => c.args[0]),
+    [false, true]
+  );
 });

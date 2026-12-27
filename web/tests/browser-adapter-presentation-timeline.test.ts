@@ -31,6 +31,8 @@ function createPresentationStub() {
       }
       presentationCalls.push({ enabled, animate, duration, fastHud });
     },
+    async watermarkConfigSupported() { return false; },
+    async setWatermarkConfigJson() {},
     async setWatermarkEnabled() {},
     async renderFrame(_frameIndex, _fps, width, height) {
       return { width, height, rgb: new Uint8Array([1, 2, 3]).buffer, backend: 'webgpu' } as never;

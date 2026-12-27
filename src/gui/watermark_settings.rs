@@ -3,11 +3,30 @@ use super::*;
 impl Desktop {
     pub(super) fn watermark_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Renderer watermark");
-        ui.label("One master switch controls both the fixed attribution and the optional moving watermark.");
-        ui.checkbox(
-            &mut self.config.watermark.enabled,
-            "Enable watermark system",
-        );
+        ui.label("Choose one watermark mode. The mode replaces the visibility switches; text, size, and layout are kept.");
+        // The graphical application offers exactly these three modes. Custom-only is a
+        // backend/CLI/API capability: a loaded custom-only configuration is shown below
+        // as its current state, is not written by display or saving, and is replaced
+        // only when one of these three choices is clicked.
+        let current = self.config.watermark.mode();
+        for choice in crate::watermark::WatermarkMode::GUI_CHOICES {
+            let label = match choice {
+                crate::watermark::WatermarkMode::Default => "Default Sono-Renderer watermark",
+                crate::watermark::WatermarkMode::CustomWithDefault => {
+                    "Custom watermark alongside the Sono-Renderer watermark"
+                }
+                _ => "No watermark",
+            };
+            if ui.radio(current == choice, label).clicked() && current != choice {
+                self.config.watermark.set_mode(choice);
+            }
+        }
+        if current == crate::watermark::WatermarkMode::CustomOnly {
+            ui.colored_label(
+                egui::Color32::from_rgb(200, 140, 40),
+                "Loaded configuration: custom watermark only. This mode is set by the configuration file, not by the graphical controls; choose one of the modes above to replace it.",
+            );
+        }
         ui.horizontal(|ui| {
             if ui.button("Load watermark profile...").clicked() {
                 let mut dialog = rfd::FileDialog::new()
@@ -47,10 +66,8 @@ impl Desktop {
                         .text("Opacity"),
                 );
             });
-            ui.checkbox(
-                &mut self.config.watermark.moving.enabled,
-                "Enable moving watermark",
-            );
+            // The moving mark is switched only by the mode choices above, never by a
+            // separate checkbox, so these controls cannot create the custom-only state.
             ui.add_enabled_ui(self.config.watermark.moving.enabled, |ui| {
                 let moving = &mut self.config.watermark.moving;
                 if let crate::watermark::WatermarkContent::Text { text } = &mut moving.content {

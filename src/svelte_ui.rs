@@ -1051,12 +1051,42 @@ pub fn dispatch_ipc_with_sink(
             IpcResponse::success(req.id, json!({ "updated": true }))
         }
         "setWatermark" => {
-            // Shell summary (`WatermarkConfigSummary`): only the master switch and the
-            // attribution opacity are settable; the attribution text and asset/font
-            // paths stay native (egui parity: attribution text is fixed).
+            // Shell summary (`WatermarkConfigSummary`). The attribution literal, its
+            // font, and asset/font paths stay native. `mode` selects one of the four
+            // renderer modes through `WatermarkMode`, the single mapping shared with
+            // the CLI and browser. `enabled` and `showAttribution` remain available
+            // for callers that set the individual switches.
             let mut candidate = guard.config.watermark.clone();
+            match optional_field(&req.params, "mode", "a watermark mode string", Value::as_str) {
+                Ok(Some(mode)) => match crate::watermark::WatermarkMode::parse(mode) {
+                    Some(mode) => candidate.set_mode(mode),
+                    None => {
+                        return IpcResponse::err(
+                            req.id,
+                            "invalid_argument",
+                            format!("mode must be one of default, custom_with_default, custom_only, none; got {mode:?}"),
+                        )
+                    }
+                },
+                Ok(None) => {}
+                Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+            }
             match optional_field(&req.params, "enabled", "a boolean", Value::as_bool) {
                 Ok(Some(enabled)) => candidate.enabled = enabled,
+                Ok(None) => {}
+                Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+            }
+            match optional_field(&req.params, "showAttribution", "a boolean", Value::as_bool) {
+                Ok(Some(show)) => candidate.attribution.enabled = show,
+                Ok(None) => {}
+                Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
+            }
+            match optional_field(&req.params, "text", "a string", Value::as_str) {
+                Ok(Some(text)) => {
+                    candidate.moving.content = crate::watermark::WatermarkContent::Text {
+                        text: text.to_owned(),
+                    }
+                }
                 Ok(None) => {}
                 Err(msg) => return IpcResponse::err(req.id, "invalid_argument", msg),
             }
@@ -2165,6 +2195,58 @@ mod tests {
         let wm_bad = ipc(&state, 102, "setWatermark", r#"{"opacity":"high"}"#);
         assert_eq!(
             wm_bad.error.as_ref().map(|e| e.code),
+            Some("invalid_argument")
+        );
+    }
+
+    #[test]
+    fn set_watermark_ipc_applies_mode_and_custom_text() {
+        use crate::watermark::WatermarkMode;
+        let (_dir, state) = test_service();
+
+        let custom = ipc(
+            &state,
+            110,
+            "setWatermark",
+            r#"{"enabled":true,"mode":"custom_with_default","text":"Shell Mark"}"#,
+        );
+        assert!(custom.ok, "{:?}", custom.error);
+        {
+            let guard = state.lock().unwrap();
+            assert_eq!(
+                guard.config.watermark.mode(),
+                WatermarkMode::CustomWithDefault
+            );
+            assert!(matches!(
+                &guard.config.watermark.moving.content,
+                crate::watermark::WatermarkContent::Text { text } if text == "Shell Mark"
+            ));
+        }
+
+        let custom_only = ipc(&state, 111, "setWatermark", r#"{"mode":"custom_only"}"#);
+        assert!(custom_only.ok, "{:?}", custom_only.error);
+        assert_eq!(
+            state.lock().unwrap().config.watermark.mode(),
+            WatermarkMode::CustomOnly
+        );
+
+        let none = ipc(&state, 112, "setWatermark", r#"{"mode":"none"}"#);
+        assert!(none.ok, "{:?}", none.error);
+        assert_eq!(
+            state.lock().unwrap().config.watermark.mode(),
+            WatermarkMode::None
+        );
+
+        let bad = ipc(&state, 113, "setWatermark", r#"{"mode":"invisible"}"#);
+        assert_eq!(bad.error.as_ref().map(|e| e.code), Some("invalid_argument"));
+        assert_eq!(
+            state.lock().unwrap().config.watermark.mode(),
+            WatermarkMode::None
+        );
+
+        let empty_text = ipc(&state, 114, "setWatermark", r#"{"text":""}"#);
+        assert_eq!(
+            empty_text.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
     }

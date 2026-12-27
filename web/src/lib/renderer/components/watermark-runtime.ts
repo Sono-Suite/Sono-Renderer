@@ -6,10 +6,38 @@
 
 export interface WatermarkRuntimeSettings {
   enabled: boolean;
+  /** Fixed Sono-Renderer attribution switch; absent means on (renderer serde default). */
+  attributionEnabled?: boolean;
   attributionFontSize: number;
   attributionOpacity: number;
   movingEnabled: boolean;
   movingText: string;
+}
+
+/**
+ * The four renderer watermark modes, identical to `WatermarkMode::id()` in
+ * `src/watermark.rs`. The official browser UI offers only the first, second,
+ * and last; `custom_only` is reachable through the adapter API.
+ */
+export type WatermarkModeId = 'default' | 'custom_with_default' | 'custom_only' | 'none';
+export const WATERMARK_MODE_IDS: readonly WatermarkModeId[] = ['default', 'custom_with_default', 'custom_only', 'none'];
+
+/** Switch values for a mode; mirrors `WatermarkMode::switches` in `src/watermark.rs`. */
+export function watermarkModeSwitches(mode: WatermarkModeId): { enabled: boolean; attributionEnabled: boolean; movingEnabled: boolean } {
+  switch (mode) {
+    case 'default': return { enabled: true, attributionEnabled: true, movingEnabled: false };
+    case 'custom_with_default': return { enabled: true, attributionEnabled: true, movingEnabled: true };
+    case 'custom_only': return { enabled: true, attributionEnabled: false, movingEnabled: true };
+    case 'none': return { enabled: false, attributionEnabled: true, movingEnabled: false };
+  }
+}
+
+/** Mode for a pair of visibility switches, mirroring `WatermarkConfig::mode` (anything not listed is `none`). */
+export function watermarkModeFromSwitches(enabled: boolean, movingEnabled: boolean, attributionEnabled = true): WatermarkModeId {
+  if (enabled && attributionEnabled && !movingEnabled) return 'default';
+  if (enabled && attributionEnabled && movingEnabled) return 'custom_with_default';
+  if (enabled && !attributionEnabled && movingEnabled) return 'custom_only';
+  return 'none';
 }
 
 export const WATERMARK_FONT_SIZE_LIMITS = { min: 6, max: 96 } as const;
@@ -49,6 +77,7 @@ export function watermarkRuntimeConfigJson(settings: WatermarkRuntimeSettings): 
   return JSON.stringify({
     enabled: settings.enabled,
     attribution: {
+      enabled: settings.attributionEnabled ?? true,
       font: null,
       font_size: settings.attributionFontSize,
       opacity: settings.attributionOpacity,

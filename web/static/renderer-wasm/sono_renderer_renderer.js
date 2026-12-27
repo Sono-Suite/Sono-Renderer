@@ -465,6 +465,18 @@ export class RendererSession {
         wasm.renderersession_set_watermark_enabled(this.__wbg_ptr, enabled);
     }
     /**
+     * Select `default`, `custom_with_default`, `custom_only`, or `none`.
+     * @param {string} mode
+     */
+    set_watermark_mode(mode) {
+        const ptr0 = passStringToWasm0(mode, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_set_watermark_mode(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @param {number} id
      * @returns {Uint8Array}
      */

@@ -437,8 +437,8 @@ test('desktop setPresentation and setWatermark pass shell summaries through unch
   replyOk(adapter, sent[0].id, undefined);
   await pres;
 
-  const wm = adapter.setWatermark({ enabled: false, mode: 'stationary_bottom_left', opacity: 0.5 });
-  assert.deepEqual(sent[1].params, { enabled: false, mode: 'stationary_bottom_left', opacity: 0.5 });
+  const wm = adapter.setWatermark({ enabled: false, mode: 'default', opacity: 0.5 });
+  assert.deepEqual(sent[1].params, { enabled: false, mode: 'default', opacity: 0.5 });
   replyOk(adapter, sent[1].id, undefined);
   await wm;
   adapter.dispose();

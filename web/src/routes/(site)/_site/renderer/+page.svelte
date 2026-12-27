@@ -32,7 +32,7 @@
   import { isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import type { AspectMode } from '$lib/renderer/aspect-mode';
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
-  import { watermarkRuntimeConfigJson, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
+  import { watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
@@ -927,7 +927,7 @@
     if (loadedPresentation) await client.setPresentationOptions(!!activePresentation && hudEnabled, animateScore, Number(presentationDuration), hudRenderMode === 'fast');
     await client.asAdapter().setWatermark({
       enabled: watermarkEnabled,
-      mode: 'stationary_bottom_left',
+      mode: watermarkModeFromSwitches(watermarkEnabled, watermarkMovingEnabled),
       showAttribution: true
     });
     const watermarkProblem = watermarkRuntimeError(watermarkSettings);

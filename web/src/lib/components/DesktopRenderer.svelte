@@ -78,6 +78,8 @@
   let replayFile = $state<DesktopPathHandle | null>(null);
   let replayEnabled = $state(false);
   let watermarkEnabled = $state(true);
+  // The desktop shell offers the same three official modes as the native GUI; custom-only is not a choice here.
+  let watermarkMode = $state<'default' | 'custom_with_default' | 'none'>('default');
   let profiles = $state<RenderProfile[]>([]);
   let profileName = $state('My profile');
   let selectedProfileId = $state('');
@@ -238,11 +240,12 @@
     await saveReplay({ enabled: false, replayPath: null });
   }
 
-  async function setWatermark(enabled: boolean) {
+  async function setWatermark(mode: 'default' | 'custom_with_default' | 'none') {
     error = '';
     try {
-      await requireAdapter().setWatermark({ enabled, mode: 'stationary_bottom_left' });
-      watermarkEnabled = enabled;
+      await requireAdapter().setWatermark({ enabled: mode !== 'none', mode });
+      watermarkMode = mode;
+      watermarkEnabled = mode !== 'none';
       status = 'Watermark settings updated.';
     } catch (reason) {
       error = messageOf(reason);
@@ -570,8 +573,12 @@
       <button type="button" class="rounded border px-3 py-1 disabled:opacity-50" onclick={clearReplay} disabled={!replayFile}>Clear replay</button>
     </div>
     <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={watermarkEnabled} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLInputElement).checked)} />
-      Show attribution watermark
+      <span>Watermark</span>
+      <select value={watermarkMode} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLSelectElement).value as 'default' | 'custom_with_default' | 'none')}>
+        <option value="default">Default Sono-Renderer watermark</option>
+        <option value="custom_with_default">Custom watermark with Sono-Renderer watermark</option>
+        <option value="none">No watermark</option>
+      </select>
     </label>
   </section>
 

@@ -92,6 +92,8 @@ test('browser adapter captureFrame inherits replay-touch overlay compositing fro
     async clearMv() {},
     async setMvOptions() {},
     async setPresentationOptions() {},
+    async watermarkConfigSupported() { return false; },
+    async setWatermarkConfigJson() {},
     async setWatermarkEnabled() {},
     async renderFrame(frameIndex, fps, width, height) {
       const rgb = base.slice();

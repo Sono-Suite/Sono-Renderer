@@ -39,6 +39,10 @@ export class RendererSession {
     set_presentation_options(enabled: boolean, animate_score: boolean, duration: number): void;
     set_watermark_config_json(json: string): void;
     set_watermark_enabled(enabled: boolean): void;
+    /**
+     * Select `default`, `custom_with_default`, `custom_only`, or `none`.
+     */
+    set_watermark_mode(mode: string): void;
     texture_bytes(id: number): Uint8Array;
     texture_info_json(): string;
 }
@@ -83,6 +87,7 @@ export interface InitOutput {
     readonly renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
     readonly renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_watermark_enabled: (a: number, b: number) => void;
+    readonly renderersession_set_watermark_mode: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_texture_bytes: (a: number, b: number) => [number, number, number, number];
     readonly renderersession_texture_info_json: (a: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;

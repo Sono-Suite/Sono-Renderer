@@ -702,14 +702,18 @@ enum Command {
         #[arg(long)]
         watermark_profile: Option<PathBuf>,
         /// Disable fixed attribution and the moving watermark together.
-        #[arg(long, conflicts_with = "moving_watermark")]
+        #[arg(long, conflicts_with_all = ["moving_watermark", "watermark_mode"])]
         no_watermark: bool,
         /// Enable the profile's moving watermark as well as fixed attribution.
-        #[arg(long, conflicts_with = "no_moving_watermark")]
+        #[arg(long, conflicts_with_all = ["no_moving_watermark", "watermark_mode"])]
         moving_watermark: bool,
         /// Disable the moving watermark while retaining fixed attribution.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "watermark_mode")]
         no_moving_watermark: bool,
+        /// Select a watermark mode: default, custom_with_default, custom_only, or none.
+        /// Replaces the individual watermark switches above.
+        #[arg(long, value_name = "MODE", conflicts_with_all = ["no_watermark", "moving_watermark", "no_moving_watermark"])]
+        watermark_mode: Option<String>,
         #[arg(long, default_value_t = 12)]
         fps: u32,
         /// H.264 constant-rate-factor quality (0 best/lossless, 51 lowest).
@@ -1536,7 +1540,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 "backends": ["cpu", "wgpu"],
                 "execution_modes": ["interpreter", "sono-gcc"],
                 "hud_modes": ["faithful", "fast"],
-                "watermark_modes": ["stationary_bottom_left", "moving_background"],
+                "watermark_modes": renderer::watermark::WatermarkMode::ALL.map(|mode| mode.id()),
                 "mv_decode": [
                     "cuda_nvdec_nv12",
                     "software_nv12_packet_pts",
@@ -1791,7 +1795,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             config.validate_export_inputs()?;
             print_notification_diagnostics(&config.notifications);
             println!(
-                "valid renderer config: {}x{} at {} FPS; {} execution; UI {}; watermark {}",
+                "valid renderer config: {}x{} at {} FPS; {} execution; UI {}; watermark mode {}",
                 config.width,
                 config.height,
                 config.fps,
@@ -1804,11 +1808,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 } else {
                     "disabled"
                 },
-                if config.watermark.enabled {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
+                config.watermark.mode().id(),
             );
         }
         Command::DefaultConfig { output } => {
@@ -2893,6 +2893,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             no_watermark,
             moving_watermark,
             no_moving_watermark,
+            watermark_mode,
             fps,
             video_crf,
             video_preset,
@@ -2978,6 +2979,11 @@ fn run_cli(cli: Cli) -> Result<()> {
             }
             if no_moving_watermark {
                 watermark.moving.enabled = false;
+            }
+            if let Some(mode) = watermark_mode {
+                watermark.set_mode(renderer::watermark::WatermarkMode::parse(&mode).with_context(
+                    || format!("unknown watermark mode {mode:?}; expected default, custom_with_default, custom_only, or none"),
+                )?);
             }
             let mut notifications = if let Some(path) = notifications_config {
                 match std::fs::read(&path) {
@@ -5286,6 +5292,37 @@ mod cli_tests {
                 .command,
             super::Command::DefaultConfig { .. }
         ));
+        for mode in renderer::watermark::WatermarkMode::ALL {
+            let parsed = super::Cli::try_parse_from([
+                "renderer",
+                "render-video",
+                "engine.zip",
+                "resources.scp",
+                "level.json",
+                "music.mp3",
+                "out.mp4",
+                "--watermark-mode",
+                mode.id(),
+            ])
+            .unwrap();
+            assert!(matches!(
+                parsed.command,
+                super::Command::RenderVideo { watermark_mode: Some(ref value), .. } if value == mode.id()
+            ));
+        }
+        assert!(super::Cli::try_parse_from([
+            "renderer",
+            "render-video",
+            "engine.zip",
+            "resources.scp",
+            "level.json",
+            "music.mp3",
+            "out.mp4",
+            "--watermark-mode",
+            "none",
+            "--no-watermark",
+        ])
+        .is_err());
         let parsed = super::Cli::try_parse_from([
             "renderer",
             "render-video",

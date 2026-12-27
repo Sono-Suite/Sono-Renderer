@@ -59,7 +59,7 @@ function sampleConfig(overrides: Partial<RenderConfigPayload> = {}): RenderConfi
     additiveParticles: false,
     watermark: {
       enabled: true,
-      mode: 'stationary_bottom_left',
+      mode: 'default',
       showAttribution: true
     },
     presentation: defaultChartPresentationConfig(),
@@ -116,7 +116,7 @@ function createMockRendererAdapter(opts: MockAdapterOptions = {}): RendererBacke
   let currentConfig: RenderConfigPayload = sampleConfig();
   let currentWatermark: WatermarkConfigSummary = {
     enabled: true,
-    mode: 'stationary_bottom_left'
+    mode: 'default'
   };
   let currentPresentation: ChartPresentationConfig = defaultChartPresentationConfig();
   const profiles = new Map<string, RenderProfile>();
@@ -434,7 +434,7 @@ test('capability gating explicitly rejects unsupported features instead of silen
     (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
   );
   await assert.rejects(
-    () => adapter.setWatermark({ enabled: true, mode: 'stationary_bottom_left' }),
+    () => adapter.setWatermark({ enabled: true, mode: 'default' }),
     (err: unknown) => isApiError(err) && err.code === 'unsupported_capability'
   );
 });
@@ -538,6 +538,8 @@ test('real BrowserRendererAdapter satisfies full contract, capability gating, or
     async clearMv() { calls.push('clearMv'); },
     async setMvOptions() { calls.push('setMvOptions'); },
     async setPresentationOptions() { calls.push('setPresentationOptions'); },
+    async watermarkConfigSupported() { return false; },
+    async setWatermarkConfigJson() {},
     async setWatermarkEnabled() { calls.push('setWatermarkEnabled'); },
     async renderFrame(_frameIndex, _fps, width, height) {
       calls.push('renderFrame');

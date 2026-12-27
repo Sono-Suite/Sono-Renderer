@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_WATERMARK_RUNTIME_SETTINGS,
+  WATERMARK_MODE_IDS,
+  watermarkModeFromSwitches,
+  watermarkModeSwitches,
   watermarkRuntimeConfigJson,
   watermarkRuntimeError,
   watermarkRuntimeIsDefault
@@ -16,6 +19,28 @@ test('watermark controls serialize to the renderer WatermarkConfig shape', () =>
   assert.equal(json.attribution.font, null);
   assert.equal(json.moving.enabled, true);
   assert.deepEqual(json.moving.content, { kind: 'text', text: 'Hello' });
+});
+
+test('the browser mode table matches the four renderer modes and round-trips through switches', () => {
+  assert.deepEqual([...WATERMARK_MODE_IDS], ['default', 'custom_with_default', 'custom_only', 'none']);
+  for (const mode of WATERMARK_MODE_IDS) {
+    const s = watermarkModeSwitches(mode);
+    assert.equal(watermarkModeFromSwitches(s.enabled, s.movingEnabled, s.attributionEnabled), mode);
+  }
+  assert.equal(watermarkModeFromSwitches(true, false), 'default');
+  assert.equal(watermarkModeFromSwitches(true, true), 'custom_with_default');
+  assert.equal(watermarkModeFromSwitches(false, true), 'none');
+});
+
+test('custom-only serializes without the fixed attribution and the default keeps it', () => {
+  const custom = JSON.parse(watermarkRuntimeConfigJson({ ...DEFAULT_WATERMARK_RUNTIME_SETTINGS, ...watermarkModeSwitches('custom_only') }));
+  assert.equal(custom.attribution.enabled, false);
+  assert.equal(custom.moving.enabled, true);
+  const none = JSON.parse(watermarkRuntimeConfigJson({ ...DEFAULT_WATERMARK_RUNTIME_SETTINGS, ...watermarkModeSwitches('none') }));
+  assert.equal(none.enabled, false);
+  const dflt = JSON.parse(watermarkRuntimeConfigJson({ ...DEFAULT_WATERMARK_RUNTIME_SETTINGS, ...watermarkModeSwitches('default') }));
+  assert.equal(dflt.attribution.enabled, true);
+  assert.equal(dflt.moving.enabled, false);
 });
 
 test('watermark validation rejects out-of-range controls before anything is sent', () => {

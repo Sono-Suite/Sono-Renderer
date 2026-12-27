@@ -56,6 +56,11 @@ impl RendererSession {
         self.renderer.set_watermark_enabled(enabled);
     }
 
+    /// Select `default`, `custom_with_default`, `custom_only`, or `none`.
+    pub fn set_watermark_mode(&mut self, mode: &str) -> Result<(), JsValue> {
+        self.renderer.set_watermark_mode(mode).map_err(js_error)
+    }
+
     pub fn load_resources_with_skin_name(
         &mut self,
         bytes: &[u8],

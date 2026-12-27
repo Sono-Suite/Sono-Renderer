@@ -470,6 +470,15 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Select one of the four shared watermark modes (`default`, `custom_with_default`,
+    /// `custom_only`, `none`). Only visibility switches change; custom content is kept.
+    pub fn set_watermark_mode(&mut self, mode: &str) -> Result<()> {
+        let mode = crate::watermark::WatermarkMode::parse(mode)
+            .with_context(|| format!("unknown watermark mode {mode:?}"))?;
+        self.watermark.set_mode(mode);
+        Ok(())
+    }
+
     pub fn set_watermark_config_json(&mut self, json: &str) -> Result<()> {
         let config: crate::watermark::WatermarkConfig =
             serde_json::from_str(json).context("parsing watermark config JSON")?;
