@@ -519,6 +519,31 @@ mod ui_configuration_tests {
     }
 
     #[test]
+    fn runtime_environment_replay_index_is_one_only_when_replay_data_is_attached() {
+        let watch: WatchData =
+            serde_json::from_value(serde_json::json!({"archetypes":[],"nodes":[]})).unwrap();
+        let level: LevelData = serde_json::from_value(serde_json::json!({"entities":[]})).unwrap();
+        let replay_index =
+            |runtime: &WatchRuntime<'_>| runtime.global_memory.get(RUNTIME_ENVIRONMENT, 4);
+
+        // Negative: no Replay Data attached leaves index 4 untouched (unset, 0).
+        let mut without = WatchRuntime::new(&watch, &level).unwrap();
+        assert_eq!(replay_index(&without), 0.0);
+        without.preprocess().unwrap();
+        assert_eq!(replay_index(&without), 0.0);
+
+        // Positive: an attached Replay Data resource is a replay session (1 = yes).
+        let replay = replay_gzip(&serde_json::json!({
+            "streams":[{"id":7,"keys":[1],"values":[10]}]
+        }));
+        let mut with = WatchRuntime::new(&watch, &level).unwrap();
+        with.set_replay_data_gzip(&replay).unwrap();
+        assert_eq!(replay_index(&with), 1.0);
+        with.preprocess().unwrap();
+        assert_eq!(replay_index(&with), 1.0);
+    }
+
+    #[test]
     fn replay_streams_must_be_attached_before_watch_execution() {
         let watch: WatchData =
             serde_json::from_value(serde_json::json!({"archetypes":[],"nodes":[]})).unwrap();

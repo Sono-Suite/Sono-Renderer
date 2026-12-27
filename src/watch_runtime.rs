@@ -106,6 +106,9 @@ const RUNTIME_PARTICLE_TRANSFORM: i64 = 1003;
 const RUNTIME_UI_CONFIGURATION: i64 = 1007;
 const RUNTIME_ENVIRONMENT: i64 = 1000;
 // Runtime Environment indices for the safe area (Sonolus watch-blocks spec).
+/// Runtime Environment index 4: "Replay: 1 = Yes, 0 = No" (official wiki). Written
+/// only when Replay Data is attached; without replay the index is left untouched.
+const RUNTIME_ENVIRONMENT_REPLAY: usize = 4;
 const SAFE_AREA_X_MIN: usize = 5;
 const SAFE_AREA_X_MAX: usize = 6;
 const SAFE_AREA_Y_MIN: usize = 7;
@@ -636,6 +639,9 @@ impl<'a> WatchRuntime<'a> {
             .stream_entry_count
             .store(entry_count, Ordering::Relaxed);
         self.context.streams = Arc::new(std::sync::RwLock::new(streams));
+        // A Replay Data resource makes this a replay session for the engine.
+        self.global_memory
+            .set(RUNTIME_ENVIRONMENT, RUNTIME_ENVIRONMENT_REPLAY, 1.0);
         Ok(())
     }
 
