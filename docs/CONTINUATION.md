@@ -55,6 +55,15 @@ only; each needs an independent source before it asserts correctness.
    unpublished tag, attempt certification, dispatch release, verify assets.
 7. Activate v1.2.1: baseline audit, then its approved sequence.
 
+## Temporary worker exception (owner, 2026-12-27)
+
+Up to five active Haiku workers while the remaining VM research batches (B5 to
+B8 and their consolidation) are open. The two extra slots are research only: no
+production changes, builds, benchmarks or history changes, and they must not
+interfere with implementation workers. The limit returns to three automatically
+when those batches and their documentation are complete; the exception does not
+extend to implementation, optimization, release work or v1.2.1.
+
 ## Blockers and limitations
 
 - No item currently waits on the owner. Owner-run checks are listed in
