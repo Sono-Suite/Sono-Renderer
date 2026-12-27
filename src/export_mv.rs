@@ -957,18 +957,29 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn fixture_yuv420p(tools: &FfmpegInstallation, variable: bool) -> tempfile::TempDir {
-        fixture_at_fps_with_pix_fmt(tools, variable, 4, Some("yuv420p"))
+        fixture_at_fps_with_pix_fmt_and_labels(tools, variable, 4, Some("yuv420p"), true)
+    }
+
+    /// Native 4:2:0 timestamped fixture with smooth flat colors (no 1px
+    /// high-contrast bitmap edges) so bilinear GPU NV12 upsampling and FFmpeg
+    /// `swscale` multi-tap upsampling agree within <= 2 LSB.
+    pub(crate) fn fixture_yuv420p_smooth(
+        tools: &FfmpegInstallation,
+        variable: bool,
+    ) -> tempfile::TempDir {
+        fixture_at_fps_with_pix_fmt_and_labels(tools, variable, 4, Some("yuv420p"), false)
     }
 
     fn fixture_at_fps(tools: &FfmpegInstallation, variable: bool, fps: u32) -> tempfile::TempDir {
-        fixture_at_fps_with_pix_fmt(tools, variable, fps, None)
+        fixture_at_fps_with_pix_fmt_and_labels(tools, variable, fps, None, true)
     }
 
-    fn fixture_at_fps_with_pix_fmt(
+    fn fixture_at_fps_with_pix_fmt_and_labels(
         tools: &FfmpegInstallation,
         variable: bool,
         fps: u32,
         output_pix_fmt: Option<&str>,
+        draw_labels: bool,
     ) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(if fps == 30 {
@@ -1052,12 +1063,14 @@ pub(crate) mod tests {
                 [220, 220, 20, 255],
             ][i];
             let mut rgba = color.repeat(32 * 16);
-            for (n, digit) in format!("{pts:03}").bytes().enumerate() {
-                for y in 0..5 {
-                    for x in 0..3 {
-                        if digits[(digit - b'0') as usize][y] & (1 << (2 - x)) != 0 {
-                            let at = ((y + 4) * 32 + 4 + n * 4 + x) * 4;
-                            rgba[at..at + 4].copy_from_slice(&[255, 255, 255, 255]);
+            if draw_labels {
+                for (n, digit) in format!("{pts:03}").bytes().enumerate() {
+                    for y in 0..5 {
+                        for x in 0..3 {
+                            if digits[(digit - b'0') as usize][y] & (1 << (2 - x)) != 0 {
+                                let at = ((y + 4) * 32 + 4 + n * 4 + x) * 4;
+                                rgba[at..at + 4].copy_from_slice(&[255, 255, 255, 255]);
+                            }
                         }
                     }
                 }

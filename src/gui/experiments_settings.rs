@@ -62,11 +62,41 @@ impl Desktop {
 
         ui.separator();
         ui.heading("ULTRA EXPERIMENTAL — Arbitrary Aspect-Ratio Auto-Scaling");
-        ui.colored_label(
-            egui::Color32::from_rgb(245, 190, 90),
-            "ULTRA EXPERIMENTAL — Arbitrary aspect-ratio auto-scaling may produce visual inconsistencies.",
-        );
-        ui.weak("Standard 16:9 stays the default across desktop and browser exports. Arbitrary aspect scaling is configured via the browser frontend `AspectMode` contract.");
+        ui.horizontal(|ui| {
+            use crate::chart_presentation::AspectMode;
+            ui.label("Aspect Mode");
+            let aspect_label = match self.config.presentation.aspect_mode {
+                AspectMode::SixteenNine => "16:9",
+                AspectMode::FourThree => "4:3 (EXPERIMENTAL)",
+                AspectMode::Auto => "Auto-Scaling (ULTRA EXPERIMENTAL)",
+            };
+            egui::ComboBox::from_id_salt("experiments_aspect_mode")
+                .selected_text(aspect_label)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.config.presentation.aspect_mode,
+                        AspectMode::SixteenNine,
+                        "16:9",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.presentation.aspect_mode,
+                        AspectMode::FourThree,
+                        "4:3 (EXPERIMENTAL)",
+                    );
+                    ui.selectable_value(
+                        &mut self.config.presentation.aspect_mode,
+                        AspectMode::Auto,
+                        "Auto-Scaling (ULTRA EXPERIMENTAL)",
+                    );
+                });
+        });
+        if self.config.presentation.aspect_mode == crate::chart_presentation::AspectMode::Auto {
+            ui.colored_label(
+                egui::Color32::from_rgb(245, 190, 90),
+                crate::chart_presentation::AUTO_SCALING_WARNING,
+            );
+        }
+        ui.weak("Standard 16:9 stays the default across desktop and browser exports.");
 
         ui.separator();
         if ui
@@ -78,6 +108,7 @@ impl Desktop {
             self.config.packed_gpu_readback = defaults.packed_gpu_readback;
             self.config.ffmpeg_filter_threads = defaults.ffmpeg_filter_threads;
             self.config.replay_touch = defaults.replay_touch;
+            self.config.presentation.aspect_mode = defaults.presentation.aspect_mode;
         }
     }
 }

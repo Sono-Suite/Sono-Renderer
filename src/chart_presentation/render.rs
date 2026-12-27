@@ -1267,4 +1267,56 @@ mod tests {
         render_intro_frame(&mut buf, 1024, 768, &cfg, &meta, None, 1.5, 5.0);
         assert!(is_non_uniform(&buf));
     }
+
+    #[test]
+    fn intro_and_ap_ending_render_distinctly_at_4_3_and_16_9() {
+        let cfg = sample_config();
+        let meta = sample_metadata();
+        let jacket = sample_jacket();
+
+        // 4:3 (1440x1080) intro + AP ending.
+        let (w43, h43) = (1440u32, 1080u32);
+        let mut intro_43 = vec![36u8; (w43 * h43 * 3) as usize];
+        render_intro_frame(
+            &mut intro_43,
+            w43,
+            h43,
+            &cfg,
+            &meta,
+            Some(&jacket),
+            1.5,
+            5.0,
+        );
+        assert!(is_non_uniform(&intro_43));
+
+        let base_43 = vec![120u8; (w43 * h43 * 3) as usize];
+        let ap_43 = vec![80u8; (w43 * h43 * 3) as usize];
+        let mut end_43 = base_43.clone();
+        render_ap_ending_frame(&mut end_43, &ap_43, 0.50);
+        assert!(end_43[0].abs_diff(121) <= 1);
+        assert_ne!(end_43, base_43);
+
+        // 16:9 (1920x1080) intro + AP ending stays unaffected and distinct from 4:3.
+        let (w16, h16) = (1920u32, 1080u32);
+        let mut intro_16 = vec![36u8; (w16 * h16 * 3) as usize];
+        render_intro_frame(
+            &mut intro_16,
+            w16,
+            h16,
+            &cfg,
+            &meta,
+            Some(&jacket),
+            1.5,
+            5.0,
+        );
+        assert!(is_non_uniform(&intro_16));
+        assert_ne!(intro_16.len(), intro_43.len());
+
+        let base_16 = vec![120u8; (w16 * h16 * 3) as usize];
+        let ap_16 = vec![80u8; (w16 * h16 * 3) as usize];
+        let mut end_16 = base_16.clone();
+        render_ap_ending_frame(&mut end_16, &ap_16, 0.50);
+        assert!(end_16[0].abs_diff(121) <= 1);
+        assert_ne!(end_16, base_16);
+    }
 }
