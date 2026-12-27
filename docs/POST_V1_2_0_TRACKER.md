@@ -423,6 +423,26 @@ Added by the owner 2026-12-27. Runs before overlapping feature work.
 | PV-LA-13 | Owner approval before destructive removal of substantial working subsystems or intentional breaking changes. | Planned | — | — | Activation gate |
 | PV-LA-14 | docs/LEGACY_SUBSYSTEM_AUDIT.md: inventory and status; sources and dependencies; functionality and evidence; v1.2.1 relevance; disposition (retain, consolidate, extract, deprecate, archive, remove); compatibility risks; cleanup and regression evidence; before/after source size, dependency count and build impact where measurable. | Planned | — | — | Activation gate |
 
+## External renderer backend API (expands PV-LA-04)
+
+Added by the owner 2026-12-27. Not before the activation gate; publishing v1.2.1 still needs separate authorization.
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| PV-API-01 | Documented, versioned external interfaces. | Planned | — | — | Activation gate |
+| PV-API-02 | Chart, engine and resource loading. | Planned | — | — | Activation gate |
+| PV-API-03 | Session creation, configuration, lifecycle and disposal. | Planned | — | — | Activation gate |
+| PV-API-04 | Single-frame rendering. | Planned | — | — | Activation gate |
+| PV-API-05 | Preview playback, pause, seek and synchronized audio output. | Planned | — | — | Activation gate |
+| PV-API-06 | Export submission, progress, cancellation, results and structured errors. | Planned | — | — | Activation gate |
+| PV-API-07 | Capability discovery and hardware acceleration selection. | Planned | — | — | Activation gate |
+| PV-API-08 | Configuration and all four watermark modes. | Planned | — | — | Activation gate |
+| PV-API-09 | Reusable native Rust and browser WASM packaging. | Planned | — | — | Activation gate |
+| PV-API-10 | HTTP integration where appropriate, reusing Admin Console infrastructure without exposing privileged administrative operations to ordinary rendering clients. | Planned | — | — | Activation gate |
+| PV-API-11 | Independent example consumers demonstrating preview and export without the official frontend. | Planned | — | — | Activation gate |
+| PV-API-12 | API compatibility, resource ownership, concurrency, security and lifecycle regression tests. | Planned | — | — | Activation gate |
+| PV-API-13 | Preserve the existing headless CLI contract; reuse AppService, runtime interfaces and administration infrastructure instead of duplicate rendering implementations. | Planned | — | — | Activation gate |
+
 ## 4. Permanently deferred and excluded features
 
 | ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |

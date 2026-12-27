@@ -97,6 +97,11 @@ general-purpose video editing, automatic transcription, voiceover workspaces and
 editor-only interfaces are not priorities; reusable infrastructure inside them is
 separated out, and the full legacy editors are not reactivated.
 
+## Owner addition 2026-12-27: external renderer backend API
+
+PV-LA-04 is expanded into the `PV-API-*` rows of the tracker, which carry the
+acceptance criteria. It does not authorize a standalone SDK product beyond them.
+
 ## Supplied specification (verbatim)
 
 Everything below this line is the owner's text, unchanged.

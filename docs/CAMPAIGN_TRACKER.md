@@ -1200,3 +1200,19 @@ infrastructure changes needed for correctness, resource accounting, cache
 invalidation or authorized optimization need no separate approval if existing
 architectural and semantic constraints hold. The AP `atempo` discrepancy is
 accepted as a documented known limitation; the stretcher is not replaced.
+
+## Owner amendment 2026-12-27: watermark consolidation (v1.2.0)
+
+| ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
+| --- | --- | --- | --- | --- | --- |
+| WM-01 | Backend supports four independent modes: default only; custom with default; custom only; none. | Planned | — | — | — |
+| WM-02 | Official graphical applications offer default, custom with default, and none. Custom only stays available through backend and programmatic configuration, with no privileged or organization-specific restriction. | Planned | — | — | — |
+| WM-03 | The Svelte shell no longer drops custom text and mode. | Planned | — | — | — |
+| WM-04 | Browser customization matches the supported desktop options. | Planned | — | — | — |
+| WM-05 | CLI mode reporting is correct and programmatic callers can select all four modes. | Planned | — | — | — |
+| WM-06 | Existing saved configurations and default behavior are preserved. | Planned | — | — | — |
+| WM-07 | Watermark configuration and validation are shared, not reimplemented per frontend. | Planned | — | — | — |
+| WM-08 | Placement, typography, scaling, opacity, preview/export consistency and CPU/GPU/browser parity verified by regression tests. | Planned | — | — | — |
+| WM-09 | Export metadata audited for undisclosed branding. | Planned | — | — | — |
+| WM-10 | No mandatory branding, hidden attribution, privileged removal or paid restriction. | Planned | — | — | — |
+| WM-11 | Software licensing and third-party legal notices preserved independently of watermark settings. | Planned | — | — | — |

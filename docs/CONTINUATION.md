@@ -101,3 +101,5 @@ Snapshot of 2026-12-27. Check the repository and CI before trusting it.
   coverage.
 - v1.2.1 also has a legacy subsystem audit and consolidation workstream
   (PV-LA rows); not before the activation gate.
+- Watermark consolidation is v1.2.0 scope (WM-* rows), assigned. External
+  backend API is v1.2.1 (PV-API-* rows).
