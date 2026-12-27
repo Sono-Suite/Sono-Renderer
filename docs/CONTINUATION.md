@@ -49,7 +49,8 @@ only; each needs an independent source before it asserts correctness.
    1 and on no worker writing tracked files.
 3. VM batches B0 to B8 (VM-BIN-01..13), with fixes and tests. B0 also updates
    the matrix inventory after review.
-4. Firefox and Chromium export stage measurements, then measured production
+4. Compilation coverage matrix (CC-01..03) alongside each batch; then Firefox
+   and Chromium export stage measurements, then measured production
    optimization. Depends on a quiet host.
 5. Application audit remainder, Svelte gaps (preview audio), parity items.
 6. Post-VM visual regression audit (VR-01..05), only after the production VM

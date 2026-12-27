@@ -1465,3 +1465,14 @@ superseded.
 | --- | --- | --- |
 | VM-REF-01 | Find Testing VM expectations derived from or shared with production (for example the non-finite `Random` bounds error and the duplicated numeric helpers) and either establish each independently or stop asserting it. | NOT_YET_IMPLEMENTED |
 | VM-REF-02 | Give every parity or differential expectation an independent source, or label it as backend consistency only. | STANDING_CONSTRAINT |
+
+## Owner amendment 2026-12-27: production compilation coverage
+
+Record: [VM_COMPILATION_COVERAGE.md](VM_COMPILATION_COVERAGE.md), kept separate
+from conformance evidence.
+
+| ID | Acceptance criterion | Status |
+| --- | --- | --- |
+| CC-01 | Keep a cumulative per-instruction, per-backend coverage matrix across all investigation batches, distinguishing direct, partial, intentional fallback, unsupported, divergent and unverified. | NOT_YET_IMPLEMENTED — started |
+| CC-02 | After semantics are established, use representative real-engine profiles to find gaps that materially affect performance. | NOT_YET_IMPLEMENTED |
+| CC-03 | Expand coverage only where justified, not to raise a percentage; verify by actual compiled execution, differential tests, representative workloads and VR-01..05, preserving established semantics. | NOT_YET_IMPLEMENTED |
