@@ -3446,7 +3446,10 @@ fn collect_element_output_bounds_inner(
         style_opacity,
         flow_pos,
     );
-    let mut subtree_bounds = transformed_bounds(world, rect, width, height);
+    // Text and counter glyphs are drawn from the element origin and can extend
+    // past the layout box, so isolated surfaces must cover the real glyph extent.
+    let draw_rect = element_text_draw_rect(element, rect, config, state);
+    let mut subtree_bounds = transformed_bounds(world, draw_rect, width, height);
     if !element.children.is_empty() {
         let pad = element.layout.padding;
         let child_parent = UiRect {
@@ -4704,14 +4707,8 @@ fn render_element_unfiltered(
             font,
             align,
         } => {
-            let text = evaluate_counter_expression(value, config, state)
-                .map(|value| {
-                    format!(
-                        "{prefix}{}{suffix}",
-                        format_counter(value, *digits, *max_digits)
-                    )
-                })
-                .unwrap_or_default();
+            let text =
+                counter_display_text(value, prefix, suffix, *digits, *max_digits, config, state);
             draw_ui_text(
                 rgb,
                 width,
@@ -5539,25 +5536,33 @@ fn normalized_source_rect(source: [f64; 4], bitmap: &UiBitmap) -> Option<[u32; 4
     ])
 }
 
+/// One laid-out glyph in element-local space. Draw, GPU quad and output-bounds
+/// code all consume this list so glyph geometry cannot drift between them.
+struct UiTextGlyph<'a> {
+    ch: char,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    /// Bitmap source; `None` selects the built-in 5x7 cell glyph drawn at `scale`.
+    bitmap: Option<(&'a UiBitmap, [u32; 4])>,
+    scale: f64,
+}
+
 #[allow(clippy::too_many_arguments)]
-fn draw_ui_text(
-    rgb: &mut [u8],
-    width: u32,
-    height: u32,
-    matrix: UiMatrix,
-    rect: UiRect,
+fn layout_ui_text<'a>(
+    rect_width: f64,
+    rect_height: f64,
     text: &str,
-    color: [u8; 4],
     font_size: f64,
     align: UiTextAlign,
     font_name: Option<&str>,
     fonts: &BTreeMap<String, UiBitmapFont>,
-    loaded_assets: &BTreeMap<String, Arc<UiBitmap>>,
-    preserve_builtin_case: bool,
-    mut alpha_target: Option<&mut [u8]>,
-) {
+    loaded_assets: &'a BTreeMap<String, Arc<UiBitmap>>,
+) -> Vec<UiTextGlyph<'a>> {
     let custom_font = font_name.and_then(|name| fonts.get(name));
     let scale = font_size / 7.0;
+    let mut glyphs = Vec::new();
     let mut chars_drawn = 0;
     let lines: Vec<_> = text.split('\n').take(16).collect();
     let line_count = lines.len();
@@ -5577,7 +5582,7 @@ fn draw_ui_text(
             .fold(font_size, f64::max);
         let block_height = line_height * line_count as f64;
         let glyph_positions = text_glyph_positions(
-            rect.width,
+            rect_width,
             &metrics,
             align,
             custom_font.is_some(),
@@ -5586,57 +5591,194 @@ fn draw_ui_text(
                 font_size * f64::from(font.glyph_width) / f64::from(font.glyph_height.max(1))
             }),
         );
-        let line_y = (rect.height - block_height) * 0.5 + line_index as f64 * line_height;
+        let line_y = (rect_height - block_height) * 0.5 + line_index as f64 * line_height;
         for (index, (ch, (glyph_width, glyph_height, _))) in
             chars.into_iter().zip(metrics).enumerate()
         {
             let x = glyph_positions[index];
-            if let Some(font) = custom_font {
-                if let Some((bitmap, source)) = bitmap_glyph(font, ch, loaded_assets) {
-                    draw_transformed_image(
-                        rgb,
-                        width,
-                        height,
-                        matrix,
-                        UiRect {
-                            x,
-                            y: line_y + (line_height - glyph_height) * 0.5,
-                            width: glyph_width,
-                            height: glyph_height,
-                        },
-                        bitmap,
-                        source,
-                        Some(color),
-                        alpha_target.as_deref_mut(),
-                    );
-                } else {
-                    draw_builtin_glyph(
-                        rgb,
-                        width,
-                        height,
-                        matrix,
-                        x,
-                        line_y,
-                        scale,
-                        builtin_case(ch, preserve_builtin_case),
-                        color,
-                        alpha_target.as_deref_mut(),
-                    );
-                }
-            } else {
-                draw_builtin_glyph(
-                    rgb,
-                    width,
-                    height,
-                    matrix,
+            if let Some((bitmap, source)) =
+                custom_font.and_then(|font| bitmap_glyph(font, ch, loaded_assets))
+            {
+                glyphs.push(UiTextGlyph {
+                    ch,
                     x,
-                    line_y,
+                    y: line_y + (line_height - glyph_height) * 0.5,
+                    width: glyph_width,
+                    height: glyph_height,
+                    bitmap: Some((bitmap, source)),
                     scale,
-                    builtin_case(ch, preserve_builtin_case),
-                    color,
-                    alpha_target.as_deref_mut(),
-                );
+                });
+            } else {
+                glyphs.push(UiTextGlyph {
+                    ch,
+                    x,
+                    y: line_y,
+                    width: scale * 5.0,
+                    height: scale * 7.0,
+                    bitmap: None,
+                    scale,
+                });
             }
+        }
+    }
+    glyphs
+}
+
+/// Union of the layout rect with the drawn extent of every glyph. Text that
+/// exceeds its layout box (for example a 4-digit counter) must not be clipped
+/// by isolated surfaces or effect bounds.
+#[allow(clippy::too_many_arguments)]
+fn ui_text_draw_rect(
+    rect: UiRect,
+    text: &str,
+    font_size: f64,
+    align: UiTextAlign,
+    font_name: Option<&str>,
+    config: &RendererUiConfig,
+) -> UiRect {
+    let glyphs = layout_ui_text(
+        rect.width,
+        rect.height,
+        text,
+        font_size,
+        align,
+        font_name,
+        &config.fonts,
+        &config.loaded_assets,
+    );
+    let mut min_x = rect.x;
+    let mut min_y = rect.y;
+    let mut max_x = rect.x + rect.width;
+    let mut max_y = rect.y + rect.height;
+    for glyph in &glyphs {
+        min_x = min_x.min(glyph.x);
+        min_y = min_y.min(glyph.y);
+        max_x = max_x.max(glyph.x + glyph.width);
+        max_y = max_y.max(glyph.y + glyph.height);
+    }
+    UiRect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x,
+        height: max_y - min_y,
+    }
+}
+
+fn counter_display_text(
+    value: &UiExpression,
+    prefix: &str,
+    suffix: &str,
+    digits: usize,
+    max_digits: Option<usize>,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> String {
+    evaluate_counter_expression(value, config, state)
+        .map(|value| {
+            format!(
+                "{prefix}{}{suffix}",
+                format_counter(value, digits, max_digits)
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// Local-space rect that must be covered by an element's surface: the layout
+/// rect plus the drawn glyph extent for Text and Counter elements.
+fn element_text_draw_rect(
+    element: &UiElement,
+    rect: UiRect,
+    config: &RendererUiConfig,
+    state: &UiFrameState,
+) -> UiRect {
+    match &element.kind {
+        UiElementKind::Text {
+            text,
+            value,
+            font_size,
+            font,
+            align,
+            ..
+        } => {
+            let text = format_template(text, value.as_ref(), config, state);
+            ui_text_draw_rect(rect, &text, *font_size, *align, font.as_deref(), config)
+        }
+        UiElementKind::Counter {
+            value,
+            prefix,
+            suffix,
+            digits,
+            max_digits,
+            font_size,
+            font,
+            align,
+            ..
+        } => {
+            let text =
+                counter_display_text(value, prefix, suffix, *digits, *max_digits, config, state);
+            ui_text_draw_rect(rect, &text, *font_size, *align, font.as_deref(), config)
+        }
+        _ => rect,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_ui_text(
+    rgb: &mut [u8],
+    width: u32,
+    height: u32,
+    matrix: UiMatrix,
+    rect: UiRect,
+    text: &str,
+    color: [u8; 4],
+    font_size: f64,
+    align: UiTextAlign,
+    font_name: Option<&str>,
+    fonts: &BTreeMap<String, UiBitmapFont>,
+    loaded_assets: &BTreeMap<String, Arc<UiBitmap>>,
+    preserve_builtin_case: bool,
+    mut alpha_target: Option<&mut [u8]>,
+) {
+    for glyph in layout_ui_text(
+        rect.width,
+        rect.height,
+        text,
+        font_size,
+        align,
+        font_name,
+        fonts,
+        loaded_assets,
+    ) {
+        if let Some((bitmap, source)) = glyph.bitmap {
+            draw_transformed_image(
+                rgb,
+                width,
+                height,
+                matrix,
+                UiRect {
+                    x: glyph.x,
+                    y: glyph.y,
+                    width: glyph.width,
+                    height: glyph.height,
+                },
+                bitmap,
+                source,
+                Some(color),
+                alpha_target.as_deref_mut(),
+            );
+        } else {
+            draw_builtin_glyph(
+                rgb,
+                width,
+                height,
+                matrix,
+                glyph.x,
+                glyph.y,
+                glyph.scale,
+                builtin_case(glyph.ch, preserve_builtin_case),
+                color,
+                alpha_target.as_deref_mut(),
+            );
         }
     }
 }
@@ -7500,69 +7642,41 @@ impl UiGpuPlan {
         loaded_assets: &BTreeMap<String, Arc<UiBitmap>>,
         preserve_builtin_case: bool,
     ) {
-        let custom_font = font_name.and_then(|name| fonts.get(name));
-        let scale = font_size / 7.0;
-        let mut chars_drawn = 0;
-        let lines: Vec<_> = text.split('\n').take(16).collect();
-        let line_count = lines.len();
-        for (line_index, line) in lines.into_iter().enumerate() {
-            let chars: Vec<char> = line.chars().take(256 - chars_drawn).collect();
-            chars_drawn += chars.len();
-            if chars.is_empty() && chars_drawn >= 256 {
-                break;
-            }
-            let metrics: Vec<_> = chars
-                .iter()
-                .map(|ch| text_glyph_metrics(*ch, font_size, custom_font, loaded_assets))
-                .collect();
-            let line_height = metrics
-                .iter()
-                .map(|(_, glyph_height, _)| *glyph_height)
-                .fold(font_size, f64::max);
-            let block_height = line_height * line_count as f64;
-            let glyph_positions = text_glyph_positions(
-                rect.width,
-                &metrics,
-                align,
-                custom_font.is_some(),
-                custom_font.and_then(|font| font.center_spacing),
-                custom_font.map(|font| {
-                    font_size * f64::from(font.glyph_width) / f64::from(font.glyph_height.max(1))
-                }),
-            );
-            let line_y = (rect.height - block_height) * 0.5 + line_index as f64 * line_height;
-            for (index, (ch, (glyph_width, glyph_height, _))) in
-                chars.into_iter().zip(metrics).enumerate()
-            {
-                let x = glyph_positions[index];
-                if let Some(font) = custom_font {
-                    if let Some((bitmap, source)) = bitmap_glyph(font, ch, loaded_assets) {
-                        self.push_image_quad(
-                            target_w,
-                            target_h,
-                            matrix,
-                            UiRect {
-                                x,
-                                y: line_y + (line_height - glyph_height) * 0.5,
-                                width: glyph_width,
-                                height: glyph_height,
-                            },
-                            bitmap,
-                            source,
-                            Some(color),
-                            None,
-                        );
-                        continue;
-                    }
-                }
+        for glyph in layout_ui_text(
+            rect.width,
+            rect.height,
+            text,
+            font_size,
+            align,
+            font_name,
+            fonts,
+            loaded_assets,
+        ) {
+            if let Some((bitmap, source)) = glyph.bitmap {
+                self.push_image_quad(
+                    target_w,
+                    target_h,
+                    matrix,
+                    UiRect {
+                        x: glyph.x,
+                        y: glyph.y,
+                        width: glyph.width,
+                        height: glyph.height,
+                    },
+                    bitmap,
+                    source,
+                    Some(color),
+                    None,
+                );
+            } else {
                 self.push_builtin_glyph_quads(
                     target_w,
                     target_h,
                     matrix,
-                    x,
-                    line_y,
-                    scale,
-                    builtin_case(ch, preserve_builtin_case),
+                    glyph.x,
+                    glyph.y,
+                    glyph.scale,
+                    builtin_case(glyph.ch, preserve_builtin_case),
                     color,
                 );
             }
@@ -8132,14 +8246,8 @@ fn append_element_gpu(
             font,
             align,
         } => {
-            let text = evaluate_counter_expression(value, config, state)
-                .map(|value| {
-                    format!(
-                        "{prefix}{}{suffix}",
-                        format_counter(value, *digits, *max_digits)
-                    )
-                })
-                .unwrap_or_default();
+            let text =
+                counter_display_text(value, prefix, suffix, *digits, *max_digits, config, state);
             plan.push_text_quads(
                 target_w,
                 target_h,
