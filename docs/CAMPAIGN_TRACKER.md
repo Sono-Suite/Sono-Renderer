@@ -1641,6 +1641,7 @@ semantics is unchanged.
 | XP-01 | Their semantics may be defined and clarified, ambiguities resolved, implementations corrected and optimized, and mathematical tests written without per-item owner decisions. Significant semantic decisions are documented. | STANDING_CONSTRAINT |
 | XP-02 | Preserve intentional functionality, official-function precedence, Strict-mode isolation and the Additive / FullExperimental distinction. | STANDING_CONSTRAINT |
 | XP-03 | Official compatibility has substantially higher priority. Experimental verification and optimization are reasonable and proportionate, follow the same phase order, skip disproportionate edge cases and do not delay publication. | NOT_YET_IMPLEMENTED |
+| XP-04 | Release readiness is judged independently of experimental completeness, conformance and performance; experimental testing and fixes continue and unfinished work carries forward. Experimental defects affecting Strict mode, default rendering, stability or official compatibility are ordinary renderer defects. Labels, disabled defaults and isolation stay. | STANDING_CONSTRAINT |
 
 ## Owner amendment 2026-12-27: worker concurrency during the VM campaign
 
