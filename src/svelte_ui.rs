@@ -940,7 +940,11 @@ mod tests {
         );
         assert_eq!(profiles.kind, "response");
         assert!(profiles.ok);
-        assert!(profiles.result.as_ref().and_then(|v| v.as_array()).is_some());
+        assert!(profiles
+            .result
+            .as_ref()
+            .and_then(|v| v.as_array())
+            .is_some());
     }
 
     #[test]
