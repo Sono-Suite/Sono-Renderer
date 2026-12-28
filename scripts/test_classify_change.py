@@ -63,6 +63,7 @@ class PathClassificationTests(unittest.TestCase):
         # Implementation, runtime, browser and workflow changes.
         ("src/runtime.rs", "M", cc.NATIVE),
         ("tests/reference_vm_oracle.rs", "M", cc.NATIVE),
+        ("tests/reference_vm/oracle_core.rs", "M", cc.NATIVE),
         ("scripts/build-linux.sh", "M", cc.NATIVE),
         ("Cargo.lock", "M", cc.NATIVE),
         ("web/static/renderer-wasm/renderer.wasm", "M", cc.BROWSER),

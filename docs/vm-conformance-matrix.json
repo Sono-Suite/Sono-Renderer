@@ -68,7 +68,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:464",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:414",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -164,7 +164,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:446",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:396",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -247,7 +247,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:557",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:507",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -326,7 +326,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -427,7 +427,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -528,7 +528,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -615,7 +615,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:621",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:571",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2
@@ -692,7 +692,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1205",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1155",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -767,7 +767,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1206",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1156",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -839,7 +839,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1204",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1154",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -915,7 +915,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1203",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1153",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -990,7 +990,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:689",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:639",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1055,7 +1055,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:697",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:647",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1131,7 +1131,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -1210,7 +1210,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:480",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:430",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         3
@@ -1277,7 +1277,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:988",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:938",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1355,7 +1355,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -1455,7 +1455,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -1547,7 +1547,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1022",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:972",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1620,7 +1620,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1028",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:978",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1692,7 +1692,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:586",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:536",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -1779,7 +1779,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:886",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:836",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1844,7 +1844,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:890",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:840",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1908,7 +1908,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:927",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:877",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -1973,7 +1973,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:885",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:835",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2039,7 +2039,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:889",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:839",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2103,7 +2103,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:926",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:876",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2168,7 +2168,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1218",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2244,7 +2244,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:449",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:399",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -2323,7 +2323,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:674",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:624",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2389,7 +2389,7 @@
         12,
         13
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1052",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1002",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -2937,7 +2937,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -3019,7 +3019,7 @@
         14
       ],
       "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:629",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:579",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3083,7 +3083,7 @@
         14
       ],
       "testing_vm_rejected_arities": [],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:639",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:589",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3161,7 +3161,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1015",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:965",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -3243,7 +3243,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -3334,7 +3334,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -3419,7 +3419,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:777",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:727",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3485,7 +3485,7 @@
         1,
         2
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:798",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:748",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3551,7 +3551,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:786",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:736",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3629,7 +3629,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -3723,7 +3723,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -3803,7 +3803,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1033",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3877,7 +3877,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1033",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -3951,7 +3951,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1033",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:983",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4028,7 +4028,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:645",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:595",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4094,7 +4094,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:884",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:834",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4160,7 +4160,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:888",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:838",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4224,7 +4224,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:925",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:875",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4289,7 +4289,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:883",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:833",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4355,7 +4355,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:887",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:837",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4419,7 +4419,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:924",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:874",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4499,7 +4499,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:956",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -4575,7 +4575,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:956",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:906",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -4641,7 +4641,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1214",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1164",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -4706,7 +4706,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:492",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         3
@@ -4772,7 +4772,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:492",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:442",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         3
@@ -4855,7 +4855,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -4947,7 +4947,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -5024,7 +5024,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -5104,7 +5104,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:474",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:424",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2
@@ -5171,7 +5171,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:468",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:418",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2
@@ -5239,7 +5239,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:451",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:401",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -5319,7 +5319,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1218",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -5406,7 +5406,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:448",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:398",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -5497,7 +5497,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:460",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:410",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -5588,7 +5588,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:549",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:499",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -5681,7 +5681,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:530",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:480",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         2,
@@ -5763,7 +5763,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:570",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:520",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -5829,7 +5829,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1074",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1024",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -5903,7 +5903,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1215",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -5978,7 +5978,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1215",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6051,7 +6051,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1085",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1035",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6125,7 +6125,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:450",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:400",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -6204,7 +6204,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -6292,7 +6292,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:459",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:409",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -6372,7 +6372,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:514",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         5
@@ -6438,7 +6438,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:514",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:464",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         5
@@ -6503,7 +6503,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -6588,7 +6588,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:407",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6657,7 +6657,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:408",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6724,7 +6724,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:408",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6792,7 +6792,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:408",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:358",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6859,7 +6859,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:411",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -6934,7 +6934,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:411",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7009,7 +7009,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:411",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:361",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7083,7 +7083,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:412",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7158,7 +7158,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:412",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7234,7 +7234,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:412",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:362",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7310,7 +7310,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:410",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7385,7 +7385,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:410",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7460,7 +7460,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:410",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:360",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7534,7 +7534,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:407",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7600,7 +7600,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:414",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7675,7 +7675,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:414",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7750,7 +7750,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:414",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:364",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7825,7 +7825,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:413",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7900,7 +7900,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:413",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -7976,7 +7976,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:413",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:363",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8052,7 +8052,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:407",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:357",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8119,7 +8119,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:409",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8194,7 +8194,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:409",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8270,7 +8270,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:409",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:359",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8352,7 +8352,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -8445,7 +8445,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -8545,7 +8545,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -8633,7 +8633,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1097",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1047",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8708,7 +8708,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1218",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1168",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8780,7 +8780,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1215",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8853,7 +8853,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1215",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1165",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8926,7 +8926,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1211",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -8999,7 +8999,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1211",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9075,7 +9075,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1211",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9149,7 +9149,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1211",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1161",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9237,7 +9237,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:447",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:397",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -9317,7 +9317,7 @@
         12,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:718",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:668",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9383,7 +9383,7 @@
       "testing_vm_rejected_arities": [
         0
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:752",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:702",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9463,7 +9463,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1010",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:960",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -9534,7 +9534,7 @@
         0,
         1
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:762",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:712",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9601,7 +9601,7 @@
         11,
         13
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:732",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:682",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9680,7 +9680,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -9780,7 +9780,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:585",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:535",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -9871,7 +9871,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1207",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1157",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -9945,7 +9945,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1210",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1160",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -10018,7 +10018,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1209",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1159",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -10092,7 +10092,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1208",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1158",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -10176,7 +10176,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:584",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:534",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         1,
@@ -10256,7 +10256,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:503",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         3
@@ -10323,7 +10323,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:503",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:453",
       "sono_gcc_route": "direct",
       "sono_gcc_eligible_arities": [
         3
@@ -10390,7 +10390,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:654",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:604",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [
@@ -10458,7 +10458,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1202",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10527,7 +10527,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1202",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1152",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10589,7 +10589,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1110",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1060",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10651,7 +10651,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1116",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1066",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10713,7 +10713,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1127",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1077",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10775,7 +10775,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1136",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1086",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10837,7 +10837,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1143",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1093",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10899,7 +10899,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1151",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1101",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -10961,7 +10961,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1158",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11023,7 +11023,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1168",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11085,7 +11085,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1158",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1108",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11147,7 +11147,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1168",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1118",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11209,7 +11209,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1180",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1130",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11271,7 +11271,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1184",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1134",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11333,7 +11333,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1190",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1140",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],
@@ -11397,7 +11397,7 @@
         13,
         14
       ],
-      "testing_vm_source_ref": "tests/reference_vm_oracle.rs:1194",
+      "testing_vm_source_ref": "tests/reference_vm/oracle_core.rs:1144",
       "sono_gcc_route": "fallback",
       "sono_gcc_eligible_arities": [],
       "sono_gcc_source_refs": [],

@@ -1,6 +1,6 @@
 # Reference VM Correctness Oracle
 
-`tests/reference_vm_oracle.rs` provides a permanent, independent, test-only
+`tests/reference_vm_oracle.rs` (with the modules under `tests/reference_vm/oracle_*.rs`) provides a permanent, independent, test-only
 **Reference VM (`RefVm`)** for differential correctness testing of
 Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
 `renderer::runtime::WatchVm` API.
@@ -32,7 +32,7 @@ authoritative. Production results are consistency checks only.
    (<https://wiki.sonolus.com/>). Where established version-specific
    application behavior contradicts the specification, the application
    behavior is followed and the discrepancy is recorded.
-2. `RefVm` (`tests/reference_vm_oracle.rs`) — minimal, readable, spec-oriented
+2. `RefVm` (`tests/reference_vm/oracle_core.rs`) — minimal, readable, spec-oriented
    oracle with explicit errors for unsupported opcodes and optional enforced
    lifecycle-stage memory permissions.
 3. Production desktop interpreter (`WatchVm::eval` / `WatchVm::execute` in
@@ -64,7 +64,7 @@ authoritative. Production results are consistency checks only.
 ## Versioned Behavioral Inventory (Sonolus 1.1.5)
 
 Status legend:
-- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm_oracle.rs`. This is a production consistency check, not independent evidence unless the matrix also says `independent`. Only the eight matrix entries classed `independent` (`Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Judge`, `JudgeSimple`) are independent; the status column above names the matrix class where a family label would otherwise suggest more. Where a row says Verified but the matrix says `partly-assumed`, the matrix governs and the row is labelled `Differential (partly-assumed)`. Where the expected values were derived from production output, the row is a consistency check only.
+- **Verified:** differentially tested bit-for-bit against `renderer::runtime::WatchVm::execute` in `tests/reference_vm/oracle_differential.rs` and `tests/reference_vm/oracle_randomized.rs`. This is a production consistency check, not independent evidence unless the matrix also says `independent`. Only the eight matrix entries classed `independent` (`Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Judge`, `JudgeSimple`) are independent; the status column above names the matrix class where a family label would otherwise suggest more. Where a row says Verified but the matrix says `partly-assumed`, the matrix governs and the row is labelled `Differential (partly-assumed)`. Where the expected values were derived from production output, the row is a consistency check only.
 - **Documented:** implemented in `RefVm` per official Sonolus 1.1.5 contract and covered by unit tests (not yet differentially compared against `WatchVm::execute` due to public-API surface).
 - **Pending:** not yet implemented in `RefVm`.
 - **Documented (partly-assumed):** implemented with official or static 1.1.5 support for part of the behaviour; the remaining assumptions are listed in the matrix.

@@ -74,6 +74,46 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         "tests/reference_vm/findings_dispositions.rs",
         include_str!("findings_dispositions.rs"),
     ),
+    (
+        "tests/reference_vm/oracle_core.rs",
+        include_str!("oracle_core.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_helpers.rs",
+        include_str!("oracle_helpers.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_comparison.rs",
+        include_str!("oracle_comparison.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_unit.rs",
+        include_str!("oracle_unit.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_differential.rs",
+        include_str!("oracle_differential.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_randomized.rs",
+        include_str!("oracle_randomized.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_families.rs",
+        include_str!("oracle_families.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_lifecycle.rs",
+        include_str!("oracle_lifecycle.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_literals.rs",
+        include_str!("oracle_literals.rs"),
+    ),
+    (
+        "tests/reference_vm/oracle_matrix_probe.rs",
+        include_str!("oracle_matrix_probe.rs"),
+    ),
 ];
 
 /// Comparison modules in `tests/reference_vm/` that call production backends by

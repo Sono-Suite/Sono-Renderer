@@ -10,7 +10,7 @@ the local TestingSuite workspace and are not part of this repository.
 
 | Component | Location | Role | Finding |
 | --- | --- | --- | --- |
-| RefVm oracle and literal tests | `tests/reference_vm_oracle.rs` (3531 lines, 38 `#[test]` functions as of 2026-12-28) | Minimal spec-oriented reference VM, comparison helpers, differential and seeded tests | Oversized; holds the oracle, the state comparison and most differential tests in one file |
+| RefVm oracle and literal tests | `tests/reference_vm_oracle.rs` (crate root) and `tests/reference_vm/oracle_*.rs` | Minimal spec-oriented reference VM, comparison helpers, differential and seeded tests | Split by VM-TEST-13 (section 7); previously one 3,533-line file; holds the oracle, the state comparison and most differential tests in one file |
 | Reference modules | `tests/reference_vm/*.rs` (16 files as of 2026-12-28, `#[path]`-mounted by the oracle) | Hand-written literal expectations per family (time, random, streams, effects, curved, documented operations, findings, composition, write permissions, B6 cases) | Expectations are literals; the modules are scanned by the guard |
 | Guard | `tests/reference_vm/guard.rs` | Fails if a scanned reference module uses a forbidden production helper or non-allowlisted path | Scanned set excludes the comparison modules by design |
 | Execution adapters | `tests/reference_vm/backend_adapters.rs`, `tests/reference_vm/backend_runs.rs` | Run one graph through the interpreter, compiled graph and Sono-GCC; report outcome, block state and execution class | Reaches production only through `renderer::vm_test_entry` (`src/vm_test_entry.rs`, `#[doc(hidden)]`) |
@@ -25,7 +25,7 @@ the local TestingSuite workspace and are not part of this repository.
 Duplication is deliberate where it protects independence: the reference modules carry their
 own f32-boundary and `Mod` helpers rather than importing production ones (recorded per row in
 the matrix, `testing_vm_expected_values_independent`). Shared helpers between reference
-modules are the only consolidation candidates (VM-TEST-13, not started).
+modules were not consolidated (VM-TEST-13 split the file only; see section 7).
 
 Stale information corrected in this pass:
 - `tests/reference_vm/backend_adapters.rs` listed the compiled graph and Sono-GCC as
@@ -64,8 +64,9 @@ Experimental functions (91 registry entries) are outside the official report (VM
 - **Keep** known-discrepancy lists as explicit, reviewed lists that fail on drift in both
   directions, rather than silently ignoring mismatches.
 - **Generate** the report from rows. Aggregate counts are not hand-kept.
-- **Defer** splitting `tests/reference_vm_oracle.rs` and consolidating helpers (VM-TEST-13) to
-  a later pass, because it touches many expectations and the result must be re-reviewed.
+- **Split** the oracle file into the modules in section 7 (VM-TEST-13) as a pure move: test names,
+  expectations, assertions and tolerances are unchanged. Helper consolidation was not done;
+  duplication that protects independence stays.
 - **Do not** add the WASM JIT to Rust tests. It lives in a separate crate; execution stays in the
   Node runner until a parity emitter is reachable without editing `web/crates` (see section 5).
 
@@ -145,3 +146,31 @@ expectation is wrong or the production output changed; check the source of the e
 before changing anything. A `KNOWN` or `stale` message is a registry mismatch, not a test
 fix. The report `--check` fails after any change to the matrix or the registries until the
 generator is re-run.
+
+## 7. Oracle module ownership (VM-TEST-13)
+
+`tests/reference_vm_oracle.rs` is the crate root of the `reference_vm_oracle` test target. It holds
+the module declarations, the re-exports the modules share, and the limit constants. The oracle
+itself lives in the modules below, all mounted with `#[path]` and all scanned by
+`tests/reference_vm/guard.rs`. The split was a pure move: the set of test function names (134) is
+identical before and after, and every test passes.
+
+| Module | Owns |
+| --- | --- |
+| `oracle_core.rs` | `RefStage`, the lifecycle block read and write policy, `RefEffect` and the `RefVm` interpreter. Expected values are never taken from production code. |
+| `oracle_helpers.rs` | Easing and f32/`Mod` helpers, the graph builder, the seeded PRNG and error classification. Deliberately independent of production helpers. |
+| `oracle_comparison.rs` | Complete-state comparison of `RefVm` with the `WatchVm` consistency subject, and its self-test. Production output is compared, never used as an expected value. |
+| `oracle_unit.rs` | Section 1: official-spec expected-value unit tests, independent of `WatchVm`. |
+| `oracle_differential.rs` | Section 2: production consistency tests (arithmetic, memory, shifted and pointed memory, control flow). |
+| `oracle_randomized.rs` | Section 3: deterministic seeded randomized differential graphs. |
+| `oracle_families.rs` | Section 4: Judge, Copy, streams, Ease*, stack round trips. |
+| `oracle_lifecycle.rs` | Section 4 remainder: lifecycle and memory policy, effect order, malformed and cyclic graphs, break unwind, NaN, Inf and subnormal graphs. |
+| `oracle_literals.rs` | Hand-written literal tables for arithmetic, unary and rounding operations. Read by `backend_runs.rs` and the matrix checks. |
+| `oracle_matrix_probe.rs` | Executed `RefVm` probe of every official matrix row (`matrix_probe_refvm_execution_status_matches_matrix`). |
+
+Ownership rules: a new reference test goes in the module for its family; a new file under
+`tests/reference_vm/` must be listed in `guard.rs` (`SCANNED_MODULES`) or in `COMPARISON_MODULES`,
+and the guard's classification test fails otherwise. Matrix source references
+(`testing_vm_source_ref`) were re-pointed to the new locations. The `tests_mentioning` tallies in
+`docs/vm-conformance-matrix.json` still name `tests/reference_vm_oracle.rs(N)` and were not
+recounted per module; they are not checked by `scripts/check_vm_matrix.py`.
