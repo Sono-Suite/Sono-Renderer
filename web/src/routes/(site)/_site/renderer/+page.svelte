@@ -1773,6 +1773,8 @@
     <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
       <!-- Left: preview, transport, Quick Render check and export action -->
       <div class="flex min-w-0 flex-col gap-3">
+        <section class="flex min-w-0 flex-col gap-3" aria-label="Preview" data-preview-section>
+        <h2 class="m-0 text-xs font-bold uppercase tracking-wider text-cyan-800 dark:text-cyan-300">Preview</h2>
         <div bind:this={previewContainer} class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-slate-800/80 bg-slate-950 shadow-inner">
           <canvas class="max-h-full max-w-full object-contain" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
           <canvas class="max-h-full max-w-full object-contain" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
@@ -1823,7 +1825,9 @@
             {/if}
           </label>
           </div>
-        <div class="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-800/30 bg-emerald-50/40 p-3 dark:border-emerald-300/20 dark:bg-emerald-950/20">
+        </section>
+        <section class="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-800/30 bg-emerald-50/40 p-3 dark:border-emerald-300/20 dark:bg-emerald-950/20" aria-label="Export" data-export-section>
+          <h2 class="m-0 w-full text-xs font-bold uppercase tracking-wider text-emerald-900 dark:text-emerald-200">Export</h2>
           <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 text-sm font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !renderReady}>
             {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
           </button>
@@ -1845,7 +1849,7 @@
               <progress class="mt-1 w-full" value={exportTelemetry.frameProgress} max="1"></progress>
             </div>
           {/if}
-        </div>
+        </section>
         <QuickRenderPanel checks={preflight} summary={renderSummary} ready={renderReady} onCheckInputs={checkInputs} />
         <div class="grid gap-1.5 text-xs text-slate-600 dark:text-slate-300">
           <p class="m-0 min-h-5 text-sm text-slate-700 dark:text-slate-200" aria-live="polite">{status}</p>
@@ -2064,11 +2068,14 @@
             </label>
             <p class="m-0 text-xs text-slate-600 dark:text-slate-300">The attribution wording is fixed and uses Noto Sans JP ExtraBold 800.</p>
           </fieldset>
-          <fieldset class="grid gap-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-moving-watermark-controls>
-            <legend class="px-1 text-sm font-semibold">Moving text watermark <small class="font-normal text-amber-800 dark:text-amber-300">Experimental, off by default</small></legend>
+          <details class="rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-settings-section="moving-watermark" open={watermarkMovingEnabled}>
+            <summary class="cursor-pointer text-sm font-semibold">Experimental moving text watermark <small class="font-normal text-amber-800 dark:text-amber-300">{watermarkMovingEnabled ? 'On' : 'Off by default'}</small></summary>
+          <fieldset class="mt-3 grid gap-3" data-moving-watermark-controls>
+            <legend class="sr-only">Moving text watermark</legend>
             <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={watermarkMovingEnabled} onchange={refreshWatermarkPreview} disabled={busy || watermarkRuntimeSupported === false} />Show moving text watermark</label>
             <label class="grid min-w-0 gap-2 font-semibold"><span>Moving watermark text</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="text" maxlength="64" bind:value={watermarkText} onchange={refreshWatermarkPreview} disabled={busy || !watermarkMovingEnabled || watermarkRuntimeSupported === false} /></label>
           </fieldset>
+          </details>
           {#if watermarkRuntimeSupported === false}
             <p class="m-0 text-sm text-amber-800 dark:text-amber-300" role="status">Watermark text and size need a renderer update. Until the renderer WASM is rebuilt (npm --prefix web run renderer:wasm), the default attribution is used.</p>
           {:else if watermarkControlsError}
