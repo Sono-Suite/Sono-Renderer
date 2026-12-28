@@ -426,6 +426,8 @@ const DECODE_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const MEDIA_PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(crate) struct MvDecoder {
+    /// Identifies this decoder's streaming GPU background slot, released on drop.
+    stream_id: u64,
     control: ExportControl,
     stall_timeout: Duration,
     /// Set once the decoder process is given up on, so dropping never blocks.
@@ -730,6 +732,7 @@ impl MvDecoder {
             (TimestampSource::Channel(receiver), stderr)
         };
         Ok(Self {
+            stream_id: crate::gpu_render::next_streaming_stream_id(),
             control: control.clone(),
             stall_timeout: stall_timeout(),
             abandoned: false,
@@ -830,6 +833,7 @@ impl MvDecoder {
             .take()
             .context("MV timestamps unavailable")?;
         let (frame_tx, frame_rx) = mpsc::sync_channel::<Result<Option<TimedFrame>>>(4);
+        let stream_id = self.stream_id;
         let (recycle_tx, recycle_rx) = mpsc::sync_channel::<Vec<u8>>(8);
         let width = self.width;
         let height = self.height;
@@ -898,7 +902,7 @@ impl MvDecoder {
                     scale_background(&mut buf, background_percentage);
                     (buf, None)
                 };
-                let identity = crate::gpu_render::next_streaming_atlas_identity();
+                let identity = crate::gpu_render::next_streaming_atlas_identity(stream_id);
                 let timed = TimedFrame {
                     frame: Arc::new(MvFrame {
                         assets: formats::BackgroundAssets {
@@ -1013,6 +1017,7 @@ impl MvDecoder {
 
 impl Drop for MvDecoder {
     fn drop(&mut self) {
+        crate::gpu_render::release_shared_streaming_mv_stream(self.stream_id);
         self.prefetched.take();
         self.recycle_tx.take();
         let _ = self.child.kill();

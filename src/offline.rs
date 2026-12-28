@@ -1598,14 +1598,14 @@ impl<'a> FrameSession<'a> {
         let resources = &self.render;
         // NV12 MV frames carry no RGBA pixels; convert them into the streaming
         // background texture before the preview pass samples it.
-        if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+        if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming { stream, generation }) = (
             mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
             mv_frame
                 .as_ref()
                 .map(|frame| frame.identity)
                 .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
         ) {
-            renderer.upload_streaming_mv_nv12(nv12, generation)?;
+            renderer.upload_streaming_mv_nv12(nv12, stream, generation)?;
         }
         let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
             let q = &report.runtime_background_quad;
@@ -1776,7 +1776,11 @@ impl<'a> FrameSession<'a> {
             .gpu
             .as_ref()
             .context("wgpu backend was not initialized")?;
-        if let (Some(frame), Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+        if let (
+            Some(frame),
+            Some(nv12),
+            crate::gpu_render::AtlasIdentity::Streaming { stream, generation },
+        ) = (
             mv_frame.as_ref(),
             mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
             mv_frame
@@ -1785,7 +1789,7 @@ impl<'a> FrameSession<'a> {
                 .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
         ) {
             let _ = frame;
-            gpu.upload_streaming_mv_nv12(nv12, generation)?;
+            gpu.upload_streaming_mv_nv12(nv12, stream, generation)?;
         }
         crate::gpu_render::encode_display_list_to_nvenc(
             gpu,
@@ -2250,14 +2254,14 @@ pub(crate) fn submit_prepared_gpu_frame(
         .gpu
         .as_ref()
         .context("wgpu backend was not initialized")?;
-    if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+    if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming { stream, generation }) = (
         mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
         mv_frame
             .as_ref()
             .map(|frame| frame.identity)
             .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
     ) {
-        gpu.upload_streaming_mv_nv12(nv12, generation)?;
+        gpu.upload_streaming_mv_nv12(nv12, stream, generation)?;
     }
     let pending_gpu = crate::gpu_render::submit_display_list_with_ui(
         gpu,
@@ -2430,14 +2434,17 @@ pub(crate) fn render_prepared_frame_into(
                 .gpu
                 .as_ref()
                 .context("wgpu backend was not initialized")?;
-            if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+            if let (
+                Some(nv12),
+                crate::gpu_render::AtlasIdentity::Streaming { stream, generation },
+            ) = (
                 mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
                 mv_frame
                     .as_ref()
                     .map(|frame| frame.identity)
                     .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
             ) {
-                gpu.upload_streaming_mv_nv12(nv12, generation)?;
+                gpu.upload_streaming_mv_nv12(nv12, stream, generation)?;
             }
             crate::gpu_render::render_display_list_with_ui_into(
                 gpu,

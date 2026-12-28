@@ -1740,7 +1740,7 @@ fn mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition() {
             false,
             true,
         )
-        .unwrap();
+        .unwrap_or_else(|error| panic!("{backend:?} pipelined pass failed: {error:#}"));
         assert_eq!(
             hash_audio_requests(&output.audio_requests).unwrap(),
             hash_audio_requests(&collect_audio_requests(&expected)).unwrap()

@@ -1012,7 +1012,8 @@ const GPU_UI_TEXTURE_CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) struct GpuRenderer {
     gpu: Gpu,
     atlases: Mutex<HashMap<[u8; 20], CachedAtlas>>,
-    streaming_mv: Mutex<Option<StreamingMvAtlas>>,
+    /// One background slot per live MV stream, keyed by stream id.
+    streaming_mv: Mutex<HashMap<u64, StreamingMvAtlas>>,
     ui_textures: Mutex<HashMap<u64, CachedUiTexture>>,
     scratch: Mutex<FrameScratch>,
     atlas_clock: std::sync::atomic::AtomicU64,
@@ -1163,24 +1164,50 @@ struct StreamingMvAtlas {
     nv12_uv_tex: Option<wgpu::Texture>,
     nv12_bind_group: Option<wgpu::BindGroup>,
     uploaded_generation: Option<u64>,
+    last_used: u64,
 }
+
+/// Upper bound on streaming MV slots kept per renderer. Decoders release their
+/// slot on drop; this cap only bounds slots whose decoder was never dropped
+/// through the shared renderer (for example a preview-owned renderer).
+const STREAMING_MV_MAX_STREAMS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AtlasIdentity {
     Content([u8; 20]),
-    Streaming(u64),
+    /// `stream` names the decoder that owns the GPU slot; `generation` names
+    /// the frame within that stream.
+    Streaming {
+        stream: u64,
+        generation: u64,
+    },
 }
 
 static STREAMING_ATLAS_GENERATION: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
+static STREAMING_MV_STREAM_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Process-unique id for one MV decoder's streaming GPU slot.
+pub(crate) fn next_streaming_stream_id() -> u64 {
+    STREAMING_MV_STREAM_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Monotonic identity for streaming MV frames so decoders never SHA-1 hash
 /// decoded full-resolution video frames every tick and never churn the static
-/// atlas LRU cache.
-pub(crate) fn next_streaming_atlas_identity() -> AtlasIdentity {
-    AtlasIdentity::Streaming(
-        STREAMING_ATLAS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-    )
+/// atlas LRU cache. Frames of different streams never share a GPU slot.
+pub(crate) fn next_streaming_atlas_identity(stream: u64) -> AtlasIdentity {
+    AtlasIdentity::Streaming {
+        stream,
+        generation: STREAMING_ATLAS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    }
+}
+
+/// Frees the GPU slot of a decoder that was dropped. Never initializes the
+/// shared renderer: if it was never created, no slot can exist.
+pub(crate) fn release_shared_streaming_mv_stream(stream: u64) {
+    if let Some(Ok(renderer)) = SHARED_GPU.get() {
+        renderer.release_streaming_mv_stream(stream);
+    }
 }
 
 /// Content identity is computed when immutable session assets are loaded, not
@@ -1225,7 +1252,7 @@ impl GpuRenderer {
             ),
             gpu,
             atlases: Mutex::new(HashMap::new()),
-            streaming_mv: Mutex::new(None),
+            streaming_mv: Mutex::new(HashMap::new()),
             ui_textures: Mutex::new(HashMap::new()),
             scratch: Mutex::new(FrameScratch::default()),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
@@ -1245,7 +1272,7 @@ impl GpuRenderer {
             ),
             gpu,
             atlases: Mutex::new(HashMap::new()),
-            streaming_mv: Mutex::new(None),
+            streaming_mv: Mutex::new(HashMap::new()),
             ui_textures: Mutex::new(HashMap::new()),
             scratch: Mutex::new(FrameScratch::default()),
             atlas_clock: std::sync::atomic::AtomicU64::new(1),
@@ -1401,16 +1428,40 @@ impl GpuRenderer {
         }
     }
 
+    fn release_streaming_mv_stream(&self, stream: u64) {
+        if let Ok(mut slots) = self.streaming_mv.lock() {
+            slots.remove(&stream);
+        }
+    }
+
+    #[cfg(test)]
+    fn has_streaming_mv_stream(&self, stream: u64) -> bool {
+        self.streaming_mv
+            .lock()
+            .map(|slots| slots.contains_key(&stream))
+            .unwrap_or(false)
+    }
+
     fn ensure_streaming_mv_slot<'a>(
         &self,
-        slot: &'a mut Option<StreamingMvAtlas>,
+        slots: &'a mut HashMap<u64, StreamingMvAtlas>,
+        stream: u64,
         width: u32,
         height: u32,
     ) -> &'a mut StreamingMvAtlas {
-        let needs_recreate = slot
-            .as_ref()
+        let needs_recreate = slots
+            .get(&stream)
             .is_none_or(|mv| mv.width != width || mv.height != height);
         if needs_recreate {
+            if !slots.contains_key(&stream) && slots.len() >= STREAMING_MV_MAX_STREAMS {
+                if let Some(oldest) = slots
+                    .iter()
+                    .min_by_key(|(_, mv)| mv.last_used)
+                    .map(|(key, _)| *key)
+                {
+                    slots.remove(&oldest);
+                }
+            }
             let texture = Arc::new(self.gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("streaming MV background atlas"),
                 size: wgpu::Extent3d {
@@ -1424,6 +1475,7 @@ impl GpuRenderer {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             }));
@@ -1438,31 +1490,43 @@ impl GpuRenderer {
                     }],
                 },
             ));
-            *slot = Some(StreamingMvAtlas {
-                width,
-                height,
-                texture,
-                target_view: view,
-                bind_group,
-                nv12_y_tex: None,
-                nv12_uv_tex: None,
-                nv12_bind_group: None,
-                uploaded_generation: None,
-            });
+            slots.insert(
+                stream,
+                StreamingMvAtlas {
+                    width,
+                    height,
+                    texture,
+                    target_view: view,
+                    bind_group,
+                    nv12_y_tex: None,
+                    nv12_uv_tex: None,
+                    nv12_bind_group: None,
+                    uploaded_generation: None,
+                    last_used: 0,
+                },
+            );
         }
-        slot.as_mut().expect("streaming MV slot initialized")
+        let clock = self
+            .atlas_clock
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mv = slots
+            .get_mut(&stream)
+            .expect("streaming MV slot initialized");
+        mv.last_used = clock;
+        mv
     }
 
     pub(crate) fn upload_streaming_mv_nv12(
         &self,
         nv12: &crate::export_mv::MvNv12Frame,
+        stream: u64,
         generation: u64,
     ) -> Result<bool> {
-        let mut slot = self
+        let mut slots = self
             .streaming_mv
             .lock()
             .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
-        let mv = self.ensure_streaming_mv_slot(&mut slot, nv12.width, nv12.height);
+        let mv = self.ensure_streaming_mv_slot(&mut slots, stream, nv12.width, nv12.height);
         if mv.uploaded_generation == Some(generation) {
             return Ok(false);
         }
@@ -1624,13 +1688,14 @@ impl GpuRenderer {
         rgba: &[u8],
         width: u32,
         height: u32,
+        stream: u64,
         generation: u64,
     ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
-        let mut slot = self
+        let mut slots = self
             .streaming_mv
             .lock()
             .map_err(|_| anyhow::anyhow!("wgpu streaming MV texture lock was poisoned"))?;
-        let mv = self.ensure_streaming_mv_slot(&mut slot, width, height);
+        let mv = self.ensure_streaming_mv_slot(&mut slots, stream, width, height);
         if mv.uploaded_generation == Some(generation) || rgba.is_empty() {
             return Ok((mv.texture.clone(), mv.bind_group.clone(), false));
         }
@@ -1665,8 +1730,8 @@ impl GpuRenderer {
         identity: AtlasIdentity,
     ) -> Result<(Arc<wgpu::Texture>, Arc<wgpu::BindGroup>, bool)> {
         let content_key = match identity {
-            AtlasIdentity::Streaming(generation) => {
-                return self.streaming_mv_texture(rgba, width, height, generation);
+            AtlasIdentity::Streaming { stream, generation } => {
+                return self.streaming_mv_texture(rgba, width, height, stream, generation);
             }
             AtlasIdentity::Content(key) => key,
         };
@@ -4133,7 +4198,7 @@ fn prepare_draw_list<'a>(
         if bg.width == 0
             || bg.height == 0
             || (bg.rgba.len() != bg.width as usize * bg.height as usize * 4
-                && !(matches!(bg_identity, AtlasIdentity::Streaming(_)) && bg.rgba.is_empty()))
+                && !(matches!(bg_identity, AtlasIdentity::Streaming { .. }) && bg.rgba.is_empty()))
             || !quad.iter().flatten().all(|v| v.is_finite())
         {
             bail!("background asset or Runtime Background quad is invalid");
@@ -4675,6 +4740,137 @@ mod tests {
         let (reshaped, _, uploaded) = gpu.atlas_texture(&pixels, 2, 3, reshaped_identity).unwrap();
         assert!(uploaded);
         assert!(!Arc::ptr_eq(&first, &reshaped));
+    }
+
+    fn nv12_test_frame(width: u32, height: u32, luma: u8) -> crate::export_mv::MvNv12Frame {
+        let y_len = (width * height) as usize;
+        let mut data = vec![luma; y_len];
+        data.extend(std::iter::repeat_n(128_u8, y_len / 2));
+        crate::export_mv::MvNv12Frame {
+            width,
+            height,
+            data,
+            brightness: 1.0,
+            color_matrix: crate::export_mv::MvColorMatrix::Bt601,
+            full_range: false,
+        }
+    }
+
+    fn read_back_rgba_texture(gpu: &GpuRenderer, texture: &wgpu::Texture) -> Vec<u8> {
+        let size = texture.size();
+        let row = size.width * 4;
+        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = gpu.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("streaming MV test readback"),
+            size: u64::from(padded) * u64::from(size.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("streaming MV test readback encoder"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            size,
+        );
+        gpu.gpu.queue.submit(Some(encoder.finish()));
+        let slice = buffer.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        gpu.gpu
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            })
+            .unwrap();
+        rx.recv().unwrap().unwrap();
+        let mapped = slice.get_mapped_range().unwrap();
+        let mut out = Vec::with_capacity((row * size.height) as usize);
+        for y in 0..size.height {
+            let start = (y * padded) as usize;
+            out.extend_from_slice(&mapped[start..start + row as usize]);
+        }
+        drop(mapped);
+        buffer.unmap();
+        out
+    }
+
+    #[test]
+    fn interleaved_streaming_mv_streams_keep_their_own_frames() {
+        let gpu = GpuRenderer::shared().unwrap();
+        let frame_a = nv12_test_frame(64, 64, 40);
+        let frame_b = nv12_test_frame(64, 64, 200);
+        let frame_c = nv12_test_frame(32, 32, 120);
+        let stream_a = next_streaming_stream_id();
+        let stream_b = next_streaming_stream_id();
+        let stream_c = next_streaming_stream_id();
+        let id_a = next_streaming_atlas_identity(stream_a);
+        let id_b = next_streaming_atlas_identity(stream_b);
+        let id_c = next_streaming_atlas_identity(stream_c);
+        let gen_of = |identity: AtlasIdentity| match identity {
+            AtlasIdentity::Streaming { generation, .. } => generation,
+            AtlasIdentity::Content(_) => unreachable!("streaming identity"),
+        };
+
+        gpu.upload_streaming_mv_nv12(&frame_a, stream_a, gen_of(id_a))
+            .unwrap();
+        let (texture_a, _, _) = gpu.atlas_texture(&[], 64, 64, id_a).unwrap();
+        let expected_a = read_back_rgba_texture(gpu, &texture_a);
+
+        gpu.upload_streaming_mv_nv12(&frame_b, stream_b, gen_of(id_b))
+            .unwrap();
+        let (texture_b, _, _) = gpu.atlas_texture(&[], 64, 64, id_b).unwrap();
+        let expected_b = read_back_rgba_texture(gpu, &texture_b);
+        assert_ne!(expected_a, expected_b, "test frames must differ");
+
+        // Stream A must still draw its own frame after stream B uploaded.
+        let (after_b, _, _) = gpu.atlas_texture(&[], 64, 64, id_a).unwrap();
+        assert_eq!(after_b.size().width, 64);
+        assert_eq!(read_back_rgba_texture(gpu, &after_b), expected_a);
+
+        // A differently sized stream must not blank or resize stream A's background.
+        gpu.upload_streaming_mv_nv12(&frame_c, stream_c, gen_of(id_c))
+            .unwrap();
+        let (after_c, _, _) = gpu.atlas_texture(&[], 64, 64, id_a).unwrap();
+        assert_eq!(after_c.size().width, 64);
+        assert_eq!(after_c.size().height, 64);
+        assert_eq!(read_back_rgba_texture(gpu, &after_c), expected_a);
+    }
+
+    #[test]
+    fn released_streaming_mv_stream_frees_its_gpu_slot() {
+        let gpu = GpuRenderer::shared().unwrap();
+        let stream = next_streaming_stream_id();
+        let frame = nv12_test_frame(16, 16, 90);
+        let AtlasIdentity::Streaming { generation, .. } = next_streaming_atlas_identity(stream)
+        else {
+            unreachable!("streaming identity")
+        };
+        gpu.upload_streaming_mv_nv12(&frame, stream, generation)
+            .unwrap();
+        assert!(gpu.has_streaming_mv_stream(stream));
+        // A decoder drop releases its slot; the shared renderer is the one used by exports.
+        release_shared_streaming_mv_stream(stream);
+        assert!(!gpu.has_streaming_mv_stream(stream));
     }
 
     #[test]
