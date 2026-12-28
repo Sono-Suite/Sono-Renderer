@@ -35,12 +35,12 @@
   import type { AspectMode } from '$lib/renderer/aspect-mode';
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
   import { checkFrameNumber, checkPlaybackSpeed } from '$lib/renderer/components/playback-input-checks';
-  import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
+  import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkModeLabel, type WatermarkModeId, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import { defaultExportContainer, savedExportContainer } from '$lib/renderer/export-defaults';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
   import {
-    OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_BUILTIN, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
-    resourceSelectionKey, resourceSelectionProblems, type EngineResourceDefaults, type ResourceCatalog, type ResourceCategory, type ResourceSelection
+    OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_BUILTIN, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NEXT_SEKAI_DEFAULT, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
+    resourceFallbackNotices, resourceSelectionKey, resourceSelectionProblems, type EngineResourceDefaults, type ResourceCatalog, type ResourceCategory, type ResourceSelection
   } from '$lib/renderer/resource-archive';
 
   type LoadedFiles = { engine: File; level: File; resources: File; resourceKey: string };
@@ -93,8 +93,12 @@
   let resourcesFile = $state<File | null>(null);
   // Custom archive: item lists read from the archive directory, and one choice per category.
   let resourceCatalog = $state<ResourceCatalog | null>(null);
+  /** Engine metadata defaults the current selection was resolved against (for the fallback notices). */
+  let resourceEngineDefaults = $state<EngineResourceDefaults>({});
   let resourceCatalogError = $state('');
   let resourceSelection = $state<ResourceSelection>({ skins: null, backgrounds: null, effects: null, particles: null });
+  /** Notices for every automatic resource fallback in the current selection; empty when the user chose everything. */
+  const resourceNotices = $derived(resourcesFile && resourceCatalog ? resourceFallbackNotices(resourceCatalog, resourceEngineDefaults, resourceSelection) : []);
   let resourceCatalogGeneration = 0;
   let presentationFile = $state<File | null>(null);
   let mvFile = $state<File | null>(null);
@@ -288,6 +292,7 @@
     resourcesAvailable: Boolean(effectiveResourcesFile()),
     usingBundledResources: !resourcesFile && Boolean(engineFile && engineFile === bundledEngineFile && bundledDefaultsFile),
     resourceChoiceProblems: resourceChoiceProblems(),
+    resourceFallbackNotes: resourceNotices,
     width: Number(width),
     height: Number(height),
     fps: Number(fps),
@@ -859,8 +864,9 @@
         defaults = {};
       }
     }
-    const builtinSkin = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
-    resourceCatalog = { ...resourceCatalog, builtinSkin };
+    const bundledEngine = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
+    resourceCatalog = { ...resourceCatalog, builtinSkin: bundledEngine, bundledDefaults: bundledEngine };
+    resourceEngineDefaults = defaults;
     resourceSelection = resolveResourceSelection(resourceCatalog, defaults, resourceSelection);
   }
 
@@ -910,6 +916,19 @@
   function refreshWatermarkPreview() {
     persistRenderSettings();
     if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame();
+  }
+
+  /** The watermark mode the two stored switches select. A loaded custom-only state is reported, not offered. */
+  const watermarkModeSelection = $derived<WatermarkModeId>(watermarkModeFromSwitches(watermarkMasterOn, watermarkMovingEnabled, watermarkEnabled));
+
+  /** Applies one of the three supported modes (default, custom with default, none); this replaces a loaded custom-only state. */
+  function setWatermarkMode(mode: string) {
+    const switches = mode === 'custom_with_default'
+      ? { attribution: true, moving: true }
+      : mode === 'none' ? { attribution: false, moving: false } : { attribution: true, moving: false };
+    watermarkEnabled = switches.attribution;
+    watermarkMovingEnabled = switches.moving;
+    refreshWatermarkPreview();
   }
 
   // Restores every browser setting to its schema default. Loaded files, the bundled engine and
@@ -1041,7 +1060,7 @@
           const problems = resourceChoiceProblems();
           if (problems.length > 0) throw new Error(problems.join(' '));
         }
-        await client.loadResources(activeResources, '', customArchive ? resourceSelection : undefined);
+        await client.loadResources(activeResources, '', customArchive ? resourceSelection : undefined, bundledDefaultsFile ?? undefined);
       }
       if (engineChanged) {
         await saveOptionValues();
@@ -2133,7 +2152,7 @@
           <label class="grid min-w-0 gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} onchange={persistRenderSettings} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
           <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
           <label class="grid min-w-0 gap-2 font-semibold"><span>HUD render mode</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={hudRenderMode} onchange={persistRenderSettings} disabled={busy || !hudEnabled || !effectivePresentationFile()}><option value="faithful">Faithful HUD (Default)</option><option value="fast">Fast HUD (Experimental)</option></select></label>
-          <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={watermarkEnabled} onchange={() => { persistRenderSettings(); if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame(); }} disabled={busy} />Show attribution watermark</label>
+          <label class="grid min-w-0 gap-2 font-semibold"><span>Watermark mode</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" value={watermarkModeSelection} onchange={(event) => setWatermarkMode(event.currentTarget.value)} disabled={busy} data-watermark-mode><option value="default">Attribution (default)</option><option value="custom_with_default">Attribution and moving text</option><option value="none">Off</option>{#if watermarkModeSelection === 'custom_only'}<option value="custom_only" disabled>{watermarkModeLabel(watermarkEnabled, watermarkMovingEnabled)} (loaded; choose a mode to replace it)</option>{/if}</select></label>
           <fieldset class="grid gap-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-watermark-controls>
             <legend class="px-1 text-sm font-semibold">Attribution line</legend>
             <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_4rem] sm:items-center">
@@ -2152,8 +2171,7 @@
             <summary class="cursor-pointer text-sm font-semibold">Experimental moving text watermark <small class="font-normal text-amber-800 dark:text-amber-300">{watermarkMovingEnabled ? 'On' : 'Off by default'}</small></summary>
           <fieldset class="mt-3 grid gap-3" data-moving-watermark-controls>
             <legend class="sr-only">Moving text watermark</legend>
-            <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={watermarkMovingEnabled} onchange={refreshWatermarkPreview} disabled={busy || watermarkRuntimeSupported === false} />Show moving text watermark</label>
-            <label class="grid min-w-0 gap-2 font-semibold"><span>Moving watermark text</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="text" maxlength="64" bind:value={watermarkText} onchange={refreshWatermarkPreview} disabled={busy || !watermarkMovingEnabled || watermarkRuntimeSupported === false} /></label>
+            <label class="grid min-w-0 gap-2 font-semibold"><span>Moving watermark text</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="text" maxlength="1024" bind:value={watermarkText} onchange={refreshWatermarkPreview} disabled={busy || !watermarkMovingEnabled || watermarkRuntimeSupported === false} /></label>
           </fieldset>
           </details>
           {#if watermarkRuntimeSupported === false}
@@ -2271,6 +2289,12 @@
           <p class="mb-0 mt-2 text-sm text-slate-600 dark:text-slate-300">The bundled engine is selected automatically; its settings load as soon as the engine is ready.</p>
         {/if}
       </details>
+      {#if resourceNotices.length > 0}
+        <div class="mb-3 rounded-xl border border-amber-700 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400 dark:bg-amber-950/40 dark:text-amber-100" role="status" data-resource-fallbacks>
+          <p class="m-0 font-semibold">Automatic resource fallbacks (rendering is not blocked)</p>
+          <ul class="m-0 mt-1 list-disc pl-5">{#each resourceNotices as notice (notice)}<li>{notice}</li>{/each}</ul>
+        </div>
+      {/if}
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="custom-resources" bind:open={resourcesDetailsOpen}>
         <summary class="cursor-pointer font-semibold">Custom resources</summary>
       <label class="grid gap-2 font-semibold">
@@ -2293,7 +2317,8 @@
                 <select class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" value={resourceSelection[category] ?? ''} onchange={(event) => chooseResourceItem(category, event.currentTarget.value)} disabled={busy} data-resource-select={category}>
                   {#if resourceSelection[category] === null}<option value="" disabled>Choose one</option>{/if}
                   {#if OPTIONAL_RESOURCE_CATEGORIES.includes(category)}<option value={RESOURCE_NONE}>None</option>{/if}
-                  {#if category === 'skins' && resourceCatalog.builtinSkin}<option value={RESOURCE_BUILTIN}>Built-in Next SEKAI skin</option>{/if}
+                  {#if category === 'skins' && resourceCatalog.builtinSkin}<option value={RESOURCE_BUILTIN}>Next SEKAI default</option>{/if}
+                  {#if OPTIONAL_RESOURCE_CATEGORIES.includes(category) && resourceCatalog.bundledDefaults}<option value={RESOURCE_NEXT_SEKAI_DEFAULT}>Next SEKAI default</option>{/if}
                   {#each items as item (item)}<option value={item}>{item}</option>{/each}
                 </select>
                 {#if items.length === 0}

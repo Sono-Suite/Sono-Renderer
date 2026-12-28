@@ -16,12 +16,21 @@ export const RESOURCE_NONE = 'none';
 /** Skin choice meaning "use the built-in Next SEKAI skin instead of one from the archive". */
 export const RESOURCE_BUILTIN = 'builtin';
 
+/**
+ * Choice meaning "load this category's engine default from the bundled Next SEKAI defaults archive".
+ * The NUL prefix cannot occur in an archive item name, so it never collides with an item. Matches
+ * `BUNDLED_CHOICE` in web/crates/renderer-core/src/browser_formats.rs.
+ */
+export const RESOURCE_NEXT_SEKAI_DEFAULT = '\u0000next-sekai-default';
+
 /** Categories where "None" is a valid choice. The skin is always required. */
 export const OPTIONAL_RESOURCE_CATEGORIES: readonly ResourceCategory[] = ['backgrounds', 'effects', 'particles'];
 
 export type ResourceCatalog = Record<ResourceCategory, string[]> & {
   /** True when the loaded engine has a built-in skin, so the archive need not supply one. */
   builtinSkin?: boolean;
+  /** True when the bundled engine is loaded, so categories may be taken from the bundled Next SEKAI defaults. */
+  bundledDefaults?: boolean;
 };
 /** One item name, or `RESOURCE_NONE`; `null` means the user still has to choose. */
 export type ResourceSelection = Record<ResourceCategory, string | null>;
@@ -134,6 +143,7 @@ export async function readResourceCatalog(file: Blob): Promise<ResourceCatalog> 
 function isValidChoice(category: ResourceCategory, value: string, catalog: ResourceCatalog): boolean {
   if (category === 'skins' && value === RESOURCE_BUILTIN) return catalog.builtinSkin === true;
   if (value === RESOURCE_NONE) return OPTIONAL_RESOURCE_CATEGORIES.includes(category);
+  if (value === RESOURCE_NEXT_SEKAI_DEFAULT) return category !== 'skins' && catalog.bundledDefaults === true;
   return catalog[category].includes(value);
 }
 
@@ -162,7 +172,8 @@ export function resolveResourceSelection(
     } else if (items.length === 0 && category === 'skins' && catalog.builtinSkin) {
       selection[category] = RESOURCE_BUILTIN;
     } else if (items.length === 0 && OPTIONAL_RESOURCE_CATEGORIES.includes(category)) {
-      selection[category] = RESOURCE_NONE;
+      // With the bundled engine the Next SEKAI default stands in for an empty category; otherwise it is None.
+      selection[category] = catalog.bundledDefaults ? RESOURCE_NEXT_SEKAI_DEFAULT : RESOURCE_NONE;
     } else {
       selection[category] = null;
     }
@@ -203,4 +214,36 @@ export function resourceSelectionWire(selection: ResourceSelection): ResourceSel
     effect: selection.effects ?? '',
     particle: selection.particles ?? ''
   };
+}
+
+/** True when any category is taken from the bundled Next SEKAI defaults archive. */
+export function selectionUsesBundledDefaults(selection: ResourceSelection): boolean {
+  return RESOURCE_CATEGORIES.some((category) => selection[category] === RESOURCE_NEXT_SEKAI_DEFAULT);
+}
+
+/**
+ * Plain-language notices for every automatic fallback in the selection: a category filled from the Next SEKAI
+ * defaults or None because the archive has no items, or the archive's only item because the engine default is
+ * missing. A choice the user makes among several items is not a fallback. Derived from the selection, so a
+ * kept or edited choice is reported exactly as it is used.
+ */
+export function resourceFallbackNotices(catalog: ResourceCatalog, defaults: EngineResourceDefaults, selection: ResourceSelection): string[] {
+  const notices: string[] = [];
+  for (const category of RESOURCE_CATEGORIES) {
+    const value = selection[category];
+    const items = catalog[category];
+    const label = LOCAL_CATEGORY_LABELS[category];
+    const title = RESOURCE_LABELS[category];
+    if (value === null) continue;
+    if (category === 'skins' && value === RESOURCE_BUILTIN && items.length === 0) {
+      notices.push(`${title}: the archive has no skins, so the Next SEKAI default skin is used.`);
+    } else if (value === RESOURCE_NEXT_SEKAI_DEFAULT && items.length === 0) {
+      notices.push(`${title}: the archive has no ${label} items, so the Next SEKAI default is used.`);
+    } else if (value === RESOURCE_NONE && items.length === 0) {
+      notices.push(`${title}: the archive has no ${label} items, so None is used.`);
+    } else if (items.length === 1 && value === items[0] && !(defaults[category] && items.includes(defaults[category]))) {
+      notices.push(`${title}: the archive's only ${label} item, "${value}", is used because the engine default is missing.`);
+    }
+  }
+  return notices;
 }

@@ -89,7 +89,7 @@ export function watermarkModeLabel(attributionEnabled: boolean, movingEnabled: b
 
 export const WATERMARK_FONT_SIZE_LIMITS = { min: 6, max: 96 } as const;
 export const WATERMARK_OPACITY_LIMITS = { min: 0, max: 1 } as const;
-export const WATERMARK_MOVING_TEXT_MAX_LENGTH = 64;
+export const WATERMARK_MOVING_TEXT_MAX_LENGTH = 1024;
 /** Desktop attribution margin (`AttributionConfig::default`). */
 const ATTRIBUTION_MARGIN = 10;
 

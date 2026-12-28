@@ -31,7 +31,7 @@ test('synced static/renderer-wasm manifest SHA-256 matches all artifacts on disk
   }
 });
 
-test('rebuilt WASM exposes all 40 frontend RendererSession methods including MV black-background and chart presentation APIs', async () => {
+test('rebuilt WASM exposes all 41 frontend RendererSession methods including MV black-background and chart presentation APIs', async () => {
   const workerSource = readFileSync(path.join(webRoot, 'src/lib/renderer/renderer.worker.ts'), 'utf8');
   const interfaceBlock = workerSource.match(/type RendererSession\s*=\s*\{([\s\S]*?)\n\};/)?.[1];
   assert.ok(interfaceBlock, 'RendererSession type block must exist in renderer.worker.ts');
@@ -39,8 +39,9 @@ test('rebuilt WASM exposes all 40 frontend RendererSession methods including MV 
   const frontendMethods = [
     ...interfaceBlock.matchAll(/^\s*([a-zA-Z_$][\w$]*)\s*\([^\n]*\):\s*[^;]+;/gm)
   ].map((match) => match[1]);
-  // 40 = 38 + load_resources_with_selection and engine_resource_defaults_json (custom resource choices).
-  assert.equal(frontendMethods.length, 40, `expected 40 frontend methods, got ${frontendMethods.length}`);
+  // 41 = 38 + load_resources_with_selection, engine_resource_defaults_json (custom resource choices),
+  // and load_next_sekai_defaults (the bundled Next SEKAI defaults that "Next SEKAI default" choices load from).
+  assert.equal(frontendMethods.length, 41, `expected 41 frontend methods, got ${frontendMethods.length}`);
 
   const wasmPath = path.join(artifactDir, 'sono_renderer_renderer_bg.wasm');
   const wasmBytes = readFileSync(wasmPath);

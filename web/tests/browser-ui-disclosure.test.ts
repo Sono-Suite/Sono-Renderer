@@ -48,7 +48,8 @@ test('the experimental moving text watermark is disclosed, opens when enabled, a
   assert.match(block, /<details[^>]*open=\{watermarkMovingEnabled\}/);
   assert.match(block, /<summary[^>]*>Experimental moving text watermark/);
   assert.match(block, /data-moving-watermark-controls/);
-  assert.match(block, /bind:checked=\{watermarkMovingEnabled\}/);
+  assert.doesNotMatch(block, /bind:checked=\{watermarkMovingEnabled\}/, 'the moving checkbox is replaced by the three-mode select');
+  assert.match(page, /data-watermark-mode/);
   assert.match(block, /bind:value=\{watermarkText\}/);
 });
 

@@ -4,7 +4,7 @@ import { effectiveIntroFrames, effectiveResultsFrames, type ChartPresentationCon
 import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
 import { WebMMuxer, StreamingWebMMuxer } from './webm';
 import { PcmSpool } from './pcm-spool';
-import type { ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
+import type { AudioSpeedMode, ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
 import { resolveHardwareAccelerationPreference } from './export-types.ts';
 import { defaultReplayTouchOverlayConfig } from './replay-touch';
 import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './export-progress';
@@ -100,7 +100,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     if (files.nextSekaiSkin) await client.loadNextSekaiSkin(files.nextSekaiSkin);
     const activeResources = files.resources ?? files.nextSekaiDefaults;
     if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
-    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined);
+    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, files.nextSekaiDefaults ?? undefined);
     await client.setEngineOptionOverrides(settings.options);
     const watermarkEnabled = settings.watermark ?? true;
     if (watermarkEnabled) {
@@ -188,7 +188,13 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       if (end <= settings.tail || (!evidence.finiteEntities && !bgm)) throw new Error('Chart end is indeterminate. Choose a manual end.');
       policy = evidence.policy;
     }
-    const timeline = exportTimeline(settings.entireChart ? 0 : settings.start, end, settings.fps, leadIn);
+    // Playback speed is the export rate: 1x keeps the frame-indexed path; any other speed renders each output frame at
+    // its watch time (see the timed render below). Audio uses the same speed and audio speed mode as the native export.
+    const playbackSpeed = settings.playbackSpeed ?? 1;
+    const audioSpeedMode: AudioSpeedMode = settings.audioSpeedMode ?? 'preserve-pitch';
+    const timedRender = playbackSpeed !== 1;
+    const onAudioWarning = (message: string) => { if (!warnings.includes(message)) warnings.push(message); };
+    const timeline = exportTimeline(settings.entireChart ? 0 : settings.start, end, settings.fps, leadIn, playbackSpeed);
     const leadFrames = timeline.leadFrames, total = timeline.outputCount;
     const duration = timeline.outputDuration, sampleFrames = Math.ceil(duration * 48000 - 1e-8);
     // Intro and results stages are optional and off by default. Native order: intro frames, chart frames, results frames.
@@ -199,7 +205,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     const chartSamples = sampleFrames, introSamples = Math.ceil(introFrames * 48000 / settings.fps - 1e-8);
     if (outputCount > 120000) throw new Error('Lead-in plus export exceeds 120000 frames.');
     telemetry.totalFrames = outputCount;
-    const withAudio = settings.audio && (!!bgm || clips.size > 0);
+    const withAudio = settings.audio && audioSpeedMode !== 'mute' && (!!bgm || clips.size > 0);
     const configuredFfmpegInputLimitMiB = settings.ffmpegInputLimitMiB ?? DEFAULT_FFMPEG_INPUT_LIMIT_MIB;
     const hasFfmpeg = settings.pipeline !== 'direct' && !(settings.pipeline === 'ffmpeg-audio' && !withAudio);
     telemetry.workflowSteps = workflowStepCount(hasFfmpeg,settings.pipeline,withAudio);
@@ -326,7 +332,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
         if (chartStart < 0) count = Math.min(count, -chartStart);
         else if (chartStart < chartSamples) count = Math.min(count, chartSamples - chartStart);
         const pcm = chartStart >= 0 && chartStart < chartSamples
-          ? mixAudioBlock(voices, timeline.watchStart - leadFrames / settings.fps, chartStart, count)
+          ? mixAudioBlock(voices, timeline.watchStart - (leadFrames * playbackSpeed) / settings.fps, chartStart, count, playbackSpeed, audioSpeedMode, onAudioWarning)
           : new Float32Array(count * 2);
         if (pcmSpool) pcmSpool.write(pcm);
         else {
@@ -371,10 +377,10 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
             rendered = await pending;
           } else {
             discardPrefetched();
-            rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height);
+            rendered = await client.renderFrame(chartFrame, settings.fps, settings.width, settings.height, timedRender ? timeline.watchTime(Math.max(0, index - leadFrames)) : undefined);
           }
           stageTimes.renderWaitMs += performance.now() - renderWaitStarted; stageTimes.renderCount++;
-          if ((settings.renderPrefetch ?? true) && leadFrames === 0 && index + 1 < total) {
+          if ((settings.renderPrefetch ?? true) && leadFrames === 0 && !timedRender && index + 1 < total) {
             const nextChartFrame = timeline.firstFrame + index + 1;
             const promise = client.renderFrame(nextChartFrame, settings.fps, settings.width, settings.height);
             void promise.catch(() => {});

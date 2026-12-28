@@ -26,6 +26,10 @@ export class RendererSession {
     gpu_instance_data_ptr(): number;
     load_engine(bytes: Uint8Array): void;
     load_level(bytes: Uint8Array): void;
+    /**
+     * Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+     */
+    load_next_sekai_defaults(bytes: Uint8Array): void;
     load_next_sekai_skin(bytes: Uint8Array): void;
     load_presentation(bytes: Uint8Array): void;
     load_resources(bytes: Uint8Array): void;
@@ -89,6 +93,7 @@ export interface InitOutput {
     readonly renderersession_gpu_instance_data_ptr: (a: number) => number;
     readonly renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_level: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_next_sekai_defaults: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_resources: (a: number, b: number, c: number) => [number, number];

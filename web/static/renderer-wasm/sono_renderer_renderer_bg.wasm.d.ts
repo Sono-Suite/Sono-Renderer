@@ -21,6 +21,7 @@ export const renderersession_gpu_instance_data_len: (a: number) => number;
 export const renderersession_gpu_instance_data_ptr: (a: number) => number;
 export const renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_level: (a: number, b: number, c: number) => [number, number];
+export const renderersession_load_next_sekai_defaults: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_resources: (a: number, b: number, c: number) => [number, number];

@@ -304,6 +304,18 @@ export class RendererSession {
         }
     }
     /**
+     * Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+     * @param {Uint8Array} bytes
+     */
+    load_next_sekai_defaults(bytes) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_load_next_sekai_defaults(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @param {Uint8Array} bytes
      */
     load_next_sekai_skin(bytes) {

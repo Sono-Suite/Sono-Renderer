@@ -3,6 +3,7 @@ import { PRESENTATION_FONT_URL } from './chart-presentation';
 import type { RendererBackendAdapter } from './api-contract';
 import {
   resourceSelectionWire,
+  selectionUsesBundledDefaults,
   type EngineResourceDefaults,
   type ResourceSelection
 } from './resource-archive.ts';
@@ -178,6 +179,11 @@ export class RendererWorkerClient {
     return this.loadFile('load_next_sekai_skin', file);
   }
 
+  /** Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default". */
+  async loadNextSekaiDefaults(file: File): Promise<void> {
+    return this.loadFile('load_next_sekai_defaults', file);
+  }
+
   async loadLevel(file: File): Promise<void> {
     return this.loadFile('load_level', file);
   }
@@ -187,8 +193,12 @@ export class RendererWorkerClient {
    * category (bundled resources). With `selection`, each category is loaded exactly
    * as chosen: an item name, or `RESOURCE_NONE` to load nothing.
    */
-  async loadResources(file: File, skinName = '', selection?: ResourceSelection): Promise<void> {
+  async loadResources(file: File, skinName = '', selection?: ResourceSelection, bundledDefaults?: File): Promise<void> {
     if (selection) {
+      if (selectionUsesBundledDefaults(selection)) {
+        if (!bundledDefaults) throw new Error('The Next SEKAI default needs the bundled Next SEKAI defaults archive, which is not loaded.');
+        await this.loadNextSekaiDefaults(bundledDefaults);
+      }
       return this.loadFile('load_resources', file, { resourceSelection: resourceSelectionWire(selection) });
     }
     return this.loadFile('load_resources', file, { skinName });
@@ -200,14 +210,18 @@ export class RendererWorkerClient {
     return JSON.parse(String(json)) as EngineResourceDefaults;
   }
 
-  async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {
+  /**
+   * Renders one frame. Without `watchTimeSeconds` the frame is `frameIndex / fps` (the normal grid). With it,
+   * the runtime is evaluated at that exact watch time, which variable-speed export needs; `frameIndex` is then informational.
+   */
+  async renderFrame(frameIndex: number, fps: number, width: number, height: number, watchTimeSeconds?: number): Promise<RenderedPixels> {
     await this.ready;
     // The replay touch overlay composites onto RGB frames only, so it forces the CPU raster path.
     const overlayActive = this.replayTouchOverlay !== null && this.replayTouchConfig.enabled;
-    const result = (await this.send('render_frame', { frameIndex, fps, width, height, backend: overlayActive ? 'cpu' : this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
+    const result = (await this.send('render_frame', { frameIndex, fps, width, height, timeSeconds: watchTimeSeconds, backend: overlayActive ? 'cpu' : this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
     if (this.replayTouchOverlay && this.replayTouchConfig.enabled && result.rgb) {
       const rgb = new Uint8Array(result.rgb);
-      const timeSeconds = frameIndex / Math.max(1, fps);
+      const timeSeconds = watchTimeSeconds ?? frameIndex / Math.max(1, fps);
       this.replayTouchOverlay.applyToRgb24(rgb, result.width, result.height, timeSeconds);
       result.rgb = rgb.buffer;
     }

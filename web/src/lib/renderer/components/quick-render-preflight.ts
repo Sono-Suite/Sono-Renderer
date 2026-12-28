@@ -41,6 +41,8 @@ export interface QuickRenderInput {
    * or the archive is still being read). Empty or absent when nothing is missing.
    */
   resourceChoiceProblems?: string[];
+  /** Automatic resource fallbacks in use (a warning, never blocking). */
+  resourceFallbackNotes?: string[];
   width: number;
   height: number;
   fps: number;
@@ -137,6 +139,11 @@ export function buildPreflight(input: QuickRenderInput): PreflightCheck[] {
     });
   } else {
     add({ id: 'resources', label: 'Skin and resources', status: 'error', blocking: true, message: 'No resource archive is available.', action: 'Use the bundled engine, or choose an SCP resource archive under Advanced.' });
+  }
+
+  const fallbackNotes = input.resourcesAvailable ? (input.resourceFallbackNotes ?? []) : [];
+  if (fallbackNotes.length > 0 && resourceProblems.length === 0) {
+    add({ id: 'resource-fallbacks', label: 'Resource fallbacks', status: 'warn', blocking: false, message: fallbackNotes.join(' '), action: 'Choose a different item under Custom resources if this is not what you want.' });
   }
 
   // Output

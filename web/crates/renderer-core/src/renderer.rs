@@ -86,6 +86,8 @@ pub struct BrowserRenderer {
     level: Option<LevelData>,
     assets: Option<BrowserAssets>,
     bundled_nse_skin: Option<std::sync::Arc<SkinAssets>>,
+    /// The Next SEKAI defaults archive, kept so a category can be loaded from it by choice.
+    bundled_defaults: Option<Vec<u8>>,
     runtime: Option<WatchRuntime<'static>>,
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
@@ -200,6 +202,7 @@ impl BrowserRenderer {
             level: None,
             assets: None,
             bundled_nse_skin: None,
+            bundled_defaults: None,
             runtime: None,
             runtime_fps: None,
             runtime_aspect_ratio: None,
@@ -382,6 +385,13 @@ impl BrowserRenderer {
         Ok(())
     }
 
+    /// Retain the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8]) -> Result<()> {
+        browser_formats::validate_bundled_defaults(bytes)?;
+        self.bundled_defaults = Some(bytes.to_vec());
+        Ok(())
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<()> {
         self.level = Some(browser_formats::load_level(bytes)?);
         if let Some(presentation) = &mut self.presentation {
@@ -434,11 +444,12 @@ impl BrowserRenderer {
             .context("load an engine before its resources")?;
         let selection =
             browser_formats::ResourceSelection::from_wire(skin, background, effect, particle);
-        let assets = browser_formats::load_resources_selected(
+        let assets = browser_formats::load_resources_selected_with_defaults(
             engine,
             bytes,
             selection,
             self.bundled_nse_skin.as_ref(),
+            self.bundled_defaults.as_deref(),
         )?;
         self.install_resource_assets(assets);
         Ok(())

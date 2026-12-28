@@ -40,6 +40,11 @@ impl RendererSession {
         self.renderer.load_next_sekai_skin(bytes).map_err(js_error)
     }
 
+    /// Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_next_sekai_defaults(bytes).map_err(js_error)
+    }
+
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.renderer.load_level(bytes).map_err(js_error)
     }
