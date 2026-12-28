@@ -12,6 +12,15 @@ performance requirements carry into this campaign with their priority and
 evidence. Recovery follows [CONTINUATION.md](CONTINUATION.md); any watchdog text
 below applies to whichever platform runs the campaign, using only its own timer.
 
+## Owner amendment 2026-12-27 (later): v1.2.1 scope
+
+v1.2.1 is authorized for publication and is limited to hardware acceleration: restore
+hardware MV decoding, hardware encoding by default, experimental AMD and Intel hardware
+encode and decode on by default, faster rendering, and the GPU test policy in AGENTS.md.
+Everything else formerly marked v1.2.1 (FIX-01 to FIX-10, RM-01 and the carried-forward
+v1.2.0 work) moves to v1.3.0. RM-02 is withdrawn: the NV12 video path is kept.
+The version plan was later changed: there is no v1.2.2 work. Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction.
+
 ## Activation gate
 
 All of the following, in addition to the specification's own prerequisites:
@@ -61,8 +70,8 @@ groups and acceptance criteria are unchanged.
   three concurrent workers (this replaces five). Existing correctness,
   optimization, testing, cleanup, process ownership, non-blocking verification,
   incremental commit, CI and continuation policies apply.
-- Preparing a v1.2.1 release candidate is authorized. **Publishing v1.2.1 needs
-  separate owner authorization.** The automatic authorization covers v1.2.0 only.
+- Preparing a v1.2.1 release candidate is authorized. **Publishing v1.2.1 was
+  authorized by the owner on 2026-12-27.** The earlier automatic authorization covered v1.2.0 only.
 - Nothing is silently removed, deferred or weakened; exclusions and
   experimental safeguards stand.
 
@@ -91,7 +100,7 @@ groups and acceptance criteria are unchanged.
 
 ## Owner workstream 2026-12-27: legacy subsystem audit and consolidation
 
-Additional v1.2.1 workstream; the fourteen feature groups are unchanged. No
+Additional post-v1.2.0 workstream (v1.4.0 in the release table); the fourteen feature groups are unchanged. No
 work before the activation gate. The audit precedes implementation of
 overlapping features, and integrates with the backend API, composition, queue,
 cache, diagnostics and performance requirements instead of duplicating them.
@@ -115,11 +124,12 @@ acceptance criteria are unchanged.
 
 | Release | Theme | Contents |
 | --- | --- | --- |
-| v1.2.1 | Stabilise | Unfinished v1.2.0 work: VM verification, known issues, browser visual comparison, unused code |
-| v1.3.0 | Reliable rendering | Legacy subsystem audit, shared job configuration, 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
-| v1.4.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
-| v1.5.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
-| v1.6.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
+| v1.2.1 | Hardware acceleration | Restore hardware MV decoding, hardware encoding by default, experimental AMD and Intel hardware paths on by default, faster rendering, GPU test policy |
+| v1.3.0 | Stabilise | VM verification, known issues, browser visual comparison, unused code, FIX-01 to FIX-10, RM-01, carried-forward v1.2.0 work |
+| v1.4.0 | Reliable rendering | Legacy subsystem audit, shared job configuration, 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
+| v1.5.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
+| v1.6.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
+| v1.7.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
 
 Added features:
 
@@ -130,23 +140,21 @@ Added features:
 - **Flash-risk report:** warn about rapid luminance flashes in a render.
 
 Optional, only if convenient and never holding up a release: reduced motion in
-the browser (v1.3.0), video chapter list (v1.5.0), command-line shell completions
-and a translation review round-trip (v1.6.0). The browser Levels page is for the
+the browser (v1.4.0), video chapter list (v1.6.0), command-line shell completions
+and a translation review round-trip (v1.7.0). The browser Levels page is for the
 owner's own charts: do not change it for any of this.
 
-Removals approved by the owner (v1.2.1 or the v1.3.0 audit; confirm no remaining
+Removals approved by the owner (the v1.4.0 audit; confirm no remaining
 users first, and keep anything another feature needs):
 
 - the unused Intel/AMD D3D12 video encoder (`src/d3d12_video_encode.rs`);
-- the unused NV12 background-video decode and NV12-to-RGBA shader path (not the
-  export encoders' NV12 output), with the NV12 waiver once nothing depends on it;
 - Chart Studio's editing tools, keeping the parts other features reuse.
 
 The Svelte desktop interface is **kept**. The owner intends it to become the
 default desktop interface eventually, for easier configuration and web
 development shared between browser and desktop. Share new interface work between
-them where practical from v1.3.0, and switch the default only after feature parity
-is verified (proposed for v1.6.0; no release is fixed).
+them where practical from v1.4.0, and switch the default only after feature parity
+is verified (proposed for v1.7.0; no release is fixed).
 
 Deferred items: make the intro and AP ending, and 4:3 rendering, fully supported
 after the owner's visual check; accept replay touch display after one look at a

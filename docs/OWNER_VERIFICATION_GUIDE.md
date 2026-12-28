@@ -332,6 +332,9 @@ Nothing else depends on it.
 **Acceptance source:** CA-6-03 (AMD), CA-6-04 (Intel Arc and integrated),
 CA-6-05 (macOS Metal), and the tracker rows for Linux and NV12 (lines 135-138).
 
+**GPU policy (owner, 2026-12-27):** Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults. Pixel-difference rows (NV12) are
+informational under this policy.
+
 **Status:** these are existing owner waivers (OWNER_WAIVED). They are not
 verified and must not be reported as hardware compatibility (CA-6-17). The
 rows are kept so you can verify later if you have the hardware.

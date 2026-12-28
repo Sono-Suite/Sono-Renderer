@@ -3,6 +3,7 @@ use super::*;
 impl Desktop {
     pub(super) fn watermark_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Renderer watermark");
+        ui.small("Renderer by Nexint. Crediting Sono-Renderer is appreciated, but not strictly required (the watermark suffices as credit).");
         ui.label("Choose one watermark mode. The mode replaces the visibility switches; text, size, and layout are kept.");
         // The graphical application offers exactly these three modes. Custom-only is a
         // backend/CLI/API capability: a loaded custom-only configuration is shown below

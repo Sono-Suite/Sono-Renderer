@@ -2,7 +2,7 @@
   "formatVersion": 2,
   "crate": "renderer-wasm",
   "bindgenVersion": "0.2.129",
-  "buildSourceDigest": "79a6e69258f3dee00eb2464b039c14d0d4b2357f82a0e6c07b0d31b6320cb4a2",
+  "buildSourceDigest": "85d2ac4bfdafc2856480ce2203eb2d2b07c70cd3142525975b4328e17705e93f",
   "rendererSessionInterfaceDigest": "a05f4f7651d6dc50439fd20c611b880993a8a57069a2d0331ad45a817ad4ab95",
   "artifacts": {
     "sono_renderer_renderer.js": "8d879dd9e0708ed82165f84fcc0fd072a6cb6d12219cd0ee4ecefb61fb07e24d",

@@ -107,7 +107,7 @@ Native frame requests enter through `RenderConfig::render_frame(s)` in
 wgpu rasterization. The GPU path in `src/gpu_render.rs` consumes prepared
 sprite/background draws, caches texture and pipeline resources, and returns
 CPU-readable RGB output. CPU rasterization remains the deterministic reference
-for supported operations; GPU equivalence is tolerance-based.
+for supported operations. Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults.
 
 Presentation is layered above the Watch-produced state. `render_ui.rs`
 resolves gameplay presentation and custom UI/profile assets, while

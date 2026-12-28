@@ -33,3 +33,10 @@ Planned automated preview & GUI verification integrated across Phases 3, 5, and 
 - **Headless Preview Harness:** Load real charts/engines/resources, start/pause/resume/seek with a controlled clock, capture frames at exact timestamps, mutate render/watermark/presentation settings during playback, switch intro/gameplay/results previews, resize/aspect-ratio changes, verify MV sync, and detect crashes, deadlocks, stale frames, and resource leaks.
 - **GUI Automation:** Exercise real `egui` (offscreen/virtual display) and future experimental Svelte (`wry`/`tao`/headless browser) controls, IPC/event handlers, screenshots at deterministic states, profile persistence, and interface switching. Explicitly separate genuinely headless tests from graphical-session tests.
 - **Preview Parity:** Compare captured preview frames against exported frames under identical resources, config, resolution, and timestamps across CPU/WebGPU, native/browser, MV/gimmick charts, watermark animations, unified presentation, paused updates, and repeated seeking.
+
+## GPU test policy (owner, 2026-12-27)
+
+Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults.
+
+Existing GPU-versus-CPU pixel tolerances stay in place until the tests are amended.
+New GPU tests guard only against catastrophic faults. CPU output expectations are unchanged.

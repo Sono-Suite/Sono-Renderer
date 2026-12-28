@@ -25,16 +25,67 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Explicit opt-in for controlled encoder measurements. The default remains
-// libx264; unavailable NVENC is an error from FFmpeg, never a silent fallback.
-fn experimental_video_encoder_args(
-    selection: Option<&str>,
-    preset: &str,
-    quality: &str,
-) -> Result<Vec<String>> {
-    let args: Vec<&str> = match selection {
-        None => vec!["-c:v", "libx264", "-preset", preset, "-crf", quality],
-        Some("nvenc") => vec![
+// Video encoder selection. Hardware encoding is the default for every export.
+// libx264 is used only for lossless (CRF 0), hw_video_encode=false, or an
+// explicit SONO_RENDERER_EXPERIMENTAL_ENCODER=software. GPU output need not
+// match CPU output pixel for pixel; hardware checks only guard against
+// catastrophic faults.
+#[path = "video_export/presentation_gpu.rs"]
+mod presentation_gpu;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum HardwareEncoder {
+    Nvenc,
+    Amf,
+    Qsv,
+}
+
+impl HardwareEncoder {
+    /// Probe order for automatic selection.
+    const PROBE_ORDER: [HardwareEncoder; 3] = [Self::Nvenc, Self::Amf, Self::Qsv];
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "nvenc" => Some(Self::Nvenc),
+            "amf" => Some(Self::Amf),
+            "qsv" => Some(Self::Qsv),
+            _ => None,
+        }
+    }
+
+    fn ffmpeg_name(self) -> &'static str {
+        match self {
+            Self::Nvenc => "h264_nvenc",
+            Self::Amf => "h264_amf",
+            Self::Qsv => "h264_qsv",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Nvenc => "h264_nvenc (NVIDIA NVENC)",
+            Self::Amf => "h264_amf (AMD AMF, experimental)",
+            Self::Qsv => "h264_qsv (Intel Quick Sync, experimental)",
+        }
+    }
+
+    /// Pixel format fed to the encoder. Both NV12 and YUV420P are accepted by
+    /// every encoder; NV12 is the native input for the AMD and Intel paths.
+    fn pixel_format(self) -> &'static str {
+        match self {
+            Self::Nvenc => "yuv420p",
+            Self::Amf | Self::Qsv => "nv12",
+        }
+    }
+}
+
+/// Encoder arguments for a hardware encoder at the request's CRF. No offset is
+/// applied; the value is only clamped to H.264's QP range.
+fn hardware_encoder_args(encoder: HardwareEncoder, crf: u8) -> Vec<String> {
+    let quality = crf.min(51).to_string();
+    let q = quality.as_str();
+    let args: Vec<&str> = match encoder {
+        HardwareEncoder::Nvenc => vec![
             "-c:v",
             "h264_nvenc",
             "-preset",
@@ -42,13 +93,81 @@ fn experimental_video_encoder_args(
             "-rc",
             "vbr",
             "-cq",
-            quality,
+            q,
             "-b:v",
             "0",
         ],
-        Some(other) => bail!("unsupported experimental video encoder: {other}"),
+        HardwareEncoder::Amf => vec![
+            "-c:v", "h264_amf", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-quality", "balanced",
+        ],
+        HardwareEncoder::Qsv => vec![
+            "-c:v",
+            "h264_qsv",
+            "-global_quality",
+            q,
+            "-preset",
+            "medium",
+        ],
     };
-    Ok(args.into_iter().map(str::to_owned).collect())
+    args.into_iter().map(str::to_owned).collect()
+}
+
+/// Full video-encoder argument list. `None` selects libx264 with the request's
+/// preset and raw CRF.
+fn video_encoder_args(encoder: Option<HardwareEncoder>, preset: &str, crf: u8) -> Vec<String> {
+    match encoder {
+        Some(hardware) => hardware_encoder_args(hardware, crf),
+        None => vec![
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            preset.into(),
+            "-crf".into(),
+            crf.to_string(),
+        ],
+    }
+}
+
+/// Encoder decision for one export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct VideoEncoderPlan {
+    /// FFmpeg hardware encoder; `None` means libx264.
+    ffmpeg: Option<HardwareEncoder>,
+    /// Whether Direct NVENC (Windows, NVIDIA) may be attempted before FFmpeg.
+    direct_nvenc: bool,
+}
+
+impl VideoEncoderPlan {
+    const SOFTWARE: Self = Self {
+        ffmpeg: None,
+        direct_nvenc: false,
+    };
+}
+
+/// Parsed `SONO_RENDERER_EXPERIMENTAL_ENCODER`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EncoderOverride {
+    /// Unset or `auto`: probe hardware encoders in order, with libx264 retry.
+    Auto,
+    /// A named encoder (`nvenc`, `amf`, `qsv`) or `software` (`None`). No
+    /// probe-driven selection and no libx264 retry.
+    Forced(Option<HardwareEncoder>),
+}
+
+fn encoder_override_from_env() -> Result<EncoderOverride> {
+    parse_encoder_override(&std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").unwrap_or_default())
+}
+
+fn parse_encoder_override(value: &str) -> Result<EncoderOverride> {
+    let value = value.trim().to_ascii_lowercase();
+    match value.as_str() {
+        "" | "auto" => Ok(EncoderOverride::Auto),
+        "software" => Ok(EncoderOverride::Forced(None)),
+        other => match HardwareEncoder::parse(other) {
+            Some(encoder) => Ok(EncoderOverride::Forced(Some(encoder))),
+            None => bail!("unsupported video encoder override: {other}"),
+        },
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -478,55 +597,113 @@ fn is_video_encoder_failure(error: &anyhow::Error) -> bool {
         })
 }
 
-fn auto_nvenc_quality(crf: u8) -> Option<u8> {
-    (crf != 0).then(|| crf.saturating_add(4).min(51))
-}
-
-fn run_auto_encoder<T>(
+/// Runs one export attempt. A hardware failure is retried exactly once with
+/// libx264, but only for automatic selection; forced encoders report errors.
+fn run_with_encoder_fallback<T>(
     control: &crate::export_control::ExportControl,
-    hardware_available: bool,
-    mut run: impl FnMut(bool) -> Result<T>,
+    plan: VideoEncoderPlan,
+    may_fall_back: bool,
+    mut run: impl FnMut(VideoEncoderPlan) -> Result<T>,
 ) -> Result<T> {
     control.check()?;
-    if !hardware_available {
-        control.log(
-            "Experimental auto encoder: hardware unavailable or lossless requested; using libx264.",
-        );
-        eprintln!(
-            "Experimental auto encoder: hardware unavailable or lossless requested; using libx264."
-        );
-        return run(false);
+    if plan == VideoEncoderPlan::SOFTWARE || !may_fall_back {
+        return run(plan);
     }
-    match run(true) {
+    match run(plan) {
         Err(error) => {
             control.check()?;
             if !is_video_encoder_failure(&error) {
                 return Err(error);
             }
             let message = format!(
-                "Experimental auto encoder: NVENC failed ({error:#}); restarting with libx264."
+                "Hardware video encoder failed ({error:#}); retrying the export once with libx264."
             );
             control.log(&message);
             eprintln!("{message}");
             control.check()?;
-            run(false).context("software fallback after experimental NVENC failure")
+            run(VideoEncoderPlan::SOFTWARE)
+                .context("libx264 retry after hardware video encoder failure")
         }
         Ok(result) => Ok(result),
     }
 }
 
+/// Chooses the encoder for one export and logs a single line naming it.
+fn choose_video_encoder(
+    request: &ExportRequest<'_>,
+    installation: &ffmpeg::FfmpegInstallation,
+    control: &crate::export_control::ExportControl,
+    override_: EncoderOverride,
+) -> Result<VideoEncoderPlan> {
+    let (plan, reason) = match override_ {
+        EncoderOverride::Forced(None) => (
+            VideoEncoderPlan::SOFTWARE,
+            "SONO_RENDERER_EXPERIMENTAL_ENCODER=software",
+        ),
+        _ if request.video_crf == 0 => (VideoEncoderPlan::SOFTWARE, "lossless CRF 0"),
+        _ if !request.hw_video_encode => (VideoEncoderPlan::SOFTWARE, "hw_video_encode disabled"),
+        EncoderOverride::Forced(Some(encoder)) => (
+            VideoEncoderPlan {
+                ffmpeg: Some(encoder),
+                direct_nvenc: encoder == HardwareEncoder::Nvenc,
+            },
+            "forced by SONO_RENDERER_EXPERIMENTAL_ENCODER",
+        ),
+        EncoderOverride::Auto => {
+            let mut chosen = None;
+            for encoder in HardwareEncoder::PROBE_ORDER {
+                if probe_hardware_encoder(
+                    &installation.ffmpeg,
+                    encoder,
+                    request.width,
+                    request.height,
+                    request.fps,
+                    request.video_crf,
+                    control,
+                )? {
+                    chosen = Some(encoder);
+                    break;
+                }
+            }
+            let reason = if chosen.is_some() {
+                "first encoder that passed the one-frame probe"
+            } else {
+                "no hardware encoder passed the probe"
+            };
+            (
+                VideoEncoderPlan {
+                    ffmpeg: chosen,
+                    direct_nvenc: true,
+                },
+                reason,
+            )
+        }
+    };
+    let name = plan
+        .ffmpeg
+        .map_or("libx264 (software)", HardwareEncoder::label);
+    let message = format!("Video encoder selected: {name}; reason: {reason}.");
+    control.log(&message);
+    eprintln!("{message}");
+    Ok(plan)
+}
+
 // In-process, short-lived cache; changed FFmpeg binaries or expiry are re-probed.
-fn probe_nvenc(
+fn probe_hardware_encoder(
     ffmpeg: &Path,
+    encoder: HardwareEncoder,
     width: u32,
     height: u32,
     fps: u32,
+    crf: u8,
     control: &crate::export_control::ExportControl,
 ) -> Result<bool> {
     use std::sync::{Mutex, OnceLock};
     use std::time::SystemTime;
-    type Cache =
-        BTreeMap<(std::path::PathBuf, u32, u32, u32), (u64, Option<SystemTime>, Instant, bool)>;
+    type Cache = BTreeMap<
+        (std::path::PathBuf, HardwareEncoder, u32, u32, u32),
+        (u64, Option<SystemTime>, Instant, bool),
+    >;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     control.check()?;
     if width == 0
@@ -540,11 +717,12 @@ fn probe_nvenc(
     {
         return Ok(false);
     }
-    let metadata = fs::metadata(ffmpeg).context("reading FFmpeg metadata for NVENC probe")?;
+    let metadata = fs::metadata(ffmpeg).context("reading FFmpeg metadata for encoder probe")?;
     let key = (
         ffmpeg
             .canonicalize()
             .unwrap_or_else(|_| ffmpeg.to_path_buf()),
+        encoder,
         width,
         height,
         fps,
@@ -563,8 +741,9 @@ fn probe_nvenc(
     }
     let mut command = Command::new(ffmpeg);
     crate::export_control::hide_child_window(&mut command);
-    let mut probe_stderr = tempfile::tempfile().context("creating NVENC probe diagnostics")?;
+    let mut probe_stderr = tempfile::tempfile().context("creating encoder probe diagnostics")?;
     let source = format!("color=c=black:s={width}x{height}:r={fps}");
+    let probe_encoder_args = hardware_encoder_args(encoder, crf);
     command
         .args([
             "-hide_banner",
@@ -577,14 +756,10 @@ fn probe_nvenc(
             "-frames:v",
             "1",
             "-an",
-            "-c:v",
-            "h264_nvenc",
-            "-preset",
-            "p4",
-            "-f",
-            "null",
-            "-",
         ])
+        .args(["-vf", &format!("format={}", encoder.pixel_format())])
+        .args(&probe_encoder_args)
+        .args(["-f", "null", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(probe_stderr.try_clone()?));
@@ -624,7 +799,8 @@ fn probe_nvenc(
         probe_stderr.take(4096).read_to_end(&mut bytes)?;
         let detail = String::from_utf8_lossy(&bytes);
         let message = format!(
-            "Experimental NVENC probe unavailable: {} {}",
+            "Hardware encoder probe unavailable for {}: {} {}",
+            encoder.ffmpeg_name(),
             reason,
             detail.trim()
         );
@@ -723,47 +899,29 @@ fn export_using_tools_controlled(
     resolve_tools: impl FnOnce() -> Result<ffmpeg::FfmpegInstallation>,
     control: crate::export_control::ExportControl,
 ) -> Result<ExportReport> {
-    if std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER")
-        .ok()
-        .as_deref()
-        != Some("auto")
-    {
-        return export_using_tools_controlled_once(request, sink, resolve_tools, control, None);
-    }
     control.check()?;
+    let override_ = encoder_override_from_env()?;
     let installation = resolve_tools()?;
-    let hardware = auto_nvenc_quality(request.video_crf).is_some()
-        && probe_nvenc(
-            &installation.ffmpeg,
-            request.width,
-            request.height,
-            request.fps,
-            &control,
-        )?;
-    let message = format!(
-        "Experimental auto encoder: NVENC probe {}; rendering-adapter affinity is not verified.",
-        if hardware {
-            "passed"
-        } else {
-            "unavailable or lossless requested"
-        }
-    );
-    control.log(&message);
-    eprintln!("{message}");
+    let plan = choose_video_encoder(&request, &installation, &control, override_)?;
     let sink = std::sync::Arc::new(std::sync::Mutex::new(sink));
-    run_auto_encoder(&control, hardware, |nvenc| {
-        let sink = sink.clone();
-        let forward: crate::export_progress::ProgressSink = Box::new(move |event| {
-            (sink.lock().expect("export progress sink poisoned"))(event);
-        });
-        export_using_tools_controlled_once(
-            request.clone(),
-            forward,
-            || Ok(installation.clone()),
-            control.clone(),
-            Some(if nvenc { "auto-nvenc" } else { "software" }),
-        )
-    })
+    run_with_encoder_fallback(
+        &control,
+        plan,
+        override_ == EncoderOverride::Auto,
+        |attempt| {
+            let sink = sink.clone();
+            let forward: crate::export_progress::ProgressSink = Box::new(move |event| {
+                (sink.lock().expect("export progress sink poisoned"))(event);
+            });
+            export_using_tools_controlled_once(
+                request.clone(),
+                forward,
+                || Ok(installation.clone()),
+                control.clone(),
+                attempt,
+            )
+        },
+    )
 }
 
 /// Whole-chart schedule end in seconds for the chart configured in `config`.
@@ -838,7 +996,7 @@ fn export_using_tools_controlled_once(
     sink: crate::export_progress::ProgressSink,
     resolve_tools: impl FnOnce() -> Result<ffmpeg::FfmpegInstallation>,
     control: crate::export_control::ExportControl,
-    encoder_override: Option<&str>,
+    encoder_plan: VideoEncoderPlan,
 ) -> Result<ExportReport> {
     let sfx_decode_snapshot = crate::audio::decode_cache_stats();
     crate::render::validate_mv_background(request.mv_background)?;
@@ -1233,39 +1391,26 @@ fn export_using_tools_controlled_once(
     // duration exactly. FFmpeg's default timescale can round rates such as 239
     // FPS (for short clips, 27 frames were probed as 240 FPS).
     let video_track_timescale = request.fps.to_string();
-    let video_crf = if encoder_override == Some("auto-nvenc") {
-        auto_nvenc_quality(request.video_crf)
-            .context("lossless NVENC is not supported by the auto experiment")?
-            .to_string()
-    } else {
-        request.video_crf.to_string()
-    };
+    let pixel_format = encoder_plan
+        .ffmpeg
+        .map_or("yuv420p", HardwareEncoder::pixel_format);
     command.args([
         "-vf",
-        "format=yuv420p",
+        &format!("format={pixel_format}"),
         "-frames:v",
         &total_video_frames.to_string(),
         "-t",
         &format!("{:.12}", total_video_duration),
     ]);
-    let experimental_encoder = std::env::var("SONO_RENDERER_EXPERIMENTAL_ENCODER").ok();
-    let encoder_selection = match encoder_override {
-        Some("auto-nvenc") => Some("nvenc"),
-        Some("software") => None,
-        _ => experimental_encoder.as_deref(),
-    };
-    let encoder_args = experimental_video_encoder_args(
-        encoder_selection,
+    let encoder_args = video_encoder_args(
+        encoder_plan.ffmpeg,
         request.video_preset.ffmpeg_name(),
-        &video_crf,
-    )?;
-    if encoder_selection.is_some() {
-        eprintln!("Experimental video encoder: {}", encoder_args[1]);
-    }
+        request.video_crf,
+    );
     command.args(encoder_args);
     command.args([
         "-pix_fmt",
-        "yuv420p",
+        pixel_format,
         "-video_track_timescale",
         &video_track_timescale,
         "-movflags",
@@ -1357,7 +1502,8 @@ fn export_using_tools_controlled_once(
         && !presentation_active
         && !compute_hashes
         && direct_nvenc_env_allowed
-        && encoder_override != Some("software");
+        && encoder_plan.direct_nvenc
+        && request.video_crf != 0;
     #[cfg(windows)]
     if !use_direct_nvenc && request.backend == crate::render::RenderBackend::Wgpu {
         let reason = if !request.direct_gpu_encode {
@@ -1372,8 +1518,10 @@ fn export_using_tools_controlled_once(
             "disabled via SONO_DIRECT_NVENC"
         } else if !crate::nvenc_d3d12::direct_nvenc_requested() {
             "disabled via SONO_EXPERIMENTAL_DIRECT_NVENC"
-        } else if encoder_override == Some("software") {
-            "software encoder explicitly selected"
+        } else if !encoder_plan.direct_nvenc {
+            "software or non-NVIDIA encoder selected"
+        } else if request.video_crf == 0 {
+            "lossless CRF 0"
         } else {
             "conditions not met"
         };
@@ -1387,13 +1535,7 @@ fn export_using_tools_controlled_once(
     #[cfg(windows)]
     let direct_nvenc_result = if use_direct_nvenc {
         let session_and_enc = make_session().and_then(|streaming_session| {
-            let cq = if encoder_override == Some("auto-nvenc") {
-                auto_nvenc_quality(request.video_crf)
-                    .unwrap_or(request.video_crf)
-                    .min(51)
-            } else {
-                request.video_crf.min(51)
-            };
+            let cq = request.video_crf.min(51);
             let cfg = crate::nvenc_d3d12::NvencEncoderConfig {
                 width: request.width,
                 height: request.height,
@@ -1607,8 +1749,8 @@ fn export_using_tools_controlled_once(
                 .suffix(".mp4")
                 .tempfile_in(output_directory)?;
             command.args(["-an"]).arg(video_file.path());
-            if encoder_override.is_some() {
-                let detail = format!("Experimental encoder command: {command:?}");
+            if encoder_plan.ffmpeg.is_some() {
+                let detail = format!("Hardware encoder command: {command:?}");
                 control.log(&detail);
                 eprintln!("{detail}");
             }
@@ -1705,6 +1847,7 @@ fn export_using_tools_controlled_once(
                             meta,
                             pres_jacket.as_ref(),
                             first_frame_rgb.as_deref(),
+                            request.backend == crate::render::RenderBackend::Wgpu,
                         )?;
                     }
                 }
@@ -1834,6 +1977,7 @@ fn export_using_tools_controlled_once(
                             pres_jacket.as_ref(),
                             &installation.ffmpeg,
                             last_frame_rgb.as_deref(),
+                            request.backend == crate::render::RenderBackend::Wgpu,
                         )?;
                     }
                 }
@@ -3486,7 +3630,9 @@ fn write_intro_presentation_frames(
     metadata: &crate::chart_presentation::ResolvedChartMetadata,
     jacket: Option<&crate::render_ui::UiBitmap>,
     frozen_first_gameplay_frame: Option<&[u8]>,
+    use_gpu: bool,
 ) -> Result<()> {
+    let mut compositor = presentation_compositor(use_gpu, width, height);
     let total_seconds = frame_count as f64 / f64::from(fps.max(1));
     let frame_bytes = width as usize * height as usize * 3;
     let mut rgb = vec![0u8; frame_bytes];
@@ -3501,16 +3647,28 @@ fn write_intro_presentation_frames(
             rgb.fill(0);
         }
         let local_seconds = idx as f64 / f64::from(fps.max(1));
-        crate::chart_presentation::render::render_intro_frame(
-            &mut rgb,
-            width,
-            height,
-            config,
-            metadata,
-            jacket,
-            local_seconds,
-            total_seconds,
-        );
+        let composed = gpu_composed(&mut compositor, |gpu| {
+            gpu.intro_frame(
+                &mut rgb,
+                config,
+                metadata,
+                jacket,
+                local_seconds,
+                total_seconds,
+            )
+        });
+        if !composed {
+            crate::chart_presentation::render::render_intro_frame(
+                &mut rgb,
+                width,
+                height,
+                config,
+                metadata,
+                jacket,
+                local_seconds,
+                total_seconds,
+            );
+        }
         writer
             .write_all(&rgb)
             .with_context(|| format!("writing presentation intro frame {idx}"))?;
@@ -3531,7 +3689,9 @@ fn write_results_presentation_frames(
     jacket: Option<&crate::render_ui::UiBitmap>,
     ffmpeg_path: &Path,
     frozen_last_gameplay_frame: Option<&[u8]>,
+    use_gpu: bool,
 ) -> Result<()> {
+    let mut compositor = presentation_compositor(use_gpu, width, height);
     let total_seconds = frame_count as f64 / f64::from(fps.max(1));
     let frame_bytes = width as usize * height as usize * 3;
     let mut rgb = vec![0u8; frame_bytes];
@@ -3547,7 +3707,12 @@ fn write_results_presentation_frames(
     let mut ap_child = ap_temp.as_ref().and_then(|file| {
         let mut cmd = Command::new(ffmpeg_path);
         crate::export_control::hide_child_window(&mut cmd);
-        cmd.args(["-hide_banner", "-loglevel", "error", "-i"])
+        cmd.args(["-hide_banner", "-loglevel", "error"]);
+        // Any vendor's decoder; ffmpeg falls back to software by itself.
+        if crate::export_mv::hw_mv_decode_requested() {
+            cmd.args(["-hwaccel", "auto"]);
+        }
+        cmd.arg("-i")
             .arg(file.path())
             .args([
                 "-vf",
@@ -3590,7 +3755,30 @@ fn write_results_presentation_frames(
         } else {
             false
         };
-        if ap_frame_ok {
+        let composed = gpu_composed(&mut compositor, |gpu| {
+            if ap_frame_ok {
+                gpu.ending_video_frame(
+                    &mut rgb,
+                    &ap_buf,
+                    idx,
+                    fps.max(1),
+                    config.results.duration_seconds,
+                    config.results.transition_seconds,
+                )
+            } else {
+                gpu.results_frame(
+                    &mut rgb,
+                    config,
+                    metadata,
+                    results,
+                    jacket,
+                    local_seconds,
+                    total_seconds,
+                )
+            }
+        });
+        if composed {
+        } else if ap_frame_ok {
             crate::chart_presentation::render::render_ap_ending_timeline_frame_with_transition(
                 &mut rgb,
                 &ap_buf,
@@ -3623,6 +3811,37 @@ fn write_results_presentation_frames(
     }
     drop(ap_temp);
     Ok(())
+}
+
+fn presentation_compositor(
+    use_gpu: bool,
+    width: u32,
+    height: u32,
+) -> Option<presentation_gpu::Compositor> {
+    if !use_gpu {
+        return None;
+    }
+    presentation_gpu::Compositor::new(width, height)
+        .map_err(|error| eprintln!("Drawing intro/results on the CPU: {error:#}"))
+        .ok()
+}
+
+/// Run one GPU composition; after a failure the rest of the screen uses the CPU.
+fn gpu_composed(
+    compositor: &mut Option<presentation_gpu::Compositor>,
+    compose: impl FnOnce(&mut presentation_gpu::Compositor) -> Result<()>,
+) -> bool {
+    let Some(gpu) = compositor.as_mut() else {
+        return false;
+    };
+    match compose(gpu) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("Drawing intro/results on the CPU: {error:#}");
+            *compositor = None;
+            false
+        }
+    }
 }
 
 fn resolve_presentation_results(

@@ -1,6 +1,33 @@
 //! Private-corpus particle diagnostics; no alternate production semantics.
 use super::*;
 
+/// GPU output is not required to match CPU output pixel for pixel. This only
+/// catches catastrophic faults (blank or missing frames, swapped channels,
+/// wrong placement or size, missing layers): the mean absolute channel
+/// difference must be at most 6 and fewer than 1% of channel values may differ
+/// by more than 48.
+fn assert_gpu_not_catastrophic(label: &str, cpu: &[u8], gpu: &[u8]) {
+    assert_eq!(cpu.len(), gpu.len(), "{label}: frame size mismatch");
+    let n = cpu.len().max(1) as f64;
+    let mut sum = 0_u64;
+    let mut over_48 = 0_usize;
+    for (&c, &g) in cpu.iter().zip(gpu) {
+        let diff = c.abs_diff(g);
+        sum += u64::from(diff);
+        over_48 += usize::from(diff > 48);
+    }
+    let mean = sum as f64 / n;
+    let fraction = over_48 as f64 / n;
+    assert!(
+        mean <= 6.0,
+        "{label}: mean absolute channel difference {mean:.4} exceeds 6"
+    );
+    assert!(
+        fraction < 0.01,
+        "{label}: {fraction:.6} of channel values differ by more than 48 (limit 1%)"
+    );
+}
+
 #[test]
 #[ignore = "writes particle differential evidence from the private Horizon corpus"]
 fn horizon_sdb_particle_value_ledger() {
@@ -143,10 +170,7 @@ fn horizon_sdb_particle_value_ledger() {
             .map(|(a, b)| a.abs_diff(*b))
             .max()
             .unwrap();
-        assert!(
-            max_cpu_gpu_difference <= 2,
-            "isolated particle CPU/WGPU mismatch: {max_cpu_gpu_difference}"
-        );
+        assert_gpu_not_catastrophic("isolated particle CPU/WGPU", &rgb, &gpu_rgb);
         std::fs::write(out.join(format!("isolated-{index}.rgb")), rgb).unwrap();
         std::fs::write(out.join(format!("isolated-gpu-{index}.rgb")), gpu_rgb).unwrap();
         ledger.push(serde_json::json!({

@@ -260,8 +260,7 @@ audio/UI choices, warm-up and output destination belong with every result.
   texture caches, readback buffers and device polling. Browser
   [webgpu.ts](../web/src/lib/renderer/webgpu.ts) caches textures and allows
   bounded deferred readback slots. GPU submission, wait, mapping and CPU
-  unpack are distinct costs; none was measured here. CPU output and established
-  GPU tolerances remain correctness references.
+  unpack are distinct costs; none was measured here. CPU output remains the correctness reference. Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults.
 - **Audio and export:** [audio.rs](../src/audio.rs) caches established SFX and
   mixes PCM; [video_export.rs](../src/video_export.rs) supports a bounded
   Watch/render pipeline and records producer/consumer waits. Pipeline stage
@@ -283,7 +282,7 @@ These are hypotheses, not demonstrated defects or permission to optimize.
 | 1 | Profile fixture loading, first Watch frame and scheduling separately; compare warm and cold process runs. | Low to measure; changing scheduling is high risk for ordering and determinism. | Three post-warm-up samples plus cold-start samples and memory peaks on the same fixtures; exact Watch traces and CPU frames unchanged. |
 | 2 | Measure real export end-to-end and separate Watch, preparation, CPU raster or GPU submit/readback, encode, mux and audio. | Medium instrumentation; pipeline changes are high risk for frame/audio ordering and cancellation. | Same encoder/config, elapsed and throughput, peak RAM/VRAM, individual stage attribution and existing export regressions. |
 | 3 | Compare interpreter with Sono-GCC cold/warm and VM cuts on representative charts. | High; numerical precision, fallback and side-effect order can change. | Identical traces/frames and existing tolerance gates, cache-state and compile-time disclosure, repeated paired timings. |
-| 4 | Profile callback copies, allocation churn and WebGPU queue/readback stalls only if traces identify them as significant. | Medium to high; buffer lifetime, synchronization and GPU tolerances are sensitive. | Allocation/queue telemetry and peak memory with matching outputs, device-loss/cancellation tests and native/browser parity checks. |
+| 4 | Profile callback copies, allocation churn and WebGPU queue/readback stalls only if traces identify them as significant. | Medium to high; buffer lifetime and synchronization are sensitive. | Allocation/queue telemetry and peak memory with matching outputs, device-loss/cancellation tests and native/browser parity checks. |
 
 Avoid summing nested or overlapping stage times. Any future change requires a
 fresh baseline on the same hardware and fixtures, bounded repeated trials,

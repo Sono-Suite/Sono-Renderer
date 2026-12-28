@@ -545,7 +545,7 @@ try {
   if (!report.layout?.length || report.layout.some((layout) => !layout.pass)) process.exitCode = 1;
   if (!report.stageComposition?.pass) process.exitCode = 1;
   if (report.hudComparisons.some((comparison) => comparison.cpu.pixelMismatchCount !== 0)) process.exitCode = 1;
-  if (report.gpu.comparisons.some((comparison) => comparison.pixelsOverTwo !== 0) || report.hudComparisons.some((comparison) => comparison.gpu?.pixelsOverTwo > 0)) process.exitCode = 1;
+  if (report.gpu.comparisons.some((comparison) => !comparison.faultFree) || report.hudComparisons.some((comparison) => comparison.gpu && !comparison.gpu.faultFree)) process.exitCode = 1;
   if (!report.gpu.blocked && (!report.blurParity?.at320x180?.pairedPass || !report.blurParity?.at320x180?.halfResolutionPass || !report.blurParity?.at1920x1080?.pairedPass || !report.blurParity?.at1920x1080?.halfResolutionPass)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);

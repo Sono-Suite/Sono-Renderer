@@ -1,26 +1,45 @@
 # Post-v1.2.0 campaign tracker
 
-**Campaign status: `OWNER_DEFERRED`** (v1.2.0 published 2026-12-27; waiting for
-an owner instruction). Inactive. No work has started,
-no repository audit has been made, and no baseline has been recorded. Canonical
+**Campaign status:** v1.2.1 is in progress (publication authorized by the owner on
+2026-12-27; scope in [CONTINUATION.md](CONTINUATION.md)). v1.2.0 published 2026-12-27.
+v1.3.0 and later have not started. No repository audit has been made, and no baseline has been recorded. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
 
-**Release split (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0 and
-v1.6.0. See the specification's amendment of the same date; it decides which
+**Release split (owner, 2026-12-27, amended the same day):** v1.2.1 (hardware
+acceleration), v1.3.0 (VM verification and stabilisation), v1.4.0, v1.5.0, v1.6.0 and
+v1.7.0, then maintenance. See the specification's amendment of the same date; it decides which
 release each row belongs to.
 
 | ID | Requirement | Release | Status |
 | --- | --- | --- | --- |
-| FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.2.1 | Planned |
-| NF-01 | Browser drag-and-drop file input | v1.3.0 | Planned |
-| NF-02 | Optional loudness normalisation of exported audio, off by default | v1.5.0 | Planned |
-| NF-03 | Flash-risk report for renders | v1.6.0 | Planned |
-| RM-01 | Remove the unused Intel/AMD D3D12 video encoder | v1.2.1 or v1.3.0 | Approved |
-| RM-02 | Remove the unused NV12 background-video path and its waiver | v1.2.1 or v1.3.0 | Approved |
-| RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.3.0 | Approved |
-| UI-01 | Svelte desktop interface to parity, then default | v1.6.0 (proposed) | Planned |
+| HW-01 | Restore hardware MV decoding (lost in v1.2.0) | v1.2.1 | Planned |
+| HW-02 | Hardware video encoding by default, including intro and AP ending exports | v1.2.1 | Planned |
+| HW-03 | Experimental AMD (AMF, D3D11VA) and Intel (QSV, VAAPI) encoding and decoding, on by default; not tested on AMD or Intel hardware. Ships labelled experimental; remove the label once tested, in v1.3.0 or a later release (owner, 2026-12-27) | v1.2.1 | Planned |
+| HW-04 | Faster rendering | v1.2.1 | Planned |
+| GPU-01 | GPU test policy (AGENTS.md): GPU output need not match CPU output pixel for pixel; GPU tests guard only against catastrophic faults; amend tests and docs to match | v1.2.1 | Planned |
+| GPU-02 | Draw the intro and ending screens on the GPU (owner: immediately if they delay exports a lot; measured, they did) | v1.2.1 | Planned |
+| CR-01 | State the credit policy: appreciated, not required; the watermark suffices | v1.2.1 | Planned |
+| FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.3.0 | Planned |
+| FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Planned |
+| FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Planned |
+| FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Planned |
+| FIX-05 | Chart acquisition: warn when a chart has no full music and the preview clip is used | v1.3.0 | Planned |
+| FIX-06 | Chart acquisition: keep downloads somewhere durable instead of the temporary folder | v1.3.0 | Planned |
+| FIX-07 | Chart acquisition: add cancel and progress | v1.3.0 | Planned |
+| FIX-08 | Chart acquisition: start `curl` without a console window on Windows (use the system `curl` path) | v1.3.0 | Planned |
+| FIX-09 | Chart acquisition: add the command-line path the specification describes, or correct the specification | v1.3.0 | Planned |
+| FIX-10 | Document chart acquisition in the README or user guide, and update the README's out-of-date maintenance line (disclosure and acknowledgements unchanged) | v1.3.0 | Planned |
+| NF-01 | Browser drag-and-drop file input | v1.4.0 | Planned |
+| NF-02 | Optional loudness normalisation of exported audio, off by default | v1.6.0 | Planned |
+| NF-03 | Flash-risk report for renders | v1.7.0 | Planned |
+| RM-01 | Remove the unused Intel/AMD D3D12 video encoder | v1.3.0 | Approved |
+| RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.4.0 | Approved |
+| UI-01 | Svelte desktop interface to parity, then default | v1.7.0 (proposed) | Planned |
 
-## Carried forward from v1.2.0
+FIX-02 to FIX-09 come from reading the code on 2026-12-27 and have not been
+reproduced. Reproduce each before fixing it.
+
+## Carried forward from v1.2.0 (moved to v1.3.0 by the owner, 2026-12-27)
 
 Unfinished VM and performance requirements from
 [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) join this campaign at activation with
@@ -53,8 +72,8 @@ groups and acceptance criteria are unchanged.
   three concurrent workers (this replaces five). Existing correctness,
   optimization, testing, cleanup, process ownership, non-blocking verification,
   incremental commit, CI and continuation policies apply.
-- Preparing a v1.2.1 release candidate is authorized. **Publishing v1.2.1 needs
-  separate owner authorization.** The automatic authorization covers v1.2.0 only.
+- Preparing a v1.2.1 release candidate is authorized. **Publishing v1.2.1 was
+  authorized by the owner on 2026-12-27.** The earlier automatic authorization covered v1.2.0 only.
 - Nothing is silently removed, deferred or weakened; exclusions and
   experimental safeguards stand.
 
@@ -462,7 +481,7 @@ Added by the owner 2026-12-27. Runs before overlapping feature work.
 
 ## External renderer backend API (expands PV-LA-04)
 
-Added by the owner 2026-12-27. Not before the activation gate; publishing v1.2.1 still needs separate authorization.
+Patch releases (v1.2.2 and later) are allowed without limit, but only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1; none starts without a new owner instruction. Added by the owner 2026-12-27. Not before the activation gate; publishing v1.2.1 was authorized by the owner on 2026-12-27.
 
 | ID | Requirement and acceptance criterion | Status | Commits | Evidence | Limitations / blockers |
 | --- | --- | --- | --- | --- | --- |

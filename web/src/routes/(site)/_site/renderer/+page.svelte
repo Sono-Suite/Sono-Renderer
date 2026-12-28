@@ -1724,7 +1724,10 @@
         <h1 class="m-0 text-2xl font-bold tracking-tight sm:text-3xl">Quick Render</h1>
         <p class="m-0 mt-1 max-w-2xl text-xs text-slate-600 sm:text-sm dark:text-slate-300">
           Files stay in your browser. Built-in engine, skin, resources, and HUD are ready.
-          <a class="ml-1 underline" href="https://nexint.ca/charts">by nexint</a>
+          <a class="ml-1 underline" href="https://nexint.ca/charts">Renderer by Nexint</a>
+        </p>
+        <p class="m-0 mt-1 max-w-2xl text-xs text-slate-500 dark:text-slate-400">
+          Crediting Sono-Renderer is appreciated, but not strictly required (the watermark suffices as credit).
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">

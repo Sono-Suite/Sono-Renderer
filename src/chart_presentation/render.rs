@@ -111,7 +111,7 @@ pub fn effective_overlay_layout(
 
 /// Convert `Sono-Overlay` center-origin coordinates to buffer pixels under `mode`.
 #[inline]
-fn overlay_to_px_for_mode(
+pub(crate) fn overlay_to_px_for_mode(
     ox: f64,
     oy: f64,
     width: u32,
@@ -276,7 +276,7 @@ fn cached_bitmap(slot: &BitmapSlot, member: &str) -> Option<&'static UiBitmap> {
     bitmap
 }
 
-fn cached_start_grad() -> Option<&'static UiBitmap> {
+pub(crate) fn cached_start_grad() -> Option<&'static UiBitmap> {
     static SLOT: BitmapSlot = BitmapSlot(Mutex::new(None));
     cached_bitmap(&SLOT, "assets/start_grad.png")
 }
@@ -426,7 +426,7 @@ fn difficulty_pill_color(difficulty: Option<&str>, fallback: [u8; 4]) -> [u8; 4]
 /// Draw the shared `Sono-Overlay` bottom-left song card (difficulty backing,
 /// jacket cover, difficulty label, subtitle, title, artists, chart author).
 #[allow(clippy::too_many_arguments)]
-fn draw_overlay_song_block(
+pub(crate) fn draw_overlay_song_block(
     rgb: &mut [u8],
     width: u32,
     height: u32,

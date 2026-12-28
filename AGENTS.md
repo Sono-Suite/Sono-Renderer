@@ -34,16 +34,29 @@ Do not treat archived requirements as authorization. Implement the scope in
 `docs/GOAL.md`; obtain owner authorization for anything listed there as
 requiring approval or outside that scope. Preserve Watch
 semantics, Sonolus 1.1.5 compatibility decisions, saved profiles, public
-interfaces, deterministic CPU rendering, GPU tolerances, and native/browser
+interfaces, deterministic CPU rendering, the GPU policy below, and native/browser
 support. Preserve these four core engineering invariants:
 1. Mathematical determinism: keep `libm = "=0.2.16"` pinned; no unsafe fast-math.
 2. Exact Z1–Z4/index draw ordering.
-3. CPU/WebGPU differential parity against `BrowserRenderer::rasterize_packet()`.
+3. Deterministic CPU rasterization is the reference. GPU output need not match it
+   pixel for pixel; see the GPU policy below.
 4. Standalone Node-only web builds without Rust or parent repository files.
 
 Establish rendering, performance, and memory baselines before refactoring. Performance-sensitive architectural refactoring must preserve measured production performance and include controlled before/after benchmarks against an immutable pre-refactoring baseline (identical toolchain, compiler flags, dependencies, hardware, and inputs; isolated snapshots per intermediate milestone so later gains cannot mask earlier regressions; isolated subsystem measurements alongside end-to-end metrics; optimized builds, warmup runs, at least 5 measured repetitions on a quiet host, median/min/max/variability, reproducible pass/fail/inconclusive records, and regression investigation for any reproducible slowdown—especially >2–5%). Never weaken tests, expectations, or licensing. Evaluate lint
 changes for floating-point, NaN, memory-layout, allocation, and platform
 effects instead of applying them mechanically.
+
+## GPU policy (permanent, owner 2026-12-27)
+
+Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults.
+
+- NVENC and NVDEC are the default hardware paths. AMD (AMF, D3D11VA) and Intel (QSV,
+  VAAPI) paths are experimental, on by default, and not tested on physical AMD or
+  Intel hardware.
+- Catastrophic faults are crashes, hangs, wrong frame size or count, corrupt or blank
+  output, and lost audio sync. A small GPU/CPU colour or pixel difference is not a defect.
+- CPU rendering stays deterministic. The pinned `libm`, draw order, Watch semantics and
+  the Testing VM are unchanged by this policy.
 
 ## Delegated engineering decisions (permanent)
 
@@ -134,7 +147,8 @@ substantive release coverage, and distinguish infrastructure failure from
 product failure. Never conceal a failed test or publish a release without
 authorization. Preview publication must remain explicit and source-validated;
 stable releases are owner decisions. v1.2.0
-publication is already authorized; v1.2.1 publication needs separate approval. Keep third-party provenance and
+publication is already authorized; v1.2.1 publication was authorized by the owner on
+2026-12-27. Keep third-party provenance and
 `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
 
 Supported native/web Rust workspace commands and validation tiers are in

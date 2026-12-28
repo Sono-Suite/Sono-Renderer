@@ -121,8 +121,8 @@ measurement target, not proof of redundancy or a defect.
 - **Risk:** mechanical mirroring can break browser loading, filesystem
   assumptions, conditional compilation, or behavior parity.
 - **Acceptance/validation:** inspect imports/generation scripts; validate both
-  native and browser renderer-core for shared changes, and compare outputs
-  within established CPU/GPU tolerances.
+  native and browser renderer-core for shared changes, and compare CPU outputs
+  exactly; GPU outputs follow the GPU policy in AGENTS.md.
 
 ### P3 — Historical documentation archival candidates (retrieval-only)
 
@@ -175,8 +175,7 @@ product/build/compatibility failures and timeouts remain blocking.
 - Establish rendering, performance, and memory baselines first.
 - Preserve Watch semantics, callback lifecycle, numerical behavior, public
   interfaces, saved profiles, configuration compatibility, and workflows.
-- Preserve deterministic CPU output and GPU output within established
-  tolerances; document intended cosmetic differences.
+- Preserve deterministic CPU output. Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults. Document intended cosmetic differences.
 - Preserve Sonolus 1.1.5 decisions and native/browser support.
 - Never modify test expectations to fit a refactor.
 - Make small reviewable commits and avoid needless dependencies/abstractions.

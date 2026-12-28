@@ -1486,9 +1486,9 @@ impl<'a> FrameSession<'a> {
             self.render.width,
             self.render.height,
             configuration,
-            // Both backends take the same RGBA frames, so MV colours match the CPU
-            // reference exactly. Converting NV12 on the GPU could not reproduce it.
-            false,
+            // GPU sessions convert NV12 on the GPU (the owner accepts small colour
+            // differences from the CPU RGBA path). CPU sessions keep RGBA frames.
+            self.render.gpu.is_some(),
         )?;
         self.mv = Some(decoder);
         Ok(())
@@ -1583,6 +1583,17 @@ impl<'a> FrameSession<'a> {
             ..
         } = prepared;
         let resources = &self.render;
+        // NV12 MV frames carry no RGBA pixels; convert them into the streaming
+        // background texture before the preview pass samples it.
+        if let (Some(nv12), crate::gpu_render::AtlasIdentity::Streaming(generation)) = (
+            mv_frame.as_ref().and_then(|frame| frame.nv12.as_ref()),
+            mv_frame
+                .as_ref()
+                .map(|frame| frame.identity)
+                .unwrap_or(crate::gpu_render::AtlasIdentity::Content([0; 20])),
+        ) {
+            renderer.upload_streaming_mv_nv12(nv12, generation)?;
+        }
         let quad: [[f64; 2]; 4] = if report.runtime_background_quad.len() == 8 {
             let q = &report.runtime_background_quad;
             [[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]

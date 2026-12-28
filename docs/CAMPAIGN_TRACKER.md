@@ -1458,13 +1458,13 @@ execution policy. This tracker holds acceptance rows and is subordinate to it.
 - Superseded: maintenance-only scope; "optimization is not a standing
   objective"; minimal-change limits as applied to measured production
   optimization (they still apply to correctness fixes); the five-worker limit.
-- v1.2.0 publication is authorized; v1.2.1 publication needs separate approval.
+- v1.2.0 publication is authorized; v1.2.1 publication was authorized by the owner on 2026-12-27.
 - DOC-DISC-01 authorization includes correcting history, tags and release
   descriptions. Published release assets, manifests and checksums are not
   changed, and third-party attribution is preserved. Narrowed later the same day:
   the historical archive remediation (ARC-01) is the one exception.
 - VM and performance work is actively pursued before publication, is not a new
-  gate, and carries into v1.2.1 with priority and evidence if unfinished.
+  gate, and carries into v1.3.0 with priority and evidence if unfinished.
 
 ## Owner amendment 2026-12-27: post-VM visual regression audit
 

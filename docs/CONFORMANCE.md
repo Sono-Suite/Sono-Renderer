@@ -113,8 +113,7 @@ output should stay separate.
 
 The implementation is not claimed to support every Sonolus engine, resource,
 Watch edge case, browser GPU, or media codec. GPU availability and output can
-vary by driver/platform; CPU and GPU parity is checked within established
-tolerances. Official-client runtime comparison is unavailable. Historical
+vary by driver/platform. CPU output is the deterministic reference. Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults. Official-client runtime comparison is unavailable. Historical
 conformance entries may cover Sonolus 1.1.4-era audits or later targeted
 1.1.5 changes; do not treat versionless sources or internal tests as proof of
 1.1.5 conformance without applicability analysis.

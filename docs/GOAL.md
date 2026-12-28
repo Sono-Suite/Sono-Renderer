@@ -12,26 +12,27 @@ resource support.
 
 1. Complete the v1.2.0 campaign, publish v1.2.0 and verify the published
    release and assets. Publication is already authorized.
-2. That verification activates the v1.2.1 campaign automatically.
-3. Implement every registered v1.2.1 requirement
+2. v1.2.1 is authorized for publication by the owner (2026-12-27). Its scope is the
+   hardware-acceleration release recorded in [CONTINUATION.md](CONTINUATION.md).
+3. The rest of the post-v1.2.0 roadmap ships as v1.3.0 or later
    ([specification](POST_V1_2_0_SPECIFICATION.md),
-   [tracker](POST_V1_2_0_TRACKER.md)), including the legacy subsystem audit and
-   the external backend API, and prepare a verified release candidate.
-4. **Stop there.** v1.2.1 stays unpublished until the owner authorizes it
-   separately.
+   [tracker](POST_V1_2_0_TRACKER.md)); each release needs its own owner authorization.
+4. v1.2.1 is verified and published under that authorization. No other release is
+   authorized.
 
-**Release split (owner, 2026-12-27):** the post-v1.2.0 work ships as v1.2.1,
-v1.3.0, v1.4.0, v1.5.0 and v1.6.0, then maintenance. It replaces steps 2 to 4
-above and any text naming v1.2.1 as the whole campaign. Contents:
+**Release split (owner, 2026-12-27, amended the same day):** v1.2.1 is the
+hardware-acceleration release. The rest of the post-v1.2.0 work ships as v1.3.0 (VM verification and
+stabilisation), v1.4.0, v1.5.0, v1.6.0 and v1.7.0, then maintenance. Contents:
 [specification](POST_V1_2_0_SPECIFICATION.md).
 
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
-Maintenance mode resumes only after the v1.2.1 campaign.
+Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
 
 **Owner amendment 2026-12-27 (current session goal):** finish and publish v1.2.0
 only. Verification does not activate v1.2.1 automatically: record it as
 deferred, cancel the recovery job and stop. v1.2.1 waits for a new owner
-instruction.
+instruction. **Superseded:** the owner later authorized v1.2.1 publication (see
+[CONTINUATION.md](CONTINUATION.md)).
 
 ## Active v1.2.0 workstreams
 
@@ -61,7 +62,7 @@ instruction verification, achievable correctness fixes and meaningful measured
 optimization. Successful packaging does not end it. Publication does not require
 complete instruction verification or exhaustive optimization: the non-blocking
 verification policy applies, limitations are documented, and unfinished
-requirements carry into v1.2.1 with their priority and evidence.
+requirements carry into v1.3.0 with their priority and evidence.
 
 "Non-blocking" means unavailable hardware, missing external evidence,
 environment limits or impractical verification cannot delay the release
@@ -77,7 +78,8 @@ the documentation-policy correction of history, tags and release descriptions.
 
 ## Requires owner approval
 
-- Publishing v1.2.1, or any release or tag other than v1.2.0.
+- Publishing v1.3.0 or any later release, or any tag other than v1.2.0 and v1.2.1.
+- Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction.
 - Changing protected (`independent`) Testing VM behavior.
 - New VM instructions, removing instructions, or redesigning execution modes.
 - Scope reductions, new waivers or exclusions, or changing the release target.
@@ -132,6 +134,6 @@ limit. Stop only programs you started, by id. Recovery and resumption are in
 [CONTINUATION.md](CONTINUATION.md).
 
 Preserve the invariants in [AGENTS.md](../AGENTS.md): pinned `libm`, draw order,
-CPU/WebGPU differential parity, standalone web build, licensing and the README
-disclosure and acknowledgements. Never weaken tests or tolerances. The
+deterministic CPU output, standalone web build, licensing and the README
+disclosure and acknowledgements. Never weaken tests or tolerances. Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is used by default whenever available. GPU output need not match CPU output pixel for pixel; speed is preferred; GPU tests only guard against catastrophic faults. The
 historical goal inventory is in [the archive index](archive/README.md).

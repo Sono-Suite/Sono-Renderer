@@ -114,10 +114,11 @@ pub(crate) fn with_hw_mv_decode_setting<T>(enabled: bool, f: impl FnOnce() -> T)
     f()
 }
 
-/// Returns whether automatic CUDA/NVDEC MV decoding with NV12 CPU download
-/// is enabled. Default is `true` (auto-detect with automatic fallback to Gate 0
-/// software NV12); set `SONO_HW_MV_DECODE=0` (or `false`/`off`/`no`) to opt out
-/// independently of Direct NVENC encoding.
+/// Returns whether automatic hardware MV decoding is enabled. This covers
+/// CUDA/NVDEC, and experimental AMD/Intel decoding through D3D11VA (Windows) or
+/// VA-API (Linux). Default is `true`, with automatic fallback to software when
+/// a probe fails. Set `SONO_HW_MV_DECODE=0` (or `false`/`off`/`no`), or config
+/// `hw_mv_decode = false`, to disable all of it independently of NVENC encoding.
 pub fn hw_mv_decode_requested() -> bool {
     let config_enabled = HW_MV_DECODE_CONFIG_OVERRIDE
         .with(|cell| cell.get())
@@ -153,6 +154,127 @@ fn probe_cuda_nv12_decode(tools: &FfmpegInstallation, path: &Path) -> bool {
             "1",
             "-vf",
             "hwdownload,format=nv12",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Hardware decoder families probed for MV decoding. AMD and Intel are
+/// experimental: they are covered by D3D11VA on Windows and VA-API on Linux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HwDecodeKind {
+    Cuda,
+    D3d11va,
+    Vaapi,
+}
+
+impl HwDecodeKind {
+    fn ffmpeg_name(self) -> &'static str {
+        match self {
+            Self::Cuda => "cuda",
+            Self::D3d11va => "d3d11va",
+            Self::Vaapi => "vaapi",
+        }
+    }
+}
+
+/// Probe order for `platform` (a `std::env::consts::OS` value). CUDA is always
+/// first. D3D11VA is the Windows route for AMD and Intel (NVIDIA too); VA-API is
+/// the Linux route for AMD and Intel.
+pub(crate) fn hw_decode_probe_order(platform: &str) -> &'static [HwDecodeKind] {
+    match platform {
+        "windows" => &[HwDecodeKind::Cuda, HwDecodeKind::D3d11va],
+        "linux" => &[HwDecodeKind::Cuda, HwDecodeKind::Vaapi],
+        _ => &[HwDecodeKind::Cuda],
+    }
+}
+
+/// Returns the first candidate whose probe succeeds. Candidates are probed
+/// lazily in order, so later probes never run after a success. `None` means
+/// no hardware decoder is usable and software decoding applies.
+pub(crate) fn select_hw_decode_kind(
+    candidates: &[HwDecodeKind],
+    mut probe: impl FnMut(HwDecodeKind) -> bool,
+) -> Option<HwDecodeKind> {
+    candidates.iter().copied().find(|&kind| probe(kind))
+}
+
+/// How the MV background is decoded for one export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MvDecodePath {
+    /// CUDA/NVDEC with CUDA-resident frames and NV12 downloaded on the GPU.
+    /// Only for NV12-eligible sources that need no scaling.
+    CudaNv12,
+    /// Hardware decode with ffmpeg's automatic download to system memory.
+    HwDownload(HwDecodeKind),
+    /// Software decode.
+    Software,
+}
+
+impl MvDecodePath {
+    fn label(self) -> &'static str {
+        match self {
+            Self::CudaNv12 => "cuda (NVDEC, NV12 zero-scale path)",
+            Self::HwDownload(HwDecodeKind::Cuda) => "cuda (NVDEC, automatic download)",
+            Self::HwDownload(HwDecodeKind::D3d11va) => "d3d11va (automatic download)",
+            Self::HwDownload(HwDecodeKind::Vaapi) => "vaapi (automatic download)",
+            Self::Software => "software",
+        }
+    }
+}
+
+/// Pure MV decode selection. Hardware is used whenever `hw_requested` is true
+/// and a probe succeeds. The CUDA NV12 path is tried first only when
+/// `nv12_cuda_eligible` is true. Otherwise the generic hwaccel candidates are
+/// probed in order. Probe closures run only when they are needed.
+pub(crate) fn select_mv_decode_path(
+    hw_requested: bool,
+    nv12_cuda_eligible: bool,
+    probe_cuda_nv12: impl FnOnce() -> bool,
+    candidates: &[HwDecodeKind],
+    probe_generic: impl FnMut(HwDecodeKind) -> bool,
+) -> MvDecodePath {
+    if !hw_requested {
+        return MvDecodePath::Software;
+    }
+    if nv12_cuda_eligible && probe_cuda_nv12() {
+        return MvDecodePath::CudaNv12;
+    }
+    match select_hw_decode_kind(candidates, probe_generic) {
+        Some(kind) => MvDecodePath::HwDownload(kind),
+        None => MvDecodePath::Software,
+    }
+}
+
+/// Probe whether `ffmpeg -hwaccel <kind>` decodes one frame of `path`. Frames
+/// are downloaded to system memory automatically. Any failure returns `false`.
+fn probe_hwaccel_decode(tools: &FfmpegInstallation, path: &Path, kind: HwDecodeKind) -> bool {
+    crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-loglevel",
+            "error",
+            "-hwaccel",
+        ])
+        .arg(kind.ffmpeg_name())
+        .arg("-i")
+        .arg(path)
+        .args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
             "-f",
             "null",
             "-",
@@ -417,13 +539,21 @@ impl MvDecoder {
         let needs_scale = (sw - f64::from(width)).abs() > 0.5
             || (sh - f64::from(height)).abs() > 0.5
             || (sar - 1.0).abs() > 1e-4;
-        // Prefer CUDA/NVDEC + NV12 CPU download on compatible NVIDIA hardware
-        // (505.8 FPS vs 423.3 FPS Gate 0 SW NV12, +19.5%); fall back cleanly to
-        // Gate 0 SW NV12 when opted out, scaling is required, or probe fails.
-        let use_cuda = use_nv12
-            && !needs_scale
-            && hw_mv_decode_requested()
-            && probe_cuda_nv12_decode(tools, path);
+        // Hardware decode is used whenever available (policy: GPU output need
+        // not match CPU pixels exactly). An eligible NV12 source without
+        // scaling keeps the CUDA zero-scale NV12 path (505.8 FPS vs 423.3 FPS
+        // Gate 0 SW NV12, +19.5%). Every other source, including scaled and
+        // CPU-backend exports, uses -hwaccel with ffmpeg's automatic download.
+        // Any failed probe falls back to software and never fails the export.
+        let decode_path = select_mv_decode_path(
+            hw_mv_decode_requested(),
+            use_nv12 && !needs_scale,
+            || probe_cuda_nv12_decode(tools, path),
+            hw_decode_probe_order(std::env::consts::OS),
+            |kind| probe_hwaccel_decode(tools, path, kind),
+        );
+        eprintln!("MV decoder: {}", decode_path.label());
+        let use_cuda = decode_path == MvDecodePath::CudaNv12;
         let vf = match (use_cuda, needs_scale, use_showinfo) {
             (true, _, true) => "hwdownload,format=nv12,showinfo".to_string(),
             (true, _, false) => "hwdownload,format=nv12".to_string(),
@@ -434,6 +564,14 @@ impl MvDecoder {
             (false, false, true) => format!("setsar=1,format={pix_fmt},showinfo"),
             (false, false, false) => format!("setsar=1,format={pix_fmt}"),
         };
+        // Hardware-downloaded 8-bit yuv420p frames are normalized to yuv420p
+        // first; this was measured to match software decoding output.
+        let vf =
+            if matches!(decode_path, MvDecodePath::HwDownload(_)) && source_pix_fmt == "yuv420p" {
+                format!("format=yuv420p,{vf}")
+            } else {
+                vf
+            };
         let mut ffmpeg_cmd = Command::new(&tools.ffmpeg);
         let cmd = crate::export_control::hide_child_window(&mut ffmpeg_cmd);
         cmd.args([
@@ -447,8 +585,14 @@ impl MvDecoder {
             "-noaccurate_seek",
             "-copyts",
         ]);
-        if use_cuda {
-            cmd.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+        match decode_path {
+            MvDecodePath::CudaNv12 => {
+                cmd.args(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+            }
+            MvDecodePath::HwDownload(kind) => {
+                cmd.args(["-hwaccel", kind.ffmpeg_name()]);
+            }
+            MvDecodePath::Software => {}
         }
         let mut child = cmd
             .arg("-i")
@@ -1374,6 +1518,87 @@ pub(crate) mod tests {
             !env_opt_out
         );
         assert!(!with_hw_mv_decode_setting(false, hw_mv_decode_requested));
+    }
+
+    #[test]
+    fn hw_decode_probe_order_is_platform_specific_with_cuda_first() {
+        assert_eq!(
+            hw_decode_probe_order("windows"),
+            &[HwDecodeKind::Cuda, HwDecodeKind::D3d11va]
+        );
+        assert_eq!(
+            hw_decode_probe_order("linux"),
+            &[HwDecodeKind::Cuda, HwDecodeKind::Vaapi]
+        );
+        assert_eq!(hw_decode_probe_order("macos"), &[HwDecodeKind::Cuda]);
+    }
+
+    #[test]
+    fn select_hw_decode_kind_returns_first_success_and_stops_probing() {
+        let candidates = [HwDecodeKind::Cuda, HwDecodeKind::D3d11va];
+        let mut probed = Vec::new();
+        let chosen = select_hw_decode_kind(&candidates, |kind| {
+            probed.push(kind);
+            kind == HwDecodeKind::D3d11va
+        });
+        assert_eq!(chosen, Some(HwDecodeKind::D3d11va));
+        assert_eq!(probed, candidates.to_vec());
+
+        let mut probed = Vec::new();
+        let chosen = select_hw_decode_kind(&candidates, |kind| {
+            probed.push(kind);
+            true
+        });
+        assert_eq!(chosen, Some(HwDecodeKind::Cuda));
+        assert_eq!(probed, vec![HwDecodeKind::Cuda]);
+
+        assert_eq!(select_hw_decode_kind(&candidates, |_| false), None);
+        assert_eq!(select_hw_decode_kind(&[], |_| true), None);
+    }
+
+    #[test]
+    fn select_mv_decode_path_policy() {
+        let candidates = [HwDecodeKind::Cuda, HwDecodeKind::Vaapi];
+        let no_probe = || -> bool { panic!("probe must not run") };
+        let no_generic = |_: HwDecodeKind| -> bool { panic!("generic probe must not run") };
+
+        // Opt-out disables every probe.
+        assert_eq!(
+            select_mv_decode_path(false, true, no_probe, &candidates, no_generic),
+            MvDecodePath::Software
+        );
+
+        // Eligible source with a working CUDA NV12 probe keeps the zero-scale path.
+        assert_eq!(
+            select_mv_decode_path(true, true, || true, &candidates, no_generic),
+            MvDecodePath::CudaNv12
+        );
+
+        // Ineligible (scaled or not NV12) skips the NV12 probe and uses generic hwaccel.
+        assert_eq!(
+            select_mv_decode_path(true, false, no_probe, &candidates, |kind| {
+                kind == HwDecodeKind::Vaapi
+            }),
+            MvDecodePath::HwDownload(HwDecodeKind::Vaapi)
+        );
+
+        // Failed NV12 probe falls through to the generic candidates.
+        assert_eq!(
+            select_mv_decode_path(
+                true,
+                true,
+                || false,
+                &candidates,
+                |kind| kind == HwDecodeKind::Cuda
+            ),
+            MvDecodePath::HwDownload(HwDecodeKind::Cuda)
+        );
+
+        // Every probe failing falls back to software without failing.
+        assert_eq!(
+            select_mv_decode_path(true, true, || false, &candidates, |_| false),
+            MvDecodePath::Software
+        );
     }
 }
 

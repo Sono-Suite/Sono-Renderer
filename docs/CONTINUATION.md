@@ -14,7 +14,29 @@ and stop. If only owner approval or an unavailable outside service remains,
 report it and stop.
 
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
-then maintenance. None starts without a new owner instruction.
+v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0. None starts without a new owner instruction.
+
+## v1.2.1 publication authorized (2026-12-27) — read this first
+
+The owner has authorized publication of **v1.2.1**. The earlier notes below that
+say v1.2.1 is deferred, or needs separate approval, are superseded by this section.
+
+v1.2.1 scope (owner, 2026-12-27): the hardware-acceleration release only.
+
+- Restore hardware MV decoding, lost in v1.2.0.
+- Hardware video encoding by default, including intro and AP ending exports.
+- Experimental AMD (AMF, D3D11VA) and Intel (QSV, VAAPI) encoding and decoding, on by
+  default and not tested on AMD or Intel hardware.
+- Faster rendering.
+- The GPU test policy in AGENTS.md: GPU output need not match CPU output pixel for
+  pixel; GPU tests guard only against catastrophic faults.
+
+Moved to **v1.3.0**: FIX-01 to FIX-10, RM-01 (remove the unused Intel/AMD D3D12
+encoder), and the carried-forward v1.2.0 work. **RM-02 is withdrawn**: the NV12
+video path is kept. Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction.
+
+Release notes: `release-notes/v1.2.1.md`. Version set to 1.2.1 in `Cargo.toml` and
+`Cargo.lock`.
 
 ## v1.2.0 published (2026-12-27) — read this first
 
@@ -33,7 +55,7 @@ are history.
 - Known defect: the Windows and web packages record commit `fbc0f6ec` instead of
   `83bae159`, because the packaging scripts prefer `GITHUB_SHA` over
   `SONO_RENDERER_GIT_COMMIT`. Fix in v1.2.1. Published assets are unchanged.
-- **v1.2.1 is deferred.** No work starts without a new owner instruction. The
+- **v1.2.1 was deferred here; superseded 2026-12-27 (see the section above).** The
   recovery job is cancelled and none is scheduled.
 
 ## Semantic authority (read first)
@@ -92,7 +114,7 @@ Open:
   so the CPU output is unchanged and the parity test passes. GPU export time was
   level at 720p and slightly lower at 1080p (5 runs each, unscaled/scaled software
   decode). The opt-in CUDA NV12 download is not reached on this path any more, and
-  the NV12 decoder and shader code is now unused outside tests (cleanup candidate).
+  the NV12 decoder and shader code is kept (RM-02 withdrawn 2026-12-27).
   A rejected alternative (NV12 conversion on the CPU) slowed CPU MV decode and
   needed two tests rewritten. Unverified observation from it: a file tagged full
   range with limited-range samples may decode differently by tag and by frame.
@@ -298,7 +320,8 @@ Authorized without further approval:
   duplicate release runs. Installers that cannot be safely repackaged need
   separate authorization. Downloaded copies and caches cannot be recalled.
 
-Needs owner approval: publishing v1.2.1 or any release or tag other than v1.2.0;
+Needs owner approval: publishing v1.3.0 or any later release, or any tag other than
+v1.2.0 and v1.2.1;
 changing protected Testing VM semantics; new, removed or redesigned VM
 instructions or execution modes; scope cuts, new waivers or exclusions; using the
 keyboard, mouse or foreground desktop; other changes to published assets;
