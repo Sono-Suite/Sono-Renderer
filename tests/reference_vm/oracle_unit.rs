@@ -1,4 +1,4 @@
-//! Official-spec expected-value unit tests (section 1 of the oracle), independent of `WatchVm`.
+//! Official-spec expected-value unit tests (section 1 of the Testing VM tests), independent of `WatchVm`.
 
 use super::*;
 
