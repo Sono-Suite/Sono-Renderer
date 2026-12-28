@@ -1,4 +1,5 @@
 import type { ExportStageRecord } from './export-stage-record';
+import type { WatchdogRecord } from './export-watchdog';
 
 export const MIN_PLAYBACK_SPEED = 1 / 128;
 export const MAX_PLAYBACK_SPEED = 128;
@@ -47,6 +48,8 @@ export type ExportDiagnostics = {
   ffmpegInitializationStage?: string; ffmpegInitializationElapsedMs?: number; ffmpegWorkerUrl?: string; ffmpegCoreUrl?: string; ffmpegWasmUrl?: string;
   ffmpegInitializationError?: string; ffmpegInitializationTrace?: FFmpegInitializationEvent[];
   deliveryStatus?: string; deliveredBytes?: number; watchdogWarnings: number;
+  /** Latest watchdog observation, or the stall that ended the job. A stall is never reported as a user cancellation. */
+  watchdog?: WatchdogRecord;
   mvDecodeMs?: number; mvCompositeMs?: number; mvFrameBytes?: number; mvFramesUpdated?: number; mvFrameBytesTotal?: number;
   renderPath?: 'direct-bitmap' | 'readback-composite' | 'cpu-fallback';
   adapterInfo?: string;

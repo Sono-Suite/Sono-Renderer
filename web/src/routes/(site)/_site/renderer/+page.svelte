@@ -1442,7 +1442,8 @@
       status = `Saved offline ${result.extension === 'webm' ? 'WebM' : 'MP4'}: ${result.frames} frames, ${result.duration.toFixed(3)} seconds, ${result.codec}${result.audio ? ' + audio' : ''}.`;
       warning = result.warnings.join('\n');
     } catch (reason) {
-      error = messageOf(reason); status = 'Offline export stopped or cancelled.';
+      error = messageOf(reason);
+      status = exportManager.state.telemetry?.diagnostics.watchdog?.kind === 'stall' ? 'Offline export stopped by the watchdog; no file was delivered.' : 'Offline export stopped or cancelled.';
     } finally {
       exporting = false;
       busy = false;
@@ -2005,7 +2006,8 @@
           {#if exportTelemetry.diagnostics.ffmpegWasmBytes}<p>FFmpeg WASM linear memory: {(exportTelemetry.diagnostics.ffmpegWasmBytes / 1048576).toFixed(1)} MiB. This is FFmpeg's allocated linear memory, not renderer memory.</p>{/if}
           {#if exportTelemetry.diagnostics.ffmpegEstimatedWorkingSetBytes}<p>FFmpeg projected staged working set: {(exportTelemetry.diagnostics.ffmpegEstimatedWorkingSetBytes / 1048576).toFixed(0)} MiB. This estimate covers multiple full-buffer copies and is separate from the FFmpeg WASM heap reading.</p>{/if}
           {#if exportTelemetry.diagnostics.jsHeapBytes}<p>Export worker JavaScript heap: {(exportTelemetry.diagnostics.jsHeapBytes / 1048576).toFixed(1)} MiB when this browser exposes the measurement.</p>{/if}
-          {#if exportTelemetry.diagnostics.watchdogWarnings}<p role="status">Watchdog recorded {exportTelemetry.diagnostics.watchdogWarnings} quiet-phase warning(s). The job remains active; no automatic cancellation occurred.</p>{/if}
+          {#if exportTelemetry.diagnostics.watchdogWarnings}<p role="status">Watchdog recorded {exportTelemetry.diagnostics.watchdogWarnings} observation(s). The job remains active unless a stall is reported below.</p>{/if}
+          {#if exportTelemetry.diagnostics.watchdog}{@const watchdogRecord = exportTelemetry.diagnostics.watchdog}<p role="status" class="break-all {watchdogRecord.kind === 'stall' ? 'text-red-700 dark:text-red-300' : ''}">{watchdogRecord.kind === 'stall' ? 'Watchdog stopped this export' : 'Watchdog observation'}: {watchdogRecord.reason} in {watchdogRecord.phase} ({watchdogRecord.backend}) · elapsed {(watchdogRecord.elapsedMs / 1000).toFixed(1)} s · last progress {watchdogRecord.lastProgressMs < 0 ? 'none' : `${(watchdogRecord.lastProgressMs / 1000).toFixed(1)} s after phase entry`} · expected {(watchdogRecord.expectedMs / 1000).toFixed(1)} s · action {watchdogRecord.action}</p>{/if}
           {#if exportTelemetry.phaseTimingsMs}<p>Phase times (seconds): {Object.entries(exportTelemetry.phaseTimingsMs).map(([phase, ms]) => `${phase} ${((ms ?? 0) / 1000).toFixed(1)}`).join(' · ')}</p>{/if}
           {#if exportTelemetry.diagnostics.deliveryStatus}<p>File delivery: {exportTelemetry.diagnostics.deliveryStatus} · {(exportTelemetry.diagnostics.deliveredBytes ?? 0) / 1048576} MiB</p>{/if}
         </div>
