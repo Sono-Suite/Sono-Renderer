@@ -265,3 +265,65 @@ Work items are ordered by dependency. Owners do not share files. At most three n
 - `python scripts/check_reference_direction.py`: run on this file after writing (see the summary).
 - `cargo fmt --all -- --check`: exit 0 (no build; used as evidence for CA-2-12).
 - No build, test run, keyboard, mouse or foreground input was used. No `git` command changed the tree.
+
+## Unfinished-row classification for v1.3.0, 2026-12-28
+
+Scope: the ID rows of `CAMPAIGN_TRACKER.md` whose status is still unfinished, classified under the 2026-12-28 scope amendment in `GOAL.md` (v1.3.0 = fixes, verification and testing; experimental feature work moves to v1.4.0 or later and stays open, not waived or passed; defects stay in v1.3.0, including in experimental features). No tracker status was changed and nothing was marked done.
+
+**Counts.** The tracker parse found 800 ID rows, 652 with unfinished status cells. Four of them (`CA-6-03` to `CA-6-06`) are `OWNER_WAIVED` for v1.2.0 and are excluded, so **648 rows are classified** (this matches the 648 open count in the reconciliation above). Named rows without IDs (about 18, listed in section 5) are not counted here; see action 4 and 5 below for the defect-type ones.
+
+| Class | Meaning | Rows |
+| --- | --- | ---: |
+| F | v1.3.0 defect fix (correction plus regression test) | 21 |
+| V | v1.3.0 verification or testing, runnable on this host | 372 |
+| D | v1.3.0 documentation or record | 102 |
+| O | Needs owner, GUI, hardware or release decision | 48 |
+| M | Moved to v1.4.0 or later (experimental feature or new feature work) | 105 |
+| | Total classified | 648 |
+
+**Method and basis.** Rows were judged by their text and status cell. Read individually: all `FP-*`, all `CA-2`..`CA-10` rows, `VM-3`, `VM-4`, `VM-5`, `VM-6`, `VM-DISP`, `VM-EX`, `VM-PRO`, `WM`. Assigned by family or ID range without individual reading: `VM-1`, `VM-2`, `VM-7`..`VM-10`, `VM-AC`, `VM-BIN`, `VM-CI`, `VM-INV`, `VM-SEQ`, `VM-TEST`, `VM-V`, `NC`, `PUB`, `ART`, `CC`, `DOC-DISC-01`, `VR-02`, `XP-03`. Family-level assignments are a first pass and should be confirmed when each row is worked. `VM-2` contains Firefox rows (need Firefox installed); they are classed V here and would move to O if Firefox is absent.
+
+**Rules applied.** Defect correction is F even inside experimental areas (for example `FP-4-19`, whose evidence says the saved toggle is ignored at `src/main.rs:1322`). Rows that complete, adopt or extend an experimental or new feature are M (for example Svelte shell replay, presentation, the experimental VM modes `VM-4`, `VM-EX`, and browser usability overhaul `FP-3`). Performance optimisation (`VM-6-12` to `VM-6-27`, `CA-7-02`) is not a fix and is M. Protected Testing VM semantic changes still need owner approval even where a row is F.
+
+### Row IDs per class (compact ranges)
+
+**F (21):** FP-3-12; FP-4-03..04, FP-4-06, FP-4-19; FP-5-07; CA-1-10; CA-3-84; CA-5-05..06, CA-5-21; CA-8-02, CA-8-14; VM-6-06; WM-02..04; VM-REF-01; VM-PRO-02; ART-03; VM-DISP-03
+
+**V (372):** FP-2-05..15, FP-2-18..21, FP-2-23..26; FP-3-02; FP-5-09; FP-6-08, FP-6-15; FP-7-08; CA-1-04, CA-1-08..09, CA-1-13; CA-2-01, CA-2-15..16; CA-3-01..19, CA-3-22..32, CA-3-34, CA-3-36..59, CA-3-62..63, CA-3-65, CA-3-67..71, CA-3-75..83, CA-3-86; CA-4-01..13; CA-5-04, CA-5-07..08; CA-6-01; CA-7-01, CA-7-03, CA-7-06; CA-8-04, CA-8-06..07, CA-8-09; CA-10-06; VM-1-03..20, VM-1-22..23; VM-2-01..63; VM-3-01..19; VM-5-01, VM-5-03..19; VM-6-02..05, VM-6-07..11; VM-7-01..03, VM-7-05..11, VM-7-13..19, VM-7-24; VM-8-01, VM-8-04..05, VM-8-07..15, VM-8-17..18, VM-8-22..23; VM-9-01..10, VM-9-12, VM-9-14..15; VM-CI-03..05, VM-CI-08; VM-AC-01..06, VM-AC-08..12; VM-V-01..08; WM-01, WM-06, WM-08..10; VM-BIN-01..10, VM-BIN-13; VR-02; CC-01..03; VM-SEQ-01..04; VM-TEST-02..11; VM-INV-01..03; ART-01..02, ART-04..06; VM-DISP-01..02
+
+**D (102):** FP-1-01..05, FP-1-07..15; FP-2-28; FP-7-04; CA-2-02..10, CA-2-12..14, CA-2-18; CA-5-02..03, CA-5-09; CA-6-08..15; CA-7-11; CA-8-01, CA-8-03, CA-8-08; CA-10-01..04, CA-10-07..11, CA-10-14; VM-10-01..35; DOC-DISC-01; VM-TEST-13; NC-01..09; VM-DISP-04; XP-03
+
+**O (48):** FP-3-11, FP-3-17; FP-4-07..12, FP-4-16..18, FP-4-22; FP-6-01..07, FP-6-12, FP-6-14; CA-3-33, CA-3-60..61, CA-3-64, CA-3-66, CA-3-72; CA-6-07; CA-8-05, CA-8-10, CA-8-12; CA-9-03; CA-10-05, CA-10-12..13; PUB-01..11; VM-8-02, VM-8-19
+
+**M (105):** FP-2-01..04, FP-2-16..17, FP-2-22; FP-3-01, FP-3-03..10, FP-3-13..16; FP-4-01, FP-4-05, FP-4-13..15, FP-4-20; FP-5-01..06; FP-6-11, FP-6-13; FP-7-05..07; FP-8-05; CA-3-20..21, CA-3-35, CA-3-73..74; CA-7-02, CA-7-04..05, CA-7-07..10; VM-4-01..27, VM-4-29..31; VM-5-02; VM-6-12..27; WM-07; VM-EX-01..07
+
+### Prioritised next actions for v1.3.0 (most user-visible first)
+
+1. **Svelte desktop saved toggle and 404.** (Correction: the ignored toggle is deliberate under `FP-4-20`, which keeps activation disabled until the Svelte desktop works; it is not to be "fixed". Only the 404 owner retest remains.) Fix `FP-4-19` (saved frontend toggle ignored in `launch_preferred_ui`, `src/main.rs:1322`) and tracker row 139 (404 on the live frontend; `src/svelte_ui*.rs`). Reproduce with the built binary and a local HTTP request, add a unit test, then the owner retests in a window (`FP-4-08`..`FP-4-12` stay with the owner).
+2. **Svelte shell drops custom watermark text and mode.** Fix `WM-03` and the parity gaps in `WM-02` and `WM-04`: `web/src/lib/renderer/` and `src/watermark.rs`. Add a case to `web/tests/watermark-runtime.test.ts` (`npm --prefix web test`).
+3. **Settings silently ignored.** Fix `FP-5-07`: trace each frontend setting to the runtime call (`src/gui.rs`, `web/src/lib/renderer/settings-schema.ts`), and add a test that fails when a setting does not reach the runtime. `FP-5-09` (Node-only build and headless protocol) is verified by `scripts/test_headless_protocol.py` in CI.
+4. **Chart presentation produces no pixels** (named tracker row 195; defect, so it stays in v1.3.0). Fix the presentation pixel path in `src/` and `web/src/lib/renderer/`; the feature completion (`FP-2-16`, `CA-3-20`) moves to v1.4.0.
+5. **Offline WebM export backpressure and browser temp cleanup** (named rows 197 and 198; `CA-3-57`). Add non-GUI tests under `web/tests/**` with injected failures, and fix any leak found.
+6. **Controls that look available but are not** (`CA-3-84` fix; `FP-3-12` duplicate or nonfunctional controls). Audit `web/src/**` controls, disable or explain unsupported ones, and add tests (`npm --prefix web test`).
+7. **Defect ledger for confirmed items** (`CA-5-05`, `CA-5-06`, `CA-5-21`). Record each confirmed defect in `docs/APPLICATION_AUDIT.md` with severity; fix crashes, wrong rendering, data loss and silent failures first, each with a regression test.
+8. **Production VM discrepancies.** Confirm `VM-PRO-02` (read-only block write difference) against the Testing VM and fix production in `src/runtime*`; close `VM-DISP-03` the same way. Never change Testing VM semantics to match production; protected changes need owner approval. Run `cargo test --locked --test reference_vm_oracle` alone.
+9. **Test expectations derived from production** (`VM-REF-01`). Replace shared or production-derived expectations in `tests/reference_vm/**` with independently derived values, and record each one.
+10. **Smallest correction with regression coverage** (`VM-6-06`). Apply after action 8 for the defect found, with the benchmark record required by `VM-6-05` and `VM-6-10`.
+11. **Test-artifact cleanup** (`ART-03`). Remove performance-store test directories on success, failure and cancellation; add a test for cleanup on failure.
+12. **CI failures** (`CA-1-10`, `CA-8-14`). Read results with `gh run list --branch dev` and `gh run view <id> --log-failed`, fix any failure, and re-run only the affected job. Observe the `CA-1-13` docs-only run result as well.
+13. **CLI and browser export checks** (`FP-6-08` MV export, `CA-7-06` browser checkpoint seeking, `VR-02`). Run the MV export through the CLI, and the browser seek and matched-frame checks in Chromium where it is installed (Firefox rows need the owner).
+14. **Cross-frontend equivalence** (`FP-6-15`). Extend the existing CLI comparison (byte-identical CPU frames on Horizon) to egui, Svelte and browser output for the same start time, and record the result.
+15. **Application audit sweep** (`CA-3-01..19`, `CA-3-22..32`, `CA-3-36..59`, `CA-3-62..71`, `CA-3-75..83`). Run CLI and headless checks on this NVIDIA host and record each result in `docs/APPLICATION_AUDIT.md`; leave `CA-3-33`, `CA-3-60..61`, `CA-3-64`, `CA-3-66`, `CA-3-72` to the owner.
+16. **Scripted adversarial cases** (`CA-4-01..13`, `VM-5-14`). Add bounded randomized CLI and headless cases that log seeds and failing configurations, so each failure can be reproduced. Extend `src/runtime/tests/differential_parity.rs` for `VM-5`.
+17. **Production VM semantic audit** (`VM-3-01..19`). Audit the strict interpreter, Watch-to-WASM JIT and Sono-GCC against the Testing VM as the only reference, family by family; record each comparison in the VM conformance audit doc.
+18. **Official specification verification** (`VM-BIN-01..10`, `VM-BIN-13`, `VM-1-03..20`, `VM-V-01..08`). Use the web-fetch agent for official pages and record per-function verdicts with source classes in `docs/VM_CONFORMANCE_AUDIT.md` and `docs/REFERENCE_VM.md`.
+19. **Performance baselines and gate** (`VM-2-01..63`, `VM-7`, `VM-8`, `VM-9`). On a quiet host, run `scripts/benchmark_*.ps1` alone with 5 repetitions and a warm-up, and record median, min, max and variability in `docs/PERFORMANCE_LEDGER.md`. Do not run this while builds are running.
+20. **Documentation and records** (`CA-2-02..14`, `CA-2-18`, `FP-1-01..15`, `CA-6-08..15`, `NC-01..09`, `DOC-DISC-01`, `VM-10-01..35`, `VM-TEST-13`). Write the adequacy review against `.github/workflows/ci.yml`, the parity matrix in `docs/RENDERER_UI_FEATURE_PARITY.md`, per-target records in `docs/COMPATIBILITY_MATRIX.md`, and the disclosure wording audit. Use "compatibility research" wording throughout.
+
+**Owner items (O, 48 rows) to raise, not to do:** owner GUI acceptance (`FP-4-07..12`, `FP-4-16..18`, `FP-4-22`, `FP-6-01..07`, `FP-6-12`, `FP-6-14`, `CA-3-33`, `CA-3-60..61`, `CA-3-64`, `CA-3-66`, `CA-3-72`, `FP-3-11`, `FP-3-17`); hardware not on this host (`CA-6-07`); quiet host and Firefox (`VM-8-02`, `VM-8-19`); release and `main` decisions (`CA-8-05`, `CA-8-10`, `CA-8-12`, `CA-9-03`, `CA-10-05`, `CA-10-12..13`, `PUB-01..11`).
+
+**Moved to v1.4.0 or later (M, 105 rows), kept open:** Svelte shell completion (`FP-4-01`, `FP-4-05`, `FP-4-13..15`, `FP-4-20`), replay and presentation feature work (`FP-2-16..17`, `CA-3-20..21`, `CA-3-35`, `FP-6-11`), experimental VM modes and instructions (`VM-4-*`, `VM-EX-*`, `VM-5-02`, `FP-2-22`, `FP-6-13`), browser usability overhaul (`FP-3-01`, `FP-3-03..10`, `FP-3-13..16`, `CA-3-73..74`), parity and settings adoption (`FP-2-01..04`, `FP-5-01..06`, `FP-7-05..07`, `FP-8-05`, `WM-07`), and optimisation (`VM-6-12..27`, `CA-7-02`, `CA-7-04..05`, `CA-7-07..10`).
+
+**Not covered by this classification:** the watchdog (WD) rows, which the 2026-12-28 amendment places in v1.3.0, are in `POST_V1_2_0_TRACKER.md`, not in `CAMPAIGN_TRACKER.md`; they need their own pass. Named unfinished rows other than those cited above (for example rows 92, 93, 132, 139, 194, 195, 196, 197, 198, 199) are not separately classified.
+
+**Checks run for this section:** `python scripts/check_doc_links.py .` and `python scripts/check_reference_direction.py` (both passed: 45 active Markdown files checked, exit 0; reference-direction check 0 findings). No build, test run, git command, keyboard, mouse or foreground input was used. No tracker status was changed.
