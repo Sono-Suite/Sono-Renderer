@@ -125,13 +125,17 @@ When the owner asks to update desktop Sonolus Watch behavior, propagate and
 verify the same semantic change across every downstream implementation:
 
 1. Desktop non-compiled interpreter (`src/runtime.rs::eval`) — primary implementation and fallback.
-2. Desktop `CompiledWatchGraph::eval_compiled` (`src/runtime.rs`).
-3. Desktop `src/sono_gcc.rs` (when compiled ops, helpers, or ABI are affected).
-4. Mirrored browser runtime files under `web/crates/renderer-core/src/upstream/`.
+2. Desktop compiled-graph evaluation, `WatchVm::eval_compiled` (`src/runtime.rs`;
+   the graph is `CompiledWatchGraph` in `src/runtime/compiled_graph.rs`).
+3. Desktop `src/sono_gcc.rs` and `src/sono_gcc/` (when compiled ops, helpers, or
+   ABI are affected).
+4. Mirrored browser runtime files under `web/crates/renderer-core/src/upstream/`
+   (those not compiled directly from the repository root).
 5. Browser Watch-to-WASM JIT (`web/crates/renderer-core/src/watch_wasm_jit.rs`).
-6. Fast differential parity tests in `src/runtime.rs` (shared automatically by
-   both desktop and `web/crates/renderer-core`), plus `sono_gcc` / `watch_wasm_jit`
-   parity tests and a WASM rebuild (`npm --prefix web run renderer:wasm`).
+6. Fast differential parity tests in `src/runtime/tests/differential_parity.rs`
+   (shared automatically by both desktop and `web/crates/renderer-core`), plus
+   `sono_gcc` / `watch_wasm_jit` parity tests and a WASM rebuild
+   (`npm --prefix web run renderer:wasm`).
 
 **Runtime hierarchical organization:** Follow [`docs/RUNTIME_ORGANIZATION.md`](docs/RUNTIME_ORGANIZATION.md).
 Place new functions in their appropriate functional module, keep root hubs and
@@ -171,70 +175,6 @@ that records are kept in the local TestingSuite workspace. State this in worker
 briefs. Published release assets are not modified or deleted without owner
 authorization. The single standing exception is the historical release archive
 remediation, with its limits, in `docs/GOAL.md`.
-
-## Quota-Aware Agent Orchestration and Scheduled Resumption
-
-Scheduled resumption is enabled for the current campaign; see
-`docs/CONTINUATION.md`. Each agent platform manages only its own timers.
-
-When starting a new project, ask the owner whether quota-aware scheduled
-resumption should be enabled and what refresh interval applies before creating
-any scheduled job. Do not assume every model, account, or project shares the
-same quota refresh schedule.
-
-- **Intended interval:** **301 minutes** (5 hours and 1 minute = `18060`
-  seconds), providing a 60-second safety buffer after an expected 5-hour quota
-  refresh. Always compute timestamps in **UTC** to avoid midnight and DST drift.
-- **Why `1 */5 * * *` is incorrect:** Standard 5-field cron evaluates hour and
-  minute fields independently, producing 5-hour gaps during the day
-  (`00:01`, `05:01`, `10:01`, `15:01`, `20:01`) and a **4-hour** gap across
-  midnight (`20:01` → `00:01`).
-- **Scheduler limitation & supported fallback:** In environments where every
-  cron trigger invokes a full model turn, a `* * * * *` eligibility poll would
-  consume model quota every minute instead of conserving it. Use **chained
-  one-shot timers** (`DurationSeconds: 18060`) as the zero-waste exact-interval
-  fallback when lightweight zero-quota scheduler-side guards are unavailable.
-- **Successor timer lifecycle & safeguards:** Maintain **at most one** pending
-  recovery timer while authorized work remains incomplete; one-shot timers do
-  not automatically recur, so every wakeup must manage its own successor:
-  1. Recover persisted project state and inspect actual repository/CI progress.
-  2. If all authorized work is complete, cancel any remaining scheduled jobs
-     and do **not** create a successor.
-  3. Verify actual quota availability and the next refresh timestamp where
-     supported — never assume quota has refreshed merely because a timer fired.
-  4. If quota remains exhausted, schedule a single successor for the next
-     eligible refresh plus a 60-second buffer (`DurationSeconds: 18060` fallback).
-  5. If quota is available, establish the next recovery wakeup **before**
-     launching substantial work so unexpected exhaustion cannot break the chain.
-  6. Reconcile persisted timer IDs against actual scheduler state on every
-     manual or scheduled resumption to prevent duplicate timers.
-  7. Persist the successor timer ID and expected UTC wakeup timestamp
-     immediately after scheduling. If scheduling fails, report the failure
-     explicitly rather than assuming automatic resumption.
-  8. Never use frequent model-turn polling to check quota availability.
-- **Persistent state & resumption checks:** Track the last confirmed refresh
-  timestamp (UTC), next eligible resumption timestamp (UTC), active project and
-  phase, active implementation worker ID, last completed commit, outstanding
-  tasks/validations, scheduled job ID, and completion status. On wakeup:
-  1. If the project is complete, cancel all scheduled jobs and verify none remain.
-  2. If an implementation worker is already active, do not spawn a duplicate.
-  3. If current UTC time precedes the next eligible timestamp, exit immediately.
-  4. Verify actual quota availability where supported before resuming.
-  5. Inspect the repository, active workers, CI jobs, and persisted docs rather
-     than relying solely on prior conversation context.
-  6. Never reset the refresh timestamp solely because a polling wakeup ran.
-- **Concurrency & worker hierarchy:** Keep one primary orchestrator, at most one
-  active implementation worker modifying overlapping files, parallel read-only
-  auditors/reviewers where appropriate, and one level of delegation by default.
-  Avoid heavy parallel builds during quiet-host benchmarks.
-- **Productive work between wakeups:** Scheduled resumption is a recovery
-  mechanism, not a pause; continue implementing, reviewing, testing, and
-  committing approved phases whenever sufficient quota remains.
-- **Project gates & cleanup:** Never let scheduling override authoritative
-  project gates (for Sono-VM, complete and validate Phases 1–4 in
-  `docs/SONO_VM_ARCHITECTURE.md` before integrating Phase 5 experimental work).
-  When all authorized work finishes, cancel all remaining schedules, confirm all
-  workers have exited, preserve final commits/docs, and report completion.
 
 ## Test artifacts and temporary directories (permanent)
 

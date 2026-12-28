@@ -1,13 +1,21 @@
 # Post-v1.2.0 specification
 
-**Status: `BLOCKED_PENDING_RELEASE`.** Owner-approved roadmap for v1.2.1,
+**Current status (2026-12-28): the activation gate has opened; v1.2.0 and v1.2.1 are
+published** (checked with `gh release view`). Superseded: the earlier status
+`BLOCKED_PENDING_RELEASE` (2026-12-27), which applied until v1.2.0 was published.
+Also superseded: the v1.2.2 statement in the amendment below (see the note there);
+the v1.2.2 scope is in [CONTINUATION.md](CONTINUATION.md).
+
+Owner-approved roadmap for v1.2.1,
 registered 2026-12-27 and subordinate to [GOAL.md](GOAL.md). Implementation,
 prototyping and feature benchmarking start only after the activation gate, which
 then opens automatically. Progress is tracked in
 [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md).
 
 The campaign ends at a verified, **unpublished** v1.2.1 release candidate;
-publishing it needs separate owner authorization. Unfinished v1.2.0 VM and
+publishing it needs separate owner authorization. *Superseded 2026-12-28: v1.2.1 was
+published on 2026-12-28 under the owner's 2026-12-27 authorization (see the amendment
+below); this stopping point no longer applies.* Unfinished v1.2.0 VM and
 performance requirements carry into this campaign with their priority and
 evidence. Recovery follows [CONTINUATION.md](CONTINUATION.md); any watchdog text
 below applies to whichever platform runs the campaign, using only its own timer.
@@ -20,6 +28,7 @@ encode and decode on by default, faster rendering, and the GPU test policy in AG
 Everything else formerly marked v1.2.1 (FIX-01 to FIX-10, RM-01 and the carried-forward
 v1.2.0 work) moves to v1.3.0. RM-02 is withdrawn: the NV12 video path is kept.
 The version plan was later changed: there is no v1.2.2 work. Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction.
+*Superseded 2026-12-28: the owner authorized v1.2.2 on 2026-12-28 for FIX-14, FIX-15 and FIX-17 only (see GOAL.md and CONTINUATION.md). v1.2.2 was published 2026-12-28T10:15Z (source `dbca6302`, release run `52268204309`).*
 
 ## Activation gate
 
@@ -46,10 +55,12 @@ The specification was written for Gemini/Antigravity. For Claude Code:
 - Sonnet is the primary orchestrator, architect, reviewer and acceptance
   authority, subject to owner approval.
 - Haiku workers replace Helium implementation workers.
-- At most five workers are active at once.
+- At most five workers are active at once. *Superseded 2026-12-27 (later): at most
+  three workers; five applies only during the four-phase VM campaign (AGENTS.md).*
 - Scheduling is dependency-aware and file ownership does not overlap.
 - Duplicate builds, tests, benchmarks and investigations are avoided.
-- The specification's quota-management and continuation principles still apply.
+- The specification's quota-management and continuation principles still apply. *Suspended:
+  the owner removed the scheduled-resumption rules from AGENTS.md on 2026-12-28.*
 - Without verified watchdog scheduling, keep a durable continuation record.
 - Do not take ownership of Gemini's existing watchdog or campaign
   infrastructure.
@@ -59,6 +70,9 @@ criterion is weakened. Completed v1.2.0 work that overlaps this specification
 is reused with its evidence and not reimplemented.
 
 ## Owner amendment 2026-12-27: designated v1.2.1
+
+*Superseded in part 2026-12-28 by the release split below: v1.2.1 is the
+hardware-acceleration release only, and it is published. The bullets below are kept as history.*
 
 This campaign is the **v1.2.1 development campaign**. All fourteen feature
 groups and acceptance criteria are unchanged.
@@ -76,6 +90,9 @@ groups and acceptance criteria are unchanged.
   experimental safeguards stand.
 
 ## Owner decisions 2026-12-27 for v1.2.1 activation
+
+*Superseded in part 2026-12-28: the v1.2.1 feature set and the sequence below were
+replaced by the 2026-12-27 release split (v1.3.0 to v1.7.0). Kept as history.*
 
 - Approved sequence: (1) v1.2.0 baseline and per-requirement audit; (2) job
   configuration, resource identity, capability detection and media inspection,
@@ -127,8 +144,10 @@ acceptance criteria are unchanged.
 | v1.2.1 | Hardware acceleration | Restore hardware MV decoding, hardware encoding by default, experimental AMD and Intel hardware paths on by default, faster rendering, GPU test policy |
 | v1.3.0 | Stabilise | VM verification, known issues, browser visual comparison, unused code, FIX-01 to FIX-10, RM-01, carried-forward v1.2.0 work |
 | v1.4.0 | Reliable rendering | Legacy subsystem audit, shared job configuration, 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
+| v1.4.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |
 | v1.5.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
 | v1.6.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
+| v1.6.0 (proposed) | Generated background | NF-04: opt-in PJSK stage background generated from the cover jacket (see "Generated PJSK background") |
 | v1.7.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
 
 Added features:
@@ -189,7 +208,8 @@ owner's own charts: do not change it for any of this.
 Removals approved by the owner (the v1.4.0 audit; confirm no remaining
 users first, and keep anything another feature needs):
 
-- the unused Intel/AMD D3D12 video encoder (`src/d3d12_video_encode.rs`);
+- the unused Intel/AMD D3D12 video encoder (`src/d3d12_video_encode.rs`); *it is removed in
+  v1.3.0, not at the v1.4.0 audit (decided 2026-12-28; confirmed unused)*;
 - Chart Studio's editing tools, keeping the parts other features reuse.
 
 The Svelte desktop interface is **kept**. The owner intends it to become the
@@ -207,6 +227,14 @@ Each release is prepared and verified on its own and needs separate owner approv
 to publish. No work starts without a new owner instruction. The owner may stop
 after any release. After the last one the project is in maintenance: upstream
 Sonolus updates, bug fixes and justified performance work.
+
+**Reading note for the verbatim text (added 2026-12-28; the text below is unchanged).**
+The owner's wording "Preserve CPU, WGPU and browser rendering parity where applicable"
+(and the similar parity lines in the verbatim section, including its line about
+"Preserve CPU, WGPU and browser rendering parity") is governed by the GPU policy in
+AGENTS.md (owner, 2026-12-27, permanent). GPU output need not match CPU output pixel
+for pixel; the deterministic CPU rasterizer is the reference; GPU tests guard only
+against catastrophic faults. Read parity requirements under that policy.
 
 ## Supplied specification (verbatim)
 

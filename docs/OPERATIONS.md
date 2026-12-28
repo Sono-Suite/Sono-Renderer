@@ -35,7 +35,8 @@ representative runs.
 ## Remote repository controls
 
 Read-only branch metadata inspection reported `main`, `dev`, and `refactor`
-with `protected=false`. No remote settings were changed. Branch protections,
+with `protected=false`. On 2026-12-28 `main` and `dev` still reported
+`protected=false`, and `refactor` returned 404. No remote settings were changed. Branch protections,
 required checks, environments, secrets, permissions, and default branch
 settings therefore still require owner-managed configuration if desired.
 
@@ -44,7 +45,8 @@ settings therefore still require owner-managed configuration if desired.
 - `main`: validated stable production releases; no unvalidated agent changes.
 - `dev`: integrated maintenance and prerelease staging.
 - `refactor`: temporary workspace for the authorized documentation and CI
-  reset; never an automatic release source.
+  reset; never an automatic release source. It no longer exists on `origin`
+  (checked 2026-12-28).
 - `fix/*`, `refactor/*`, and `feature/*`: scoped temporary work branches when
   explicitly justified. Release branches are temporary only when needed.
 
@@ -124,7 +126,7 @@ keeps the chain intact. This does not depend on the commit message.
 | Event | Classification | Integration jobs (native/browser platforms, WASM, packaging smoke) |
 |---|---|---|
 | `push` to `dev`/`main` or `pull_request` into `dev`/`main` | Range rules above | Run only for build-relevant changes (native, browser, or workflow) |
-| `push` to other branches, `pull_request` into other branches | Range rules above | Run only for workflow changes |
+| `push` to `refactor`, `fix/**`, `refactor/**` or `feature/**` (other branches do not trigger `ci.yml`), `pull_request` into other branches | Range rules above | Run only for workflow changes |
 | `push` on a new branch, unknown base | Full (fail-open) | Run |
 | `workflow_dispatch` (manual full-CI override) | Full | Run |
 | `workflow_call` from `release.yml` (`comprehensive: true`) | Full | Run |
@@ -179,10 +181,3 @@ with validated generated WASM. Use the release workflow and versioned release
 notes for actual packaging procedures. Recover by retaining the previous
 release, verifying checksums/manifests, and publishing a corrected version
 only through the authorized release flow. Do not overwrite existing assets.
-
-## Long-running agent session cadence
-
-When starting a new project, ask the user for the next usage-limit refresh
-time. For long-running tasks that span multiple usage windows, chain
-one-shot wakeup schedules every **5 hours and 5 minutes** (`18300` seconds)
-until the task is complete, and cancel all remaining schedules once done.

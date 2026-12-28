@@ -2,6 +2,8 @@
 
 Audit baseline derived from `Sono-Overlay` (`AGPL-3.0`, `pkg/sonolus/http.go` & `pkg/sono-overlay/chart.go`) and existing `Sono-Renderer` modules (`src/formats.rs`, `src/nse_updater.rs`, `src/media_acquisition.rs`, `src/render.rs`).
 
+> **Status note (2026-12-28):** `src/chart_acquisition.rs` now implements the native side of §1 and §2: prefix detection (`detect_chart_source`), full-URL parsing (`parse_chart_reference`), `level_info_url`, `fetch_level_info` and `download_chart_bundle`. `src/gui.rs` and `src/app_service.rs` (`acquire_chart`) call it. The browser has no resolver, and the shared resource-resolution rules in §3 are not yet met on every surface. Live-server checks (§4) were not re-verified here.
+
 ## 1. Supported Sonolus Server Matrix (from `Sono-Overlay/pkg/sono-overlay/chart.go`)
 
 | Prefix | Server ID | Name | Host | Status |

@@ -1,6 +1,8 @@
 # Variable-Speed Rendering & Smooth Slow Motion Architecture (v2)
 
 > **Status:** Approved for **v1.1.0** implementation. Covers arbitrary decimal playback speeds from `1/128×` (`0.0078125×`) to `128×` across native desktop preview/export, browser preview/export, CLI, and saved export profiles.
+>
+> **Status note (2026-12-28):** The design is implemented in source. Desktop: `playback_speed` and `audio_speed_mode` in `src/render.rs`, `ExportTimeline`, `build_atempo_chain` and the `PLAYBACK_SPEED_PRESETS` in `src/export_timeline.rs`, and the fixed-window `CHUNK_FRAMES` mixer in `src/audio.rs`. Browser: `evaluate_frame_at_time` in `web/crates/renderer-core/src/renderer.rs` and the 120,000-frame and 1,000,000-end checks in `web/src/lib/renderer/offline-export.ts`. Line references below are from the design date: `MAX_EXPORT_FRAMES` is at `src/offline.rs:13` now, and the browser count check is at `offline-export.ts:26`. Validation (§6) was not re-run here.
 
 ## 1. Locked-In Design Decisions
 

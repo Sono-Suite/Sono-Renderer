@@ -1,5 +1,7 @@
 # Performance audit
 
+> **Note (2026-12-28):** The measurements below are dated records and are not rewritten. Statements that native export "normally hardcodes `libx264`" or that the default encoder "remains x264" describe the builds measured at the time. In current source, `direct_gpu_encode` and `hw_mv_decode` default to `true` (`src/render.rs`), so Windows NVIDIA exports use Direct NVENC unless opted out (`SONO_DIRECT_NVENC=0`), and MV decode prefers CUDA/NVDEC (`SONO_HW_MV_DECODE=0` opts out). The `SONO_RENDERER_EXPERIMENTAL_ENCODER` override still exists (`src/video_export.rs`).
+
 This is a bounded, workload-specific baseline, not a performance target or a
 claim of general Sonolus conformance. The follow-up includes an explicitly
 authorized experimental encoder override described below. Initial source

@@ -3,6 +3,8 @@
 Opened 2026-12-27 for the v1.2.0 application-wide audit. "Confirmed" means
 reproduced or proven from source; "Suspected" still needs reproduction.
 
+> **Note (2026-12-28):** The "uncommitted" entries in the Commit column for AUD-004, AUD-013 and AUD-014 are superseded. Their tests are now at `HEAD` (for example `video_export/tests.rs` for AUD-013 and `render/tests.rs` for AUD-014), and the AUD-004 commit `1e9907e7` is present. AUD-004's status (partly fixed, still open) is unchanged. The round logs below are dated records.
+
 | ID | Interfaces | Severity | Observation and reproduction | Root cause | Status | Commit | Verification / limitations |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUD-001 | native, browser | High | Combo number and glow clipped with hard edges at four digits (owner screenshot, combo 2545) | Isolation surface sized from the layout box, not the drawn glyphs | Fixed | `fix(hud)` | CPU and WGPU tests, real MV exports at five aspect ratios, browser CPU capture; browser WebGPU capture outstanding |

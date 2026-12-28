@@ -11,6 +11,8 @@ Authoritative summary of Sono-Renderer's four validation tiers, known gaps, and 
 | **Extended** | `scripts/test_harness.py conformance` / `full` | Adds `--release --ignored` `real_chart_qualification` and `scoring_state_at_benchmark`, plus `native-wasm` differential parity. |
 | **Release acceptance** | `scripts/test_harness.py release`, `scripts/verify-release-certification.py`, `scripts/check-stable-release-readiness.mjs` | All 10 required jobs clean on exact SHA, pinned fixture SHA-256 verification, matching WASM build/package hashes, Windows + Linux reports, and `docs/CONFORMANCE.md` all `VERIFIED`/`NOT APPLICABLE`. |
 
+Note (2026-12-28): no workflow runs `scripts/check-stable-release-readiness.mjs`; it is a manual check.
+
 ## Reporting Rules
 
 - Job-level `summary` tracks `passed` / `failed` / `skipped` / `unsupported` / `unverified`.
@@ -19,7 +21,7 @@ Authoritative summary of Sono-Renderer's four validation tiers, known gaps, and 
 
 ## Current Known Gaps
 
-1. CI `fast-check` skips 4 SFX tests (`.github/workflows/ci.yml:129`, not `:128` as previously cited; re-checked 2026-12-26); they run only in Windows integration.
+1. CI `fast-check` skips 4 SFX tests (`.github/workflows/ci.yml:137`; the line was `:129` on 2026-12-26 and has moved, re-checked 2026-12-28); they run only in Windows integration.
 2. ~~`scripts/test-harness.json` has `"golden_manifests": []` — no golden manifest is enrolled yet.~~ **Stale; corrected 2026-12-26:** `scripts/test-harness.json` enrolls `tests/golden/presentation-timeline-sync.manifest.json` (the tracker's golden-enrollment row records this as Verified).
 3. Windows CI runs `cargo test --lib` (omitting `--tests` integration suites); Linux CI runs only 3 targeted tests.
 4. `browser-renderer-production` duplicates `npm test && npm run check` across Ubuntu and Windows.

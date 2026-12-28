@@ -7,6 +7,11 @@ Total open amendment criteria: 702.
 
 Worker limits of five quoted below are superseded: the limit is three.
 
+*Status note (2026-12-28): this list is a 2026-12-27 snapshot and is not updated. Its
+premises for PUB-06, PUB-07 and CA-9-06 (an unpublished v1.2.0) are superseded: v1.2.0 was
+published 2026-12-27 and v1.2.1 on 2026-12-28. No criterion here is marked met by this note.
+See [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md).*
+
 ## FP: v1.2.0 scope amendment: frontend parity and usability (owner, 2026-12-27) (2)
 
 - **FP-0-01** Expand the current v1.2.0 campaign to include comprehensive, bidirectional feature parity between the native desktop application, browser renderer and experimental Svelte desktop application.

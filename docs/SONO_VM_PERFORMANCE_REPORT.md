@@ -102,4 +102,5 @@ For historical reference (RTX 3070, 600f DisplayHolic 1920×1080@60, CRF 18, `ve
 
 ## 6. Findings & Corrective Actions
 
-- *No quiet-host comparative runs executed yet.* Waiting for active Phase 3 modularization build/tests to finish before running sequential quiet-host benchmarks for `c2def73`, Phase 2 (`7816498`), and Phase 3.
+- *Dated note (2026-12-28): the entry below is superseded.* Quiet-host comparative runs were executed later; their results are recorded in §4 (Phase 1–4 same-session head-to-head, raw CSV `artifacts/vm-perf-runs/vm-phase-1-2-3-raw.csv`). Phase 5 columns remain *pending* in the tables above, and §1 hardware and browser fields were not populated.
+- *Historical text:* "No quiet-host comparative runs executed yet. Waiting for active Phase 3 modularization build/tests to finish before running sequential quiet-host benchmarks for `c2def73`, Phase 2 (`7816498`), and Phase 3."

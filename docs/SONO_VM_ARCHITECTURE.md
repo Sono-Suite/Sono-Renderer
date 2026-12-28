@@ -3,6 +3,8 @@
 Status: **Audit complete — ready for owner review before structural refactoring or Experimental VM implementation.**
 Branch: `dev` (post-`v1.1.1` commit `a4f59afe547f51cb1293c3ba1b86ff3d1eb069e3`).
 
+> **Dated note (2026-12-28), superseded status.** The status line above, the §1 line counts, the §1 mirror-drift list, the §2 test counts and the §7 v1.1.2 queue describe the pre-refactor snapshot and are historical. Current facts checked against source: Phases 2–4 are complete (§6), and the Phase 5 experimental registry exists in `src/experimental_vm/`. `src/runtime.rs` is 4,429 lines, and the VM code is split into `src/runtime/` (`op_policy`, `events`, `memory`, `compiled_graph`, `easing`, `timing`, `helpers`, `display_list`, `tests/`). `web/crates/renderer-core/src/lib.rs` compiles `src/runtime.rs`, `src/watch_runtime.rs`, `src/watch.rs`, `src/watch_block_policy.rs` and the other shared modules directly with `#[path]`. Only `upstream/formats.rs`, `upstream/particles.rs`, `upstream/render_ui.rs` and `upstream/sono_overlay_scoring.rs` are copies. `src/sono_gcc.rs` is 566 lines with tests in `src/sono_gcc/tests.rs`, and `NATIVE_FUNCTION_COUNT` is 80 on both sides. `tests/reference_vm_oracle.rs` has 38 `#[test]` functions, not 18. The current evidence is in `docs/VM_TEST_REPORT.md` and `docs/vm-conformance-matrix.json`.
+
 ## 1. Current Subsystem Inventory
 
 | File | Total Lines | Role |

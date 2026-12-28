@@ -5,6 +5,13 @@ Opened 2026-12-27. Prior measurements and rejected experiments live in
 optimization from this workstream has been implemented yet, and no new baseline
 has been measured: timing runs wait for a host with no concurrent builds.
 
+> **Note (2026-12-28):** the sentence above is superseded for one item. The
+> Watch parallel stage gates were adopted (section "Parallel gates re-measured and
+> adopted" below) and are in source: `src/watch_runtime/parallel.rs` uses 64
+> entities and 32 callbacks with four or more workers, and 192 and 128 with fewer.
+> The "Before/after results: None yet" line below also predates that section. The
+> hypothesis table is unchanged.
+
 ## Confirmed by recorded measurements (not re-measured)
 
 - DisplayHolic native export is Watch-VM bound: 5.452 ms/frame Watch and draw

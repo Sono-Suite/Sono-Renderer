@@ -4,6 +4,10 @@ Authoritative contract for sharing frontend code, settings editors, preview cont
 
 Stable `egui` (`src/gui.rs`) continues consuming the same underlying Rust application services directly without passing through TypeScript or IPC.
 
+The TypeScript source of truth is `web/src/lib/renderer/api-contract.ts`
+(`RendererBackendAdapter`, `RendererCapabilities`, `REQUIRED_API_METHODS`), with
+`browser-adapter.ts` and `desktop-adapter.ts` implementing it.
+
 ## 1. Architecture & Adapters
 
 ```text
@@ -21,9 +25,9 @@ Shared Svelte 5 Components / Stores / Presentation & Watermark Editors
 
 1. **Capabilities:** Explicit discovery (`backends`, `hwMvDecode`, `hwVideoEncode`, `directNvenc`, `filesystemAccess`, `experimentalVm`, `additiveParticles`, `chartPresentation`, `watermark`, `maxResolution`, `maxFps`). Never silently ignore unsupported commands.
 2. **Chart Loading & Resources:** Load engine, skin, level, background, effects, particles, music, and MV (browser `File` handles vs desktop opaque path tokens via `rfd::FileDialog`).
-3. **Preview Lifecycle:** `init`, `play`, `pause`, `seek`, `resize`, `setSettings`, `setWatermark`, `setPresentation`, `setPreviewStage` (`intro` | `gameplay` | `results`), `captureFrame`, `dispose`.
+3. **Preview Lifecycle:** `previewInit`, `previewPlay`, `previewPause`, `previewSeek`, `previewResize`, `setSettings`, `setWatermark`, `setPresentation`, `setPreviewStage` (`intro` | `gameplay` | `results`), `captureFrame`, `previewDispose`.
 4. **Configuration, Profiles & Presets:** Shared `RenderConfig`, `WatermarkConfig`, and `ChartPresentationConfig` schemas with round-trip serde compatibility.
-5. **Export Lifecycle:** `submitExport`, `progress` events, `cancelExport`, `complete` (with exact hashes/counts/duration), `error` (typed code + message).
+5. **Export Lifecycle:** `submitExport`, `progress` events, `cancelExport`, `completed` (with exact hashes/counts/duration), `error` (typed code + message).
 6. **Diagnostics & Lifecycle Events:** Structured warnings, unsupported-capability diagnostics, fatal error recovery, and interface-switch restart requests.
 
 ## 3. Versioning & Compatibility Rules

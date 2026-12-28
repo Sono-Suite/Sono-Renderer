@@ -73,14 +73,15 @@ indefinitely. It never means dropping achievable work. No new release gates.
 
 Implementation, defect fixes, measured optimization, tests, documentation,
 commits and pushes to `dev`, merge to `main`, replacing the unpublished `v1.2.0`
-tag, dispatching the release (with `owner_certification_waiver` if Windows and
+tag (*historical: v1.2.0 was published 2026-12-27; see tracker*), dispatching the release (with `owner_certification_waiver` if Windows and
 Linux certification cannot be completed, disclosed in the release notes), and
 the documentation-policy correction of history, tags and release descriptions.
 
 ## Requires owner approval
 
-- Publishing v1.3.0 or any later release, or any tag other than v1.2.0 and v1.2.1.
-- Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction.
+- Publishing v1.3.0 or any later release, or any tag other than v1.2.0 and v1.2.1 (except the v1.3.x to v1.7.x patch releases authorized below).
+- Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction. This limit applies to the v1.2.x line only (amended 2026-12-28, next item).
+- Owner amendment 2026-12-28: each release line from v1.3.x to v1.7.x may have any number of patch releases, because bug fixing, optimization and similar work may need many. Publishing these patch releases is authorized in advance (owner, 2026-12-28): publish each once it passes the release validation, then verify the published assets. The first release of each line (v1.3.0, v1.4.0 and so on) still needs owner authorization.
 - Changing protected (`independent`) Testing VM behavior.
 - New VM instructions, removing instructions, or redesigning execution modes.
 - Scope reductions, new waivers or exclusions, or changing the release target.

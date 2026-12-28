@@ -1,5 +1,7 @@
 # UNCH Renderer Comparative Architecture & Performance Audit
 
+> **Note (2026-12-28):** This is a dated snapshot of `dev` after `v1.1.1`. Only the browser encoder configuration cited in §2.4 item 4 was re-checked: codec selection now goes through `web/src/lib/renderer/video-codec-probe.ts` (which keeps `avc1.420034` as a fallback), so the "hardcodes `avc1.420034`" finding no longer describes `worker-export.ts`. The other §2.4 and §3 items were not re-verified.
+
 - **Upstream Repository:** `https://github.com/UntitledCharts/sonolus-next-rush-preview` (cloned locally under gitignored `TestingSuite/sonolus-next-rush-preview/`)
 - **Audited UNCH Commit:** `c21fee82b18ba1ebe32efac6f6d3219335c20a43` (`v0.17.0`)
 - **Compared Sono-Renderer Revision:** `dev` (post-`v1.1.1` `a4f59af`, VM Phases 1–4 complete at `f8ac3ab`)

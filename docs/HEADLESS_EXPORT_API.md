@@ -98,7 +98,8 @@ Sono-Renderer render-config export.json --json-events
 - **`stdout`:** Strictly newline-delimited JSON (NDJSON) events, each with `"protocol_version": 1` and `"event"`:
   - `started` — `{ output, width, height, fps }`
   - `progress` — `{ phase, completed_frames, total_frames, percentage, elapsed_seconds, frames_per_second, eta_seconds }`
-  - `warning` — `{ message }`
+  - `warning` — `{ code, message }`
+  - `cancelled` — `{ output }`
   - `completed` — `{ output, submitted_frames, watch_execution, diagnostic_id, rgb_sha1, sfx_event_sha1 }`
   - `error` — `{ code: "invalid_config" | "render_failed", message }`
 - **`stderr`:** Ordinary diagnostic logging only.
@@ -118,7 +119,7 @@ Sono-Renderer render-config export.json --json-events
 | `2` | Invalid or incomplete configuration / profile |
 | `130` | Cancelled (SIGINT / graceful termination) |
 
-## 5. Integration Example (Python)
+## 6. Integration Example (Python)
 
 ```python
 import json, subprocess

@@ -2,7 +2,7 @@
 
 ## Windows
 
-Use the versioned setup executable for an installed desktop application, or the portable ZIP to run `renderer.exe` from an extracted folder. Bundled resources are examples/defaults and do not limit compatible engine or resource selection. Keep the complete extracted folder together when using the portable build.
+Use the versioned setup executable for an installed desktop application, or the portable ZIP to run `Sono-Renderer.exe` from an extracted folder. Bundled resources are examples/defaults and do not limit compatible engine or resource selection. Keep the complete extracted folder together when using the portable build.
 
 ## Linux
 
@@ -14,7 +14,8 @@ Use the hosted renderer or unpack the versioned `Sono-Renderer-*-web-node.zip` d
 
 ## User data
 
-Application settings, saved profiles, and caches are stored in per-user application data. Avoid deleting this data when updating the application if saved configuration should be retained. See [configuration](USAGE.md) and [cache management](USAGE.md).
+Application settings, saved profiles, and caches are stored in per-user application data. Avoid deleting this data when updating the application if saved configuration should be retained. See [configuration](USAGE.md). Generated caches are listed by
+`Sono-Renderer cache list`; user data is never included in that listing.
 
 ## Legal and resource terms
 

@@ -37,6 +37,11 @@ The following entries are historical evidence, not current acceptance requiremen
 
 **Dated note (2026-12-26):** rows below that mention AMD Radeon hardware record runs on earlier revisions. They do not verify the current version; physical AMD runtime remains unverified and `OWNER_WAIVED` for `v1.2.0` in [the compatibility matrix](COMPATIBILITY_MATRIX.md).
 
+**Dated note (2026-12-28):** The rows below are historical records and use earlier revisions and paths. Known stale references:
+- Renderer-core no longer keeps a `web/crates/renderer-core/src/upstream/watch_runtime.rs` mirror. `web/crates/renderer-core/src/lib.rs` compiles the root `src/runtime.rs`, `src/watch_runtime.rs`, `src/watch.rs`, `src/watch_block_policy.rs` and the other shared Watch modules directly with `#[path]`. Only `formats`, `particles`, `render_ui` and `sono_overlay_scoring` have `upstream/` copies. Mentions of the mirror path, and of its "mirrored" optimizations, describe the earlier layout.
+- Several cited repository documents are not present here: `SONOLUS_CONFORMANCE_GOAL.md`, `SONOLUS_SEMANTICS.md`, `COMPATIBILITY.md` (package matrix), `PRESENTATION_STUDIO_SUBTITLES.md`, and `web/docs/compatibility-status.md`. Their content is not verified in this repository.
+- The AMD and Intel GPU rows and the packed-readback status are corrected in [the compatibility matrix](COMPATIBILITY_MATRIX.md) (2026-12-28).
+
 | Domain | Version/scope | Status | Current evidence and remaining work |
 |---|---|---|---|
 | Sonolus 1.1.5 reference-client baseline | Official release, version `1.1.5` (`17`) | `PARTIAL` | Additional compatibility research, detailed investigation records and supporting evidence are maintained in the local TestingSuite workspace and are not included in the public repository. Compatibility fixes for `EntityInput` preprocess-only access, denied `Set` writes, `StreamSet`, `Mod`, `Random`/`RandomInteger`, `ExportValue`, callback order and audio loop handling are on `dev` (commits `b7a0246` and `5d14c16`, CI run [`50475151936`](https://github.com/Sono-Suite/Sono-Renderer/actions/runs/50475151936)). No client runtime differential has been possible, and no behavior is promoted from v1.1.4 alone. |

@@ -36,7 +36,7 @@ Both native CPU (`DisplayList::composite_particle_sprites`), browser CPU (shared
 
 - **Strict mode:** Existing official Sonolus particle behavior is preserved verbatim (`ParticleBlendMode::Normal`).
 - **Existing charts/engines:** All existing particle definitions default to `Normal` and produce bit-identical draw hashes (`hash_particle_draws` only folds the `"additive"` tag when `blend_mode == ParticleBlendMode::Additive`).
-- **Unsupported usage:** Engines requesting additive blending in `Strict` mode should emit a compatibility diagnostic and fall back to `Normal`.
+- **Unsupported usage:** Engines requesting additive blending in `Strict` mode should emit a compatibility diagnostic and fall back to `Normal`. *Note (2026-12-28): no such diagnostic is implemented, and no production path requests additive particle blending.*
 
 ## 4. Non-Goals
 

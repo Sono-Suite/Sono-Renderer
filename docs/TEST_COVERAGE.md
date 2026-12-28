@@ -120,11 +120,10 @@ Named integration targets include:
   browser-core integration fixtures; ignored cases require local Horizon or
   genuine desktop reference artifacts.
 
-The current `web/tests/*.test.ts` and `*.test.js` files expose **42 direct
-Node test cases** across nine files (`audio-effects`, `bundled-assets`,
-`client`, `export-progress`, `ffmpeg-input-budget`, `mv-frame-source`,
-`offline-export`, `routing`, and `server`). The count is a source scan of
-top-level `test(...)` calls, not a runtime result; nested or dynamic test
+The current `web/tests/*.test.ts` and `*.test.js` files (44 files on
+2026-12-28) contain **263 top-level `test(` calls** (a source scan run on
+2026-12-28; the earlier figure of 42 cases in nine files is superseded). The
+count is a source scan, not a runtime result; nested or dynamic test
 registrations may not be counted. Additional browser-only harness scripts such
 as `browser-renderer.ts`, `browser-export.ts`, and
 `presentation-pack-browser.ts` are invoked by dedicated package scripts and
@@ -180,8 +179,6 @@ does not establish that every path is used by a non-ignored test.
 Paths and test references are case-sensitive in Linux CI. Large media and
 engine files adjacent to a chart may be missing even when the level JSON is
 present, so fixture-backed tests can still skip or fail at runtime.
-
-## CI validation levels
 
 ## Local harness
 

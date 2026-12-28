@@ -729,3 +729,27 @@ visual step.
   publication (tracker "Release authorization boundary").
 - Owner files, `TestingSuite/` contents and fixtures are not changed by any
   step here.
+
+## Post-release check: FIX-15 on the AMD laptop (added 2026-12-28)
+
+Source: tracker row FIX-15 ([POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)), status
+"Fixed, awaiting AMD verification". Owner request from 2026-12-28 (catastrophic-fault
+check under the GPU policy). Not a release blocker; the result is recorded only when the
+owner reports it.
+
+**Checks still to run on the AMD laptop, with the release that ships the fix (v1.2.2, published
+2026-12-28):**
+
+1. AV1 background video: export from the application window. Expect frames to be written
+   (no zero-frame hang); if hardware decoding stalls, expect a software fallback.
+2. A full export with intro and results screens enabled.
+3. Cancel during an export: it should stop promptly.
+
+**Pass/fail:** pass when each export finishes or cancels without a hang, with the expected
+frame count and no lost audio sync. Fail on any hang, wrong frame count or blank output.
+
+**Logs:** the application's export log for each run.
+
+**Limitations:** GPU rendering and direct NVENC stalls are not covered by the fix (FIX-15).
+
+**Recovery:** cancel the export; keep the test output directory outside the repository.

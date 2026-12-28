@@ -19,8 +19,9 @@
 
 The root Cargo package builds the native renderer executable and Rust library.
 The separate `web/Cargo.toml` workspace builds `renderer-core` and
-`renderer-wasm`. The renderer core imports/mirrors selected root implementation
-files under `web/crates/renderer-core/src/upstream/`; consult module imports
+`renderer-wasm`. The renderer core compiles most shared root implementation
+files directly and mirrors four under `web/crates/renderer-core/src/upstream/`;
+consult module imports
 when assessing whether a source change affects browser parity. Watch
 evaluation is centered in `src/runtime.rs::WatchVm`, with execution context,
 frame and resource integration in `src/watch*.rs`. The generated JavaScript
@@ -75,7 +76,7 @@ update those files: run `npm run renderer:wasm` from `web/` to build and
 validate bindings with the pinned toolchain. `npm run build` validates and
 packages the existing static bindings but does not rebuild them; use
 `npm run build:full` when a source-to-production browser build is required.
-The Node-only release archive check (`npm run release:package:web -- v1.0.3`,
+The Node-only release archive check (`npm run release:package:web -- v1.2.2`,
 then `npm run release:smoke:web -- <archive>`) packages the current `build/`
 directory and is not a replacement for browser/WASM build qualification.
 
@@ -113,8 +114,8 @@ before separately authorized refactoring.
 ## Release and licensing
 
 `main` is stable production history; `dev` is the integration branch. The
-temporary `refactor` branch is for documentation and workflow maintenance and
-does not authorize application implementation. Preview release sources must
+`refactor` branch named in earlier records no longer exists on `origin`
+(checked 2026-12-28), and it never authorized application implementation. Preview release sources must
 be on `dev`; stable sources must be on `main`. Workflow publication requires
 an explicit version tag or manual request, exact source identification, and
 comprehensive qualification. Never modify release tags or legal terms as part

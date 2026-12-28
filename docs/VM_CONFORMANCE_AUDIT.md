@@ -4,6 +4,8 @@ Status: Section 1–10 are the **original read-only audit** (no source, test, be
 
 Spec target: **Sonolus 1.1.5** (owner correction). v1.1.4 is historical comparison only and does not define correctness.
 
+> **Dated note (2026-12-28), superseded figures.** The counts and gap lists in §1–§4, §6 (items 1 and 8), §8 (last bullet), §9, §11–§13, §16 and §17 are historical. Current state, from `docs/vm-conformance-matrix.json` (`scripts/check_vm_matrix.py`: 191 official, 91 experimental, 0 findings): **189 official entries executed** by the Testing VM and **2 missing** (`BeatToStartingScaledTime`, `BeatToTimeScale`); evidence **8 `independent`, 181 `partly-assumed`**, 0 `production-derived`. `DrawCurved*` (6) and `AddLifeScheduled` are implemented in `tests/reference_vm/curved_and_scheduled.rs`. `tests/reference_vm_oracle.rs` is 3,531 lines with 38 `#[test]` functions. §9 file names for packages P4, P5, P7 and P9 were not used: the implemented files are `tests/reference_vm/streams_loops.rs`, `effects.rs` and `backend_runs.rs`; `backend_diff.rs`, `experimental.rs`, `loops.rs` and `streams.rs` do not exist. Where §12 and §13 disagree on the denied-write and `Random` items, §13 is the later review. The current status is in `docs/REFERENCE_VM.md`.
+
 Companion matrix: [`docs/vm-conformance-matrix.json`](vm-conformance-matrix.json) (191 official inventory entries + 91 experimental entries).
 
 ## 1. Scope and method

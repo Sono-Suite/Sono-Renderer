@@ -19,14 +19,23 @@ entry needs a test that shows the compiled path ran.
 From reading code during investigation batches B1 to B3; nothing here has been
 confirmed by executing the compiled path, so every entry is also `unverified`.
 
+Dated note (2026-12-28): the table below was re-read against the source
+(`src/sono_gcc/codegen.rs`, `src/sono_gcc.rs`, `web/crates/renderer-core/src/watch_wasm_jit.rs`)
+and the routes in `docs/vm-conformance-matrix.json`. The earlier "no dispatch"
+and "not recorded" cells for Sono-GCC and the WASM JIT were wrong. Sono-GCC
+dispatches every easing family through `ease_parts`, and `Radian`, `Degree` and
+`Arctan2` have Sono-GCC arms. The WASM JIT maps `Sinh`, `Cosh`, `Tanh`, `Arctan2`
+and all 36 easings to host-bridge identifiers (`watch_wasm_jit.rs` around line 512),
+not to inline arms. Cells marked "per matrix" were not re-read in this pass.
+
 | Instructions | Compiled graph | Sono-GCC | WASM JIT |
 | --- | --- | --- | --- |
 | `Judge`, `JudgeSimple`, `StreamSet`, `ExportValue` | no arm | no arm | no arm |
-| `Sinh`, `Cosh`, `Tanh` | no arm | arm | arm |
-| Easing: 8 `Quad` and `Cubic` names | arm | no dispatch | no dispatch |
-| Easing: the other 28 names | no arm | no dispatch | no dispatch |
-| `Radian`, `Degree` | no arm | not recorded | not recorded |
-| `Arctan2` | not recorded | not recorded | no arm |
+| `Sinh`, `Cosh`, `Tanh` | no arm | arm (`codegen.rs:73`, `:510`) | host bridge (id 35) |
+| Easing: 8 `Quad` and `Cubic` names | arm | arm (`ease_parts`) | host bridge |
+| Easing: the other 28 names | no arm | arm (`ease_parts`) | host bridge |
+| `Radian`, `Degree` | no arm | arm (`codegen.rs:504-505`) | no arm |
+| `Arctan2` | arm (per matrix) | arm (`codegen.rs:480`) | host bridge (id 35) |
 
 The full per-instruction matrix is filled in batch by batch.
 

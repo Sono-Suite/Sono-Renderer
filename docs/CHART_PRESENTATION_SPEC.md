@@ -63,7 +63,7 @@ Durations (owner decision 2026-12-27): an enabled intro defaults to `5.0 s` and 
 
 | Phase | Frames (abs / rel) | Seconds (rel) | Behavior |
 | --- | --- | --- | --- |
-| Background dim | `3620..4000` / `0..380` | `0.000..6.333` | Dim frozen final gameplay frame by `50%` toward black (`main2` layer 13) |
+| Background dim | `3620..4000` / `0..380` | `0.000..6.333` | Dim frozen final gameplay frame by `50%` toward black (`main2` layer 13). A saved nonzero `results.transition_seconds` eases this dim in (`render_ap_ending_timeline_frame_with_transition`; default `0` keeps the reference bytes) |
 | AP video composite | `3620+` / `0+` | `0.000..10.283` | `unmult` (alpha = max of R, G, B) then Normal blend `out = src + d * (1 - alpha)`, clamped, of `assets/ap.mp4` (`16:9`) or `assets/ap_43.mp4` (`4:3`) via `render_ap_ending_frame` / `renderApEndingFrame` (owner decision 2026-12-27; replaces the earlier Screen blend) |
 | Final black fade | `3891..3935` / `271..315` | `4.517..5.250` | Black overlay opacity `0.0 → 1.0` |
 | Final black hold | `3891..4000` / `271..380` | `4.517..6.333` | Held at `1.0` through end of ending |

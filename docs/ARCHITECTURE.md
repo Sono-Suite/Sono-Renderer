@@ -1,19 +1,22 @@
 # Architecture
 
-Sono-Renderer 1.2.0 (version per `Cargo.toml`; corrected from 1.0.3 on 2026-12-26) is a native desktop renderer and browser renderer for
+Sono-Renderer 1.2.2 (version per `Cargo.toml`; corrected from 1.0.3 on 2026-12-26) is a native desktop renderer and browser renderer for
 Sonolus 1.1.5 Watch behavior. The native crate is the root Rust package
 (`Cargo.toml`, `src/`). The browser Rust workspace is `web/Cargo.toml`, with
 `web/crates/renderer-core` and `web/crates/renderer-wasm`. The browser UI is
 SvelteKit under `web/src/`; shared browser-facing code and workers are under
-`web/src/lib/renderer/` and `web/src/lib/workers/`.
+`web/src/lib/renderer/` (including its `*.worker.ts` files).
 
 ## Runtime and lifecycle
 
 `src/runtime.rs` contains `WatchVm` and Watch evaluation. `src/watch.rs`,
 `src/watch_runtime.rs`, and `src/watch_diagnostics.rs` provide Watch frame,
-state, and diagnostic integration. The same upstream source is mirrored in
-`web/crates/renderer-core/src/upstream/`; changes to mirrored sources must
-preserve that relationship. Runtime inputs include chart/engine data, level
+state, and diagnostic integration. `web/crates/renderer-core/src/lib.rs`
+compiles these root files directly (via `#[path]` into `../../../../src/`), so
+they are not copied. Only `formats.rs`, `particles.rs`, `render_ui.rs`, and
+`sono_overlay_scoring.rs` are mirrored under
+`web/crates/renderer-core/src/upstream/`; changes to those must preserve that
+relationship. Runtime inputs include chart/engine data, level
 resources, timing, and selected render resources. A frame evaluates Watch
 instructions and emits render state and frame audio events. Callbacks and
 per-frame state are tied to VM/context execution; resource and renderer
@@ -58,7 +61,7 @@ modules provide particle and effect rendering. Resource selection remains generi
 application through its upstream imports. `renderer-wasm` wraps the core for
 JavaScript. `web/src/lib/renderer/` manages browser sessions and backend
 selection; browser rendering can use WebGPU or CPU fallback. Worker modules
-under `web/src/lib/workers/` handle browser rendering/export work without
+(`web/src/lib/renderer/*.worker.ts`) handle browser rendering/export work without
 requiring the Svelte UI to own low-level frame processing. The UI route
 `web/src/routes/(site)/_site/renderer/+page.svelte` connects chart/resource
 selection, preview, audio event playback, and export controls.

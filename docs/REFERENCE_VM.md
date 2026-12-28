@@ -18,7 +18,7 @@ Sono-Renderer's Sonolus 1.1.5 Watch execution against the public
   `partly-assumed` or `production-derived`) with its sources and assumptions.
   Agreement with `WatchVm` is not conformance evidence for a
   `production-derived` or `partly-assumed` expectation.
-  As of 2026-12-27 (`docs/VM_CONFORMANCE_AUDIT.md` §15) only 8 of 182 implemented official entries are `independent`: `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Judge` and `JudgeSimple`. The differential tests in this file are not independent evidence for the other 174.
+  As of 2026-12-28 the matrix (`docs/vm-conformance-matrix.json`, checked by `scripts/check_vm_matrix.py`) records 189 of 191 official entries as executed; only 8 are `independent`: `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`, `Judge` and `JudgeSimple`. The other 181 are `partly-assumed`. The differential tests in this file are not independent evidence for those 181. (Earlier counts of 182 and 174 in `docs/VM_CONFORMANCE_AUDIT.md` are superseded.)
 - **Strict independence:** does not call `CompiledWatchGraph::eval_compiled`,
   Sono-GCC, WASM JIT, `Memory::entity_mem`, or any internal runtime memory or
   numeric helper.
@@ -201,15 +201,14 @@ contending with another build's target directory, pass
   Production (2026-12-27, Phase 2): 1006 and 4106 are now preprocess-only in
   `src/watch_block_policy.rs`, and the Runtime UI Configuration block is written at 1006 (it was
   written at 1007, which the official wiki does not use; the real engines read 1006).
-  Open production discrepancy: Entity Input (4004) is still preprocess-only in production. The wiki
-  allows every stage except `updateSpawn`; the Testing VM follows the wiki. The official compiler
-  statement that the earlier comment cited could not be located, and the real engines in TestingSuite
-  write 4004 only during preprocess, so production is left unchanged and registered for owner review.
+  **Owner decision (2026-12-28): Entity Input (4004) follows the wiki** (writable at every stage
+  except `updateSpawn`), as the Testing VM does. Production is still preprocess-only; that is a
+  production defect, tracked as FIX-19.
 - **Entity Input (4004) writes, official sources disagree:** the wiki overview and block
   page allow seven stages. Sonolus's compiler (`sonolus.js-compiler`, commit "Support
   Sonolus 1.1.5") declares it writable at `preprocess` only. The application's behaviour
-  is not established. RefVm follows the documentation; an application observation would
-  settle it.
+  is not established. RefVm follows the documentation, by the owner's decision of 2026-12-28.
+  The real engines in TestingSuite write 4004 only during preprocess.
 - **Reads of blocks 4000-4006 at `updateSpawn` (open conflict):** the overview read table
   denies them; each block's own page allows them. Under an enforced stage, RefVm rejects
   such a read as unresolved. All other documented block and stage reads are allowed.
@@ -218,7 +217,7 @@ contending with another build's target directory, pass
 - **Unofficial IDs in RefVm (open):** RefVm 1007 and 4104 appear in neither the official
   block pages nor the compiler. Their preprocess-only entries are unverified and unchanged.
 - **Phase 2 production findings (`src/watch_block_policy.rs`):** 1006 and 4106 are not
-  listed; 4004 is preprocess-only, against the documentation (see the conflict above).
+  listed; 4004 is preprocess-only, which is to be corrected (FIX-19; see above).
 - **Stack setter return values:** `StackSet` and `StackSetFrame` return the assigned value
   (official pages, accessed 2026-12-27; compatibility research agrees for `StackSet` and records
   nothing contrary for `StackSetFrame`). RefVm was corrected from `0` on 2026-12-27; this is a

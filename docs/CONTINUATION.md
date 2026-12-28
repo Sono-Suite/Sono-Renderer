@@ -3,12 +3,18 @@
 Written 2026-12-27 for a controlled session reset: all work is suspended and a
 fresh session continues it. This is not a restart, scope cut or cancellation.
 
+*Current-status note (2026-12-28): the "suspended", scope, scheduling and recovery-job
+statements in this record describe 2026-12-27 and are superseded where they conflict
+with the sections headed 2026-12-28 and 2026-12-27 "v1.2.1 published" below. Nothing is
+recorded here as scheduled; this record does not verify the scheduler's state.*
+
 Read in this order: [GOAL.md](GOAL.md) (objective and approval boundaries),
 [AGENTS.md](../AGENTS.md) **from disk**, this record, then
 [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) (acceptance rows). Verify this record
 against the repository and CI before trusting it.
 
-**Scope (owner, 2026-12-27):** v1.2.0 only. After publication and asset
+**Scope (owner, 2026-12-27):** v1.2.0 only. *Superseded 2026-12-27 by the v1.2.1
+publication authorization below; v1.2.1 is published.* After publication and asset
 verification, update the records, mark v1.2.1 deferred, cancel the recovery job
 and stop. If only owner approval or an unavailable outside service remains,
 report it and stop.
@@ -16,12 +22,21 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
-## v1.2.2 authorized (2026-12-28) — read this first
+## v1.2.2 published (2026-12-28) — read this first
 
 The owner authorized publishing **v1.2.2** ("Push it as v1.2.2"). Scope: recovery
 from stalled hardware decoding and encoding (FIX-15) and the 42 px default
 watermark (FIX-14), and MP4 as the Chromium default on the web (FIX-17). Notes: `release-notes/v1.2.2.md`. No other release is
 authorized. After publication the owner verifies FIX-15 on the AMD laptop.
+
+**Published and verified:** v1.2.2 was published 2026-12-28T10:15Z (source `dbca6302`, release run `52268204309`). Checked: 12 assets, checksum lists, attestation of
+every asset, manifests record `dbca6302`, and the published Windows build renders with NVENC
+(both the FFmpeg and direct paths) and NVDEC. The run shows `failure` only because the macOS
+job never got a runner, which the release gate accepts. Known: the Linux `.sha256` file names
+`target/distribution/...`, so `sha256sum -c` fails beside the download (the hash is correct).
+
+**Current work (owner, 2026-12-28): v1.3.0**, to a verified, unpublished release candidate.
+v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
 ## v1.2.1 published (2026-12-28)
 
@@ -145,9 +160,8 @@ Open:
   A rejected alternative (NV12 conversion on the CPU) slowed CPU MV decode and
   needed two tests rewritten. Unverified observation from it: a file tagged full
   range with limited-range samples may decode differently by tag and by frame.
-- Entity Input (4004) writes: wiki (followed by the Testing VM,
-  documentation-supported) against the compiler (preprocess only, followed by
-  production). Needs an application observation.
+- Entity Input (4004) writes: decided by the owner on 2026-12-28, follow the wiki.
+  The Testing VM already does; production is to be corrected (FIX-19).
 - Reads of 4000-4006 at `updateSpawn`: official pages disagree; the Testing VM rejects them.
 - The compiled dense fast path does not apply the `updateSpawn` rule. Other open VM
   items: B4-DV6, Arctan2 wording, unofficial IDs 1007 and 4104, stack pointer setter
@@ -366,7 +380,8 @@ restricted research methods; they may say "compatibility research" and that
 records are kept in the local TestingSuite workspace.
 
 After v1.2.0 is published and verified, v1.2.1 runs automatically and stops at a
-verified, unpublished release candidate.
+verified, unpublished release candidate. *Superseded 2026-12-28: v1.2.1 was published
+on 2026-12-28; see the v1.2.1 section above.*
 
 ## Open points for the release archives
 
@@ -386,12 +401,21 @@ verified, unpublished release candidate.
 2. Read `TestingSuite/vm-research/notes/HANDOFF.md` and the four checkpoint notes.
 3. Assume earlier workers are gone. Assign up to three: release archives, the
    authority audit, then the test infrastructure or behaviour research.
-4. Restore scheduled resumption: create one one-shot timer about 301 minutes
-   ahead and record its id and UTC time here; keep at most one.
+4. *Superseded 2026-12-28: no timer is to be created on the strength of this item. The
+   v1.2.1 section above records that nothing is scheduled; any future scheduled
+   resumption needs a new owner instruction and a verified scheduler state.* ~~Restore
+   scheduled resumption: create one one-shot timer about 301 minutes ahead and record
+   its id and UTC time here; keep at most one.~~
 
 ## Recovery
 
-Exactly one recovery job: Claude Code session cron `b0840267` (`29,44,59 19,20 27
+*The owner removed the scheduled-resumption rules from AGENTS.md on 2026-12-28.*
+
+*Superseded 2026-12-28: the text below records the 2026-12-27 session's cron job and is
+historical. It is not a current instruction. Do not recreate, change or cancel any job from
+it; the scheduler state was not verified when this note was written.*
+
+Exactly one recovery job (historical): Claude Code session cron `b0840267` (`29,44,59 19,20 27
 12 *`, local time UTC-05:00). First firing about 2026-12-27 19:34 local (2026-12-28
 00:34Z), then about every 15 minutes until about 21:00 local. The first successful
 wakeup deletes it and creates one successor about 301 minutes later. It replaced

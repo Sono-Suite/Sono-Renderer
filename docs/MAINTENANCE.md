@@ -10,8 +10,11 @@ assets.
 
 ## Prioritized backlog
 
-### P1 — Four-digit combo glow clipping (confirmed cosmetic issue)
+### P1 — Four-digit combo glow clipping (resolved in v1.2.0)
 
+- **Status:** Resolved. `release-notes/v1.2.0.md` lists "Combo digits and their
+  glow are no longer clipped", and the owner's combo glow check is recorded in
+  the git history (commit `3d172f74`). The entry is kept as regression guidance.
 - **Location/behavior:** custom gameplay HUD composition in
   `src/render_ui.rs` and profile-controlled geometry under `ui-profiles/`;
   glow can clip when a combo value reaches four digits.
@@ -113,8 +116,10 @@ measurement target, not proof of redundancy or a defect.
 - **Locations:** root Watch/render modules such as `src/watch.rs`,
   `src/watch_runtime.rs`, `src/formats.rs`, `src/particles.rs`,
   `src/render_ui.rs`, `src/skin_render_mode.rs`,
-  `src/sono_overlay_scoring.rs`, `src/watch_diagnostics.rs`, and corresponding
-  imports under `web/crates/renderer-core/src/upstream/`.
+  `src/sono_overlay_scoring.rs`, `src/watch_diagnostics.rs`. The browser crate
+  compiles most of them directly from the root (`web/crates/renderer-core/src/lib.rs`);
+  only `formats.rs`, `particles.rs`, `render_ui.rs`, and `sono_overlay_scoring.rs`
+  are mirrored under `web/crates/renderer-core/src/upstream/`.
 - **Evidence:** `web/crates/renderer-core/UPSTREAM.md`, generation scripts,
   and renderer-core imports describe the shared/mirrored relationship.
 - **Benefit:** reduce drift and make platform impact obvious.

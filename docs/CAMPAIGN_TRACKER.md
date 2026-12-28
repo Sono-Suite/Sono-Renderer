@@ -2,6 +2,11 @@
 
 Branch policy: **`dev` only** until comprehensive final acceptance passes (merge to `main` for v1.2.0 is since authorized, see [GOAL.md](GOAL.md)). Authorized release target: **`v1.2.0`** (merge `dev` → `main`, tag `v1.2.0`, run release workflow, verify published release & artifacts, then cancel watchdog timer). Do **NOT** create a `v1.1.3` tag or release. Leave historical `v1.1.2` untouched.
 
+**Status note (2026-12-28, superseded statements in this file are marked below):** v1.2.0 was
+published 2026-12-27 and v1.2.1 on 2026-12-28 (`gh release view`). v1.2.2 was published and
+verified on 2026-12-28. The branch-policy, release-target
+and watchdog text in this section describes the v1.2.0 campaign and is historical.
+
 ## Mandatory Recovery Watchdog
 
 > The timer recorded below belongs to the Gemini/Antigravity watchdog, which is
@@ -196,7 +201,7 @@ This section is newer than the dated notes in the rows above. Historical rows an
 ## Subsequent campaign (inactive)
 
 The post-v1.2.0 feature campaign is registered separately and is
-`BLOCKED_PENDING_RELEASE`: see [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)
+`BLOCKED_PENDING_RELEASE` (superseded 2026-12-28: the activation gate opened after v1.2.0 was published, and v1.2.1 is published): see [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)
 and [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md). No work on it
 is authorized until its activation gate is satisfied. Activation is automatic
 after verified v1.2.0 publication.
@@ -657,7 +662,7 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-9-03 | Report its relationship to the final accepted commit. | NOT_YET_IMPLEMENTED | — |
 | CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
 | CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | SUPERSEDED (was NOT_YET_IMPLEMENTED) | — |
-| CA-9-06 | The post-v1.2.0 campaign remains blocked until official publication and asset verification are complete. | STANDING_CONSTRAINT | — |
+| CA-9-06 | The post-v1.2.0 campaign remains blocked until official publication and asset verification are complete. | STANDING_CONSTRAINT | Superseded 2026-12-28: v1.2.0 published 2026-12-27 (`gh release view`); the gate opened. Row text kept as history. |
 
 ### 10. Final acceptance report
 
@@ -693,8 +698,8 @@ passes, publish v1.2.0 without further authorization.
 | PUB-03 | Unavailable hardware validation documented; only existing owner waivers apply, no new ones | PARTIALLY_VERIFIED — guide documents limitations; tracker reconciled in part |
 | PUB-04 | Documentation and tracker accurate | PARTIALLY_VERIFIED — guide documents limitations; tracker reconciled in part |
 | PUB-05 | Final `dev` CI passes; accepted changes merged to `main`; `main` CI passes | NOT_YET_IMPLEMENTED |
-| PUB-06 | Version numbers, release notes and packaging verified; existing v1.2.0 tag confirmed unpublished | NOT_YET_IMPLEMENTED |
-| PUB-07 | Unpublished annotated v1.2.0 tag replaced on the accepted `main` commit (no other tag or published release touched) | NOT_YET_IMPLEMENTED |
+| PUB-06 | Version numbers, release notes and packaging verified; existing v1.2.0 tag confirmed unpublished | NOT_YET_IMPLEMENTED — *superseded 2026-12-28: v1.2.0 is published (`gh release view v1.2.0`, publishedAt 2026-12-27T21:39:47Z); the "unpublished" premise no longer holds. Not re-evaluated here.* |
+| PUB-07 | Unpublished annotated v1.2.0 tag replaced on the accepted `main` commit (no other tag or published release touched) | NOT_YET_IMPLEMENTED — *superseded 2026-12-28: the tag was not replaced after publication; whether it was ever replaced is not verified here.* |
 | PUB-08 | Official release workflow run and monitored; failures fixed through `dev` and re-accepted; qualification not bypassed | NOT_YET_IMPLEMENTED |
 | PUB-09 | Published release, all expected assets and integrity checks verified | NOT_YET_IMPLEMENTED |
 | PUB-10 | Consolidated v1.2.0 report records commit, tag, workflow runs and assets | NOT_YET_IMPLEMENTED |

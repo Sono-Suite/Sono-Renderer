@@ -10,8 +10,8 @@ the local TestingSuite workspace and are not part of this repository.
 
 | Component | Location | Role | Finding |
 | --- | --- | --- | --- |
-| RefVm oracle and literal tests | `tests/reference_vm_oracle.rs` (3527 lines, 38 tests) | Minimal spec-oriented reference VM, comparison helpers, differential and seeded tests | Oversized; holds the oracle, the state comparison and most differential tests in one file |
-| Reference modules | `tests/reference_vm/*.rs` (14 files, `#[path]`-mounted by the oracle) | Hand-written literal expectations per family (time, random, streams, effects, curved, documented operations, findings, composition, write permissions, B6 cases) | Expectations are literals; the modules are scanned by the guard |
+| RefVm oracle and literal tests | `tests/reference_vm_oracle.rs` (3531 lines, 38 `#[test]` functions as of 2026-12-28) | Minimal spec-oriented reference VM, comparison helpers, differential and seeded tests | Oversized; holds the oracle, the state comparison and most differential tests in one file |
+| Reference modules | `tests/reference_vm/*.rs` (16 files as of 2026-12-28, `#[path]`-mounted by the oracle) | Hand-written literal expectations per family (time, random, streams, effects, curved, documented operations, findings, composition, write permissions, B6 cases) | Expectations are literals; the modules are scanned by the guard |
 | Guard | `tests/reference_vm/guard.rs` | Fails if a scanned reference module uses a forbidden production helper or non-allowlisted path | Scanned set excludes the comparison modules by design |
 | Execution adapters | `tests/reference_vm/backend_adapters.rs`, `tests/reference_vm/backend_runs.rs` | Run one graph through the interpreter, compiled graph and Sono-GCC; report outcome, block state and execution class | Reaches production only through `renderer::vm_test_entry` (`src/vm_test_entry.rs`, `#[doc(hidden)]`) |
 | Finding registry | `tests/reference_vm/findings_dispositions.rs` | Executable cases for statically established B2 to B5 findings; interpreter known-discrepancy list | Interpreter known list is empty |

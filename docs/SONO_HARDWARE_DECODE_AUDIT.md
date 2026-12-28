@@ -1,5 +1,7 @@
 # Sono-Renderer Hardware MV Decoding Audit (vs. v1.1.1 Software NV12)
 
+> **Status note (2026-12-28, superseded):** The status line below and the "No production code modified yet" statement describe the state when this audit was written (2026-12-25). Hardware MV decode now exists in source (`MvDecodePath::CudaNv12` in `src/export_mv.rs`), and `hw_mv_decode` and `direct_gpu_encode` default to `true` (`src/render.rs`). Opt-outs are `SONO_HW_MV_DECODE=0` and `SONO_DIRECT_NVENC=0`. This is in line with the GPU policy in `AGENTS.md`. Whether Gates 0–2 below are complete was not re-verified here.
+
 > **Status:** **Approved & queued (post-VM migration)** — Owner approved Gates 0–2 on `2026-12-25` for autonomous execution **only after** the Sono-VM architectural migration & qualification (`docs/SONO_VM_ARCHITECTURE.md`) completes. No production code modified yet; do not launch a hardware decode implementation worker prematurely.
 > **Baseline:** v1.1.1 production pipeline (software NV12 FFmpeg pipe → GPU WGSL NV12→RGBA → WGPU render → Direct D3D12 NVENC).
 > **Evidence labeling:** Items grounded in source inspection or prior measured runs are marked **[Verified]**. Projections, bandwidth estimates, and unmeasured prototype outcomes are marked **[Theoretical / Estimate]**.

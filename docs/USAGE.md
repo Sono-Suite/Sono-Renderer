@@ -13,8 +13,8 @@ Choose an engine and matching skin when the chart requires them. Custom engine
 and skin packages can be loaded through the UI's resource selection/import
 flows. Background, effect, particle, and presentation resources can be
 selected independently when supported by the active engine. Resource caches
-and pinned bundled defaults are managed separately from chart data; see
-[cache management](INSTALLATION.md).
+and pinned bundled defaults are managed separately from chart data; list them
+with `Sono-Renderer cache list` and `Sono-Renderer cache stats`.
 
 ## Profiles and advanced settings
 
@@ -38,6 +38,17 @@ available options depend on the selected chart and platform. Check output
 location and media settings in the UI before starting a long export. Keep the
 application open until the job reports completion.
 
+Desktop exports use hardware video encoding by default when it is available
+(NVIDIA NVENC). AMD (AMF) and Intel (QSV) encoding and D3D11VA/VA-API decoding
+are experimental, on by default, and have not been tested on physical AMD or
+Intel hardware; the software path is the fallback. In the browser, Chromium
+browsers (Chrome, Edge) default to MP4 when they can encode H.264 and AAC, and
+other browsers default to WebM. A container you chose yourself is kept.
+
+The default attribution watermark scales with the output (42 px at a 1080 px
+short edge in v1.2.2). Watermark sizes saved before v1.2.2 were replaced by the
+new default once; set and save your size again if you need a different one.
+
 ## Troubleshooting
 
 - If a chart does not load, confirm its package is intact and the selected
@@ -53,5 +64,4 @@ application open until the job reports completion.
   [installation requirements](INSTALLATION.md) for optional media tools.
 - If settings appear reset, check the active saved profile and per-user data
   location before clearing caches.
-- Consult [troubleshooting](INSTALLATION.md) for diagnostic steps and
-  [compatibility](CONFORMANCE.md) for platform differences.
+- Platform differences are listed in [compatibility](CONFORMANCE.md).
