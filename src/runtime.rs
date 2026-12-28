@@ -3275,10 +3275,13 @@ impl<'a> WatchVm<'a> {
             return Ok(());
         }
         if block == ENTITY_MEMORY_BLOCK && slot < DENSE_ENTITY_MEM_CAP {
+            // A denied write is a silent skip that still returns the assigned
+            // value (matches memory_set_untraced and the Testing VM); it must
+            // not fail the callback.
             if watch_block_write_allowed(ENTITY_MEMORY_BLOCK, self.context.lifecycle_stage)
                 == Some(false)
             {
-                bail!("Memory block {block} is read-only in this Watch lifecycle stage");
+                return Ok(());
             }
             if self
                 .context

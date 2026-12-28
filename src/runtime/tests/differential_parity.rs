@@ -241,6 +241,59 @@ fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
 }
 
 #[test]
+fn differential_parity_denied_entity_memory_write_is_a_silent_skip_on_the_dense_path() {
+    use crate::watch_runtime::LifecycleStage as Stage;
+
+    // Entity Memory (4000) is read-only at updateSpawn. A denied Set must be a
+    // silent skip that returns the assigned value (Testing VM and 1.1.5 rule),
+    // including on the dense entity fast path used by the compiled graph.
+    let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value": 4000}, {"value": 0}, {"value": 5.5},
+        {"func": "Set", "args": [0, 1, 2]}
+    ]))
+    .unwrap();
+    let compiled = CompiledWatchGraph::compile(&nodes);
+
+    let mut vm_oracle = WatchVm::new(&nodes);
+    vm_oracle.compiled_graph = None;
+    vm_oracle.context.lifecycle_stage = Some(Stage::UpdateSpawn as u8);
+    vm_oracle.context.entity_id = Some(0);
+    vm_oracle.context.entity_memory_length = Some(1);
+    vm_oracle.memory.set(4000, 0, -1.0);
+    let expected = vm_oracle.execute(3);
+
+    let mut vm_compiled = WatchVm::new(&nodes);
+    // The compiled path runs only with accounting disabled.
+    vm_compiled.set_accounting(false);
+    vm_compiled.compiled_graph = Some(&compiled);
+    vm_compiled.context.lifecycle_stage = Some(Stage::UpdateSpawn as u8);
+    vm_compiled.context.entity_id = Some(0);
+    vm_compiled.context.entity_memory_length = Some(1);
+    vm_compiled.memory.set(4000, 0, -1.0);
+    let actual = vm_compiled.execute(3);
+
+    assert_eq!(
+        expected.as_ref().ok().copied(),
+        Some(5.5),
+        "interpreter denied Set return"
+    );
+    assert!(
+        results_match(&expected, &actual),
+        "denied dense Set at updateSpawn: eval={expected:?} compiled={actual:?}"
+    );
+    assert_eq!(
+        vm_oracle.memory.get(4000, 0),
+        -1.0,
+        "interpreter denied Set mutated memory"
+    );
+    assert_eq!(
+        vm_compiled.memory.get(4000, 0),
+        -1.0,
+        "compiled denied Set mutated memory"
+    );
+}
+
+#[test]
 fn differential_parity_entity_input_writes_follow_the_watch_policy() {
     use crate::watch_runtime::LifecycleStage as Stage;
 
