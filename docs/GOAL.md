@@ -30,6 +30,14 @@ stabilisation), v1.4.0, v1.5.0, v1.6.0 and v1.7.0, then maintenance. Contents:
 watchdog requirements (WD rows). Nothing for v1.4.0 or later is implemented until v1.3.0
 has been heavily tested in production; test v1.3.0 extensively before it is offered.
 
+**Owner amendment 2026-12-28 (scope):** v1.3.0 contains fixes only, with their
+verification and testing, including the watchdog requirements. Experimental
+feature work (new features, and completing or accepting experimental features
+such as the Svelte desktop, chart presentation, replay, the experimental VM
+modes and NF-06) moves to v1.4.0 or later. Defects stay in v1.3.0, including
+defects in experimental features; FIX-18 stays unfixed as already decided. The
+moved items remain open: they are not waived or passed.
+
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
 

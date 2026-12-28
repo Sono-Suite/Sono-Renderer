@@ -10,6 +10,10 @@ acceleration), v1.3.0 (VM verification and stabilisation), v1.4.0, v1.5.0, v1.6.
 v1.7.0, then maintenance. See the specification's amendment of the same date; it decides which
 release each row belongs to.
 
+**Scope (owner, 2026-12-28):** v1.3.0 contains fixes, verification and testing only.
+Experimental feature work, including rows under CF-03 and CF-04 that add or complete
+experimental features, moves to v1.4.0 or later and stays open. See [GOAL.md](GOAL.md).
+
 | ID | Requirement | Release | Status |
 | --- | --- | --- | --- |
 | HW-01 | Restore hardware MV decoding (lost in v1.2.0) | v1.2.1 | Done |
@@ -28,8 +32,9 @@ release each row belongs to.
 | FIX-17 | Web: Chromium browsers default to MP4, which exports faster there than WebM (owner, 2026-12-28). The browser check also allows a one-level difference in a few pixels against the native frames (owner, 2026-12-28; present in v1.2.1) | v1.2.2 | Done |
 | FIX-16 | Sono-GCC compilation takes a very long time (experimental; owner, 2026-12-28) | v1.3.0 | Implemented — cold compile median 5.56 s → 2.33 s (5 reps, `compile-engine`, Horizon): one generated module per function lets `-Ccodegen-units=16` parallelise; codegen v18. Output and draw hashes unchanged. The wgpu +10% did not reproduce (5×5 samples: median +2% before, −0.4% after; noise ±15%) |
 | FIX-18 | Intro screen is buggy (chart presentation, experimental; owner tested end to end, 2026-12-28; the AP ending works; record only, not to be fixed yet). Differences from the Sono-Overlay reference: (a) ours draws over the dimmed gameplay screen with HUD, watermark and chart credit text, the reference is a full-screen tinted scene built around the jacket (relates to NF-04); (b) ours has a flat blue card with "LV.29" spilling past its left edge, the reference a gradient frame with "GOOD LUCK"; (c) our jacket is smaller and placed differently; (d) ours shows title, artist and "CHART: name#id", the reference a difficulty bar, title, Lyrics/Music/Arrangement, Vocal and Chart Design lines in a different type style | v1.3.0 | Planned |
-| NF-06 | Option to show the AUTO-PLAY badge. The presentation pack has `autolive` and `autolive-en` (330x74) but no layout element uses them, so it currently needs a custom UI profile. Sono-Overlay fades its badge in and out | v1.3.0 | Implemented — not verified. Option `auto_play_badge` (off by default; desktop and browser). Timing from the reference window (frames 300–4000 at 60 FPS); the 0.5 s fades are assumed, since the reference script is not in the tree |
+| NF-06 | Option to show the AUTO-PLAY badge. The presentation pack has `autolive` and `autolive-en` (330x74) but no layout element uses them, so it currently needs a custom UI profile. Sono-Overlay fades its badge in and out | v1.4.0 | Implemented — not verified. Option `auto_play_badge` (off by default; desktop and browser). Timing from the reference window (frames 300–4000 at 60 FPS); the 0.5 s fades are assumed, since the reference script is not in the tree |
 | FIX-19 | Production allows Entity Input (4004) writes only during preprocess; allow every stage except `updateSpawn`, as the wiki and the Testing VM do (owner decision, 2026-12-28). Follow the downstream sync list in AGENTS.md | v1.3.0 | Done (the Watch-to-WASM JIT test hosts apply no write policy) |
+| FIX-20 | Custom resource archive: export fails when the engine's default background (or other resource) is not in the `.scp`, and the checklist still says OK. List the skins, backgrounds, effects and particles the file holds and let the user choose (owner, 2026-12-28) | v1.3.0 | In progress (web); desktop follows |
 | FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Implemented — not verified (unit tests only) |
 | FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Implemented — not verified (no live server) |
 | FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Implemented — not verified (reports the mismatch) |
