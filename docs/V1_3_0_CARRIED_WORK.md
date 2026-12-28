@@ -1,0 +1,214 @@
+# v1.3.0 carried work: reconciliation of v1.2.0 open items (CF-01, CF-02)
+
+**Status date:** 2026-12-28. **Repository state read:** `dev` at `2241005d`, clean working tree at the start of the reconciliation.
+**Task:** [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md) rows CF-01 and CF-02. This file only records the reconciliation. It does not pass any criterion, does not change any status in the other trackers, and does not start release work.
+
+Sources reconciled: [CAMPAIGN_TRACKER.md](CAMPAIGN_TRACKER.md) (status column and evidence column), [OPEN_CRITERIA.md](OPEN_CRITERIA.md) (2026-12-27 snapshot of 702 open criteria, which carries no status of its own), [CONTINUATION.md](CONTINUATION.md) (suspended work, backend defects, waivers, and accepted items), and [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md) (CF rows and the packaging defect). Owner rules are in [GOAL.md](GOAL.md) and [AGENTS.md](../AGENTS.md).
+
+## Method and classification rules
+
+- **Universe:** 800 IDs (all 702 IDs in OPEN_CRITERIA, plus 98 tracker-only IDs such as WM, VR, ARC, NC, VM-EX, VM-BIN, VM-INV, ART, OV, XP and DOC), and 42 ID-less named rows from the campaign tracker, CONTINUATION and the POST tracker. Every OPEN_CRITERIA ID maps to a tracker row, so each has a status.
+- **Mapping from tracker status to class:**
+  - `OWNER_EXCLUDED` → permanent exclusion.
+  - `OWNER_WAIVED` → version-specific waiver (CF-06: v1.2.0 waivers do not extend to v1.2.1).
+  - `OWNER_VERIFICATION_REQUIRED`, `OWNER_DEFERRED`, `ENVIRONMENT_UNVERIFIED` → unavailable verification evidence, but only where the remaining check needs the owner, a missing app or hardware, or a foreground desktop. Checks that this host can run are unfinished.
+  - `NOT_YET_IMPLEMENTED`, `PARTIALLY_VERIFIED`, `Implemented but not verified`, `In progress`, `PARTIAL`, `KNOWN_LIMITATION` → unfinished implementation. `PARTIALLY_VERIFIED` counts as unfinished because the unmet verification can be done in code, tests or docs.
+  - `VERIFIED`, `DONE`, `NOT_APPLICABLE`, `SUPERSEDED` → done, not carried.
+  - `STANDING_CONSTRAINT` → a rule, not a work item. Listed for completeness only.
+  - Explicit owner acceptance → explicitly accepted limitation. Only CF-05 and the CONTINUATION accepted list qualify.
+- **Overrides (documented per item):** CA-6-07 is `KNOWN_LIMITATION` but the hardware (AMF, QSV, VA-API) is not on this host, so it is unavailable. FP-4-13 is `KNOWN_LIMITATION` with text "until implemented", so it is unfinished (CF-01 says publication does not turn unfinished work into an accepted limitation). FP-6-09 is `ENVIRONMENT_UNVERIFIED`, but a variable-speed export can run on this NVIDIA host through the CLI, so it is unfinished.
+- **Stale rows:** an item is "done, record stale" when the repository or CI config now contains the evidence that its row says is missing. I checked each with a file read, a check command, or `git` (listed in the stale table).
+- **Not checked here:** whether CI runs pass on `dev` (no CI result was read), and any result that needs an owner or hardware. The doable-now list does not depend on those.
+
+## Summary
+
+| Class | IDs (ID rows) | Named rows | Notes |
+| --- | ---: | ---: | --- |
+| Permanent exclusion | 0 | 2 | Supernova Editor (`CAMPAIGN_TRACKER.md:94`), native Android APK (`:151`) |
+| Explicitly accepted limitation | 0 | 1 | AP audio starts early at non-default ending length (CF-05; CONTINUATION accepted list) |
+| Version-specific waiver | 4 | 5 | Hardware and colour waivers in v1.2.0 only. The named rows are the same waivers as the ID rows CA-6-03 to CA-6-06, plus the v1.2.0 `owner_certification_waiver` (5 distinct waivers, 9 rows) |
+| Unavailable verification evidence | 36 | 15 | Owner-run GUI, WebView, browser-by-owner, and physical hardware checks |
+| Unfinished implementation | 612 | 18 | Includes the verification that this host can run now |
+| Done, record stale | 7 | 1 | Evidence in the tree or CI config; the tracker rows were not updated |
+| Done, not carried (verified or superseded) | 44 | 0 | Not listed again |
+| Standing constraint (not an item) | 97 | 0 | Rules that apply to every release |
+
+ID-row total: 0 + 0 + 4 + 36 + 612 + 7 + 44 + 97 = **800**. Named rows: 2 + 1 + 5 + 15 + 18 + 1 = **42**.
+
+## 1. Permanent exclusion
+
+| Item | Description | Evidence | Next step / needs |
+| --- | --- | --- | --- |
+| Supernova Editor | Excluded from scope by the owner | `docs/CAMPAIGN_TRACKER.md:94` (`OWNER_EXCLUDED`); CONTINUATION "owner-excluded" | None. Keep excluded. |
+| Native Android APK | Excluded from roadmap by the owner; mobile browser support stays | `docs/CAMPAIGN_TRACKER.md:151` (`OWNER_EXCLUDED`) | None. |
+
+## 2. Explicitly accepted limitation
+
+| Item | Description | Evidence | Notes |
+| --- | --- | --- | --- |
+| CF-05 (AP audio early) | AP audio starts early at non-default ending length, about 6 ms | `docs/POST_V1_2_0_TRACKER.md:90`; CONTINUATION "Waived, excluded or accepted" | Replacing the time stretcher needs owner authorization. Only the limitation is accepted; the fix is not. |
+
+## 3. Version-specific waiver (v1.2.0 only)
+
+| Item | Description | Evidence | Notes |
+| --- | --- | --- | --- |
+| CA-6-03 to CA-6-06 = tracker rows 146, 147, 148 | Physical macOS Metal, Linux desktop GPU, AMD and Intel GPU runtimes | `docs/CAMPAIGN_TRACKER.md:146-148` (`OWNER_WAIVED`); CI for macOS and Linux builds is green (run IDs in row 146) | Not extended to v1.2.1 (CF-06). The waiver does not cover the build checks. |
+| Tracker row 149 | NV12/RGBA colour difference: WGPU +1 LSB, CPU swscale -2 LSB | `docs/CAMPAIGN_TRACKER.md:149`; CONTINUATION "1-step NV12/MV pixel difference (threshold unchanged; the CPU/WGPU MV test fails locally)" | A locally failing test is not a pass. Re-run on this NVIDIA host (no owner needed). Changing the threshold would weaken a test, which needs owner approval. |
+| `owner_certification_waiver` (v1.2.0 release) | Windows 10 of 10 and Linux 9 of 10 certification at the release commit | CONTINUATION "v1.2.0 published" section | Release-time waiver only. Do not reuse it for v1.2.1 or later. |
+
+## 4. Unavailable verification evidence
+
+Each item needs the owner (interactive acceptance on their desktop), an app or browser this host lacks, or a physical device this host lacks. None can be done by an agent without foreground input, which is forbidden.
+
+| Family | IDs | Count | Description | Evidence | Needs |
+| --- | --- | ---: | --- | --- | --- |
+| CA-10 | CA-10-05 | 1 | Actual GUI verification results | `CAMPAIGN_TRACKER.md` (`OWNER_VERIFICATION_REQUIRED`, guide A) | Owner |
+| CA-3 | CA-3-33, CA-3-57, CA-3-60 to CA-3-61, CA-3-64, CA-3-66, CA-3-72 | 7 | Preview audio sync, browser temp cleanup (injected-failure tests only), cold startup, restart, failed initialisation, frontend switching, first-time user flow | Tracker rows (owner-run; guide A, B, K) | Owner (CA-3-57 can add a non-GUI test) |
+| CA-6 | CA-6-07 | 1 | Hardware-specific encoding and decoding (AMF, QSV, VA-API) | Tracker (`KNOWN_LIMITATION`: "NVENC verified; AMF/QSV/VA-API not available") | Hardware not present on this host |
+| CA-8 | CA-8-05 | 1 | Owner verification of final integration | Tracker (`OWNER_VERIFICATION_REQUIRED`) | Owner |
+| FP-3 | FP-3-11, FP-3-17 | 2 | Owner-run browser usability checks | Tracker (`OWNER_VERIFICATION_REQUIRED`; guide B, K) | Owner |
+| FP-4 | FP-4-05, FP-4-06, FP-4-14 | 3 | Native WebView execution (compiled only) | Tracker (`ENVIRONMENT_UNVERIFIED`: "not run in a WebView") | Needs a launched desktop window. Not done without owner present. |
+| FP-4 | FP-4-08 to FP-4-12, FP-4-16 to FP-4-18 | 8 | Owner steps in guide A3 (steps 4–9) | Tracker (`OWNER_VERIFICATION_REQUIRED`) | Owner |
+| FP-6 | FP-6-01 to FP-6-07, FP-6-11 to FP-6-14 | 11 | Owner verification of the export and presentation flows | Tracker (`OWNER_VERIFICATION_REQUIRED`) | Owner |
+| VM-8 | VM-8-02, VM-8-19 | 2 | Quiet-host measurement owned by the owner; Chromium/Edge and Firefox browser measurements | Tracker (`OWNER_VERIFICATION_REQUIRED`; guide B, C, H) | Owner; Firefox needs to be installed |
+
+Named rows (ID-less), from the campaign tracker and CONTINUATION:
+
+| Row | Description | Status and line | Needs |
+| --- | --- | --- | --- |
+| Intro over frozen first gameplay frame | Interactive acceptance | `OWNER_DEFERRED`, `CAMPAIGN_TRACKER.md:81` | Owner |
+| AP ending over frozen final frame | Interactive acceptance | `OWNER_DEFERRED`, `:82` | Owner |
+| Experimental Replay Touch Visualization | Live replay acceptance | `OWNER_DEFERRED`, `:92` | Owner |
+| Faithful Sono-Overlay animation lifecycle | Interactive acceptance | `OWNER_DEFERRED`, `:96` | Owner |
+| Experimental 4:3 rendering | Interactive acceptance | `OWNER_DEFERRED`, `:97` | Owner |
+| Ultra-experimental arbitrary resolution | Interactive acceptance | `OWNER_DEFERRED`, `:98` | Owner |
+| Persistent experimental Svelte toggle | Restart acceptance | `OWNER_DEFERRED`, `:133` | Owner |
+| Settings Experiments tab | GUI acceptance | `OWNER_VERIFICATION_REQUIRED`, `:136` | Owner |
+| Settings GUI and runtime acceptance | GUI acceptance | `OWNER_VERIFICATION_REQUIRED`, `:138` | Owner |
+| Packaged startup and file-picker round-trip | Only one level pick run; the remainder needs the GUI | `PARTIALLY_VERIFIED`, `:1134` | Owner or a GUI session |
+| WebView resize correction | Compiled; not run in a fresh window | `ENVIRONMENT_UNVERIFIED`, `:1135` | GUI session |
+| Chart load, preview, playback, audio, settings, export, cancel, replay | Owner run | `OWNER_VERIFICATION_REQUIRED`, `:1136` | Owner |
+| AUD-004 (WP-4) | Kept open until the owner supplies a reference | `:1385` | Owner reference |
+| WP-11 owner verification | Guide items A–K | `:1392` | Owner |
+| Headless GUI Part II: live native window automation | Deferred by the v1.2.0 boundary (Node harness covers the rest) | Verified row `:110` with deferred remainder | Foreground window automation not allowed for agents |
+
+## 5. Unfinished implementation
+
+These are grouped by family. Each family row lists the IDs (ranges from the tracker), the next concrete step, and what it needs. Stale or superseded rows are not listed here (section 6).
+
+| Family | IDs | Count | Description and evidence | Next step | Needs |
+| --- | --- | ---: | --- | --- | --- |
+| ART | ART-01 to ART-06 | 6 | Test-artifact hygiene; performance-store test directories still accumulate (ART-03) | Add cleanup for the performance-store directories with cleanup-on-failure tests | Doable now (Windows) |
+| CA-1 | CA-1-04; CA-1-08 to CA-1-10; CA-1-13 | 5 | CI review with `gh`; CA-1-13 classifier not yet observed on GitHub Actions | After a push to `dev` (already authorised), read runs with `gh run list` and record results | Doable now (push is authorised; no owner step) |
+| CA-2 | CA-2-01 to CA-2-10; CA-2-13 to CA-2-14; CA-2-16; CA-2-18 | 14 | Workflow adequacy reviews (adequacy review pending on most rows) | Write the adequacy review against `.github/workflows/ci.yml`; record gaps | Doable now |
+| CA-3 | CA-3-01 to CA-3-32; CA-3-34 to CA-3-56; CA-3-58 to CA-3-59; CA-3-62 to CA-3-63; CA-3-65; CA-3-67 to CA-3-71; CA-3-73 to CA-3-84; CA-3-86 | 78 | Application-wide investigative audit; 28 rows are `NOT_YET_IMPLEMENTED` (for example CA-3-03, CA-3-10, CA-3-24, CA-3-30 to CA-3-32, CA-3-45, CA-3-52) | Work row by row. Run CLI, headless and web checks on this host (NVIDIA). Record GUI-only rows as owner items. | Mostly doable now; GUI rows need owner |
+| CA-4 | CA-4-01 to CA-4-13 | 13 | Exploratory and adversarial testing; CA-4-13 requires recording seeds | Add scripted adversarial CLI and headless cases with recorded seeds | Doable now |
+| CA-5 | CA-5-02 to CA-5-09; CA-5-21 | 9 | Defect ledger (`docs/APPLICATION_AUDIT.md`), prioritisation | Fill the ledger rows and their severity; fix confirmed items with regression tests | Doable now |
+| CA-6 | CA-6-01; CA-6-08 to CA-6-15 | 9 | Per-target records for unavailable hardware (what exists, fallback, recommended steps) | Complete per-target records in `docs/COMPATIBILITY_MATRIX.md` and guide E | Doable now (docs) |
+| CA-7 | CA-7-01 to CA-7-11 | 11 | Performance preservation; CA-7-02: no confirmed optimisation recorded | Establish baselines (VM-2 and native), then measure | Doable now; needs a quiet host for timing |
+| CA-8 | CA-8-01 to CA-8-04; CA-8-06 to CA-8-10; CA-8-12; CA-8-14 | 11 | Final integration: `dev` CI, merge to `main`, working-tree check (CA-8-09: tree clean at 2026-12-28 start, re-check at the end) | Gated; close last | Owner for merge to `main` and release |
+| CA-9 | CA-9-02 to CA-9-03 | 2 | Release readiness report | Gated | Owner (release decision) |
+| CC | CC-01 to CC-03 | 3 | Compilation coverage matrix and profile-driven gaps | Build the matrix from `scripts/inventory_test_coverage.py`; profile representative charts | Doable now (NVIDIA host, quiet) |
+| DOC | DOC-DISC-01 | 1 | Disclosure policy applied to tracked files and history (in progress) | Audit tracked files for restricted wording and correct text; use "compatibility research" | Doable now; policy correction already authorised |
+| FP-1 | FP-1-01 to FP-1-05; FP-1-07 to FP-1-15 | 14 | Feature-by-feature parity matrix (`docs/RENDERER_UI_FEATURE_PARITY.md`) | Complete the matrix rows (availability, defaults, persistence, evidence) | Doable now (docs) |
+| FP-2 | FP-2-01 to FP-2-26; FP-2-28 | 27 | Bidirectional feature parity (web and native) | Implement the missing features, starting with web gaps; add tests; leave GUI-only checks to the owner | Doable now for code and tests |
+| FP-3 | FP-3-01 to FP-3-10; FP-3-12 to FP-3-16 | 15 | Browser usability overhaul | Implement and test with the Node harness; run a headless browser where installed | Doable now (headless Chromium if installed) |
+| FP-4 | FP-4-01; FP-4-03 to FP-4-04; FP-4-07; FP-4-13; FP-4-15; FP-4-19 to FP-4-20; FP-4-22 | 9 | Svelte desktop: replay and presentation not in the shell (FP-4-13, `KNOWN_LIMITATION` "until implemented"); directory picker not run (FP-4-07); NOT_YET rows (FP-4-15, FP-4-20) | Implement replay and presentation in the shell (code); unit-test IPC; owner runs the window | Code: doable now. Window checks: owner |
+| FP-5 | FP-5-01 to FP-5-07; FP-5-09 | 8 | Shared contracts and settings schema adoption across frontends | Adopt the shared settings schema on each frontend; test | Doable now |
+| FP-6 | FP-6-08; FP-6-09; FP-6-10; FP-6-15 | 4 | Browser MV export not run (FP-6-08); variable-speed export not exercised (FP-6-09, moved from unavailable); FP-6-10 and FP-6-15 not yet | Run the CLI variable-speed export on this NVIDIA host; run the browser MV export where a browser is installed | Doable now (CLI) |
+| FP-7 | FP-7-04 to FP-7-08 | 5 | Campaign organisation and acceptance records (FP-7-05 and FP-7-08 not yet) | Write the records in the trackers | Doable now (docs) |
+| FP-8 | FP-8-05 | 1 | Gate: opens only when FP-2 to FP-6 close | Close last | Gated |
+| NC | NC-01 to NC-09 | 9 | Quantified per-backend comparison against established Sonolus 1.1.5 behaviour (baseline only so far) | Produce per-backend counts (agreement, divergence, documented, fallback) from the matrix; fallback is never direct coverage | Doable now |
+| PUB | PUB-01 to PUB-05; PUB-08 to PUB-11 | 9 | Publication pipeline and asset verification (PUB-06 and PUB-07 are stale, see section 6) | Nothing to do before the v1.3.0 release is authorised | Owner (release) |
+| VM-1 | VM-1-03 to VM-1-20; VM-1-22 to VM-1-23 | 20 | Testing VM completeness and audit. Wiki not fetched for VM-1-03 and VM-1-20. VM-1-06, -07, -17, -23 not yet. | Fetch the official wiki pages with the web-fetch agent and record per-function verdicts; expand instruction tests | Doable now (web research); protected semantic changes need owner |
+| VM-10 | VM-10-01 to VM-10-35 | 35 | VM performance report (most rows: "report not written") | Write the report from the existing matrix and the VM-2 baselines | Doable now once VM-2 is measured |
+| VM-2 | VM-2-01 to VM-2-63 | 63 | VM performance baselines: none measured (quiet host, five repetitions, warm-up, median, min, max) | Measure on this host with no other load; record in `docs/PERFORMANCE_LEDGER.md` | Doable now on a quiet host; Firefox rows need Firefox installed |
+| VM-3 | VM-3-01 to VM-3-19 | 19 | Production VM semantic audit (families) | Audit family by family, using the Testing VM as the only reference | Doable now |
+| VM-4 | VM-4-01 to VM-4-27; VM-4-29 to VM-4-31 | 30 | Experimental Sono-VM: 0 of 91 experimental instructions in the Testing VM | Add independent reference cases, then production conformance, starting with the most used. Removing an instruction needs owner. | Doable now (large) |
+| VM-5 | VM-5-01 to VM-5-19 | 19 | Differential and adversarial testing; failing seeds recorded (VM-5-14) | Extend the differential tests (`src/runtime/tests/differential_parity.rs`) and record seeds | Doable now |
+| VM-6 | VM-6-02 to VM-6-27 | 26 | Defect correction and performance preservation. Per-defect record and benchmark pending (VM-6-02 to -11); rows -12 to -27 not started | Correct confirmed production defects with reference-backed regression tests; record each with benchmark evidence | Doable now; protected Testing VM semantic changes need owner |
+| VM-7 | VM-7-01 to VM-7-03; VM-7-05 to VM-7-11; VM-7-13 to VM-7-19; VM-7-24 | 18 | Performance regression acceptance gate | Build the gate after VM-2 baselines exist | Doable now on a quiet host |
+| VM-8 | VM-8-01; VM-8-04 to VM-8-05; VM-8-07 to VM-8-15; VM-8-17 to VM-8-18; VM-8-22 to VM-8-23 | 16 | Benchmark methodology and reproducibility | Write the method and run the pass/fail/inconclusive records | Doable now on a quiet host |
+| VM-9 | VM-9-01 to VM-9-10; VM-9-12; VM-9-14 to VM-9-15 | 13 | Continuous VM performance regression infrastructure (VM-9-11 is stale, see section 6) | Add timing-free regression checks; keep timing as local evidence | Doable now |
+| VM-AC | VM-AC-01 to VM-AC-06; VM-AC-08 to VM-AC-12 | 11 | Final acceptance criteria for the VM campaign; VM-AC-10 needs CI on the final commit | Gated; close after the VM work | Gated |
+| VM-BIN | VM-BIN-01 to VM-BIN-10; VM-BIN-13 | 11 | Official instruction verification from official specifications | Research with the web-fetch agent; record verdicts with source classes | Doable now (web research); changes to protected behaviour need owner |
+| VM-CI | VM-CI-03 to VM-CI-05; VM-CI-08 | 4 | VM-CI-04: independent semantic review by a Sonnet worker not yet recorded | Run the independent review and record it | Doable now |
+| VM-DISP | VM-DISP-01 to VM-DISP-04 | 4 | Dispositions for B1 to B8 findings; production corrections (Clamp, Rem/Mod drafts waited for this phase) | Correct production where the reference shows a defect; leave protected Testing VM semantics unchanged | Doable now; protected semantic changes need owner |
+| VM-EX | VM-EX-01 to VM-EX-07 | 7 | Experimental instruction investigation | Investigate usefulness, correctness and cost of each experimental instruction | Doable now |
+| VM-INV | VM-INV-01 to VM-INV-03 | 3 | Official inventory: Testing VM run for all 191; compiled graph and JIT routing read from source; native Sono-GCC not run | Run the native Sono-GCC coverage on this host | Doable now |
+| VM-PRO | VM-PRO-02 | 1 | Candidate production defect on one fast path (lifecycle stage undocumented) | Confirm against the reference, then fix in production | Doable now |
+| VM-REF | VM-REF-01 | 1 | Testing VM expectations derived from or shared with production (for example non-finite `Random` bounds, duplicated numeric helpers) | Establish each expectation independently or stop asserting it | Doable now |
+| VM-SEQ | VM-SEQ-01 to VM-SEQ-04 | 4 | Phase order; VM-SEQ-04 browser comparison carried to the next release | Continue phase 1 research, then the browser comparison | Doable now (browser comparison needs a browser) |
+| VM-TEST | VM-TEST-02 to VM-TEST-11; VM-TEST-13 | 11 | Test infrastructure restructuring. VM-TEST-13: the oracle split is done (commit `4e0af4ec`); ownership documentation still open | Finish the ownership document; complete the open test rows | Doable now |
+| VM-V | VM-V-01 to VM-V-08 | 8 | Specification target verification per backend; precedence runtime tests | Add per-backend runtime checks; record spec version in the matrix | Doable now |
+| VR | VR-02 | 1 | Matched browser comparison (native CPU and GPU compared on 11 charts; no browser comparison) | Run matched frames in Chromium if installed | Doable now (Chromium); Firefox needs owner |
+| WM | WM-01 to WM-10 | 10 | Watermark audit (static audit only; encoder tag unchecked; WM-09, WM-10) | Check the encoder tag and export metadata with a test; document | Doable now |
+| XP | XP-03 | 1 | Official compatibility priority over experimental work | Follow the phase order; no separate deliverable | Doable now (process) |
+
+Named unfinished rows:
+
+| Row | Description | Status and evidence | Next step | Needs |
+| --- | --- | --- | --- | --- |
+| Baseline formatting and targeted regression checks | Format check passes now (stale part, section 6); targeted suites per increment remain | `CAMPAIGN_TRACKER.md:72` | Run the targeted suites | Doable now |
+| Combo sprite glow artifacts (reopened) | Fixed in code; visual verification pending | `:93` | Compare matched renders on NVIDIA | Doable now |
+| Automated API contract tests (desktop adapter) | Desktop adapter tests not complete | `:111` | Add the adapter contract tests | Doable now |
+| Standardised API production adoption | Desktop front-end not yet on the standard API | `:132` | Adopt the standard API on the desktop front end | Doable now |
+| Svelte desktop shell feature parity | Owner retest returned 404 on the live frontend (confirmed defect) | `:139` | Reproduce the 404 with the built binary and a local HTTP request, then fix | Doable now; owner retests |
+| Full extended and release-acceptance tier on `dev` | Not started; depends on open items | `:145` | Gated | Gated |
+| Svelte desktop (reopened) | Implemented, not verified | `:193` | Add tests | Doable now |
+| Replay touches (reopened) | In progress | `:194` | Finish and test | Doable now |
+| Chart presentation, intro/AP, 4:3, auto aspect (reopened) | Browser and Svelte produce no presentation pixels | `:195` | Fix the pixel path; test with NVIDIA export | Doable now |
+| Browser seeking | Checkpoint seeking; no recorded browser run | `:196` | Record a browser run | Doable now (Chromium if installed) |
+| Offline WebM export backpressure | Implemented, not verified | `:197` | Add tests | Doable now |
+| Browser-check temp cleanup | Implemented; injected-failure tests only | `:198` | Add cleanup tests | Doable now |
+| Settings schema adoption, AppService migration | Not implemented | `:199` | Implement and test | Doable now |
+| Replay visualisation, presentation, watermark, preview audio in the shell | `KNOWN_LIMITATION` until implemented | `:1137` | Implement in code; owner verifies interactively | Code: doable now |
+| Build information (WP-13) | Web tests and later CI pass; partly verified | `:1394` | Complete the verification | Doable now |
+| AppService migration remainder (`gui.rs`, `main.rs`) | Verified boundary; internal migration deferred | `:123` and `:131` | Continue the migration | Doable now (Rust build is heavy; run alone) |
+| Settings cross-frontend dynamic adoption | Verified boundary; broader adoption deferred | `:137` | Adopt the shared settings across frontends | Doable now |
+
+## 6. Done, record stale
+
+Each row below has evidence that the tracker row does not yet record. Rows were not updated; this is the list to apply later.
+
+| ID or row | Tracker says | Evidence now | Remaining |
+| --- | --- | --- | --- |
+| CA-2-12 (formatting) | "fmt check currently fails in tests/reference_vm*" | `cargo fmt --all -- --check` exits 0 at `2241005d` (2026-12-28); `.github/workflows/ci.yml:134` and `:337` run it | None for formatting |
+| CA-2-11 (headless protocol coverage) | "CI jobs added, not yet observed" | `.github/workflows/ci.yml:290` (Windows) and `:370` (Linux) run `scripts/test_headless_protocol.py` | Observe the CI result (VM-AC-10 style) |
+| CA-2-15 (workflow coverage gaps) | "no headless protocol job identified" | Same jobs as CA-2-11 at `ci.yml:290` and `:370` | Observe the CI result |
+| VM-9-11 (VM tests in CI) | "ci.yml has no reference_vm reference" | `.github/workflows/ci.yml:140` and `:294` run `cargo test --test reference_vm_oracle`; `:172-177` run the reference-direction check; `:182-184` run the VM matrix and report checks | Observe the CI result |
+| FIX-01 (v1.2.0 packaging commit defect; POST tracker row FIX-01) | Packaging must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | `scripts/package-windows.ps1:59`, `scripts/build-linux.sh:45`, `scripts/build-macos.sh:137` prefer `SONO_RENDERER_GIT_COMMIT` | Packaging run not performed (no packaging run recorded) |
+| PUB-06, PUB-07 | Rows say the v1.2.0 tag is unpublished and must be replaced | `CAMPAIGN_TRACKER.md:701-702` already note the v1.2.0 release was published 2026-12-27 | Superseded; no action in this release |
+| CA-9-06 | Post-v1.2.0 campaign blocked until publication | `CAMPAIGN_TRACKER.md:665` note: superseded 2026-12-28 | Superseded |
+
+Also noted, not reclassified:
+
+- **VM-INV-05** (`VERIFIED locally; CI run pending`): `.github/workflows/ci.yml:182-184` runs `check_vm_matrix.py` and the report check. Only the CI result is missing.
+- **VM-TEST-13** is kept in unfinished (section 5) because the ownership document is still open, but the oracle split itself is done (`tests/reference_vm/oracle_*.rs`; commit `4e0af4ec`).
+- **CA-8-09** (clean working tree) was true at the start of this reconciliation (`git status --short` empty), but the row is gated on completing all v1.2.0 work, so it stays in the final gate.
+
+## 7. Standing constraints (not items)
+
+97 IDs (for example ARC-04, OV-01 to OV-04, XP-01 to XP-02, VM-REF-02, WM-11) state rules that apply to every release (licensing, disclosure, reference direction, the owner's approval list). They are not work to complete and are not counted as carried work.
+
+## 8. Doable-now work, by non-overlapping file ownership
+
+Work items are ordered by dependency. Owners do not share files. At most three non-VM workers and five total during the VM campaign (AGENTS.md). Benchmarks run alone on a quiet host with no parallel builds.
+
+1. **Owner A, Testing VM reference tests and docs (VM work).** Files: `tests/reference_vm/**`, `tests/reference_vm_oracle.rs`, `tests/vm_matrix_routing.rs`, `docs/VM_TEST_*.md`, `docs/VM_CONFORMANCE_AUDIT.md`, `docs/REFERENCE_VM.md`. Items: VM-REF-01, VM-TEST-02 to VM-TEST-11 and VM-TEST-13, VM-INV-01 to VM-INV-03, VM-V-01 to VM-V-08, VM-1 audit rows, VM-BIN research rows. No protected semantic change; any change needs owner.
+2. **Owner B, CI and workflow review (non-VM).** Files: `.github/workflows/ci.yml`, `scripts/check_*.py`, `scripts/test_headless_protocol.py`. Items: CA-1-04, CA-1-08 to CA-1-10, CA-1-13, CA-2 rows (adequacy review), VM-CI-03 to VM-CI-05 and VM-CI-08, VM-AC-10 (after a push to `dev`, which is already authorised).
+3. **Owner D, web frontend (non-VM).** Files: `web/src/**`, `web/tests/**`. Items: FP-2 (web side), FP-3, FP-5 (shared settings schema), WP-13 build information, VR-02 (browser comparison), FP-6-08 (browser MV export). No runtime change, so no WASM rebuild; if the runtime changes, run `npm --prefix web run renderer:wasm` alone.
+4. **Owner C, production VM and runtime (VM work; after A).** Files: `src/runtime*`, `src/runtime/tests/**`, `src/sono_gcc*`, `web/crates/renderer-core/src/upstream/**` and `watch_wasm_jit.rs` (mirrored and downstream, per AGENTS.md). Items: VM-DISP-01 to VM-DISP-04, VM-PRO-02, VM-3, VM-4, VM-5, VM-6, VM-EX. One worker: these touch the heavy Rust build.
+5. **Owner E, native desktop, export and watermark (non-VM).** Files: `src/svelte_ui*`, `src/gui*`, `src/video_export*`, `src/watermark.rs`, `src/app_service.rs`, `src/main.rs`. Items: FP-4 (code rows), FP-6-09 (CLI variable-speed export on NVIDIA), FP-6-10, FP-6-15, WM-01 to WM-10, AppService remainder (`:123`, `:131`), Svelte 404 (`:139`), CA-3 audit rows that need the native build.
+6. **Owner G, audit and documentation ledgers (non-VM).** Files: `docs/APPLICATION_AUDIT.md`, `docs/RENDERER_UI_FEATURE_PARITY.md`, `docs/COMPATIBILITY_MATRIX.md`, `docs/TESTING_STRATEGY.md`, `docs/TEST_COVERAGE.md`. Items: FP-1, FP-7, CA-5, CA-6 per-target records, DOC-DISC-01, NC-01 to NC-09 summary.
+7. **Owner F, benchmarks and performance (VM work; last).** Files: `scripts/benchmark_*`, `docs/PERFORMANCE.md`, `docs/PERFORMANCE_LEDGER.md`, `docs/VM_TEST_REPORT.md`, `docs/vm-test-report.json`. Items: VM-2, VM-7, VM-8 (except VM-8-02 and VM-8-19), VM-9, VM-10, CA-7, CC-01 to CC-03. Runs on a quiet host, alone, after owners C and E have landed their changes.
+8. **Orchestrator (tracker docs only).** Files: `docs/CAMPAIGN_TRACKER.md`, `docs/OPEN_CRITERIA.md`, `docs/CONTINUATION.md`, `docs/POST_V1_2_0_TRACKER.md`. Apply the section 6 stale corrections and this file's classes. Not a worker task.
+
+**Owner decisions needed (not doable by agents):** owner interactive acceptance (section 4), owner-supplied AUD-004 reference, any protected Testing VM semantic change (VM-DISP, VM-BIN, VM-EX), removing an instruction or redesigning a mode, changing the NV12 threshold (a test tolerance), replacing the time stretcher (CF-05), merge to `main` and release decisions (CA-8, CA-9, CA-10, PUB), and any hardware not on this host (AMD, Intel, macOS, Linux GPU).
+
+## 9. Checks run for this file
+
+- `python scripts/check_doc_links.py .`: run on this file after writing (see the summary).
+- `python scripts/check_reference_direction.py`: run on this file after writing (see the summary).
+- `cargo fmt --all -- --check`: exit 0 (no build; used as evidence for CA-2-12).
+- No build, test run, keyboard, mouse or foreground input was used. No `git` command changed the tree.
