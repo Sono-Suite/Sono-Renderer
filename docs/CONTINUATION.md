@@ -38,12 +38,12 @@ job never got a runner, which the release gate accepts. Known: the Linux `.sha25
 **Current work (owner, 2026-12-28): v1.3.0**, to a verified, unpublished release candidate.
 v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
-State at `264d2b97` (2026-12-28):
+State at `411fb57e` (2026-12-28):
 
-- Done: known-issue fixes and native watchdogs (statuses in [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)); per-stream MV textures; faster Sono-GCC compile; VM oracle split and easing interior tests; CLI checks for variable speed, presentation and watermark modes.
-- In progress: browser watchdogs (WD-03 to WD-06).
-- Next: the doable-now groups in [V1_3_0_CARRIED_WORK.md](V1_3_0_CARRIED_WORK.md) (VM verification, CI review, web, production VM, audit ledgers, then benchmarks on a quiet host), then the release candidate.
-- Open: VM questions in the POST tracker; browser visual comparison beyond Horizon in Edge; local `web/artifacts` HUD fixtures predate the current assets.
+- Done: known-issue fixes; native and browser watchdogs; per-stream MV textures; faster Sono-GCC compile; VM oracle split, easing tests and a shared-expectation audit; CI fixes (embedded web files run native tests, JIT parity on `dev` and `main`); web preview/export layout; browser decode check stabilised; v1.2.2 performance comparison (short WGPU exports inconclusive, see [PERFORMANCE_LEDGER.md](PERFORMANCE_LEDGER.md)).
+- In progress: recount of the genuinely remaining carried work.
+- Next: the code items from that recount, then the release candidate (version 1.3.0, release notes, certification, merge to `main`; stop before tag and publication).
+- Open: VM questions in the [POST tracker](POST_V1_2_0_TRACKER.md); browser comparison beyond Horizon in Edge; about 3 in 80 browser export check runs fail to fetch a file from the test server.
 
 ## v1.2.1 published (2026-12-28)
 
