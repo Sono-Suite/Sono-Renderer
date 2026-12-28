@@ -10,6 +10,7 @@
 
 import type { ChartPresentationConfig } from './chart-presentation.ts';
 import type { AudioSpeedMode, ExportPhase, HudRenderMode } from './export-types.ts';
+import type { ResourceSelection } from './resource-archive.ts';
 
 export const API_PROTOCOL_VERSION = 1 as const;
 
@@ -102,6 +103,8 @@ export interface ChartResourceBundle {
   resources: ResourceHandle;
   level: ResourceHandle;
   skinName?: string;
+  /** Per-category choices for a custom archive; absent keeps the engine defaults. */
+  resourceSelection?: ResourceSelection;
   music?: ResourceHandle;
   mv?: ResourceHandle;
   background?: ResourceHandle;

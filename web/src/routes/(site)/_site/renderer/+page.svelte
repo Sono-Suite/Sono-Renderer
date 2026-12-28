@@ -38,8 +38,12 @@
   import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import { defaultExportContainer, savedExportContainer } from '$lib/renderer/export-defaults';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
+  import {
+    OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_BUILTIN, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
+    resourceSelectionKey, resourceSelectionProblems, type EngineResourceDefaults, type ResourceCatalog, type ResourceCategory, type ResourceSelection
+  } from '$lib/renderer/resource-archive';
 
-  type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
+  type LoadedFiles = { engine: File; level: File; resources: File; resourceKey: string };
   type EngineOption = {
     type?: string;
     name?: string;
@@ -87,7 +91,11 @@
   let engineSelectionGeneration = 0;
   let levelFile = $state<File | null>(null);
   let resourcesFile = $state<File | null>(null);
-  let skinName = $state('');
+  // Custom archive: item lists read from the archive directory, and one choice per category.
+  let resourceCatalog = $state<ResourceCatalog | null>(null);
+  let resourceCatalogError = $state('');
+  let resourceSelection = $state<ResourceSelection>({ skins: null, backgrounds: null, effects: null, particles: null });
+  let resourceCatalogGeneration = 0;
   let presentationFile = $state<File | null>(null);
   let mvFile = $state<File | null>(null);
   let mvUrl = $state('');
@@ -279,6 +287,7 @@
     engineLoadError,
     resourcesAvailable: Boolean(effectiveResourcesFile()),
     usingBundledResources: !resourcesFile && Boolean(engineFile && engineFile === bundledEngineFile && bundledDefaultsFile),
+    resourceChoiceProblems: resourceChoiceProblems(),
     width: Number(width),
     height: Number(height),
     fps: Number(fps),
@@ -529,7 +538,10 @@
       if (file) void loadSelectedEngineOptions(file, engineSelectionGeneration);
     }
     if (kind === 'level') levelFile = file;
-    if (kind === 'resources') resourcesFile = file;
+    if (kind === 'resources') {
+      resourcesFile = file;
+      void readArchiveChoices(file);
+    }
     loadedFiles = null;
     error = '';
     warning = '';
@@ -591,6 +603,7 @@
       engineOptions = options;
       optionValues = options.map((option) => option.def);
       configuredEngineFile = file;
+      await refreshResourceSelection();
       await saveOptionValues();
     } catch (reason) {
       if (selectionGeneration === engineSelectionGeneration && engineFile === file) {
@@ -808,10 +821,67 @@
     }
   }
 
+  function unsetResourceSelection(): ResourceSelection {
+    return { skins: null, backgrounds: null, effects: null, particles: null };
+  }
+
+  function resetResourceChoices() {
+    resourceCatalog = null;
+    resourceCatalogError = '';
+    resourceSelection = unsetResourceSelection();
+    resourceCatalogGeneration += 1;
+  }
+
+  /** Read the item list of a chosen archive (its directory only), then preselect the choices. */
+  async function readArchiveChoices(file: File | null) {
+    resetResourceChoices();
+    if (!file) return;
+    const generation = resourceCatalogGeneration;
+    try {
+      const catalog = await readResourceCatalog(file);
+      if (generation !== resourceCatalogGeneration) return;
+      resourceCatalog = catalog;
+      await refreshResourceSelection();
+    } catch (reason) {
+      if (generation !== resourceCatalogGeneration) return;
+      resourceCatalogError = `Could not read the resource archive (${messageOf(reason)}).`;
+    }
+  }
+
+  /** Re-resolve the choices from the archive and the loaded engine's defaults. A valid user choice is kept. */
+  async function refreshResourceSelection() {
+    if (!resourceCatalog) return;
+    let defaults: EngineResourceDefaults = {};
+    if (client && engineFile && configuredEngineFile === engineFile) {
+      try {
+        defaults = await client.engineResourceDefaults();
+      } catch {
+        defaults = {};
+      }
+    }
+    const builtinSkin = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
+    resourceCatalog = { ...resourceCatalog, builtinSkin };
+    resourceSelection = resolveResourceSelection(resourceCatalog, defaults, resourceSelection);
+  }
+
+  /** Why a custom archive cannot render yet. Empty for bundled resources or a complete selection. */
+  function resourceChoiceProblems(): string[] {
+    if (!resourcesFile) return [];
+    if (resourceCatalogError) return [resourceCatalogError];
+    if (!resourceCatalog) return ['Reading the resource archive…'];
+    return resourceSelectionProblems(resourceCatalog, resourceSelection);
+  }
+
+  function chooseResourceItem(category: ResourceCategory, value: string) {
+    resourceSelection = { ...resourceSelection, [category]: value || null };
+    summary = null;
+    error = '';
+  }
+
   function clearResourceOverrides() {
     resourcesFile = null;
     if (resourcesInput) resourcesInput.value = '';
-    skinName = '';
+    resetResourceChoices();
     loadedFiles = null;
     summary = null;
     error = '';
@@ -941,10 +1011,11 @@
     if (!client || !engineFile || !levelFile || !activeResources) {
       throw new Error('Choose an engine package, LevelData file, and SCP resource archive first.');
     }
-    const normalizedSkinName = skinName.trim();
+    const customArchive = resourcesFile !== null;
+    const resourceKey = customArchive ? resourceSelectionKey(resourceSelection) : '';
     const engineChanged = loadedFiles?.engine !== engineFile;
     const levelChanged = engineChanged || loadedFiles?.level !== levelFile;
-    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.skinName !== normalizedSkinName;
+    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.resourceKey !== resourceKey;
 
     if (engineChanged || levelChanged || resourcesChanged) {
       status = 'Loading selected files into the local renderer...';
@@ -965,7 +1036,12 @@
         }
       }
       if (resourcesChanged) {
-        await client.loadResources(activeResources, normalizedSkinName);
+        if (customArchive) {
+          await refreshResourceSelection();
+          const problems = resourceChoiceProblems();
+          if (problems.length > 0) throw new Error(problems.join(' '));
+        }
+        await client.loadResources(activeResources, '', customArchive ? resourceSelection : undefined);
       }
       if (engineChanged) {
         await saveOptionValues();
@@ -973,7 +1049,7 @@
       if (levelChanged) {
         bgmOffset = await client.bgmOffsetSeconds();
       }
-      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: normalizedSkinName };
+      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, resourceKey: customArchive ? resourceSelectionKey(resourceSelection) : '' };
     }
     let activePresentation = presentationFile;
     if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
@@ -1399,6 +1475,10 @@
     if (exportMode === 'recording') return recordVideo();
     const activeResources = effectiveResourcesFile();
     if (busy || !engineFile || !levelFile || !activeResources) return;
+    if (resourcesFile && resourceChoiceProblems().length > 0) {
+      error = resourceChoiceProblems().join(' ');
+      return;
+    }
     busy = true;
     exporting = true;
     error = '';
@@ -1419,7 +1499,7 @@
         activePresentation = await loadBundledPresentation();
       }
       const usingBundledNse = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
-      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: skinName.trim(), nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
+      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: '', resourceSelection: resourcesFile ? resourceSelection : null, nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
       const exportSettings: ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings } = {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
@@ -2198,12 +2278,32 @@
         <input bind:this={resourcesInput} class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".scp,.zip,application/zip" onchange={(event) => chooseFile(event, 'resources')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? (bundledDefaultsFile && engineFile === bundledEngineFile ? 'Using pre-bundled Next SEKAI SFX, particles, and background (choose an SCP to override)' : 'SCP archive with the selected engine skin and optional resources')}</small>
       </label>
-      {#if resourcesFile || skinName.trim()}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2 text-sm" onclick={clearResourceOverrides} disabled={busy}>Use bundled / engine defaults</button>{/if}
-      <label class="grid gap-2 font-semibold">
-        <span>Skin resource name (optional)</span>
-        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" type="text" bind:value={skinName} placeholder="Use the engine metadata default" disabled={busy} />
-        <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Enter a skin name when it differs from the engine default.</small>
-      </label>
+      {#if resourcesFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2 text-sm" onclick={clearResourceOverrides} disabled={busy}>Use bundled / engine defaults</button>{/if}
+      {#if resourcesFile}
+        <div class="grid gap-3" data-resource-choices>
+          {#if resourceCatalogError}
+            <p class="m-0 break-words text-sm text-red-700 dark:text-red-300" role="alert">{resourceCatalogError}</p>
+          {:else if !resourceCatalog}
+            <p class="m-0 text-sm text-slate-600 dark:text-slate-300" role="status">Reading the resource archive…</p>
+          {:else}
+            {#each RESOURCE_CATEGORIES as category (category)}
+              {@const items = resourceCatalog[category]}
+              <label class="grid gap-2 font-semibold">
+                <span>{RESOURCE_LABELS[category]}{OPTIONAL_RESOURCE_CATEGORIES.includes(category) ? ' (optional)' : ''}</span>
+                <select class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" value={resourceSelection[category] ?? ''} onchange={(event) => chooseResourceItem(category, event.currentTarget.value)} disabled={busy} data-resource-select={category}>
+                  {#if resourceSelection[category] === null}<option value="" disabled>Choose one</option>{/if}
+                  {#if OPTIONAL_RESOURCE_CATEGORIES.includes(category)}<option value={RESOURCE_NONE}>None</option>{/if}
+                  {#if category === 'skins' && resourceCatalog.builtinSkin}<option value={RESOURCE_BUILTIN}>Built-in Next SEKAI skin</option>{/if}
+                  {#each items as item (item)}<option value={item}>{item}</option>{/each}
+                </select>
+                {#if items.length === 0}
+                  <small class="text-sm font-normal text-slate-600 dark:text-slate-300">{OPTIONAL_RESOURCE_CATEGORIES.includes(category) ? `This file has no ${RESOURCE_LABELS[category].toLowerCase()}.` : (resourceCatalog.builtinSkin ? 'This file has no skins, so the built-in one is used.' : 'This file has no skins, so it cannot render.')}</small>
+                {/if}
+              </label>
+            {/each}
+          {/if}
+        </div>
+      {/if}
       </details>
           <label class="grid min-w-0 gap-2 font-semibold"><span>Presentation ZIP override</span><input bind:this={presentationInput} class="w-full min-w-0 max-w-full rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="min-w-0 break-words text-sm font-normal">The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
           {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={resetPresentationOverride} disabled={busy}>Use bundled/default presentation</button>{/if}

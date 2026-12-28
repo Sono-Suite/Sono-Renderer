@@ -11,6 +11,10 @@ export class RendererSession {
     effect_clip_bindings_json(): string;
     effect_clip_bytes(name: string): Uint8Array;
     engine_configuration_json(): string;
+    /**
+     * Engine metadata default names per category as a JSON object.
+     */
+    engine_resource_defaults_json(): string;
     evaluate_frame(frame_index: number, fps: number, width: number, height: number): void;
     evaluate_frame_at_time(frame_index: number, time_seconds: number, width: number, height: number): void;
     frame_audio_events_json(): string;
@@ -25,6 +29,11 @@ export class RendererSession {
     load_next_sekai_skin(bytes: Uint8Array): void;
     load_presentation(bytes: Uint8Array): void;
     load_resources(bytes: Uint8Array): void;
+    /**
+     * Load a custom archive with one choice per category. Each value is "" (engine
+     * default), "none" (load nothing; the skin rejects it), or an item name.
+     */
+    load_resources_with_selection(bytes: Uint8Array, skin: string, background: string, effect: string, particle: string): void;
     load_resources_with_skin_name(bytes: Uint8Array, skin_name: string): void;
     constructor();
     presentation_state_json(): string;
@@ -68,6 +77,7 @@ export interface InitOutput {
     readonly renderersession_effect_clip_bindings_json: (a: number) => [number, number, number, number];
     readonly renderersession_effect_clip_bytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly renderersession_engine_configuration_json: (a: number) => [number, number, number, number];
+    readonly renderersession_engine_resource_defaults_json: (a: number) => [number, number, number, number];
     readonly renderersession_evaluate_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_evaluate_frame_at_time: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_frame_audio_events_json: (a: number) => [number, number, number, number];
@@ -82,6 +92,7 @@ export interface InitOutput {
     readonly renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_resources: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_resources_with_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly renderersession_load_resources_with_skin_name: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_new: () => number;
     readonly renderersession_presentation_state_json: (a: number) => [number, number, number, number];

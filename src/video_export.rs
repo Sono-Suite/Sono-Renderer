@@ -443,27 +443,43 @@ pub(crate) fn select_resource_names(
         .or_else(|| resource_defaults.get("skins").cloned())
         .or_else(|| package.metadata.skin_name.clone())
         .context("engine has no default skin name")?;
-    let effect = overrides
-        .effect_name
-        .clone()
-        .or_else(|| resource_defaults.get("effects").cloned())
-        .or_else(|| package.metadata.effect_name.clone());
-    let particle = overrides
-        .particle_name
-        .clone()
-        .or_else(|| resource_defaults.get("particles").cloned())
-        .or_else(|| package.metadata.particle_name.clone());
-    let background = overrides
-        .background_name
-        .clone()
-        .or_else(|| resource_defaults.get("backgrounds").cloned())
-        .or_else(|| package.metadata.background_name.clone());
+    // `NONE_NAME` loads nothing for that category and never falls back to a default.
+    let effect = choose_resource_name(overrides.effect_name.as_deref(), || {
+        resource_defaults
+            .get("effects")
+            .cloned()
+            .or_else(|| package.metadata.effect_name.clone())
+    });
+    let particle = choose_resource_name(overrides.particle_name.as_deref(), || {
+        resource_defaults
+            .get("particles")
+            .cloned()
+            .or_else(|| package.metadata.particle_name.clone())
+    });
+    let background = choose_resource_name(overrides.background_name.as_deref(), || {
+        resource_defaults
+            .get("backgrounds")
+            .cloned()
+            .or_else(|| package.metadata.background_name.clone())
+    });
     Ok(SelectedResourceNames {
         skin,
         effect,
         particle,
         background,
     })
+}
+
+/// An explicit name wins, `NONE_NAME` means "load nothing", and an absent name uses `fallback`.
+fn choose_resource_name(
+    explicit: Option<&str>,
+    fallback: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    match explicit {
+        Some(crate::resource_selection::NONE_NAME) => None,
+        Some(name) => Some(name.to_owned()),
+        None => fallback(),
+    }
 }
 
 /// Loads the named resources the Watch session needs for `config`, using the same

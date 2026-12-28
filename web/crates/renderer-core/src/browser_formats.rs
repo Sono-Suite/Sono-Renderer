@@ -5,7 +5,7 @@ use crate::formats::{
     ParticleAssets, ParticleValidationMode, SkinAssets, SkinSpriteAsset,
 };
 use crate::watch::WatchData;
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -163,29 +163,105 @@ pub(crate) fn load_resources(
     load_resources_with_nse_skin(engine, bytes, skin_name_override, None)
 }
 
+/// Wire value that means "load nothing for this category". An empty string
+/// means the engine metadata default; any other value is an item name.
+pub(crate) const NONE_CHOICE: &str = "none";
+
+/// How one resource category is chosen for a single resource load.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ResourceChoice<'a> {
+    /// Use the name the engine metadata declares (absent from the request).
+    #[default]
+    EngineDefault,
+    /// Load nothing for this category (explicit "none").
+    Nothing,
+    /// Load this named item from the archive.
+    Named(&'a str),
+}
+
+impl<'a> ResourceChoice<'a> {
+    pub(crate) fn from_wire(value: &'a str) -> Self {
+        match value {
+            "" => Self::EngineDefault,
+            NONE_CHOICE => Self::Nothing,
+            name => Self::Named(name),
+        }
+    }
+}
+
+/// Per-category resource choices for one archive load.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ResourceSelection<'a> {
+    pub(crate) skin: ResourceChoice<'a>,
+    pub(crate) background: ResourceChoice<'a>,
+    pub(crate) effect: ResourceChoice<'a>,
+    pub(crate) particle: ResourceChoice<'a>,
+}
+
+impl<'a> ResourceSelection<'a> {
+    pub(crate) fn from_wire(
+        skin: &'a str,
+        background: &'a str,
+        effect: &'a str,
+        particle: &'a str,
+    ) -> Self {
+        Self {
+            skin: ResourceChoice::from_wire(skin),
+            background: ResourceChoice::from_wire(background),
+            effect: ResourceChoice::from_wire(effect),
+            particle: ResourceChoice::from_wire(particle),
+        }
+    }
+}
+
 pub(crate) fn load_resources_with_nse_skin(
     engine: &EnginePackage,
     bytes: &[u8],
     skin_name_override: Option<&str>,
     bundled_nse_skin: Option<&Arc<SkinAssets>>,
 ) -> Result<BrowserAssets> {
+    let skin = match skin_name_override.filter(|name| !name.is_empty()) {
+        Some(name) => ResourceChoice::Named(name),
+        None => ResourceChoice::EngineDefault,
+    };
+    load_resources_selected(
+        engine,
+        bytes,
+        ResourceSelection {
+            skin,
+            ..ResourceSelection::default()
+        },
+        bundled_nse_skin,
+    )
+}
+
+pub(crate) fn load_resources_selected(
+    engine: &EnginePackage,
+    bytes: &[u8],
+    selection: ResourceSelection<'_>,
+    bundled_nse_skin: Option<&Arc<SkinAssets>>,
+) -> Result<BrowserAssets> {
     check_input_size(bytes, "resource archive")?;
     let defaults = engine.metadata.resource_defaults();
-    let skin_name = selected_skin_name(engine, skin_name_override)?;
-    let background_name = defaults
-        .iter()
-        .find(|(category, _)| category == "backgrounds")
-        .map(|(_, name)| name.clone());
-    let effect_name = defaults
-        .iter()
-        .find(|(category, _)| category == "effects")
-        .map(|(_, name)| name.as_str());
+    let default_for = |category: &str| {
+        defaults
+            .iter()
+            .find(|(name_category, _)| name_category == category)
+            .map(|(_, name)| name.clone())
+    };
+    let skin_name = match selection.skin {
+        ResourceChoice::EngineDefault => selected_skin_name(engine, None)?,
+        ResourceChoice::Named(name) => name.to_owned(),
+        ResourceChoice::Nothing => {
+            bail!("a skin resource is required; choose a skin from the resource archive")
+        }
+    };
 
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .context("resource input is not a valid SCP ZIP archive")?;
     check_archive_count(&archive, "resource archive")?;
     let use_bundled_nse_skin = engine.metadata.is_next_sekai()
-        && skin_name_override.is_none()
+        && selection.skin == ResourceChoice::EngineDefault
         && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
     let skin = if use_bundled_nse_skin {
         Arc::clone(
@@ -195,20 +271,21 @@ pub(crate) fn load_resources_with_nse_skin(
     } else {
         Arc::new(load_skin(&mut archive, &skin_name)?)
     };
-    let background = background_name
-        .as_deref()
-        .map(|name| load_background(&mut archive, name))
+    let background = optional_resource_name(selection.background, default_for("backgrounds"))
+        .map(|name| load_background(&mut archive, &name))
         .transpose()?;
-    let effects = effect_name
-        .map(|name| load_effects(&mut archive, name))
-        .transpose()?
-        .flatten();
-    let particle_name = defaults
-        .iter()
-        .find(|(category, _)| category == "particles")
-        .map(|(_, name)| name.as_str());
-    let particles = particle_name
-        .map(|name| load_particles(&mut archive, name))
+    let effects = match optional_resource_name(selection.effect, default_for("effects")) {
+        Some(name) => {
+            let loaded = load_effects(&mut archive, &name)?;
+            if loaded.is_none() && matches!(selection.effect, ResourceChoice::Named(_)) {
+                bail!("effects resource {name:?} is missing from SCP");
+            }
+            loaded
+        }
+        None => None,
+    };
+    let particles = optional_resource_name(selection.particle, default_for("particles"))
+        .map(|name| load_particles(&mut archive, &name))
         .transpose()?;
 
     Ok(BrowserAssets {
@@ -217,6 +294,15 @@ pub(crate) fn load_resources_with_nse_skin(
         effects,
         particles,
     })
+}
+
+/// Resolve an optional category: engine default, explicit nothing, or a named item.
+fn optional_resource_name(choice: ResourceChoice<'_>, default: Option<String>) -> Option<String> {
+    match choice {
+        ResourceChoice::EngineDefault => default,
+        ResourceChoice::Nothing => None,
+        ResourceChoice::Named(name) => Some(name.to_owned()),
+    }
 }
 
 pub(crate) fn load_skin_archive(bytes: &[u8], name: &str) -> Result<Arc<SkinAssets>> {
@@ -840,5 +926,190 @@ mod package_compatibility_tests {
         .unwrap();
         assert_eq!(loaded.skin.sprites.len(), skin.sprites.len());
         assert_eq!(loaded.skin.rgba, skin.rgba);
+    }
+
+    /// Engine whose metadata declares the given resource defaults (any
+    /// category may be omitted to mean "the engine declares none").
+    fn engine_with_defaults(
+        skin: Option<&str>,
+        background: Option<&str>,
+        effect: Option<&str>,
+        particle: Option<&str>,
+    ) -> EnginePackage {
+        let mut value = serde_json::json!({});
+        for (key, name) in [
+            ("skin_name", skin),
+            ("background_name", background),
+            ("effect_name", effect),
+            ("particle_name", particle),
+        ] {
+            if let Some(name) = name {
+                value[key] = serde_json::json!(name);
+            }
+        }
+        let mut engine = engine();
+        engine.metadata = serde_json::from_value(value).unwrap();
+        engine
+    }
+
+    /// Archive holding only the named skin plus an empty effect named `effect`.
+    fn archive_with_skin_and_effect(skin: &str, effect: &str) -> Vec<u8> {
+        let skin_archive = resource_archive_with_skin(skin);
+        let effect_data = br#"{"clips":[]}"#.to_vec();
+        let effect_hash = hex::encode(Sha1::digest(&effect_data));
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "item": { "data": { "hash": effect_hash.clone() } }
+        }))
+        .unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(skin_archive)).unwrap();
+        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            out.start_file(entry.name().to_owned(), SimpleFileOptions::default())
+                .unwrap();
+            out.write_all(&bytes).unwrap();
+        }
+        out.start_file(
+            format!("sonolus/effects/{effect}"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        out.write_all(&manifest).unwrap();
+        out.start_file(
+            format!("sonolus/repository/{effect_hash}"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        out.write_all(&effect_data).unwrap();
+        out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn wire_values_map_to_choices() {
+        assert_eq!(ResourceChoice::from_wire(""), ResourceChoice::EngineDefault);
+        assert_eq!(ResourceChoice::from_wire("none"), ResourceChoice::Nothing);
+        assert_eq!(
+            ResourceChoice::from_wire("custom-skin"),
+            ResourceChoice::Named("custom-skin")
+        );
+    }
+
+    #[test]
+    fn custom_archive_with_names_unlike_engine_defaults_loads_when_optional_categories_are_none() {
+        // The engine declares defaults that the archive does not contain.
+        let engine = engine_with_defaults(
+            Some("coconut-next-sekai-1"),
+            Some("coconut-next-sekai-1"),
+            Some("coconut-next-sekai-1"),
+            Some("coconut-next-sekai-1"),
+        );
+        let archive = resource_archive_with_skin("custom-skin");
+        let assets = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", "none", "none"),
+            None,
+        )
+        .unwrap();
+        assert_eq!((assets.skin.width, assets.skin.height), (1, 1));
+        assert!(assets.background.is_none());
+        assert!(assets.effects.is_none());
+        assert!(assets.particles.is_none());
+    }
+
+    #[test]
+    fn named_background_missing_from_archive_is_an_error_naming_it() {
+        let engine = engine_with_defaults(None, None, None, None);
+        let archive = resource_archive_with_skin("custom-skin");
+        let error = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "missing-bg", "none", "none"),
+            None,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.contains("missing-bg"), "{error}");
+        assert!(error.contains("missing from SCP"), "{error}");
+    }
+
+    #[test]
+    fn skin_cannot_be_none() {
+        let engine = engine_with_defaults(Some("engine-default"), None, None, None);
+        let archive = resource_archive_with_skin("custom-skin");
+        let error = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("none", "none", "none", "none"),
+            None,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.contains("skin resource is required"), "{error}");
+    }
+
+    #[test]
+    fn explicit_custom_skin_bypasses_bundled_next_sekai_skin() {
+        let mut engine =
+            engine_with_defaults(Some(formats::NEXT_SEKAI_SKIN_NAME), None, None, None);
+        engine.metadata.version = Some(13);
+        engine.metadata.title = Some(serde_json::json!({"en": "Next SEKAI"}));
+        let bundled = load_skin_archive(
+            &resource_archive_with_skin(formats::NEXT_SEKAI_SKIN_NAME),
+            formats::NEXT_SEKAI_SKIN_NAME,
+        )
+        .unwrap();
+        let empty = ZipWriter::new(Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner();
+
+        let with_default = load_resources_selected(
+            &engine,
+            &empty,
+            ResourceSelection::default(),
+            Some(&bundled),
+        )
+        .unwrap();
+        assert!(Arc::ptr_eq(&with_default.skin, &bundled));
+
+        let custom = resource_archive_with_skin("custom-skin");
+        let explicit = load_resources_selected(
+            &engine,
+            &custom,
+            ResourceSelection::from_wire("custom-skin", "none", "none", "none"),
+            Some(&bundled),
+        )
+        .unwrap();
+        assert!(!Arc::ptr_eq(&explicit.skin, &bundled));
+    }
+
+    #[test]
+    fn named_effect_uses_archive_and_missing_named_effect_is_an_error() {
+        let engine = engine_with_defaults(None, None, Some("coconut-next-sekai-1"), None);
+        let archive = archive_with_skin_and_effect("custom-skin", "custom-fx");
+        let loaded = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", "custom-fx", "none"),
+            None,
+        )
+        .unwrap();
+        assert!(loaded.effects.is_some());
+
+        let error = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", "absent-fx", "none"),
+            None,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.contains("absent-fx"), "{error}");
     }
 }

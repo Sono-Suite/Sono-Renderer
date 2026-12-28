@@ -56,6 +56,7 @@ pub mod render_history;
 pub mod render_manifest;
 pub mod render_ui;
 pub mod resource_resolver;
+pub mod resource_selection;
 pub mod runtime;
 pub mod skin_render_mode;
 pub mod sono_gcc;

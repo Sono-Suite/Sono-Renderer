@@ -36,6 +36,11 @@ export interface QuickRenderInput {
   engineLoadError: string;
   resourcesAvailable: boolean;
   usingBundledResources: boolean;
+  /**
+   * Reasons a custom resource archive cannot render yet (a category still needs a choice,
+   * or the archive is still being read). Empty or absent when nothing is missing.
+   */
+  resourceChoiceProblems?: string[];
   width: number;
   height: number;
   fps: number;
@@ -122,7 +127,10 @@ export function buildPreflight(input: QuickRenderInput): PreflightCheck[] {
     add({ id: 'engine', label: 'Engine', status: 'error', blocking: true, message: 'No engine is selected.', action: 'Use the bundled Next SEKAI engine or choose an engine package under Advanced.' });
   }
 
-  if (input.resourcesAvailable) {
+  const resourceProblems = input.resourcesAvailable ? (input.resourceChoiceProblems ?? []) : [];
+  if (resourceProblems.length > 0) {
+    add({ id: 'resources', label: 'Skin and resources', status: 'error', blocking: true, message: resourceProblems.join(' '), action: 'Choose the missing resources under Custom resources.' });
+  } else if (input.resourcesAvailable) {
     add({
       id: 'resources', label: 'Skin and resources', status: 'ok', blocking: false,
       message: input.usingBundledResources ? 'Bundled Next SEKAI resources' : 'Custom resource archive'

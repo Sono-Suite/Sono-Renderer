@@ -180,3 +180,23 @@ test('the summary states what will be produced', () => {
   assert.equal(value('Length'), '10.00 s · about 600 frames');
   assert.equal(value('Watermark'), 'Attribution on');
 });
+
+test('a custom archive with a missing resource choice blocks rendering and does not show resources as OK', () => {
+  const checks = buildPreflight(ready({
+    usingBundledResources: false,
+    resourceChoiceProblems: ['Choose a background from the resource archive, or None.']
+  }));
+  const resources = checks.find((check) => check.id === 'resources');
+  assert.ok(resources);
+  assert.equal(resources.status, 'error');
+  assert.equal(resources.blocking, true);
+  assert.match(resources.message, /Choose a background/);
+  assert.equal(canStartRender(checks), false);
+});
+
+test('a custom archive with a complete selection shows resources as OK', () => {
+  const checks = buildPreflight(ready({ usingBundledResources: false, resourceChoiceProblems: [] }));
+  const resources = checks.find((check) => check.id === 'resources');
+  assert.equal(resources?.status, 'ok');
+  assert.equal(resources?.message, 'Custom resource archive');
+});

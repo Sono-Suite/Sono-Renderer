@@ -413,6 +413,50 @@ impl BrowserRenderer {
             skin_name_override,
             self.bundled_nse_skin.as_ref(),
         )?;
+        self.install_resource_assets(assets);
+        Ok(())
+    }
+
+    /// Load a custom archive with an explicit choice per category. Each value
+    /// is "" (engine default), "none" (load nothing; the skin rejects it), or an
+    /// item name. Explicit names always come from `bytes`, never the bundled skin.
+    pub fn load_resources_with_selection(
+        &mut self,
+        bytes: &[u8],
+        skin: &str,
+        background: &str,
+        effect: &str,
+        particle: &str,
+    ) -> Result<()> {
+        let engine = self
+            .engine
+            .as_ref()
+            .context("load an engine before its resources")?;
+        let selection =
+            browser_formats::ResourceSelection::from_wire(skin, background, effect, particle);
+        let assets = browser_formats::load_resources_selected(
+            engine,
+            bytes,
+            selection,
+            self.bundled_nse_skin.as_ref(),
+        )?;
+        self.install_resource_assets(assets);
+        Ok(())
+    }
+
+    /// Engine metadata default names per category, as a JSON object. Absent
+    /// categories are omitted.
+    pub fn engine_resource_defaults_json(&self) -> Result<String> {
+        let engine = self
+            .engine
+            .as_ref()
+            .context("load an engine before reading its resource defaults")?;
+        let defaults: std::collections::BTreeMap<String, String> =
+            engine.metadata.resource_defaults().into_iter().collect();
+        serde_json::to_string(&defaults).context("encoding engine resource defaults")
+    }
+
+    fn install_resource_assets(&mut self, assets: BrowserAssets) {
         self.skin_rgba_sha1 = self
             .diagnostics_enabled
             .then(|| sha1_hex(&assets.skin.rgba));
@@ -437,7 +481,6 @@ impl BrowserRenderer {
         self.assets = Some(assets);
         self.reset_runtime();
         self.last_summary = None;
-        Ok(())
     }
 
     /// Diagnostic view of the seek checkpoint store for the current runtime.

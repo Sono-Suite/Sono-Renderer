@@ -15,6 +15,7 @@ type RendererWorkerRequest = {
   height?: number;
   name?: string;
   skinName?: string;
+  resourceSelection?: { skin: string; background: string; effect: string; particle: string };
   stage?: string;
   localSeconds?: number;
   totalSeconds?: number;
@@ -41,6 +42,8 @@ type RendererSession = {
   load_level(bytes: Uint8Array): void;
   load_resources(bytes: Uint8Array): void;
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
+  load_resources_with_selection(bytes: Uint8Array, skin: string, background: string, effect: string, particle: string): void;
+  engine_resource_defaults_json(): string;
   render_frame(frameIndex: number, fps: number, width: number, height: number): Uint8Array;
   evaluate_frame(frameIndex: number, fps: number, width: number, height: number): void;
   evaluate_frame_at_time(frameIndex: number, timeSeconds: number, width: number, height: number): void;
@@ -164,10 +167,18 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         break;
       case 'load_resources':
         gpuTextureSnapshotCache.clear();
-        requireSession().load_resources_with_skin_name(new Uint8Array(requireBytes(request)), request.skinName ?? '');
+        if (request.resourceSelection) {
+          const { skin, background, effect, particle } = request.resourceSelection;
+          requireSession().load_resources_with_selection(new Uint8Array(requireBytes(request)), skin, background, effect, particle);
+        } else {
+          requireSession().load_resources_with_skin_name(new Uint8Array(requireBytes(request)), request.skinName ?? '');
+        }
         result = true;
         lastFrame = undefined;
         gpu?.clearTextures();
+        break;
+      case 'engine_resource_defaults':
+        result = requireSession().engine_resource_defaults_json();
         break;
       case 'load_mv': {
         if (!request.source) throw new Error('Choose a local MV file or enter a remote MV URL.');

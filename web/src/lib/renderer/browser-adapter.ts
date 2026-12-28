@@ -31,6 +31,7 @@ import {
 import type { ChartPresentationConfig } from './chart-presentation.ts';
 import { defaultChartPresentationConfig } from './chart-presentation.ts';
 import type { RenderedPixels } from './client.ts';
+import type { ResourceSelection } from './resource-archive.ts';
 import type { HudRenderMode } from './export-types.ts';
 import { browserDefaultSettingValue } from './settings-schema.ts';
 import {
@@ -48,7 +49,7 @@ export interface BrowserWorkerClientLike {
   backend: 'auto' | 'cpu' | 'webgpu';
   loadEngine(file: File): Promise<void>;
   loadLevel(file: File): Promise<void>;
-  loadResources(file: File, skinName?: string): Promise<void>;
+  loadResources(file: File, skinName?: string, selection?: ResourceSelection): Promise<void>;
   loadMv(source: File | string): Promise<void>;
   clearMv(): Promise<void>;
   setMvOptions(
@@ -237,7 +238,7 @@ export function createBrowserRendererAdapter(
 
       await client.ready;
       await client.loadEngine(engineFile);
-      await client.loadResources(resourcesFile, bundle.skinName ?? '');
+      await client.loadResources(resourcesFile, bundle.skinName ?? '', bundle.resourceSelection);
       await client.loadLevel(levelFile);
       if (mvFile) {
         await client.loadMv(mvFile);

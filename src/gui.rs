@@ -2450,6 +2450,7 @@ struct Desktop {
     quick_render_active: bool,
     quick_job_id: Option<String>,
     quick_validation_job: Option<QuickValidationJob>,
+    resource_picker: resource_picker::ResourcePicker,
     quick_validation_result: Option<std::result::Result<QuickValidationReport, String>>,
     quick_validation_config: Option<RenderConfig>,
     nse_update_job: Option<NseUpdateJob>,
@@ -2810,6 +2811,7 @@ impl Default for Desktop {
             quick_render_active,
             quick_job_id,
             quick_validation_job: None,
+            resource_picker: Default::default(),
             quick_validation_result: None,
             quick_validation_config: None,
             nse_update_job: None,
@@ -13182,20 +13184,25 @@ impl Desktop {
                             self.parent.as_deref(),
                         );
                     });
-                for (label, value) in [
-                    ("Skin resource name", &mut self.config.skin),
-                    (
-                        "Particle resource name",
-                        &mut self.config.resource_overrides.particle_name,
-                    ),
-                ] {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
-                        let mut text = value.clone().unwrap_or_default();
-                        if ui.text_edit_singleline(&mut text).changed() {
-                            *value = (!text.is_empty()).then_some(text);
-                        }
-                    });
+                if crate::resource_selection::is_custom_archive(&self.config.resources) {
+                    // A custom archive lists the items it holds instead of free-text names.
+                    self.resource_picker.ui(ui, &mut self.config);
+                } else {
+                    for (label, value) in [
+                        ("Skin resource name", &mut self.config.skin),
+                        (
+                            "Particle resource name",
+                            &mut self.config.resource_overrides.particle_name,
+                        ),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            let mut text = value.clone().unwrap_or_default();
+                            if ui.text_edit_singleline(&mut text).changed() {
+                                *value = (!text.is_empty()).then_some(text);
+                            }
+                        });
+                    }
                 }
                 if has_custom_overrides
                     && ui.button("Clear overrides (use built-in NSE & Skin)").clicked()
@@ -16935,6 +16942,9 @@ impl Desktop {
                     worker_config
                         .apply_zero_setup_defaults()
                         .context("Resolving default Next SEKAI Engine and Skin")?;
+                    // Custom archives: every category must resolve to an item in the archive, or None.
+                    crate::resource_selection::finalize_custom_choices(&mut worker_config)
+                        .context("Choosing resources from the custom resource archive")?;
                     obvious_validation(&worker_config)?;
                     worker_config
                         .validate_export_inputs()
@@ -20028,8 +20038,13 @@ impl Desktop {
         self.preview_generation = self.preview_generation.wrapping_add(1);
         let generation = self.preview_generation;
         let time = self.preview_time.clamp(0.0, 86_400.0);
-        let config = self.config.clone();
+        let mut config = self.config.clone();
         self.preview_error = None;
+        // A custom archive must have every category chosen before a still frame renders.
+        if let Err(error) = crate::resource_selection::finalize_custom_choices(&mut config) {
+            self.preview_error = Some(format!("{error:#}"));
+            return;
+        }
         if self.preview_job.is_some() {
             self.preview_queued = Some((generation, time, config));
         } else {
@@ -21736,5 +21751,7 @@ mod tests {
 mod experiments_settings;
 #[path = "gui/presentation_settings.rs"]
 mod presentation_settings;
+#[path = "gui/resource_picker.rs"]
+mod resource_picker;
 #[path = "gui/watermark_settings.rs"]
 mod watermark_settings;

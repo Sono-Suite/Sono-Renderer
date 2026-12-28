@@ -117,6 +117,28 @@ export class RendererSession {
         }
     }
     /**
+     * Engine metadata default names per category as a JSON object.
+     * @returns {string}
+     */
+    engine_resource_defaults_json() {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.renderersession_engine_resource_defaults_json(this.__wbg_ptr);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * @param {number} frame_index
      * @param {number} fps
      * @param {number} width
@@ -310,6 +332,31 @@ export class RendererSession {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.renderersession_load_resources(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Load a custom archive with one choice per category. Each value is "" (engine
+     * default), "none" (load nothing; the skin rejects it), or an item name.
+     * @param {Uint8Array} bytes
+     * @param {string} skin
+     * @param {string} background
+     * @param {string} effect
+     * @param {string} particle
+     */
+    load_resources_with_selection(bytes, skin, background, effect, particle) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(skin, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(background, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(effect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passStringToWasm0(particle, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_load_resources_with_selection(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }

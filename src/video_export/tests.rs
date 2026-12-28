@@ -3218,6 +3218,29 @@ fn export_selects_the_overridden_effect_and_background_names() {
 }
 
 #[test]
+fn none_choice_loads_nothing_for_its_category_and_leaves_other_defaults_alone() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/nse/next-sekai-engine.zip");
+    let package = crate::formats::load_engine(&engine).unwrap();
+    let default_particle = select_resource_names(
+        &package,
+        Some("chosen-skin"),
+        &crate::render::ResourceOverrides::default(),
+    )
+    .unwrap()
+    .particle;
+    let overrides = crate::render::ResourceOverrides {
+        effect_name: Some(crate::resource_selection::NONE_NAME.into()),
+        background_name: Some(crate::resource_selection::NONE_NAME.into()),
+        ..Default::default()
+    };
+    let selected = select_resource_names(&package, Some("chosen-skin"), &overrides).unwrap();
+    // "<none>" never falls back to the engine default; an absent name still does.
+    assert_eq!(selected.effect, None);
+    assert_eq!(selected.background, None);
+    assert_eq!(selected.particle, default_particle);
+}
+
+#[test]
 fn intro_presentation_frames_are_emitted_in_order_at_full_frame_size() {
     let config = crate::chart_presentation::ChartPresentationConfig::default();
     let metadata = crate::chart_presentation::ResolvedChartMetadata::default();

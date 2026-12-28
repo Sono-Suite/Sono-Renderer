@@ -1,6 +1,11 @@
 import type { RenderPath } from './webgpu-lifecycle';
 import { PRESENTATION_FONT_URL } from './chart-presentation';
 import type { RendererBackendAdapter } from './api-contract';
+import {
+  resourceSelectionWire,
+  type EngineResourceDefaults,
+  type ResourceSelection
+} from './resource-archive.ts';
 import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
 import {
   createReplayTouchOverlay,
@@ -177,8 +182,22 @@ export class RendererWorkerClient {
     return this.loadFile('load_level', file);
   }
 
-  async loadResources(file: File, skinName = ''): Promise<void> {
+  /**
+   * Load a resource archive. Without `selection` the engine defaults apply to every
+   * category (bundled resources). With `selection`, each category is loaded exactly
+   * as chosen: an item name, or `RESOURCE_NONE` to load nothing.
+   */
+  async loadResources(file: File, skinName = '', selection?: ResourceSelection): Promise<void> {
+    if (selection) {
+      return this.loadFile('load_resources', file, { resourceSelection: resourceSelectionWire(selection) });
+    }
     return this.loadFile('load_resources', file, { skinName });
+  }
+
+  /** Engine metadata default resource names for the engine loaded in the worker. */
+  async engineResourceDefaults(): Promise<EngineResourceDefaults> {
+    const json = await this.send('engine_resource_defaults', {});
+    return JSON.parse(String(json)) as EngineResourceDefaults;
   }
 
   async renderFrame(frameIndex: number, fps: number, width: number, height: number): Promise<RenderedPixels> {

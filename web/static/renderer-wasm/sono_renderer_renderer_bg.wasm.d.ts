@@ -9,6 +9,7 @@ export const renderersession_composite_presentation: (a: number, b: number, c: n
 export const renderersession_effect_clip_bindings_json: (a: number) => [number, number, number, number];
 export const renderersession_effect_clip_bytes: (a: number, b: number, c: number) => [number, number, number, number];
 export const renderersession_engine_configuration_json: (a: number) => [number, number, number, number];
+export const renderersession_engine_resource_defaults_json: (a: number) => [number, number, number, number];
 export const renderersession_evaluate_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const renderersession_evaluate_frame_at_time: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const renderersession_frame_audio_events_json: (a: number) => [number, number, number, number];
@@ -23,6 +24,7 @@ export const renderersession_load_level: (a: number, b: number, c: number) => [n
 export const renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_resources: (a: number, b: number, c: number) => [number, number];
+export const renderersession_load_resources_with_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
 export const renderersession_load_resources_with_skin_name: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const renderersession_new: () => number;
 export const renderersession_presentation_state_json: (a: number) => [number, number, number, number];
