@@ -42,6 +42,23 @@ def literal_fn_names(root):
     return names
 
 
+def literal_expectation_test(name, literal_names):
+    """Return the literal expectation test that proves a row, or None.
+
+    Only the two canonical names for the row are accepted, exactly. A prefix
+    match is not accepted: a row named Set must not be satisfied by an unrelated
+    literal_set_add_* test, and GreaterOr must not be satisfied by
+    literal_greater_or_* when Greater has no test of its own.
+    """
+    stem = snake(name)
+    canonical = (
+        f"literal_{stem}_expectations_hold_for_reference_and_watch_vm",
+        f"literal_{stem}_expectations",
+    )
+    found = [candidate for candidate in canonical if candidate in literal_names]
+    return found[0] if found else None
+
+
 def check(matrix, literal_names):
     errors = []
     official = matrix.get("official", [])
@@ -129,9 +146,7 @@ def check(matrix, literal_names):
         if r.get("evidence") == "independent":
             if r.get("testing_vm") != "executed":
                 errors.append(f"{name}: independent without an executed Testing VM row")
-            if f"literal_{snake(name)}_expectations" not in literal_names and not any(
-                n.startswith(f"literal_{snake(name)}_") for n in literal_names
-            ):
+            if literal_expectation_test(name, literal_names) is None:
                 errors.append(f"{name}: independent without a literal expectation test")
         # Wiki consultation record.
         url = r.get("spec_source_url", "")
@@ -202,6 +217,12 @@ def self_test():
         errors = check(matrix, literal)
         if not errors:
             raise SystemExit(f"self-test: seeded violation not detected: {label}")
+    # Prefix-only literal names must not satisfy an independent row.
+    prefix_only = build([base_row("Set", evidence="independent")])
+    if not check(prefix_only, {"literal_set_add_expectations"}):
+        raise SystemExit("self-test: prefix-only literal_set_* accepted for independent row Set")
+    if check(build([base_row("Set", evidence="independent")]), {"literal_set_expectations"}):
+        raise SystemExit("self-test: exact literal_set_expectations rejected for independent row Set")
     # Literal-name pattern must find a real test name in the tree.
     names = literal_fn_names(ROOT)
     if not any(n.startswith("literal_equal_") for n in names):

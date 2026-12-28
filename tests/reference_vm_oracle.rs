@@ -42,6 +42,8 @@ mod mode_backends;
 mod mode_contracts;
 #[path = "reference_vm/random.rs"]
 mod random;
+#[path = "support/skip_report.rs"]
+mod skip_report;
 #[path = "reference_vm/streams_loops.rs"]
 mod streams_loops;
 #[path = "reference_vm/time_beat.rs"]

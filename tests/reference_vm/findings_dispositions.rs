@@ -13,6 +13,7 @@
 //! they are listed in `NOT_EXECUTABLE_HERE` with the finding ID and the reason, and
 //! their status is not claimed here.
 
+use super::skip_report::report_skip;
 use super::*;
 
 /// One finding-derived case: a graph, optional seeded memory and the expected result.
@@ -582,9 +583,9 @@ fn findings_jit_manifest_matches_testing_vm() {
     };
     let path = dir.join("parity-findings-manifest.json");
     let Ok(text) = std::fs::read_to_string(&path) else {
-        eprintln!(
-            "SKIPPED findings_jit_manifest_matches_testing_vm: {} not found",
-            path.display()
+        report_skip(
+            "findings_jit_manifest_matches_testing_vm",
+            &format!("{} not found", path.display()),
         );
         return;
     };

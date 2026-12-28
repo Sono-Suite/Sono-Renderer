@@ -54,7 +54,35 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         "tests/reference_vm/composition.rs",
         include_str!("composition.rs"),
     ),
+    (
+        "tests/reference_vm/b6_regression_cases.rs",
+        include_str!("b6_regression_cases.rs"),
+    ),
+    (
+        "tests/reference_vm/block_write_permissions.rs",
+        include_str!("block_write_permissions.rs"),
+    ),
+    (
+        "tests/reference_vm/curved_and_scheduled.rs",
+        include_str!("curved_and_scheduled.rs"),
+    ),
+    (
+        "tests/reference_vm/documented_operations.rs",
+        include_str!("documented_operations.rs"),
+    ),
+    (
+        "tests/reference_vm/findings_dispositions.rs",
+        include_str!("findings_dispositions.rs"),
+    ),
 ];
+
+/// Comparison modules in `tests/reference_vm/` that call production backends by
+/// design (compiled graph, Sono-GCC, experimental modes). They are listed here
+/// explicitly and are not scanned by the reference-module rules above, so the
+/// forbidden-helper and allowlist rules are not widened for reference code.
+/// Each entry must exist on disk; the completeness test fails on any other
+/// unclassified file.
+const COMPARISON_MODULES: &[&str] = &["backend_runs.rs", "mode_backends.rs"];
 
 const ALLOWED_RENDERER_IMPORTS: &[&str] = &[
     "use renderer::runtime::WatchVm;",
@@ -211,6 +239,58 @@ fn guard_forbidden_production_helpers_absent_from_reference_code() {
         violations.is_empty(),
         "forbidden production helpers referenced:\n{}",
         violations.join("\n")
+    );
+}
+
+#[test]
+fn every_reference_vm_file_is_classified_for_the_guard() {
+    // A new file under tests/reference_vm/ must be either scanned as reference
+    // code or listed explicitly as a comparison module. Nothing is skipped silently.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reference_vm");
+    let on_disk: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
+        .expect("tests/reference_vm is readable")
+        .map(|entry| {
+            entry
+                .expect("directory entry is readable")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.ends_with(".rs") && name != "guard.rs")
+        .collect();
+
+    let mut classified: Vec<String> = SCANNED_MODULES
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix("tests/reference_vm/"))
+        .map(str::to_owned)
+        .collect();
+    classified.extend(COMPARISON_MODULES.iter().map(|name| (*name).to_owned()));
+
+    let mut seen = std::collections::BTreeSet::new();
+    let duplicates: Vec<&String> = classified
+        .iter()
+        .filter(|name| !seen.insert((*name).clone()))
+        .collect();
+    assert!(
+        duplicates.is_empty(),
+        "guard classification lists duplicates: {duplicates:?}"
+    );
+
+    let unclassified: Vec<&String> = on_disk
+        .iter()
+        .filter(|name| !seen.contains(*name))
+        .collect();
+    assert!(
+        unclassified.is_empty(),
+        "reference_vm files neither scanned nor listed as comparison modules: {unclassified:?}"
+    );
+    let stale: Vec<&String> = seen
+        .iter()
+        .filter(|name| !on_disk.contains(*name))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "guard lists files that do not exist: {stale:?}"
     );
 }
 

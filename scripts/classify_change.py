@@ -41,6 +41,9 @@ LIGHT_EXACT = {
 }
 NATIVE_EXACT = {
     "docs/LINUX_DEPENDENCIES.txt",  # copied by scripts/build-linux.sh and scripts/package-windows.ps1
+    # Read by scripts/check_vm_matrix.py and the VM test-report generator, and it records
+    # the reference-VM evidence the native tests are checked against: needs the native tier.
+    "docs/vm-conformance-matrix.json",
 }
 WORKFLOW_EXACT = {
     "scripts/classify_change.py",

@@ -2461,6 +2461,31 @@ mod literal_expectation_tests {
     type LiteralCase = (&'static str, &'static [f64], f64);
     type Outcome = Result<f64, String>;
 
+    /// Visible skip record: prints `SKIPPED` (with `--nocapture`) and appends to
+    /// `<target>/test-skips.log`, which CI prints after the test step. Mirrors
+    /// `tests/support/skip_report.rs`, kept local because `src/` cannot include
+    /// files from `tests/`.
+    fn report_skip(test: &str, reason: &str) {
+        use std::io::Write;
+        eprintln!("SKIPPED {test}: {reason}");
+        let path = match std::env::var_os("CARGO_TARGET_DIR") {
+            Some(dir) => std::path::PathBuf::from(dir).join("test-skips.log"),
+            None => std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target")
+                .join("test-skips.log"),
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "SKIPPED {test}: {reason}");
+        }
+    }
+
     const RAW_BLOCK: i64 = 10000;
 
     // Hand-written expectations. Each value is derived from the Sonolus 1.1.5
@@ -2718,7 +2743,10 @@ mod literal_expectation_tests {
                     || msg.contains("cannot find")
                     || msg.contains("no compilable Watch regions")
                 {
-                    eprintln!("literal expectations: sono_gcc unsupported on this host ({msg})");
+                    report_skip(
+                        "literal expectations: sono_gcc_outcomes",
+                        &format!("sono_gcc unsupported on this host ({msg})"),
+                    );
                     return None;
                 }
                 panic!("SonoGccProgram::compile failed unexpectedly: {msg}");
@@ -2741,6 +2769,10 @@ mod literal_expectation_tests {
 
     #[cfg(any(target_arch = "wasm32", feature = "browser-core"))]
     fn sono_gcc_outcomes(_batch: &Batch, _nodes: &[EngineNode]) -> Option<Vec<Outcome>> {
+        report_skip(
+            "literal expectations: sono_gcc_outcomes",
+            "sono_gcc is not available on wasm32 or browser-core builds",
+        );
         None
     }
 

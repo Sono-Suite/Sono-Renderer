@@ -37,7 +37,6 @@ class PathClassificationTests(unittest.TestCase):
         ("docs/CONTINUATION.md", "A", cc.DOCS),
         ("docs/PERFORMANCE_LEDGER.md", "M", cc.DOCS),
         ("docs/archive/dev-progress-before-maintenance.md", "M", cc.DOCS),
-        ("docs/vm-conformance-matrix.json", "M", cc.DOCS),
         ("docs/compatibility-matrix.json", "M", cc.DOCS),
         ("docs/HOLD_SFX_EVENTS_AFTER.csv", "M", cc.DOCS),
         ("README.md", "M", cc.DOCS),
@@ -51,6 +50,8 @@ class PathClassificationTests(unittest.TestCase):
         ("docs/USAGE.md", "D", cc.LIGHT),  # deleted docs may break packaging readers
         # Build, package and test inputs that look like documentation.
         ("docs/LINUX_DEPENDENCIES.txt", "M", cc.NATIVE),
+        ("docs/vm-conformance-matrix.json", "M", cc.NATIVE),  # read by the VM matrix checker
+        ("docs/vm-conformance-matrix.json", "A", cc.NATIVE),
         ("web/docs/licenses/GPL-2.0.txt", "M", cc.BROWSER),
         ("LICENSE", "M", cc.NATIVE),
         ("ASSET_LICENSES.md", "M", cc.NATIVE),

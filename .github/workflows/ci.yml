@@ -182,6 +182,13 @@ jobs:
           python3 scripts/check_vm_matrix.py --self-test
           python3 scripts/check_vm_matrix.py
           python3 scripts/generate_vm_test_report.py --check
+      - name: Report stable release readiness (non-blocking)
+        # Report only. Stable release gating stays with the release workflow and
+        # the owner; this step makes conformance-matrix gaps visible in the log.
+        continue-on-error: true
+        shell: bash
+        run: |
+          node scripts/check-stable-release-readiness.mjs
 
   validation-summary:
     if: always()
@@ -344,7 +351,7 @@ jobs:
           set -euo pipefail
           archive="$(find target/distribution -maxdepth 1 -type f -name 'sono-renderer-*-linux-x86_64.tar.gz' -print -quit)"
           test -n "$archive"
-          sha256sum --check "$archive.sha256"
+          (cd "$(dirname "$archive")" && sha256sum --check "$(basename "$archive").sha256")
           members="$(tar -tzf "$archive")"
           grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
           grep -F '/assets/presentation-source-manifest.json' <<< "$members" >/dev/null
