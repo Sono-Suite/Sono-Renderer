@@ -33,10 +33,10 @@
 //! - `RandomInteger` has no empty-range check in 1.1.5 (the span is a wrapping
 //!   32-bit difference) and the integer result is converted to Single.
 //!
-//! UNSPECIFIED POLICY (not official; not independent evidence):
-//! - `Random` with non-finite or reversed bounds returns an error. No 1.1.5 check
-//!   is established, so this is unspecified and RefVm fails closed.
-//!   Production agreeing with this policy is a consistency observation only.
+//! UNSPECIFIED (not asserted by any test):
+//! - `Random` with non-finite or reversed bounds. RefVm returns an error as an
+//!   unspecified policy; no 1.1.5 check is established and no test asserts this
+//!   error or any production agreement with it.
 
 use super::*;
 
@@ -185,11 +185,8 @@ mod tests {
             let entry = g.call("Random", &vals);
             assert!(RefVm::new(&g.nodes).execute(entry).is_err());
         }
-        // Reversed bounds are unspecified: RefVm fails closed (policy). The WatchVm
-        // assertion is a production consistency check, not an expected value.
-        let (nodes, entry) = binary_graph("Random", 1.0, 0.0);
-        assert!(RefVm::new(&nodes).execute(entry).is_err());
-        assert!(WatchVm::new(&nodes).execute(entry).is_err());
+        // Reversed and non-finite bounds are not asserted: no 1.1.5 evidence establishes
+        // their result, and the error RefVm returns for them is an unspecified policy.
     }
 
     #[test]

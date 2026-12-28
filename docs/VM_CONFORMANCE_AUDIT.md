@@ -4,7 +4,7 @@ Status: Section 1–10 are the **original read-only audit** (no source, test, be
 
 Spec target: **Sonolus 1.1.5** (owner correction). v1.1.4 is historical comparison only and does not define correctness.
 
-> **Dated note (2026-12-28), superseded figures.** The counts and gap lists in §1–§4, §6 (items 1 and 8), §8 (last bullet), §9, §11–§13, §16 and §17 are historical. Current state, from `docs/vm-conformance-matrix.json` (`scripts/check_vm_matrix.py`: 191 official, 91 experimental, 0 findings): **189 official entries executed** by the Testing VM and **2 missing** (`BeatToStartingScaledTime`, `BeatToTimeScale`); evidence **8 `independent`, 181 `partly-assumed`**, 0 `production-derived`. `DrawCurved*` (6) and `AddLifeScheduled` are implemented in `tests/reference_vm/curved_and_scheduled.rs`. `tests/reference_vm_oracle.rs` is 3,531 lines with 38 `#[test]` functions. §9 file names for packages P4, P5, P7 and P9 were not used: the implemented files are `tests/reference_vm/streams_loops.rs`, `effects.rs` and `backend_runs.rs`; `backend_diff.rs`, `experimental.rs`, `loops.rs` and `streams.rs` do not exist. Where §12 and §13 disagree on the denied-write and `Random` items, §13 is the later review. The current status is in `docs/REFERENCE_VM.md`.
+> **Dated note (2026-12-28), superseded figures.** Current state, from `docs/vm-conformance-matrix.json` (`scripts/check_vm_matrix.py`: 191 official, 91 experimental, 0 findings): **189 official entries executed** by the Testing VM and **2 missing** (`BeatToStartingScaledTime`, `BeatToTimeScale`, code-only names not in the official set); evidence **8 `independent`, 181 `partly-assumed`**, 0 `production-derived`. `DrawCurved*` (6) and `AddLifeScheduled` are implemented in `tests/reference_vm/curved_and_scheduled.rs`. Paint and Print are not in the matrix (not Watch operations, per `docs/REFERENCE_VM.md`). The denied-write divergence is **resolved** (silent skip, §13.2). Earlier figures are historical and superseded: the counts and gap lists in §1–§4, §6 (items 1 and 8), §8 (last bullet), §9, §11–§13, §16 and §17, including the "9 missing" count, the "RefVm still returns an error" statements (§12.5, §12.6) and the denied-write items in §4, §6.1, §8 and §11. §9 file names for packages P4, P5, P7 and P9 were not used: the implemented files are `tests/reference_vm/streams_loops.rs`, `effects.rs` and `backend_runs.rs`; `backend_diff.rs`, `experimental.rs`, `loops.rs` and `streams.rs` do not exist. The current status is in `docs/REFERENCE_VM.md`.
 
 Companion matrix: [`docs/vm-conformance-matrix.json`](vm-conformance-matrix.json) (191 official inventory entries + 91 experimental entries).
 
@@ -49,7 +49,7 @@ Counts are literal-search based and should be re-verified by a compiled/test run
 | Scalar arithmetic, comparisons, logic | implemented, differential | f32 boundary folds; `Mod` = `fmodf(fmodf(l,r)+r,r)` (matches 1.1.5 compatibility research) |
 | Math (`Floor`…`Degree`) | implemented | `Round` = ties-away (`f64::round`); `Sign` = `signum` (see §6) |
 | Control flow | implemented | `Break(count, value)` unwind; `Switch*`; `While`/`DoWhile` |
-| Memory direct/shifted/pointed | implemented | denied-write behaviour is **outdated** (§6.1) |
+| Memory direct/shifted/pointed | implemented | denied writes are silent skips (resolved, §13.2) |
 | Judgment | implemented | `Judge` arg order and boundary inclusion not verified against spec |
 | Easing (36) | implemented via prefix match `ref_ease` | Bounce family not in official 36 and not in RefVm |
 | Stack (14) | implemented | layout `fp=4094, sp=4095` from archived v1.1.4 stack layout; v1.1.5 only partly verified |
@@ -60,9 +60,9 @@ Counts are literal-search based and should be re-verified by a compiled/test run
 | **TimeTo*, BeatTo*** (six of eight; code-only `BeatToStartingScaledTime`, `BeatToTimeScale` still **missing**) | implemented after §11 (P3) | explicit host maps; time-0 anchor and boundary convention assumed |
 | **Stream{Has,GetValue,GetNextKey,GetPreviousKey}** | implemented after §11 (P4) | host-injected stream tables |
 | **PlayLooped*, StopLooped*, JumpLoop** | implemented after §11 (P4/P5) | instance-id origin assumed |
-| **DrawCurved\*** (6 variants) | **still missing** (§11) | operand layout not in repository evidence |
+| **DrawCurved\*** (6 variants) | implemented (`tests/reference_vm/curved_and_scheduled.rs`); geometry not evaluated | operands recorded in order |
 | **Spawn/Move/DestroyParticleEffect** | implemented after §11 (P5) | instance-id origin assumed |
-| **AddLifeScheduled** (code-only) | **still missing** (§11) | native-only; official status unverified |
+| **AddLifeScheduled** | implemented (`curved_and_scheduled.rs`), preprocess only | `time` meaning unresolved |
 | Experimental 91 | **missing** | none in RefVm |
 
 Note: a literal-match search initially reported `IncrementPostPointed`, `DecrementPrePointed` and `IncrementPreShifted` as missing; they are implemented in multi-line arms of `RefVm` and are corrected in the JSON.
@@ -70,7 +70,7 @@ Note: a literal-match search initially reported `IncrementPostPointed`, `Decreme
 ## 4. Gaps ranked by risk
 
 1. **Random / RandomInteger** (highest): PRNG determinism is a release-visible behaviour; RefVm has zero coverage while native, sono_gcc and WASM implement it. The 1.1.5 compatibility research (xorshift32, saturating conversion, `+Inf → i32::MIN`) is the only spec anchor.
-2. **Denied-write semantics**: RefVm and the 1.1.5 compatibility research disagree (§6.1). Any test pinned to RefVm's current error behaviour is outdated.
+2. **Denied-write semantics**: resolved 2026-12-28 (silent skip in RefVm, §13.2).
 3. **Time/beat conversions** (`TimeTo*`, `BeatTo*`): 8 of 191 entries, no RefVm coverage, and two of them exist only in WASM JIT plus the host bridge.
 4. **Stream operations** (`StreamHas`, `StreamGet*`): no RefVm coverage; semantics depend on stream tables.
 5. **Looped audio and curved drawing**: effect-level recording missing in RefVm; geometry of `DrawCurved*` unverified.
@@ -118,7 +118,7 @@ Source: compatibility research (detailed records are maintained in the local Tes
 - **Semantic fixes adopted for 1.1.5 (commit `5d14c16`)**: `EntityInput` preprocess-only; `Set` denied write silent skip; `StreamSet` no-op returning 0.0; `ExportValue` no-op; `Mod` exact binary32 `fmodf` formula; `Random`/`RandomInteger` xorshift32 with saturating bound conversion (`+Inf → i32::MIN`). Production implements these; RefVm implements `StreamSet`, `ExportValue`, and `Mod`, but **not** `Random`/`RandomInteger`, and **still encodes the pre-1.1.5 denied-write behaviour**.
 - **Not established as unchanged:** stack layout, block-range semantics, callback scheduling order, and audio, particle and render lifecycle behaviour.
 - **Outdated v1.1.4 assumptions identified** (requiring update, not yet changed):
-  - `tests/reference_vm_oracle.rs` denied-write behaviour (§6.1).
+  - `tests/reference_vm_oracle.rs` denied-write behaviour (§6.1): resolved (§13.2).
   - `docs/REFERENCE_VM.md` header: "Target behavior: Sonolus 1.1.5", but the stack and denied-write sections reflect older behaviour.
   - `docs/CONFORMANCE.md` stack row: "follows the archived v1.1.4 stack layout".
   - Stack layout constants in `RefVm` (`STACK_*`) and the native stack path.
@@ -286,12 +286,12 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 - `Random`: production clamps the result to `[min, max]`; the established 1.1.5 path shows no clamp (rounding only).
 - `RandomInteger` empty ranges: production wraps like RefVm now does.
 - Time/beat not-found: RefVm now follows the 1.1.5 default paths. Production behaviour for `TimeToTimeScale`, `BeatToBPM` before the first change was not re-checked in this step.
-- Denied `Set` writes: production follows 1.1.5 (silent skip). RefVm **still** returns an error (outdated; open, not changed in this step; see `docs/REFERENCE_VM.md`).
+- Denied `Set` writes: production and RefVm both silently skip (RefVm corrected in the 2026-12-27 review; §13.2).
 
 ### 12.6 Still open
 
 - `DrawCurved*` (6), `AddLifeScheduled`, `BeatToStartingScaledTime`, `BeatToTimeScale`: unchanged; owner decision 3 and a `DrawCurved*` operand source are still needed.
-- Denied-write RefVm update (§6.1, §8) and the 1.1.5 `Set` static re-check.
+- Denied-write RefVm update (§6.1, §8): done (§13.2). The 1.1.5 `Set` static re-check is still open.
 - Confirmation of the `Random` mantissa mapping by observed runtime behaviour.
 - P0 wiki pin (owner decision 1) and Bounce easing (decision 2) are unchanged.
 - Random sequences are not comparable with any official client; only shape and mapping are testable.
@@ -410,13 +410,13 @@ Open items: per-backend comparison for B1 and B2; zero-argument behaviour of the
 A read-only audit, reviewed by the orchestrator. Implementation coverage and
 independently established correctness are separate measures.
 
-**Coverage.** The Testing VM implements 182 of 191 official operations. Missing:
-`DrawCurvedB`, `DrawCurvedBT`, `DrawCurvedL`, `DrawCurvedLR`, `DrawCurvedR`,
-`DrawCurvedT`, `AddLifeScheduled`, `Paint` and `Print`. The matrix's 191-name
-list is still unreconciled: it lacks `Paint` and `Print` and holds the project
-extras `BeatToStartingScaledTime` and `BeatToTimeScale`.
+**Coverage (2026-12-28 status; the 2026-12-27 figures below it are historical).** The Testing VM
+executes 189 of the 191 matrix entries. Missing: `BeatToStartingScaledTime` and `BeatToTimeScale`,
+which are code-only project extras and not established as official. The six `DrawCurved*` operations
+and `AddLifeScheduled` are implemented. `Paint` and `Print` are not Watch operations and are not in the
+matrix. The 2026-12-27 list in this paragraph is kept as history only.
 
-**Evidence.** 8 entries are classed `independent` and 174 `partly-assumed`.
+**Evidence (2026-12-28 matrix).** 8 entries are classed `independent` and 181 `partly-assumed`, 0 `production-derived`.
 
 - `Equal`, `NotEqual`, `Greater`, `GreaterOr`, `Less`, `LessOr`: mathematical
   definition with hand-written literal tables.
@@ -441,8 +441,8 @@ transcendental functions.
 **Stale matrix notes to correct:** literal tables now exist for `Add` to `Trunc`;
 easing expectations exist as formulas; several line references have moved.
 
-**WASM JIT.** It now executes under `web/scripts/watch-jit-parity-run.mjs`: 30 of
-39 cases match and 9 differ. A difference is not a confirmed defect where the
+**WASM JIT (2026-12-28 run, superseding the 30/9 count).** `web/scripts/watch-jit-parity-run.mjs`, run against the module emitted by `cargo +1.99.0 test -p renderer-core --lib emits_live_execution_parity_test_module` (from `web/`): **39 of 39 cases pass, 0 known divergences, 0 failures**, with `KNOWN_DIVERGENCES` empty and the expectations unchanged. The earlier "30 of 39, 9 differ" was the 2026-12-27 run, before the JIT corrections; it is historical. The 39 cases agreeing with the Testing VM's documented values is not independent evidence for the `partly-assumed` rows. The 2026-12-28 run was not compared with `VM_TEST_REPORT.md` beyond its "0 known divergences" line.
+ A difference is not a confirmed defect where the
 Testing VM behaviour is itself unsettled.
 
 ## 17. Per-implementation comparison baseline (2026-12-27)
