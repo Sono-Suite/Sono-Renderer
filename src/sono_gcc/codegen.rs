@@ -835,17 +835,6 @@ pub(super) fn compile_windows(
     Ok((program, started.elapsed(), region_codegen, rustc_compile))
 }
 
-/// Places one generated `pub` function in its own module and re-exports it at the root.
-///
-/// rustc partitions codegen units by source module, so a crate whose functions all live in
-/// one module is optimised by a single LLVM unit however high `-Ccodegen-units` is set. One
-/// module per function lets the requested units run in parallel. Semantics are unchanged:
-/// the module only changes codegen partitioning, not the functions or their order.
-#[cfg(windows)]
-fn module_per_function(name: &str, function_source: &str) -> String {
-    format!("mod m_{name} {{ use super::*; {function_source} }}\nuse m_{name}::{name};\n")
-}
-
 #[cfg(windows)]
 pub(super) fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, String)> {
     let units = dispatchable_units(compile_units(nodes)?);
@@ -859,16 +848,12 @@ pub(super) fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, 
     );
     let mut table_entries = String::new();
     for (function_index, unit) in units.iter().enumerate() {
-        let run_fn = format!(
-            "pub unsafe extern \"C\" fn sono_run_{function_index}(input_ptr: *const f64, input_len: usize) -> f64 {{\n\
+        source.push_str(&format!(
+            "unsafe extern \"C\" fn sono_run_{function_index}(input_ptr: *const f64, input_len: usize) -> f64 {{\n\
              if input_len != {} || (input_len != 0 && input_ptr.is_null()) {{ return f64::NAN; }}\n\
              let inputs = std::slice::from_raw_parts(input_ptr, input_len);\n\
              {}\n}}\n",
             unit.cut_nodes.len(), unit.expression
-        );
-        source.push_str(&module_per_function(
-            &format!("sono_run_{function_index}"),
-            &run_fn,
         ));
         if function_index > 0 {
             table_entries.push_str(", ");
@@ -943,7 +928,7 @@ pub(super) fn compile_source(nodes: &[EngineNode]) -> Result<(Vec<CompileUnit>, 
                 {
                     break;
                 }
-                source.push_str(&module_per_function(&fn_name, &cb_src));
+                source.push_str(&cb_src);
                 if cb_count > 0 {
                     cb_entries.push_str(", ");
                 }

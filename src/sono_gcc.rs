@@ -27,7 +27,7 @@ pub enum WatchExecutionMode {
 const MAX_REGION_EVALUATIONS: usize = 16_384;
 const MAX_REGION_DEPTH: usize = 256;
 const MAX_NATIVE_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v18-module-per-fn";
+const COMPILER_BACKEND_VERSION: &str = "sono-gcc-codegen-v17-cfg-compact";
 const COMPILED_RUNTIME_ABI_VERSION: &str = "watchvm-callback-abi-v5";
 const COMPILER_FLAGS_ID: &str = "rust-2021;cdylib;opt-level=3;cgu=16;strict-fp-defaults";
 
