@@ -19,9 +19,9 @@ release each row belongs to.
 | GPU-01 | GPU test policy (AGENTS.md): GPU output need not match CPU output pixel for pixel; GPU tests guard only against catastrophic faults; amend tests and docs to match | v1.2.1 | Done |
 | GPU-02 | Draw the intro and ending screens on the GPU (owner: immediately if they delay exports a lot; measured, they did) | v1.2.1 | Done |
 | CR-01 | State the credit policy: appreciated, not required; the watermark suffices | v1.2.1 | Done |
-| FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.3.0 | Planned |
-| FIX-11 | Write `SHA256SUMS.txt` in the Windows release with LF line endings; with CRLF, `sha256sum -c` cannot read it (also in v1.2.0). The Linux `.sha256` file also names `target/distribution/...`, so checking it beside the download fails (seen in v1.2.2) | v1.3.0 | Planned |
-| FIX-12 | Intro or results screens switch direct NVENC off for the whole export; let the direct path encode those frames too, so gameplay is unaffected (deferred by the owner, 2026-12-28: not critical) | v1.3.0 | Planned |
+| FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.3.0 | Implemented — not verified (no packaging run) |
+| FIX-11 | Write `SHA256SUMS.txt` in the Windows release with LF line endings; with CRLF, `sha256sum -c` cannot read it (also in v1.2.0). The Linux `.sha256` file also names `target/distribution/...`, so checking it beside the download fails (seen in v1.2.2) | v1.3.0 | Implemented — not verified (no packaging run) |
+| FIX-12 | Intro or results screens switch direct NVENC off for the whole export; let the direct path encode those frames too, so gameplay is unaffected (deferred by the owner, 2026-12-28: not critical) | v1.3.0 | Verified on NVIDIA: frames, duration and audio match the FFmpeg path; graceful cancel not tested |
 | FIX-13 | Queued renders refuse an existing output path. Offer to overwrite it, with a confirmation prompt every time and no saved preference (owner, 2026-12-28; not critical). Keep the existing file until the new render has succeeded | v1.3.0 | Planned |
 | FIX-14 | Default watermark 42 px at 1080p on desktop and browser, still adjustable and scaling with the output (owner, 2026-12-28; cosmetic). The release that ships it also replaces any previously saved size with 42 once, on desktop and browser; sizes the user sets after that are kept | v1.2.2 | Done |
 | FIX-15 | AMD: export appears to hang at zero frames (owner, AMD laptop, 2026-12-28; a catastrophic fault under the GPU policy). Audit on that laptop: the background video was AV1, which the GPU cannot decode, and the hardware decode check retried across the whole file (about 2 minutes) with no timeout or log line. Fixed in source: the check reads at most one second, stops at the first error, has a time limit, honours Cancel and falls back to software decoding; stalled decoders and encoders are now stopped and retried in software or libx264. Hardware decoding stays on by default. Not covered: GPU rendering and direct NVENC stalls. Still to verify on the AMD laptop: the AV1 export from the application window, a full export with intro and results screens, and Cancel | v1.2.2 | Fixed, awaiting AMD verification |
@@ -29,22 +29,22 @@ release each row belongs to.
 | FIX-16 | Sono-GCC compilation takes a very long time (experimental; owner, 2026-12-28) | v1.3.0 | Planned |
 | FIX-18 | Intro screen is buggy (chart presentation, experimental; owner tested end to end, 2026-12-28; the AP ending works; record only, not to be fixed yet). Differences from the Sono-Overlay reference: (a) ours draws over the dimmed gameplay screen with HUD, watermark and chart credit text, the reference is a full-screen tinted scene built around the jacket (relates to NF-04); (b) ours has a flat blue card with "LV.29" spilling past its left edge, the reference a gradient frame with "GOOD LUCK"; (c) our jacket is smaller and placed differently; (d) ours shows title, artist and "CHART: name#id", the reference a difficulty bar, title, Lyrics/Music/Arrangement, Vocal and Chart Design lines in a different type style | v1.3.0 | Planned |
 | NF-06 | Option to show the AUTO-PLAY badge. The presentation pack has `autolive` and `autolive-en` (330x74) but no layout element uses them, so it currently needs a custom UI profile. Sono-Overlay fades its badge in and out | v1.3.0 | Planned |
-| FIX-19 | Production allows Entity Input (4004) writes only during preprocess; allow every stage except `updateSpawn`, as the wiki and the Testing VM do (owner decision, 2026-12-28). Follow the downstream sync list in AGENTS.md | v1.3.0 | Planned |
-| FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Planned |
-| FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Planned |
-| FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Planned |
-| FIX-05 | Chart acquisition: warn when a chart has no full music and the preview clip is used | v1.3.0 | Planned |
-| FIX-06 | Chart acquisition: keep downloads somewhere durable instead of the temporary folder | v1.3.0 | Planned |
-| FIX-07 | Chart acquisition: add cancel and progress | v1.3.0 | Planned |
-| FIX-08 | Chart acquisition: start `curl` without a console window on Windows (use the system `curl` path) | v1.3.0 | Planned |
-| FIX-09 | Chart acquisition: add the command-line path the specification describes, or correct the specification | v1.3.0 | Planned |
-| FIX-10 | Document chart acquisition in the README or user guide, and update the README's out-of-date maintenance line (disclosure and acknowledgements unchanged) | v1.3.0 | Planned |
+| FIX-19 | Production allows Entity Input (4004) writes only during preprocess; allow every stage except `updateSpawn`, as the wiki and the Testing VM do (owner decision, 2026-12-28). Follow the downstream sync list in AGENTS.md | v1.3.0 | Done (the Watch-to-WASM JIT test hosts apply no write policy) |
+| FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Implemented — not verified (unit tests only) |
+| FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Implemented — not verified (no live server) |
+| FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Implemented — not verified (reports the mismatch) |
+| FIX-05 | Chart acquisition: warn when a chart has no full music and the preview clip is used | v1.3.0 | Implemented — not verified (no live server) |
+| FIX-06 | Chart acquisition: keep downloads somewhere durable instead of the temporary folder | v1.3.0 | Implemented — not verified |
+| FIX-07 | Chart acquisition: add cancel and progress | v1.3.0 | Implemented — not verified (no Cancel in the Svelte window yet) |
+| FIX-08 | Chart acquisition: start `curl` without a console window on Windows (use the system `curl` path) | v1.3.0 | Implemented — not verified |
+| FIX-09 | Chart acquisition: add the command-line path the specification describes, or correct the specification | v1.3.0 | Implemented — not verified (no live server) |
+| FIX-10 | Document chart acquisition in the README or user guide, and update the README's out-of-date maintenance line (disclosure and acknowledgements unchanged) | v1.3.0 | Done |
 | NF-01 | Browser drag-and-drop file input | v1.4.0 | Planned |
 | NF-02 | Optional loudness normalisation of exported audio, off by default | v1.6.0 | Planned |
 | NF-04 | Optional PJSK stage background generated from the cover jacket (downloaded with the chart, or a manually chosen image); opt-in. See the specification | v1.6.0 (proposed) | Planned |
 | NF-05 | One opt-in setting to disable the official Project SEKAI assets and use ProSeka Faithful ones instead. See the specification | v1.4.0 (proposed) | Planned |
 | NF-03 | Flash-risk report for renders | v1.7.0 | Planned |
-| RM-01 | Remove the unused Intel/AMD D3D12 video encoder (checked 2026-12-28: only `pub mod` in `src/lib.rs` and its own tests refer to it. Note (2026-12-28): it never encoded a frame, so there are no benchmarks. D3D12 encoding itself is viable (Chrome uses it for Intel and NVIDIA, not AMD); if it is wanted later, try FFmpeg's D3D12 encoders first, and only after measuring where AMD or Intel exports spend time) | v1.3.0 | Approved |
+| RM-01 | Remove the unused Intel/AMD D3D12 video encoder (checked 2026-12-28: only `pub mod` in `src/lib.rs` and its own tests refer to it. Note (2026-12-28): it never encoded a frame, so there are no benchmarks. D3D12 encoding itself is viable (Chrome uses it for Intel and NVIDIA, not AMD); if it is wanted later, try FFmpeg's D3D12 encoders first, and only after measuring where AMD or Intel exports spend time) | v1.3.0 | Done |
 | RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.4.0 | Approved |
 | UI-01 | Svelte desktop interface to parity, then default | v1.7.0 (proposed) | Planned |
 
