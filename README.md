@@ -1,15 +1,11 @@
 # Sono-Renderer
 
-> [!IMPORTANT]
-> **Sono-Renderer is being partially discontinued.**
+> [!NOTE]
+> **Sono-Renderer is approaching feature completion.**
 >
-> As this project matures fully, Sono Renderer will undergo a final release cycle (v1.2.0 --> v1.7.x), and then enter maintenance mode.
+> As this project matures fully, Sono-Renderer will undergo a final release cycle (v1.2.0 --> v1.7.x), and then enter maintenance mode.
 >
 > I do intend to keep up with Sonolus updates, but for the most part, this program is effectively complete. Please do not ask for additional features outside the scope of this project.
->
-> Existing installations will remain usable, and the web version will continue to be hosted for the foreseeable future.
->
-> This discontinuation only affects Sono-Renderer. The wider SonoSuite project remains unaffected.
 >
 > Thank you to everyone who has used, tested, and supported Sono-Renderer! :)
 
@@ -20,8 +16,6 @@ To put it simply: "From Chart to Video, ASAP."
 Web: https://sono.nexint.ca/renderer  
 Files: https://files.nexint.ca/share/mei2S15D
 
-Version 1.0.3 begins maintenance mode. Feature coverage and practical chart compatibility do not imply universal or formally verified Sonolus conformance. Official-client runtime instrumentation is unavailable. New work is limited to reproducible fixes, security and dependency maintenance, upstream compatibility, and separately authorized improvements. Optimization is not a standing objective.
-
 ## Get started
 
 Download the Windows installer or portable archive, Linux archive, or standalone browser distribution from [GitHub Releases](https://github.com/Sono-Suite/Sono-Renderer/releases). Browser users can also use the hosted renderer when available.
@@ -31,6 +25,14 @@ For local development, see [building](docs/DEVELOPMENT.md). For importing charts
 ## Credit
 
 Crediting Sono-Renderer is appreciated, but not strictly required (the watermark suffices as credit). This concerns videos you make with the renderer and does not change the licence terms for its code.
+
+* Note: I could enforce a crediting system, and I did in the past. Numerous projects before and after this one (Sono-Overlay, Sekai-Overlay, UnCh's Renderer, TootieJin's pjsekai-overlay-append, and Nanashi's pjsekai-overlay) ALL have enforced crediting in some shape or form. However, this project does not have forced crediting, and I do not intend to enforce crediting requirements. I'm doing this because I dislike forced crediting on projects myself, as I'm using Sono-Renderer myself in my content workflows to speed up chart to video.
+
+Forced crediting, especially on open-source software and AI generated software is a terrible take in my honest opinion, and I do not intend to force credit any longer.
+
+However, I'll ask you to credit regardless, as crediting is a good faith move instead of strictly mandatory!
+
+(This does not affect any OSS obligations or AGPL obligations. Developers are still required to follow the relevant software licenses when using Sono-Renderer.)
 
 ## Documentation
 
@@ -44,13 +46,15 @@ Crediting Sono-Renderer is appreciated, but not strictly required (the watermark
 
 The root [LICENSE](LICENSE), [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md), and [third-party notices](ASSET_LICENSES.md) remain authoritative for legal terms and attribution. Separately licensed bundled resources retain their embedded terms.
 
-## Project disclosure and acknowledgements
+## Project / AI Disclosure
 
-I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much much quicker.
+Note 1: I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into an AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much, much quicker.
 
 Note 2: Project-owned Sono-Renderer source code and documentation are licensed under **`AGPL-3.0-or-later`** in [LICENSE](LICENSE), which includes its warranty and liability terms. A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
 
-Acknowledgements:
+Note 3: This project is not claiming complete Sonolus compatibility. Please reference official Sonolus if something feels off, and if there is a noticeable difference, report it, and exactly what settings and hardware you used.
+
+## Acknowledgements:
 
 Zihad - Sonolus Renderer Code provided as reference
 
