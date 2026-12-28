@@ -13,7 +13,7 @@
 //! - Fallback: the root ran through another evaluator inside the backend.
 //! - Rejected: the backend returned an error or refused to compile the graph.
 
-use super::backend_adapters::{differential_interpreter_run, ref_run, ExecutionClass};
+use super::backend_adapters::{differential_interpreter_run, ref_run, BlockState, ExecutionClass};
 use super::composition::CASES;
 use super::math_literals::{
     EQUAL_LITERALS, GREATER_LITERALS, GREATER_OR_LITERALS, JUDGE_LITERALS, JUDGE_SIMPLE_LITERALS,
@@ -543,9 +543,23 @@ fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {
                 run_sono_gcc(&g.nodes, entry, case.mem, LITERAL_RAW_BLOCK),
             ),
         ];
+        // Complete-state comparison (VM-TEST-06): the Testing VM's block state for the
+        // reported block is the reference; the scalar result is compared with the
+        // hand-written finding expectation as before.
+        let reference_block = ref_run(&g.nodes, entry, case.mem, LITERAL_RAW_BLOCK).block;
         for (backend, run) in runs {
+            let observed_block: BlockState = run
+                .block
+                .iter()
+                .filter(|(_, value)| value.to_bits() != 0)
+                .map(|&(slot, value)| (slot, value.to_bits()))
+                .collect();
+            let state_agrees = observed_block == reference_block;
             let agrees = match run.outcome {
-                Ok(actual) => super::findings_dispositions::within(actual, case.expected, case.tol),
+                Ok(actual) => {
+                    super::findings_dispositions::within(actual, case.expected, case.tol)
+                        && state_agrees
+                }
                 Err(_) => false,
             };
             let class = if run.root_direct {
@@ -554,10 +568,11 @@ fn findings_compiled_graph_and_sono_gcc_agree_or_are_known() {
                 "fallback"
             };
             eprintln!(
-                "[findings] {backend} {} {} {class} {}",
+                "[findings] {backend} {} {} {class} {} state={}",
                 case.finding,
                 case.name,
-                if agrees { "AGREE" } else { "DIFFER" }
+                if agrees { "AGREE" } else { "DIFFER" },
+                if state_agrees { "match" } else { "differ" }
             );
             let listed = KNOWN_BACKEND_FINDING_DISCREPANCIES
                 .iter()

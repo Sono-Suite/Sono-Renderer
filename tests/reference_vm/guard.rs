@@ -379,3 +379,37 @@ fn literal_add_expectations() { let _ = WatchVm::new(&n); }
 ";
     assert!(audit_source("synthetic", clean).is_empty());
 }
+
+#[test]
+fn guard_shared_reference_helpers_are_defined_once() {
+    // VM-TEST-02 / VM-REF-01: the f32-boundary, Mod and variadic-fold helpers are the
+    // reference arithmetic. They are defined once in oracle_helpers.rs, with no production
+    // import, so a second copy elsewhere (which could drift from the first) fails here.
+    const HELPERS: &[&str] = &["f32_boundary", "math_mod_f32", "fold_f32"];
+    const HOME: &str = "tests/reference_vm/oracle_helpers.rs";
+    let mut elsewhere = Vec::new();
+    let mut found_home = 0usize;
+    for (name, source) in SCANNED_MODULES {
+        for (line_no, code) in code_lines(source) {
+            for helper in HELPERS {
+                if declared_fn_name(code).as_deref() == Some(*helper) {
+                    if *name == HOME {
+                        found_home += 1;
+                    } else {
+                        elsewhere.push(format!("{name}:{line_no}: `fn {helper}` redefined"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        elsewhere.is_empty(),
+        "reference arithmetic helpers defined outside {HOME}:\n{}",
+        elsewhere.join("\n")
+    );
+    assert_eq!(
+        found_home,
+        HELPERS.len(),
+        "each shared reference helper must be defined exactly once in {HOME}"
+    );
+}

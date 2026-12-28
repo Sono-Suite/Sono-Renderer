@@ -245,22 +245,14 @@ mod tests {
     }
 
     #[test]
-    fn ref_jump_loop_unmatched_selector_returns_zero_without_running_next_branch() {
-        // NaN and infinity cannot be stored as JSON literals, so they are computed.
-        for bad in ["1.5", "-1", "0/0", "1/0", "5"] {
+    fn ref_jump_loop_unmatched_integer_selector_returns_zero_without_running_next_branch() {
+        // Official contract: "return 0 if no branch is found". Only integer selectors with no
+        // branch are asserted here. Fractional, NaN and infinite selectors are not asserted:
+        // the official page is silent on them, and their 0 is a convention shared with
+        // production (VM-REF-01; matrix row JumpLoop, partly-assumed).
+        for bad in ["-1", "5"] {
             let mut g = Graph::new();
-            let sel = match bad {
-                "0/0" => {
-                    let z = g.val(0.0);
-                    g.call("Divide", &[z, z])
-                }
-                "1/0" => {
-                    let one = g.val(1.0);
-                    let z = g.val(0.0);
-                    g.call("Divide", &[one, z])
-                }
-                literal => g.val(literal.parse::<f64>().unwrap()),
-            };
+            let sel = g.val(bad.parse::<f64>().unwrap());
             let logged = g.val(9.0);
             let log = g.call("DebugLog", &[logged]);
             let last = g.val(3.0);
@@ -279,12 +271,10 @@ mod tests {
         let p = WatchVm::new(&nodes).execute(entry).unwrap();
         assert_f64_same_value(p, r, "JumpLoop nested branches");
 
+        // Consistency only (no expected value): a fractional selector's result is not asserted.
         let (nodes, entry) = jump_graph(&[(1.5, false), (0.0, false)]);
         let r = RefVm::new(&nodes).execute(entry).unwrap();
         let p = WatchVm::new(&nodes).execute(entry).unwrap();
         assert_f64_same_value(p, r, "JumpLoop fractional selector");
-        // Evidence gap: the expected 0 is production-derived (matrix class
-        // production-derived), not independent evidence.
-        assert_eq!(r, 0.0);
     }
 }
