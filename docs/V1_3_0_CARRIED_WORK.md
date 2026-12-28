@@ -19,10 +19,10 @@ Class counts are family-level, not per-criterion judgement. Rows still open but 
 **(a) Verified this pass:** `CA-2-11` (`ci.yml:291`, `:371`; run `52347936540`, `0d270f6e`, `windows-x86_64` and `linux-x86_64` success); `VM-9-11` (`ci.yml:140`, `:295`, `:176-184`; runs `52347936540`, `52362675223`); `CA-9-02` (`v1.2.0` tag `83bae159`, ancestor of `HEAD`, 53 commits behind; release published 2026-12-27T21:39:47Z).
 
 **(b) Top user-visible class (b) items, most visible first:**
-1. Experimental Svelte desktop: live frontend returns 404 (tracker row 139; `web/src/lib/routing/site.ts` double-prefixes `/_site/renderer`; `src/svelte_ui.rs` `captureFrame` unsupported). Files: `web/src/lib/routing/site.ts`, `src/svelte_ui*.rs`.
+1. Experimental Svelte desktop: the 404 is fixed in code (d9d0eebf); an owner retest in a real window is outstanding (tracker row 139). `captureFrame` is still unsupported. Files: `src/svelte_ui*.rs`.
 2. Chart presentation produces no pixels in the browser or the Svelte shell (tracker row 195). Files: `src/` presentation path, `web/src/lib/renderer/`.
-3. Replay touch overlay not connected end to end (tracker rows 92, 194; `set_replay_touch` in `src/offline.rs` and `setReplayTouchTrack` in `web/src/lib/renderer/client.ts` have no callers). Files: `src/offline.rs`, `web/src/lib/renderer/client.ts`, egui preview.
-4. Desktop adapter not called by the Svelte frontend (`FP-4-05`, `FP-4-06`, tracker row 132; `createDesktopAdapter` has no callers). Files: `web/src/lib/renderer/desktop-adapter.ts`.
+3. Replay touch overlay: wired in preview and export (f7fadb7f). Outstanding: a genuine replay file and an owner check (tracker rows 92, 194).
+4. Desktop adapter: called by `DesktopRenderer.svelte` (`createDesktopRendererAdapter`); not run in a real WebView (`FP-4-05`, `FP-4-06`, tracker row 132).
 5. Browser usability overhaul not started (`FP-3-01`, `CA-7-09`, `CA-3-73`). Files: `web/src/**`.
 6. Settings schema and AppService adoption not implemented (`FP-5-02`, tracker row 199; `FP-5-01`). Files: `web/src/lib/renderer/settings-schema.ts`, `src/gui.rs`, `src/main.rs`.
 7. Svelte desktop error handling not implemented (`FP-4-15`, `FP-4-20`). Files: `src/svelte_ui*.rs`.
