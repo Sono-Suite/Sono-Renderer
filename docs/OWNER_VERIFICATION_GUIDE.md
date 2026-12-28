@@ -27,6 +27,15 @@ executing it, unless the row says otherwise.
 | OWNER_WAIVED | Owner explicitly waived the requirement. Never reported as verified. |
 | OWNER_EXCLUDED | Owner removed the item from scope. |
 
+## Owner testing status (2026-12-28, v1.2.1)
+
+- Checked: desktop full export with background video, upgrading, custom
+  watermarks, watermark and browser appearance, four-digit combo glow.
+- In progress: AMD hardware (E1).
+- Deferred by the owner, no date: replay (D; experimental, tell the owner when it
+  is ready to test), 1:1 export and the AUTO badge (experimental), desktop
+  settings screens (J), intro and results screens.
+
 ## 1. Index
 
 | # | Item | Acceptance source | Classification | Section |
