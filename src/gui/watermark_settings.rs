@@ -60,7 +60,7 @@ impl Desktop {
             ui.horizontal(|ui| {
                 ui.add(
                     egui::Slider::new(&mut self.config.watermark.attribution.font_size, 6.0..=96.0)
-                        .text("Attribution size"),
+                        .text("Attribution size (px at 1080p)"),
                 );
                 ui.add(
                     egui::Slider::new(&mut self.config.watermark.attribution.opacity, 0.0..=1.0)

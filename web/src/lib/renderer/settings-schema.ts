@@ -342,7 +342,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   {
     id: 'watermarkFontSize',
     label: 'Attribution font size',
-    description: 'Font size of the attribution line in pixels.',
+    description: 'Size of the attribution line in pixels at 1080p; it scales with the output resolution.',
     category: 'Watermark',
     scope: 'Project',
     stability: 'stable',
@@ -350,7 +350,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     valueType: 'number',
     min: 6,
     max: 96,
-    defaultValue: 27,
+    defaultValue: 32,
     browserStatus: 'wired'
   },
   {

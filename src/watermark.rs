@@ -34,6 +34,12 @@ pub(crate) fn attribution_badge_bitmap() -> &'static Arc<UiBitmap> {
     })
 }
 
+/// The attribution's size and margin are pixels at a 1080 px short edge; this
+/// scales them to the output so the mark covers the same share of every frame.
+fn attribution_output_scale(width: u32, height: u32) -> f64 {
+    f64::from(width.min(height)) / 1080.0
+}
+
 fn attribution_badge_layout(
     width: u32,
     height: u32,
@@ -41,15 +47,14 @@ fn attribution_badge_layout(
 ) -> ([f64; 2], [f64; 2], [u32; 4]) {
     let bitmap = attribution_badge_bitmap();
     let [width_f, height_f] = [f64::from(width), f64::from(height)];
-    let margin = config
-        .attribution
-        .margin
+    let output_scale = attribution_output_scale(width, height);
+    let margin = (config.attribution.margin * output_scale)
         .min(width_f * 0.25)
         .min(height_f * 0.25);
     let available_width = (width_f - margin * 2.0).max(0.1);
     let available_height = (height_f - margin * 2.0).max(0.1);
     let aspect = f64::from(bitmap.width) / f64::from(bitmap.height.max(1));
-    let target_h = config.attribution.font_size;
+    let target_h = config.attribution.font_size * output_scale;
     let target_w = target_h * aspect;
     let scale = 1.0_f64
         .min(available_width / target_w.max(0.1))
@@ -110,7 +115,7 @@ impl Default for AttributionConfig {
         Self {
             enabled: true,
             font: None,
-            font_size: 27.0,
+            font_size: 32.0,
             opacity: 0.72,
             margin: 10.0,
         }
@@ -826,9 +831,8 @@ fn append_attribution_gpu_plan(
         return Ok(());
     }
     let [width_f, height_f] = [f64::from(plan.width), f64::from(plan.height)];
-    let margin = config
-        .attribution
-        .margin
+    let output_scale = attribution_output_scale(plan.width, plan.height);
+    let margin = (config.attribution.margin * output_scale)
         .min(width_f * 0.25)
         .min(height_f * 0.25);
     let available_width = (width_f - margin * 2.0).max(0.1);
@@ -840,7 +844,7 @@ fn append_attribution_gpu_plan(
         &config.fonts,
         &config.loaded_assets,
     );
-    let scale = 1.0_f64
+    let scale = output_scale
         .min(available_width / measured[0].max(0.1))
         .min(available_height / measured[1].max(0.1));
     let center = [
@@ -977,9 +981,8 @@ fn render_attribution(
         return Ok(());
     }
     let [width_f, height_f] = [f64::from(width), f64::from(height)];
-    let margin = config
-        .attribution
-        .margin
+    let output_scale = attribution_output_scale(width, height);
+    let margin = (config.attribution.margin * output_scale)
         .min(width_f * 0.25)
         .min(height_f * 0.25);
     let available_width = (width_f - margin * 2.0).max(0.1);
@@ -991,7 +994,7 @@ fn render_attribution(
         &config.fonts,
         &config.loaded_assets,
     );
-    let scale = 1.0_f64
+    let scale = output_scale
         .min(available_width / measured[0].max(0.1))
         .min(available_height / measured[1].max(0.1));
     let center = [
@@ -1721,7 +1724,7 @@ mod tests {
                 .iter()
                 .map(|index| (*index as u32 % width, *index as u32 / width))
                 .collect();
-            let margin = 10.0_f64
+            let margin = (10.0 * attribution_output_scale(width, height))
                 .min(f64::from(width) * 0.25)
                 .min(f64::from(height) * 0.25);
             let min_x = coordinates.iter().map(|(x, _)| *x).min().unwrap();
@@ -1823,9 +1826,9 @@ mod tests {
     }
 
     #[test]
-    fn default_attribution_badge_matches_web_1_5x_reference_layout() {
+    fn default_attribution_badge_scales_with_the_output() {
         let config = WatermarkConfig::default();
-        assert_eq!(config.attribution.font_size, 27.0);
+        assert_eq!(config.attribution.font_size, 32.0);
         assert_eq!(config.attribution.opacity, 0.72);
         assert_eq!(config.attribution.margin, 10.0);
         let bitmap = attribution_badge_bitmap();
@@ -1840,8 +1843,9 @@ mod tests {
         ] {
             let (center, size, source) = attribution_badge_layout(width, height, &config);
             let [w, h] = [f64::from(width), f64::from(height)];
-            let margin = 10.0_f64.min(w * 0.25).min(h * 0.25);
-            let target_h = 27.0;
+            let output_scale = w.min(h) / 1080.0;
+            let margin = (10.0 * output_scale).min(w * 0.25).min(h * 0.25);
+            let target_h = 32.0 * output_scale;
             let target_w = target_h * aspect;
             let scale = 1.0_f64
                 .min((w - margin * 2.0).max(0.1) / target_w.max(0.1))

@@ -87,7 +87,7 @@ const ATTRIBUTION_MARGIN = 10;
 
 export const DEFAULT_WATERMARK_RUNTIME_SETTINGS: WatermarkRuntimeSettings = {
   enabled: true,
-  attributionFontSize: 27,
+  attributionFontSize: 32,
   attributionOpacity: 0.72,
   movingEnabled: false,
   movingText: 'Sono-Renderer'
