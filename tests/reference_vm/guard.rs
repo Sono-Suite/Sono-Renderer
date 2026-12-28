@@ -28,6 +28,10 @@ const SCANNED_MODULES: &[(&str, &str)] = &[
         "tests/reference_vm_oracle.rs",
         include_str!("../reference_vm_oracle.rs"),
     ),
+    (
+        "tests/reference_vm/easing_interior.rs",
+        include_str!("easing_interior.rs"),
+    ),
     ("tests/reference_vm/effects.rs", include_str!("effects.rs")),
     ("tests/reference_vm/random.rs", include_str!("random.rs")),
     (

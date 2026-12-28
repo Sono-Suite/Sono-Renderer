@@ -32,6 +32,8 @@ mod composition;
 mod curved_and_scheduled;
 #[path = "reference_vm/documented_operations.rs"]
 mod documented_operations;
+#[path = "reference_vm/easing_interior.rs"]
+mod easing_interior;
 #[path = "reference_vm/effects.rs"]
 mod effects;
 #[path = "reference_vm/findings_dispositions.rs"]

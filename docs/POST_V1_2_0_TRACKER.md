@@ -95,7 +95,7 @@ publishing needs separate approval.
 
 - `BeatToBPM` before the first BPM change: production returns the first BPM, the Testing VM returns 0 (also differs for an empty map). Next step: further compatibility research on how 1.1.5 builds the change list, then correct production if it can start after beat 0.
 - `BeatToStartingBeat`, `BeatToTime`, `BeatToStartingTime` before the first change, and the time-scale not-found defaults: not independently confirmed; same next step.
-- Easing: add hand-derived interior values, NaN and infinity cases to the Testing VM tests; out-of-range inputs stay unconfirmed.
+- Easing: interior values for In, Out and InOut (Sine to Circ) are now tested. OutIn, Back, Elastic, NaN, infinity and out-of-range inputs stay unconfirmed.
 
 ## Owner amendment 2026-12-27: designated v1.2.1
 
