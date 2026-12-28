@@ -1521,6 +1521,45 @@ fn export_using_tools_controlled_once(
         sfx_cancel,
     );
 
+    // Intro and ending frames are built once here and shared by the direct NVENC
+    // and FFmpeg paths, so both produce the same screens.
+    let pres_metadata = presentation_active.then(|| {
+        crate::chart_presentation::resolve_metadata(
+            &request.presentation.metadata_overrides,
+            level.metadata.as_ref(),
+        )
+    });
+    let pres_jacket = if presentation_active {
+        crate::chart_presentation::render::load_jacket_bitmap(
+            request
+                .presentation
+                .metadata_overrides
+                .cover_path
+                .as_deref(),
+            Some(request.level),
+        )
+    } else {
+        None
+    };
+    let pres_results = if results_frames > 0 {
+        Some(resolve_presentation_results(request.presentation, &level))
+    } else {
+        None
+    };
+    // The first gameplay frame, frozen behind the intro.
+    let intro_base_rgb = match pres_metadata.as_ref() {
+        Some(_) if intro_frames > 0 && output_range.frame_count > 0 => {
+            let first_global = output_range.index(0)?;
+            let mut preview_session = make_session()?;
+            Some(
+                preview_session
+                    .render_global_frame_into(first_global, Vec::new())?
+                    .rgb,
+            )
+        }
+        _ => None,
+    };
+
     #[cfg(windows)]
     let direct_nvenc_opt_out_env = std::env::var("SONO_DIRECT_NVENC")
         .ok()
@@ -1532,7 +1571,6 @@ fn export_using_tools_controlled_once(
     let use_direct_nvenc = request.backend == crate::render::RenderBackend::Wgpu
         && request.direct_gpu_encode
         && request.hw_video_encode
-        && !presentation_active
         && !compute_hashes
         && direct_nvenc_env_allowed
         && encoder_plan.direct_nvenc
@@ -1543,8 +1581,6 @@ fn export_using_tools_controlled_once(
             "direct_gpu_encode disabled"
         } else if !request.hw_video_encode {
             "hw_video_encode disabled"
-        } else if presentation_active {
-            "chart presentation intro/results active"
         } else if compute_hashes {
             "profiling or determinism hash validation enabled"
         } else if direct_nvenc_opt_out_env {
@@ -1585,7 +1621,7 @@ fn export_using_tools_controlled_once(
         match session_and_enc {
             Err(err) => {
                 let msg = format!(
-                    "Warning: direct GPU-resident video encode unavailable ({err:#}); falling back to FFmpeg pipeline (Intel/AMD D3D12 Video Encode is unvalidated and uses FFmpeg automatically)."
+                    "Warning: direct GPU-resident video encode unavailable ({err:#}); falling back to FFmpeg pipeline."
                 );
                 control.log(&msg);
                 eprintln!("{msg}");
@@ -1616,6 +1652,20 @@ fn export_using_tools_controlled_once(
                     .and_then(|v| v.trim().parse::<usize>().ok())
                     .map(|n| n.clamp(1, 8))
                     .unwrap_or(FRAME_QUEUE_CAPACITY);
+                // Presentation inputs, borrowed so the consumer thread can use them.
+                let intro_count = intro_frames;
+                let results_count = results_frames;
+                let output_fps = output_range.fps;
+                let presentation_config = request.presentation;
+                let presentation_meta = pres_metadata.as_ref();
+                let presentation_jacket = pres_jacket.as_ref();
+                let presentation_results = pres_results.as_ref();
+                let presentation_base = intro_base_rgb.as_deref();
+                let presentation_gpu = request.backend == crate::render::RenderBackend::Wgpu;
+                let presentation_hw_decode = request.hw_mv_decode;
+                let presentation_width = request.width;
+                let presentation_height = request.height;
+                let ffmpeg_path = &installation.ffmpeg;
                 let (tx, rx) = std::sync::mpsc::sync_channel::<(
                     u64,
                     u64,
@@ -1628,6 +1678,31 @@ fn export_using_tools_controlled_once(
                 let (producer_res, consumer_res) = std::thread::scope(|scope| {
                     let cancelled_ref = &cancelled;
                     let consumer = scope.spawn(move || -> Result<Vec<FrameDiagnostic>> {
+                        if intro_count > 0 {
+                            if let Some(meta) = presentation_meta {
+                                write_intro_presentation_frames(
+                                    &mut |idx, rgb| {
+                                        encode_presentation_frame_to_nvenc(
+                                            &mut nvenc,
+                                            &mut writer,
+                                            rgb,
+                                            idx,
+                                            control_ref,
+                                            progress_ref,
+                                        )
+                                    },
+                                    presentation_width,
+                                    presentation_height,
+                                    output_fps,
+                                    intro_count,
+                                    presentation_config,
+                                    meta,
+                                    presentation_jacket,
+                                    presentation_base,
+                                    presentation_gpu,
+                                )?;
+                            }
+                        }
                         let mut actual_frames = Vec::with_capacity(frame_count as usize);
                         let mut recv_wait = Duration::ZERO;
                         let mut encode_wall = Duration::ZERO;
@@ -1653,7 +1728,7 @@ fn export_using_tools_controlled_once(
                                     prepared,
                                     &mut nvenc,
                                     &mut writer,
-                                    segment_index,
+                                    intro_count + segment_index,
                                 )
                                 .map_err(|e| {
                                     cancelled_ref.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1684,6 +1759,49 @@ fn export_using_tools_controlled_once(
                             || control_ref.is_cancelled()
                         {
                             return Ok(actual_frames);
+                        }
+                        if results_count > 0 {
+                            if let (Some(meta), Some(results)) =
+                                (presentation_meta, presentation_results)
+                            {
+                                // The ending freezes the last gameplay frame, read back from
+                                // the frame NVENC just encoded.
+                                let last_frame_rgb = if actual_frames.is_empty() {
+                                    None
+                                } else {
+                                    Some(nvenc.read_last_input_rgb24().map_err(|e| {
+                                        VideoEncoderFailure(format!(
+                                            "direct NVENC could not read the last frame: {e:#}"
+                                        ))
+                                    })?)
+                                };
+                                let results_base = intro_count + frame_count;
+                                write_results_presentation_frames(
+                                    &mut |idx, rgb| {
+                                        encode_presentation_frame_to_nvenc(
+                                            &mut nvenc,
+                                            &mut writer,
+                                            rgb,
+                                            results_base + idx,
+                                            control_ref,
+                                            progress_ref,
+                                        )
+                                    },
+                                    presentation_width,
+                                    presentation_height,
+                                    output_fps,
+                                    results_count,
+                                    presentation_config,
+                                    meta,
+                                    results,
+                                    presentation_jacket,
+                                    ffmpeg_path,
+                                    presentation_hw_decode,
+                                    control_ref,
+                                    last_frame_rgb.as_deref(),
+                                    presentation_gpu,
+                                )?;
+                            }
                         }
                         nvenc.finish(&mut writer).map_err(|e| {
                             VideoEncoderFailure(format!("direct NVENC finish/EOS failed: {e:#}"))
@@ -1759,6 +1877,10 @@ fn export_using_tools_controlled_once(
                     }
                     (Ok(()), Ok(frames)) => frames,
                 };
+                // A cancel that arrived during the consumer's last frames must not
+                // produce a short video.
+                control.check()?;
+                progress.validate_complete()?;
                 let audio_requests = collect_audio_requests(&actual_frames);
                 if let Some(p) = profile.as_mut() {
                     p.finish_render();
@@ -1823,29 +1945,6 @@ fn export_using_tools_controlled_once(
             )
             .with_control(control.clone());
             let mut shared_stdin = SharedPipeWriter::new(stdin);
-            let pres_metadata = presentation_active.then(|| {
-                crate::chart_presentation::resolve_metadata(
-                    &request.presentation.metadata_overrides,
-                    level.metadata.as_ref(),
-                )
-            });
-            let pres_jacket = if presentation_active {
-                crate::chart_presentation::render::load_jacket_bitmap(
-                    request
-                        .presentation
-                        .metadata_overrides
-                        .cover_path
-                        .as_deref(),
-                    Some(request.level),
-                )
-            } else {
-                None
-            };
-            let pres_results = if results_frames > 0 {
-                Some(resolve_presentation_results(request.presentation, &level))
-            } else {
-                None
-            };
             let (actual_frames, audio_requests) = {
                 let streaming_session_start = request.profile.then(Instant::now);
                 let streaming_session = make_session()?;
@@ -1859,19 +1958,8 @@ fn export_using_tools_controlled_once(
                 progress.phase(ExportPhase::Rendering, None);
                 if intro_frames > 0 {
                     if let Some(meta) = pres_metadata.as_ref() {
-                        let first_frame_rgb = if output_range.frame_count > 0 {
-                            let first_global = output_range.index(0)?;
-                            let mut preview_session = make_session()?;
-                            Some(
-                                preview_session
-                                    .render_global_frame_into(first_global, Vec::new())?
-                                    .rgb,
-                            )
-                        } else {
-                            None
-                        };
                         write_intro_presentation_frames(
-                            &mut shared_stdin,
+                            &mut |_, rgb| shared_stdin.write_all(rgb).map_err(anyhow::Error::from),
                             request.width,
                             request.height,
                             output_range.fps,
@@ -1879,7 +1967,7 @@ fn export_using_tools_controlled_once(
                             request.presentation,
                             meta,
                             pres_jacket.as_ref(),
-                            first_frame_rgb.as_deref(),
+                            intro_base_rgb.as_deref(),
                             request.backend == crate::render::RenderBackend::Wgpu,
                         )?;
                     }
@@ -1997,7 +2085,7 @@ fn export_using_tools_controlled_once(
                             .filter(|buf| buf.len() == frame_bytes)
                             .map(|buf| buf.clone());
                         write_results_presentation_frames(
-                            &mut shared_stdin,
+                            &mut |_, rgb| shared_stdin.write_all(rgb).map_err(anyhow::Error::from),
                             request.width,
                             request.height,
                             output_range.fps,
@@ -3662,9 +3750,33 @@ impl<W: Write> Write for LastFrameCaptureWriter<W> {
     }
 }
 
+/// Receives one composed RGB24 presentation frame with its index in the screen.
+type PresentationFrameSink<'a> = dyn FnMut(u64, &[u8]) -> Result<()> + 'a;
+
+/// Encodes one presentation frame on the direct NVENC path. Failures are
+/// encoder failures, so the export falls back to FFmpeg like gameplay does.
+#[cfg(windows)]
+fn encode_presentation_frame_to_nvenc(
+    nvenc: &mut crate::nvenc_d3d12::NvencD3d12Encoder,
+    out: &mut impl Write,
+    rgb: &[u8],
+    frame_idx: u64,
+    control: &crate::export_control::ExportControl,
+    progress: &crate::export_progress::ProgressTracker,
+) -> Result<()> {
+    control.check()?;
+    nvenc.encode_rgb24(rgb, frame_idx, out).map_err(|e| {
+        VideoEncoderFailure(format!(
+            "direct NVENC encode failed at presentation frame {frame_idx}: {e:#}"
+        ))
+    })?;
+    progress.frame();
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_intro_presentation_frames(
-    writer: &mut impl Write,
+    emit: &mut PresentationFrameSink<'_>,
     width: u32,
     height: u32,
     fps: u32,
@@ -3712,8 +3824,7 @@ fn write_intro_presentation_frames(
                 total_seconds,
             );
         }
-        writer
-            .write_all(&rgb)
+        emit(idx, rgb.as_slice())
             .with_context(|| format!("writing presentation intro frame {idx}"))?;
     }
     Ok(())
@@ -3721,7 +3832,7 @@ fn write_intro_presentation_frames(
 
 #[allow(clippy::too_many_arguments)]
 fn write_results_presentation_frames(
-    writer: &mut impl Write,
+    emit: &mut PresentationFrameSink<'_>,
     width: u32,
     height: u32,
     fps: u32,
@@ -3862,8 +3973,7 @@ fn write_results_presentation_frames(
                 false,
             );
         }
-        writer
-            .write_all(&rgb)
+        emit(idx, rgb.as_slice())
             .with_context(|| format!("writing presentation results frame {idx}"))?;
     }
     drop(ap_stdout);

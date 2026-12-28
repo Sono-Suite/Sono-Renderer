@@ -518,6 +518,11 @@ pub struct NvencD3d12Encoder {
     swizzle_layout: wgpu::BindGroupLayout,
     bgra_tex: wgpu::Texture,
     bgra_view: wgpu::TextureView,
+    /// Clones of the wgpu handles the encoder was created from (cheap, shared).
+    wgpu_device: wgpu::Device,
+    wgpu_queue: wgpu::Queue,
+    /// Reused BGRA8 staging buffer for [`NvencD3d12Encoder::encode_rgb24`].
+    rgb_upload: Vec<u8>,
     pub config: NvencEncoderConfig,
     pub supported_formats: Vec<u32>,
     pub timings: NvencTimings,
@@ -711,7 +716,11 @@ impl NvencD3d12Encoder {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Bgra8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            // COPY_DST: RGB frames (intro/ending screens) are uploaded here.
+            // COPY_SRC: the last encoded frame can be read back for the ending.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let bgra_view = bgra_tex.create_view(&Default::default());
@@ -734,6 +743,9 @@ impl NvencD3d12Encoder {
             swizzle_layout,
             bgra_tex,
             bgra_view,
+            wgpu_device: wgpu_device.clone(),
+            wgpu_queue: wgpu_queue.clone(),
+            rgb_upload: Vec::new(),
             config,
             supported_formats: Vec::new(),
             timings: NvencTimings::default(),
@@ -1224,6 +1236,118 @@ impl NvencD3d12Encoder {
         Ok(drained)
     }
 
+    /// Uploads one tightly packed RGB24 frame (for example an intro or ending
+    /// screen) into the NVENC input texture and encodes it like a gameplay
+    /// frame, so it shares the same encoder, ring and bitstream order.
+    pub fn encode_rgb24(
+        &mut self,
+        rgb: &[u8],
+        frame_idx: u64,
+        out: &mut (impl Write + ?Sized),
+    ) -> Result<usize> {
+        let width = self.config.width as usize;
+        let height = self.config.height as usize;
+        anyhow::ensure!(
+            rgb.len() == width * height * 3,
+            "RGB frame has {} bytes, expected {}x{} RGB24",
+            rgb.len(),
+            width,
+            height
+        );
+        rgb24_to_bgra8_into(rgb, &mut self.rgb_upload);
+        let t0 = std::time::Instant::now();
+        self.wgpu_queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.bgra_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &self.rgb_upload,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.config.width * 4),
+                rows_per_image: Some(self.config.height),
+            },
+            wgpu::Extent3d {
+                width: self.config.width,
+                height: self.config.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        // Submitting flushes the queued upload before NVENC copies the texture
+        // on the same D3D12 queue, as `swizzle_and_encode` does for gameplay.
+        self.wgpu_queue
+            .submit(std::iter::empty::<wgpu::CommandBuffer>());
+        self.timings.swizzle_submit_ns += t0.elapsed().as_nanos();
+        let bgra_tex = self.bgra_tex.clone();
+        self.encode_texture(&bgra_tex, frame_idx, out)
+    }
+
+    /// Reads the most recently uploaded or swizzled input frame back as RGB24.
+    /// Used to freeze the last gameplay frame behind the ending screen when the
+    /// frame was encoded directly and never left the GPU.
+    pub fn read_last_input_rgb24(&self) -> Result<Vec<u8>> {
+        let width = self.config.width;
+        let height = self.config.height;
+        let row_bytes = width * 4;
+        let padded = row_bytes.div_ceil(256) * 256;
+        let buffer = self.wgpu_device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nvenc last frame readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            self.wgpu_device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("nvenc last frame readback encoder"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.bgra_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self.wgpu_queue.submit(Some(encoder.finish()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        self.wgpu_device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .context("waiting for the last NVENC input frame readback")?;
+        rx.recv()
+            .context("receiving the last NVENC input frame readback status")?
+            .context("mapping the last NVENC input frame readback")?;
+        let mapped = buffer
+            .slice(..)
+            .get_mapped_range()
+            .context("getting the mapped last NVENC input frame")?;
+        let rgb = bgra8_rows_to_rgb24(&mapped, width as usize, height as usize, padded as usize);
+        drop(mapped);
+        buffer.unmap();
+        Ok(rgb)
+    }
+
     /// Sends EOS and drains all remaining in-flight async bitstream slots.
     pub fn finish(&mut self, out: &mut (impl Write + ?Sized)) -> Result<()> {
         if !self.initialized {
@@ -1255,6 +1379,29 @@ impl NvencD3d12Encoder {
         }
         Ok(())
     }
+}
+
+/// Packs tightly packed RGB24 into the B, G, R, A byte order of the BGRA8 input
+/// texture, with opaque alpha.
+fn rgb24_to_bgra8_into(rgb: &[u8], bgra: &mut Vec<u8>) {
+    bgra.resize(rgb.len() / 3 * 4, 255);
+    for (src, dst) in rgb.chunks_exact(3).zip(bgra.chunks_exact_mut(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+    }
+}
+
+/// Unpacks a BGRA8 readback whose rows are `padded_row` bytes apart into
+/// tightly packed RGB24, dropping the row padding and alpha.
+fn bgra8_rows_to_rgb24(mapped: &[u8], width: usize, height: usize, padded_row: usize) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for row in mapped.chunks_exact(padded_row).take(height) {
+        for px in row[..width * 4].chunks_exact(4) {
+            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+        }
+    }
+    rgb
 }
 
 fn create_default_bgra8_texture(
@@ -1356,6 +1503,42 @@ fn transition_barrier(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn rgb24_upload_maps_to_bgra8_with_opaque_alpha() {
+        let rgb = [10u8, 20, 30, 40, 50, 60];
+        let mut bgra = Vec::new();
+        rgb24_to_bgra8_into(&rgb, &mut bgra);
+        assert_eq!(bgra, [30, 20, 10, 255, 60, 50, 40, 255]);
+    }
+
+    #[test]
+    fn bgra8_readback_drops_row_padding_and_restores_rgb_order() {
+        // Two pixels per row (8 bytes), rows padded to 12 bytes, two rows.
+        let mapped = [
+            1, 2, 3, 255, 4, 5, 6, 255, 0xEE, 0xEE, 0xEE, 0xEE, //
+            7, 8, 9, 255, 10, 11, 12, 255, 0xEE, 0xEE, 0xEE, 0xEE,
+        ];
+        assert_eq!(
+            bgra8_rows_to_rgb24(&mapped, 2, 2, 12),
+            [3, 2, 1, 6, 5, 4, 9, 8, 7, 12, 11, 10]
+        );
+    }
+
+    #[test]
+    fn rgb24_upload_and_readback_round_trip() {
+        let rgb: Vec<u8> = (0..45u8).collect();
+        let mut bgra = Vec::new();
+        rgb24_to_bgra8_into(&rgb, &mut bgra);
+        // Readback rows are padded to 256 bytes in practice; 64 keeps the test small.
+        let padded = 64;
+        let mut mapped = vec![0xEEu8; padded * 3];
+        for row in 0..3 {
+            mapped[row * padded..row * padded + 5 * 4]
+                .copy_from_slice(&bgra[row * 5 * 4..(row + 1) * 5 * 4]);
+        }
+        assert_eq!(bgra8_rows_to_rgb24(&mapped, 5, 3, padded), rgb);
+    }
 
     #[test]
     fn nvenc_dll_loads_and_initializes_function_list() {

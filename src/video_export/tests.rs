@@ -3216,3 +3216,62 @@ fn export_selects_the_overridden_effect_and_background_names() {
     assert_eq!(selected.particle.as_deref(), Some("chosen-particle"));
     assert_eq!(selected.background.as_deref(), Some("chosen-background"));
 }
+
+#[test]
+fn intro_presentation_frames_are_emitted_in_order_at_full_frame_size() {
+    let config = crate::chart_presentation::ChartPresentationConfig::default();
+    let metadata = crate::chart_presentation::ResolvedChartMetadata::default();
+    let (width, height) = (64u32, 36u32);
+    let mut seen = Vec::new();
+    write_intro_presentation_frames(
+        &mut |idx, rgb| {
+            seen.push((idx, rgb.len()));
+            Ok(())
+        },
+        width,
+        height,
+        30,
+        4,
+        &config,
+        &metadata,
+        None,
+        None,
+        false,
+    )
+    .unwrap();
+    let frame_bytes = width as usize * height as usize * 3;
+    assert_eq!(
+        seen,
+        (0..4u64).map(|i| (i, frame_bytes)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn presentation_emit_failure_stops_the_screen_with_frame_context() {
+    let config = crate::chart_presentation::ChartPresentationConfig::default();
+    let metadata = crate::chart_presentation::ResolvedChartMetadata::default();
+    let mut calls = 0u64;
+    let error = write_intro_presentation_frames(
+        &mut |idx, _| {
+            calls += 1;
+            if idx == 2 {
+                anyhow::bail!("sink closed");
+            }
+            Ok(())
+        },
+        64,
+        36,
+        30,
+        10,
+        &config,
+        &metadata,
+        None,
+        None,
+        false,
+    )
+    .unwrap_err();
+    assert_eq!(calls, 3);
+    let text = format!("{error:#}");
+    assert!(text.contains("presentation intro frame 2"), "{text}");
+    assert!(text.contains("sink closed"), "{text}");
+}
