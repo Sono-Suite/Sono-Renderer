@@ -1517,6 +1517,7 @@ fn main() {
                     .map_err(|_| anyhow::anyhow!("renderer CLI worker panicked"))?
             })
     };
+    renderer::sono_gcc::clear_idle_process_cache();
     if let Err(error) = result {
         log::error!(target: "renderer::application", "{error:#}");
         eprintln!("{error:#}");

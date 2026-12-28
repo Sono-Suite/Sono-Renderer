@@ -847,7 +847,10 @@ pub(crate) fn process_cache_info() -> (usize, Option<u64>) {
     }
 }
 
-pub(crate) fn clear_idle_process_cache() -> usize {
+/// Drops cached programs that nothing else holds. The CLI calls this before
+/// exiting: statics are never dropped, and Windows cannot delete the temporary
+/// directory of a library that is still loaded.
+pub fn clear_idle_process_cache() -> usize {
     #[cfg(windows)]
     {
         let Ok(mut entries) = process_cache().lock() else {

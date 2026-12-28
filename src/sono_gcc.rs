@@ -530,7 +530,6 @@ pub(crate) use abi::{
     WATCH_ENTITY_INFO_ARRAY_BLOCK, WATCH_ENTITY_SHARED_MEMORY_ARRAY_BLOCK,
     WATCH_TEMPORARY_MEMORY_BLOCK, WATCH_TEMPORARY_MEMORY_SLOTS,
 };
-pub use cache::clear_persistent_cache;
 #[cfg(all(windows, test))]
 use cache::{
     atomic_cache_file, cache_manifest_matches, cache_root, cleanup_known_cache_payloads,
@@ -543,10 +542,11 @@ use cache::{
     cache_identity, compile_cached_windows, compile_result, process_cache,
     process_cached_program_by_nodes, remember_structural_key,
 };
+pub use cache::{clear_idle_process_cache, clear_persistent_cache};
 #[allow(unused_imports)]
 pub(crate) use cache::{
-    clear_idle_process_cache, evict_process_cache_entry, inspect_persistent_cache,
-    load_cached_watch_graph, persistent_cache_roots, process_cache_info, validate_persistent_cache,
+    evict_process_cache_entry, inspect_persistent_cache, load_cached_watch_graph,
+    persistent_cache_roots, process_cache_info, validate_persistent_cache,
     validate_persistent_cache_entry,
 };
 #[cfg(windows)]
