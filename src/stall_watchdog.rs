@@ -12,6 +12,21 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+// Phase watchdog (v1.3.0 slice 1). Not wired into the pipeline yet, so the
+// items are unused outside tests until the next slice.
+#[allow(dead_code)]
+mod clock;
+#[allow(dead_code)]
+mod estimate;
+#[allow(dead_code)]
+mod phase;
+#[allow(dead_code)]
+mod phase_clock;
+#[cfg(test)]
+mod phase_tests;
+#[allow(dead_code)]
+mod stall;
+
 const DEFAULT_STALL_SECONDS: u64 = 30;
 const POLL: Duration = Duration::from_millis(50);
 
