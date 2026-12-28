@@ -20,7 +20,7 @@ v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0.
 
 The owner authorized publishing **v1.2.2** ("Push it as v1.2.2"). Scope: recovery
 from stalled hardware decoding and encoding (FIX-15) and the 42 px default
-watermark (FIX-14). Notes: `release-notes/v1.2.2.md`. No other release is
+watermark (FIX-14), and MP4 as the Chromium default on the web (FIX-17). Notes: `release-notes/v1.2.2.md`. No other release is
 authorized. After publication the owner verifies FIX-15 on the AMD laptop.
 
 ## v1.2.1 published (2026-12-28)

@@ -18,7 +18,7 @@ resource support.
    ([specification](POST_V1_2_0_SPECIFICATION.md),
    [tracker](POST_V1_2_0_TRACKER.md)); each release needs its own owner authorization.
 4. v1.2.1 is verified and published under that authorization. The owner
-   authorized v1.2.2 on 2026-12-28 (FIX-14 and FIX-15 only). No other release is
+   authorized v1.2.2 on 2026-12-28 (FIX-14, FIX-15 and FIX-17 only). No other release is
    authorized.
 
 **Release split (owner, 2026-12-27, amended the same day):** v1.2.1 is the

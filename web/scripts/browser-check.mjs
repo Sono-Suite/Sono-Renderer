@@ -309,6 +309,8 @@ try {
   if (noteSpeedChangedPixels === noteSpeedDefaultPixels) throw new Error('Changing bundled Note Speed did not alter the rendered preview pixels.');
   const noteSpeedPreview = { ...noteSpeedMetadata, changedTo: 12, defaultPixels: noteSpeedDefaultPixels, changedPixels: noteSpeedChangedPixels };
   await evaluate(`(() => {const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(message?.type==='start'&&Array.isArray(message.settings?.options))window.__sonoExportOptions=message.settings.options;return original.call(this,message,...rest);};})()`);
+  // Chromium defaults to MP4; these checks cover the WebM path.
+  await evaluate(`(() => {const select=[...document.querySelectorAll('label')].find(item=>item.querySelector('span')?.textContent.trim()==='Container')?.querySelector('select');if(!select)throw new Error('Missing Container control.');select.value='webm';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await click('Export offline WebM');
   await waitFor(async()=>await evaluate('document.body.innerText.includes("Saved offline WebM:")'), 'bundled Note Speed export');
   const exportedNoteSpeed = await evaluate('window.__sonoExportOptions?.find(([index])=>index===1)?.[1] ?? null');
@@ -540,11 +542,13 @@ try {
     && report.stageComposition.chartFrameZeroAtIntroOffsetMatchesBaseline;
   writeFileSync(path.join(output, 'browser-verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-  if (report.comparisons.some((comparison) => comparison.pixelMismatchCount !== 0)) process.exitCode = 1;
+  // Browser and native CPU frames may differ by one colour level in a few pixels (owner, 2026-12-28).
+  const matches = (comparison) => comparison.pixelMismatchCount <= 16 && comparison.maximumChannelError <= 1;
+  if (!report.comparisons.every(matches)) process.exitCode = 1;
   if (!report.backwardSeekReplay?.pixelExact) process.exitCode = 1;
   if (!report.layout?.length || report.layout.some((layout) => !layout.pass)) process.exitCode = 1;
   if (!report.stageComposition?.pass) process.exitCode = 1;
-  if (report.hudComparisons.some((comparison) => comparison.cpu.pixelMismatchCount !== 0)) process.exitCode = 1;
+  if (!report.hudComparisons.every((comparison) => matches(comparison.cpu))) process.exitCode = 1;
   if (report.gpu.comparisons.some((comparison) => !comparison.faultFree) || report.hudComparisons.some((comparison) => comparison.gpu && !comparison.gpu.faultFree)) process.exitCode = 1;
   if (!report.gpu.blocked && (!report.blurParity?.at320x180?.pairedPass || !report.blurParity?.at320x180?.halfResolutionPass || !report.blurParity?.at1920x1080?.pairedPass || !report.blurParity?.at1920x1080?.halfResolutionPass)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;

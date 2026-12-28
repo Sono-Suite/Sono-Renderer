@@ -36,6 +36,7 @@
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
   import { checkFrameNumber, checkPlaybackSpeed } from '$lib/renderer/components/playback-input-checks';
   import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
+  import { defaultExportContainer, savedExportContainer } from '$lib/renderer/export-defaults';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
@@ -193,6 +194,8 @@
   let exportBitrate = $state(6000000);
   let exportContainer = $state<'webm' | 'mp4'>('webm');
   let exportCodec = $state<'vp9' | 'vp8' | 'avc'>('vp9');
+  // False while the container follows this browser's default.
+  let exportContainerChosen = false;
   let exportPipeline = $state<ExportSettings['pipeline']>('direct');
   let ffmpegInputLimitMiB = $state(128);
   let exportAudio = $state(true);
@@ -363,6 +366,13 @@
     return `${stem}.${ext}`;
   }
 
+  async function applyDefaultContainer() {
+    const container = await defaultExportContainer();
+    if (exportContainerChosen || exporting) return;
+    exportContainer = container;
+    exportCodec = container === 'mp4' ? 'avc' : 'vp9';
+  }
+
   function persistRenderSettings() {
     try {
       localStorage.setItem(
@@ -383,6 +393,7 @@
           watermarkOpacity: Number(watermarkOpacity),
           animateScore,
           exportContainer,
+          exportContainerChosen,
           exportCodec,
           exportBitrate: Number(exportBitrate),
           exportAudio,
@@ -445,8 +456,12 @@
         if (validateSettingValue('watermarkFontSize', savedFontSize) === null) watermarkFontSize = savedFontSize as number;
         if (validateSettingValue('watermarkOpacity', p.watermarkOpacity) === null) watermarkOpacity = p.watermarkOpacity as number;
         if (typeof p.animateScore === 'boolean') animateScore = p.animateScore;
-        if (p.exportContainer === 'webm' || p.exportContainer === 'mp4') exportContainer = p.exportContainer;
-        if (p.exportCodec === 'vp9' || p.exportCodec === 'vp8' || p.exportCodec === 'avc') exportCodec = p.exportCodec;
+        const savedContainer = savedExportContainer(p);
+        if (savedContainer) {
+          exportContainer = savedContainer;
+          exportContainerChosen = true;
+          if (p.exportCodec === 'vp9' || p.exportCodec === 'vp8' || p.exportCodec === 'avc') exportCodec = p.exportCodec;
+        }
         if (typeof p.exportBitrate === 'number' && Number.isFinite(p.exportBitrate) && p.exportBitrate >= 100000) exportBitrate = p.exportBitrate;
         if (typeof p.exportAudio === 'boolean') exportAudio = p.exportAudio;
         if (typeof p.exportAudioBitrate === 'number' && Number.isFinite(p.exportAudioBitrate)) exportAudioBitrate = p.exportAudioBitrate;
@@ -464,6 +479,7 @@
         if (typeof p.optInCompiledFastPath === 'boolean') optInCompiledFastPath = p.optInCompiledFastPath;
       }
     } catch { /* An invalid preference does not prevent the renderer from opening. */ }
+    void applyDefaultContainer();
     mediaRecorderSupported = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
     client = new RendererWorkerClient(base);
     void client.watermarkConfigSupported().then((supported) => { watermarkRuntimeSupported = supported; }, () => { watermarkRuntimeSupported = false; });
@@ -850,8 +866,10 @@
     optInDirectPreview = true;
     optInRenderPrefetch = true;
     optInCompiledFastPath = true;
+    exportContainerChosen = false;
     exportContainer = 'webm';
     exportCodec = 'vp9';
+    void applyDefaultContainer();
     exportBitrate = 6000000;
     exportAudio = true;
     exportAudioBitrate = 128000;
@@ -1371,6 +1389,7 @@
   function applyExportPreset(event: Event) {
     const name = (event.currentTarget as HTMLSelectElement).value as keyof typeof exportPresets;
     const preset = exportPresets[name]; if (!preset) return;
+    exportContainerChosen = true;
     exportContainer = preset.container; exportCodec = preset.videoCodec; exportBitrate = preset.bitrate; exportAudioBitrate = preset.audioBitrate;
     exportPipeline = 'direct';
   }
@@ -1930,7 +1949,7 @@
             <div class="export-controls flex flex-wrap items-end gap-3">
               {#if exportMode === 'offline'}
         <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
-        <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; persistRenderSettings(); }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
+        <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportContainerChosen = true; exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; persistRenderSettings(); }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
         <label class="grid w-40 gap-2 font-semibold"><span>Video bitrate</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportBitrate} onchange={persistRenderSettings} disabled={busy}><option value={2000000}>2 Mbps</option><option value={6000000}>6 Mbps</option><option value={12000000}>12 Mbps</option><option value={24000000}>24 Mbps</option></select></label>
         <label class="flex items-center gap-2"><input type="checkbox" bind:checked={entireChart} onchange={persistRenderSettings} disabled={busy} />Export Entire Chart</label>
         <label class="grid w-32 gap-2 font-semibold"><span>Start (seconds)</span><input class="min-w-0 rounded-lg border border-slate-400 p-3 dark:bg-slate-900 disabled:opacity-50" type="number" min="0" step="0.001" bind:value={exportStart} disabled={busy || entireChart} /></label>
@@ -2005,7 +2024,7 @@
         <p class="m-0 w-full text-sm text-amber-800 dark:text-amber-300">WebCodecs VideoEncoder is unavailable in this browser. Real-time recording fallback is selected.</p>
       {/if}
                 {#if exportMode === 'offline'}
-        <label class="grid gap-2 font-semibold"><span>Video codec</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportCodec} onchange={persistRenderSettings} disabled={busy}>{#if exportContainer === 'mp4'}<option value="avc">H.264 (capability checked)</option>{:else}<option value="vp9">VP9 with VP8 fallback</option><option value="vp8">VP8</option>{/if}</select></label>
+        <label class="grid gap-2 font-semibold"><span>Video codec</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportCodec} onchange={() => { exportContainerChosen = true; persistRenderSettings(); }} disabled={busy}>{#if exportContainer === 'mp4'}<option value="avc">H.264 (capability checked)</option>{:else}<option value="vp9">VP9 with VP8 fallback</option><option value="vp8">VP8</option>{/if}</select></label>
         <label class="grid gap-2 font-semibold"><span>Encoding path</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportPipeline} onchange={persistRenderSettings} disabled={busy}><option value="direct">WebCodecs + direct mux</option><option value="ffmpeg-remux">WebCodecs + FFmpeg remux (no re-encode)</option>{#if exportContainer === 'mp4'}<option value="ffmpeg-audio">WebCodecs H.264 + FFmpeg AAC (video copy)</option><option value="ffmpeg-software">FFmpeg software H.264/AAC compatibility (slower)</option>{/if}</select></label>
         {#if exportPipeline !== 'direct'}
           <label class="grid gap-2 font-semibold"><span>FFmpeg input ceiling</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={ffmpegInputLimitMiB} onchange={persistMvSettings} disabled={busy}><option value={128}>128 MiB</option><option value={256}>256 MiB</option><option value={512}>512 MiB</option><option value={1024}>1 GiB</option></select></label>
