@@ -2054,6 +2054,19 @@ impl RendererUiConfig {
         }
     }
 
+    /// Asset root with the same profile-relative resolution as the pack path.
+    pub(crate) fn resolved_asset_root(&self) -> Option<PathBuf> {
+        self.asset_root.as_ref().map(|path| {
+            if path.is_absolute() {
+                path.clone()
+            } else {
+                self.profile_directory
+                    .as_ref()
+                    .map_or_else(|| path.clone(), |root| root.join(path))
+            }
+        })
+    }
+
     pub fn resolved_asset_pack_path(&self) -> Option<PathBuf> {
         self.asset_pack.as_ref().map(|path| {
             if path.is_absolute() {

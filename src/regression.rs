@@ -795,14 +795,16 @@ fn workload_identity(
         "job_manager".into(),
         serde_json::to_value(crate::job_manager::JobManagerConfig::default())?,
     );
+    let packs = PackReferences::for_ui(&config.ui)?;
     normalize_config_asset_paths(
         &mut normalized,
+        &packs,
         "resource_overrides",
         &["particles", "effects", "background"],
     )?;
-    normalize_config_asset_paths(&mut normalized, "ui", &["events_file"])?;
-    normalize_config_asset_map(&mut normalized, "ui", "assets")?;
-    normalize_config_asset_map(&mut normalized, "watermark", "assets")?;
+    normalize_config_asset_paths(&mut normalized, &packs, "ui", &["events_file"])?;
+    normalize_config_asset_map(&mut normalized, &packs, "ui", "assets")?;
+    normalize_config_asset_map(&mut normalized, &packs, "watermark", "assets")?;
     let effective_config_sha1 = sha1_hex(&serde_json::to_vec(&normalized)?);
     Ok(RegressionWorkload {
         engine_sha1: fingerprint_path(&config.engine)?,
@@ -819,21 +821,100 @@ fn workload_identity(
     })
 }
 
-fn normalize_config_asset_paths(config: &mut Value, section: &str, fields: &[&str]) -> Result<()> {
+/// Identity source for `pack://` asset references. Those are logical ids, not
+/// file paths, so they are fingerprinted by the content they select through the
+/// configured asset pack rather than by an OS path lookup.
+struct PackReferences {
+    bound: Option<BoundPack>,
+    asset_root: Option<PathBuf>,
+}
+
+struct BoundPack {
+    manifest: PathBuf,
+    pack: crate::presentation_assets::PresentationAssetPack,
+}
+
+impl PackReferences {
+    fn for_ui(ui: &crate::render_ui::RendererUiConfig) -> Result<Self> {
+        let bound = match ui.resolved_asset_pack_path() {
+            Some(manifest) => {
+                let pack = crate::presentation_assets::PresentationAssetPack::load(&manifest)
+                    .with_context(|| {
+                        format!("reading regression asset pack {}", manifest.display())
+                    })?;
+                Some(BoundPack { manifest, pack })
+            }
+            None => None,
+        };
+        Ok(Self {
+            bound,
+            asset_root: ui.resolved_asset_root(),
+        })
+    }
+}
+
+/// Fingerprints one asset reference. Real paths hash their file or directory
+/// content. `pack://` references hash the pack manifest and the content of the
+/// file the reference selects. A reference that does not resolve (an optional
+/// asset the renderer skips) hashes its reference text, which is still
+/// deterministic. Without a configured pack, the text is marked as unbound.
+fn fingerprint_reference(reference: &str, packs: &PackReferences) -> Result<String> {
+    if !reference.starts_with("pack://") {
+        return fingerprint_path(Path::new(reference));
+    }
+    let mut hash = Sha1::new();
+    match &packs.bound {
+        None => {
+            hash.update(b"pack-reference-unbound\0");
+            hash.update(reference.as_bytes());
+        }
+        Some(bound) => {
+            hash.update(b"pack-manifest\0");
+            hash.update(fingerprint_path(&bound.manifest)?.as_bytes());
+            hash.update(b"\0pack-reference\0");
+            hash.update(reference.as_bytes());
+            match bound.pack.resolve_reference_with_root(
+                &bound.manifest,
+                reference,
+                None,
+                packs.asset_root.as_deref(),
+            ) {
+                Ok(resolved) => {
+                    hash.update(b"\0pack-selected\0");
+                    hash.update(fingerprint_path(&resolved)?.as_bytes());
+                }
+                Err(_) => hash.update(b"\0pack-unresolved"),
+            }
+        }
+    }
+    Ok(format!("sha1:{:x}", hash.finalize()))
+}
+
+fn normalize_config_asset_paths(
+    config: &mut Value,
+    packs: &PackReferences,
+    section: &str,
+    fields: &[&str],
+) -> Result<()> {
     let Some(object) = config.get_mut(section).and_then(Value::as_object_mut) else {
         return Ok(());
     };
     for field in fields {
         if let Some(value) = object.get_mut(*field) {
             if let Some(path) = value.as_str().filter(|path| !path.is_empty()) {
-                *value = json!(fingerprint_path(Path::new(path))?);
+                *value = json!(fingerprint_reference(path, packs)?);
             }
         }
     }
     Ok(())
 }
 
-fn normalize_config_asset_map(config: &mut Value, section: &str, field: &str) -> Result<()> {
+fn normalize_config_asset_map(
+    config: &mut Value,
+    packs: &PackReferences,
+    section: &str,
+    field: &str,
+) -> Result<()> {
     let Some(values) = config
         .get_mut(section)
         .and_then(Value::as_object_mut)
@@ -844,7 +925,7 @@ fn normalize_config_asset_map(config: &mut Value, section: &str, field: &str) ->
     };
     for value in values.values_mut() {
         if let Some(path) = value.as_str() {
-            *value = json!(fingerprint_path(Path::new(path))?);
+            *value = json!(fingerprint_reference(path, packs)?);
         }
     }
     Ok(())
@@ -2226,6 +2307,67 @@ mod tests {
 
         let noise = compare_timing(&[timing(10.0)], &[timing(11.0)]);
         assert_eq!(noise.classification, "within_noise");
+    }
+
+    #[test]
+    fn pack_references_fingerprint_selected_content_not_os_paths() {
+        use crate::presentation_assets::{
+            PresentationAssetEntry, PresentationAssetKind, PresentationAssetPack,
+        };
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("logo.png"), b"logo-one").unwrap();
+        let manifest = dir.path().join("pack.json");
+        let pack = PresentationAssetPack {
+            id: "regression-fixture".into(),
+            name: "Regression fixture".into(),
+            assets: vec![PresentationAssetEntry {
+                id: "logo".into(),
+                source: "logo.png".into(),
+                kind: PresentationAssetKind::Image,
+                ..PresentationAssetEntry::default()
+            }],
+            ..PresentationAssetPack::default()
+        };
+        fs::write(&manifest, serde_json::to_vec(&pack).unwrap()).unwrap();
+        let loaded = PresentationAssetPack::load(&manifest).unwrap();
+        let packs = PackReferences {
+            bound: Some(BoundPack {
+                manifest: manifest.clone(),
+                pack: loaded,
+            }),
+            asset_root: None,
+        };
+
+        // Previously `fs::metadata("pack://logo")` failed (os error 123 on Windows).
+        let before = fingerprint_reference("pack://logo", &packs).unwrap();
+        assert_eq!(
+            before,
+            fingerprint_reference("pack://logo", &packs).unwrap()
+        );
+        let missing = fingerprint_reference("pack://absent", &packs).unwrap();
+        assert_ne!(before, missing);
+
+        // Same logical id, changed selected content: identity must change.
+        fs::write(dir.path().join("logo.png"), b"logo-two").unwrap();
+        let after = fingerprint_reference("pack://logo", &packs).unwrap();
+        assert_ne!(before, after);
+
+        // Pack-reference maps are normalized through the same path.
+        let mut config = json!({ "ui": { "assets": { "badge": "pack://logo" } } });
+        normalize_config_asset_map(&mut config, &packs, "ui", "assets").unwrap();
+        assert_eq!(config["ui"]["assets"]["badge"], json!(after));
+
+        // Without a configured pack the reference still gets a deterministic identity.
+        let unbound = PackReferences {
+            bound: None,
+            asset_root: None,
+        };
+        let text = fingerprint_reference("pack://logo", &unbound).unwrap();
+        assert_eq!(
+            text,
+            fingerprint_reference("pack://logo", &unbound).unwrap()
+        );
+        assert_ne!(text, after);
     }
 
     #[test]
