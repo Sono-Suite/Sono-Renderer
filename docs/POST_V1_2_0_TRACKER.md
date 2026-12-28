@@ -91,6 +91,12 @@ publishing needs separate approval.
 | CF-06 | v1.2.0 hardware and certification waivers do not extend to v1.2.1. | Planned |
 | CF-07 | Integrate carried work with the 14 feature groups, the legacy subsystem audit and the external renderer API; fix foundational correctness and reliability before features that depend on them; run independent work concurrently. | Planned |
 
+## VM open investigations (2026-12-28)
+
+- `BeatToBPM` before the first BPM change: production returns the first BPM, the Testing VM returns 0 (also differs for an empty map). Next step: further compatibility research on how 1.1.5 builds the change list, then correct production if it can start after beat 0.
+- `BeatToStartingBeat`, `BeatToTime`, `BeatToStartingTime` before the first change, and the time-scale not-found defaults: not independently confirmed; same next step.
+- Easing: add hand-derived interior values, NaN and infinity cases to the Testing VM tests; out-of-range inputs stay unconfirmed.
+
 ## Owner amendment 2026-12-27: designated v1.2.1
 
 The campaign tracked here is the **v1.2.1 development campaign**. All fourteen feature

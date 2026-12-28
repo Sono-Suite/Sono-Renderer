@@ -150,8 +150,12 @@ Resolved on evidence, with the sources in the matrix:
   through the float mantissa construction, not `x / 2^32`. The seed comes from
   the engine random source during state initialisation, so the old fixed
   seed is a test fixture only.
-- **Time/beat not-found paths:** the 1.1.5 BPM and time-scale not-found
-  returns are zero-BPM and scale-1.0 defaults. RefVm returns those values.
+- **Time/beat not-found paths:** RefVm returns zero BPM and scale 1.0 when no
+  change is found. Compatibility research supports zero BPM for the `BeatToBPM`
+  lookup. It is still open whether 1.1.5 can receive a change list that starts
+  after beat 0, and the time-scale defaults and the other beat functions are not
+  independently confirmed. Production `BeatToBPM` returns the first BPM instead;
+  this is left unchanged until the open point is settled.
 
 ## How to Run
 
