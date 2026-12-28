@@ -26,6 +26,10 @@ hardware-acceleration release. The rest of the post-v1.2.0 work ships as v1.3.0 
 stabilisation), v1.4.0, v1.5.0, v1.6.0 and v1.7.0, then maintenance. Contents:
 [specification](POST_V1_2_0_SPECIFICATION.md).
 
+**Owner amendment 2026-12-28:** v1.3.0 is the stabilization release and includes the
+watchdog requirements (WD rows). Nothing for v1.4.0 or later is implemented until v1.3.0
+has been heavily tested in production; test v1.3.0 extensively before it is offered.
+
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
 

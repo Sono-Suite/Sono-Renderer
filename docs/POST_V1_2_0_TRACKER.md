@@ -51,6 +51,24 @@ release each row belongs to.
 FIX-02 to FIX-09 come from reading the code on 2026-12-27 and have not been
 reproduced. Reproduce each before fixing it.
 
+## Watchdogs: stale environments and phase stalls (owner, 2026-12-28, v1.3.0)
+
+Goals: detect genuinely stalled or stale rendering environments, and phases that stop
+progressing or exceed reasonable times; avoid false positives on long charts, exports and
+slow hardware; do not interfere with normal rendering or cancellation.
+
+| ID | Requirement and acceptance criterion | Status |
+| --- | --- | --- |
+| WD-01 | Phase watchdogs: track entry time, elapsed time, last progress and expected workload; monitor chart loading, initialization, Watch evaluation, rasterization, encoding, decoding, muxing and finalization independently; detect absolute timeouts and periods without meaningful progress. | Planned |
+| WD-02 | Workload-adjusted thresholds from chart length, frame count, resolution, FPS, effects and hardware where available; separate CPU, GPU, WASM and hardware-accelerated characteristics; minimum and maximum bounds; conservative defaults without an estimate. No single global timeout. | Planned |
+| WD-03 | Environment watchdogs: stale renderer processes, workers, browser rendering contexts, GPU devices, decoder and encoder sessions and other execution environments; missing heartbeats, dead workers, lost GPU devices, unresponsive external processes; a stall is distinguished from a slow but progressing job. | Planned |
+| WD-04 | Recovery: graceful cancellation and cleanup first; existing safe fallbacks (software decode or encode); retry only when known safe, with enforced limits; never report success after a watchdog failure; bounded cancellation and teardown. | Planned |
+| WD-05 | Diagnostics: job, phase, elapsed time, last progress, expected duration, backend and recovery action; structured in the CLI JSON event protocol, kept separate from machine-readable stdout where applicable; watchdog failures distinguishable from user cancellation and ordinary errors. | Planned |
+| WD-06 | Tests: simulated stalled workers, missing heartbeats, hung encoders and decoders, GPU device loss and stalled finalization; short and long charts for the thresholds; no false positives on slow but progressing jobs; cleanup, fallback, retry limits and cancellation safety. | Planned |
+
+Design constraint: watchdogs only observe until a failure threshold is reached, and add no
+arbitrary interruption to healthy work.
+
 ## Carried forward from v1.2.0 (moved to v1.3.0 by the owner, 2026-12-27)
 
 Unfinished VM and performance requirements from
