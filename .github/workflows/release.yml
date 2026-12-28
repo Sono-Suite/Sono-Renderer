@@ -236,7 +236,7 @@ jobs:
           set -euo pipefail
           archive="$(find target/distribution -maxdepth 1 -type f -name 'sono-renderer-*-linux-x86_64.tar.gz' -print -quit)"
           test -n "$archive"
-          sha256sum --check "$archive.sha256"
+          (cd "$(dirname "$archive")" && sha256sum --check "$(basename "$archive").sha256")
           members="$(tar -tzf "$archive")"
           grep -F '/assets/presentation-pack.json' <<< "$members" >/dev/null
           grep -F '/assets/append_bg.png' <<< "$members" >/dev/null

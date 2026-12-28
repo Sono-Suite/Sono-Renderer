@@ -104,7 +104,7 @@ EOF
 source_date_epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 tar --sort=name --mtime="@${source_date_epoch}" --owner=0 --group=0 --numeric-owner \
   -C "$stage" -cf - "$package" | gzip -n > "$archive"
-sha256sum "$archive" > "$checksum"
+(cd "$output_dir" && sha256sum "${package}.tar.gz") > "$checksum"
 python3 - "$manifest" "$archive" "$version" "$channel" "$commit" "$dirty" "$target" "$rustc_version" <<'PY'
 import hashlib, json, pathlib, sys
 manifest, archive, version, channel, commit, dirty, target, rustc = sys.argv[1:]

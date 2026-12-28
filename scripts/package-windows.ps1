@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 $dirtyFiles = @($status + $staged | Sort-Object -Unique)
 $dirty = $dirtyFiles.Count -gt 0
-$commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
+$commit = if ($env:SONO_RENDERER_GIT_COMMIT) { $env:SONO_RENDERER_GIT_COMMIT } elseif ($env:GITHUB_SHA) { $env:GITHUB_SHA } else { (git rev-parse HEAD).Trim() }
 if ($LASTEXITCODE -ne 0 -or -not $commit) {
     throw 'Could not determine the source commit for build identity.'
 }
@@ -206,7 +206,7 @@ $manifest = [ordered]@{
 $manifestPath = Join-Path $distribution "Sono-Renderer-$version-release-manifest.json"
 [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 8), [System.Text.UTF8Encoding]::new($false))
 $sumLines = @($artifactRecords | ForEach-Object { "$($_.sha256)  $($_.file)" })
-[System.IO.File]::WriteAllLines((Join-Path $distribution 'SHA256SUMS.txt'), $sumLines, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $distribution 'SHA256SUMS.txt'), (($sumLines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
 
 Write-Output "Created Windows artifacts in $distribution"
 Get-ChildItem -LiteralPath $distribution -File | Select-Object Name, Length

@@ -128,7 +128,7 @@ entries['README-WEB.txt'] = new TextEncoder().encode(
   'The included build/ tree is the production SvelteKit static application. See LICENSE and THIRD_PARTY_NOTICES.md.\n',
 );
 
-const commit = process.env.GITHUB_SHA ?? process.env.SONO_RENDERER_GIT_COMMIT ?? 'unknown';
+const commit = process.env.SONO_RENDERER_GIT_COMMIT || process.env.GITHUB_SHA || 'unknown';
 const fileRecords = Object.entries(entries)
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([path, bytes]) => ({
