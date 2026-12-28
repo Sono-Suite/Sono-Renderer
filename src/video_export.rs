@@ -1520,10 +1520,7 @@ fn export_using_tools_controlled_once(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let final_file = tempfile::Builder::new()
-        .prefix("sono-final-")
-        .suffix(".mp4")
-        .tempfile_in(output_directory)?;
+    let final_file = staged_export_file(output_directory)?;
 
     // Overlap independent BGM decode/prepare and SFX clip pre-decoding with
     // session creation, NVENC init, and the entire video Rendering phase.
@@ -2557,10 +2554,7 @@ fn export_using_tools_controlled_once(
     }
     let watch_execution_status = watch_execution_status.borrow().clone();
     control.check()?;
-    final_file
-        .persist(request.output)
-        .map_err(|error| error.error)
-        .context("publishing validated export")?;
+    publish_validated_export(final_file, request.output)?;
     progress.phase(ExportPhase::Complete, None);
     let mut stage_timings = progress
         .phase_timings()
@@ -3550,6 +3544,37 @@ fn collect_audio_requests(frames: &[FrameDiagnostic]) -> AudioRequests {
             .extend(frame.scheduled_looped_effect_stops.iter().cloned());
     }
     requests
+}
+
+/// Creates the staged MP4 next to the output, deleted unless published.
+///
+/// It is opened as an ordinary file: `tempfile`'s default sets the Windows
+/// temporary attribute, which only `persist` clears and a rename would keep.
+fn staged_export_file(directory: &std::path::Path) -> std::io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix("sono-final-")
+        .suffix(".mp4")
+        .make_in(directory, |path| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(path)
+        })
+}
+
+/// Moves the validated temporary MP4 to the requested output path.
+///
+/// `tempfile::NamedTempFile::persist` on Windows fails for destinations whose
+/// path exceeds MAX_PATH, after the whole render has completed, while
+/// `std::fs::rename` handles them. A failed move drops the staged file, so no
+/// partial output is left behind.
+fn publish_validated_export(
+    staged: tempfile::NamedTempFile,
+    output: &std::path::Path,
+) -> Result<()> {
+    let staged_path = staged.into_temp_path();
+    std::fs::rename(&staged_path, output).context("publishing validated export")
 }
 
 #[cfg(test)]

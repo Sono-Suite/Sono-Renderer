@@ -545,18 +545,18 @@ changes still need explicit owner authorization. Findings are recorded in
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
 | CA-4-01 | Do not rely exclusively on existing automated tests. | PARTIALLY_VERIFIED | AUD test runs; parity matrix comparison |
-| CA-4-02 | Perform structured exploratory testing against real application builds and representative charts. | NOT_YET_IMPLEMENTED | — |
-| CA-4-03 | Include: Boundary-value testing. | NOT_YET_IMPLEMENTED | — |
-| CA-4-04 | Include: Unusual combinations of existing settings. | NOT_YET_IMPLEMENTED | — |
+| CA-4-02 | Perform structured exploratory testing against real application builds and representative charts. | PARTIALLY_VERIFIED | scripts/ca4-export-matrix.sh --seed 1 (release renderer.exe, real TestingSuite chart): 18 boundary and 21 failure-injection/random exports; defects fixed (long output path, see CA-3-23 note); unfixed items in CA-4 notes below |
+| CA-4-03 | Include: Boundary-value testing. | PARTIALLY_VERIFIED | seed 1 boundary set: 1x1, 2x2, odd 321x181, fps 1/120, fps 0 rejected, duration 0 rejected, start past chart end rejected with a terse message, speed 0/0.5/2 with each audio mode; ffprobe frame/duration/size/audio checks |
+| CA-4-04 | Include: Unusual combinations of existing settings. | PARTIALLY_VERIFIED | combinations in seed 1 random rows (odd size x speed x audio mode x backend x watermark mode x start); cpu and wgpu both exercised; NVENC/FFmpeg encoder override not yet matrixed |
 | CA-4-05 | Include: Repeated operations. | NOT_YET_IMPLEMENTED | — |
 | CA-4-06 | Include: Rapid state transitions. | NOT_YET_IMPLEMENTED | — |
-| CA-4-07 | Include: Invalid input handling. | NOT_YET_IMPLEMENTED | — |
-| CA-4-08 | Include: Cancellation during different execution stages. | NOT_YET_IMPLEMENTED | — |
+| CA-4-07 | Include: Invalid input handling. | PARTIALLY_VERIFIED | seed 1: truncated, corrupt and empty level/music fixtures, missing inputs, zero fps/width/speed, unicode missing path; all exit nonzero with no output and no temp residue |
+| CA-4-08 | Include: Cancellation during different execution stages. | PARTIALLY_VERIFIED | SIGKILL mid-render (no graceful cancel tested): leaves sono-final-*.mp4 and sono-video-*.h264 in the output directory and a .pcm in TEMP; unfixed, see notes |
 | CA-4-09 | Include: Configuration persistence across restarts. | NOT_YET_IMPLEMENTED | — |
 | CA-4-10 | Include: Cross-frontend comparison. | PARTIALLY_VERIFIED | AUD test runs; parity matrix comparison |
 | CA-4-11 | Include: Long-running preview and export sessions where justified. | NOT_YET_IMPLEMENTED | — |
-| CA-4-12 | Use bounded, reproducible randomized configuration testing where appropriate. | NOT_YET_IMPLEMENTED | — |
-| CA-4-13 | Record random seeds and failing configurations so discovered failures can be reproduced. | NOT_YET_IMPLEMENTED | — |
+| CA-4-12 | Use bounded, reproducible randomized configuration testing where appropriate. | PARTIALLY_VERIFIED | bounded seeded randomized matrix (scripts/ca4-export-matrix.sh --seed N --random 12); seed 1 run 21/21 consistent with expectations |
+| CA-4-13 | Record random seeds and failing configurations so discovered failures can be reproduced. | PARTIALLY_VERIFIED | seed 1 recorded in this row; reproduce with `scripts/ca4-export-matrix.sh --seed 1 --random 12 --only '^(f-|r-)'` |
 | CA-4-14 | Avoid meaningless random testing that merely consumes time or resources. | STANDING_CONSTRAINT | — |
 | CA-4-15 | Do not modify genuine user resources or delete existing data during destructive or failure-injection tests. Use isolated temporary fixtures. | STANDING_CONSTRAINT | — |
 

@@ -3367,3 +3367,38 @@ fn a_watchdog_stall_never_reports_success_or_cancellation() {
         .unwrap_err()
         .is::<crate::export_control::Cancelled>());
 }
+
+#[test]
+fn publish_moves_staged_export_over_existing_output_and_removes_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("final.mp4");
+    std::fs::write(&output, b"old").unwrap();
+    let mut staged = staged_export_file(dir.path()).unwrap();
+    std::io::Write::write_all(&mut staged, b"new-render").unwrap();
+    let stage_path = staged.path().to_path_buf();
+    publish_validated_export(staged, &output).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), b"new-render");
+    assert!(!stage_path.exists());
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
+        let attributes = std::fs::metadata(&output).unwrap().file_attributes();
+        assert_eq!(attributes & FILE_ATTRIBUTE_TEMPORARY, 0);
+    }
+}
+
+#[test]
+fn publish_accepts_output_paths_longer_than_max_path() {
+    // Regression: the long destination made the final persist fail after a
+    // complete render (Windows MAX_PATH), so the export was lost.
+    let dir = tempfile::tempdir().unwrap();
+    let long_dir = dir.path().join("d".repeat(120));
+    std::fs::create_dir_all(&long_dir).unwrap();
+    let output = long_dir.join(format!("{}.mp4", "l".repeat(180)));
+    assert!(output.as_os_str().len() > 260 || !cfg!(windows));
+    let mut staged = staged_export_file(&long_dir).unwrap();
+    std::io::Write::write_all(&mut staged, b"long-path-render").unwrap();
+    publish_validated_export(staged, &output).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), b"long-path-render");
+}
