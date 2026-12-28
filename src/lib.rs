@@ -24,7 +24,6 @@ pub mod tempo_analysis;
 pub mod timeline_playback;
 pub use content_hash::sha256_file;
 pub mod app_log;
-#[cfg(windows)]
 pub mod export_end;
 pub mod export_media;
 mod export_mv;
