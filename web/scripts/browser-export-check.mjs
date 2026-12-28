@@ -37,18 +37,31 @@ if (![benchmarkWidth, benchmarkHeight, benchmarkFps].every((value) => Number.isI
 const mvPath = configuredMv ? path.resolve(root, '..', configuredMv) : undefined;
 if (mvPath && (!mvPath.startsWith(`${testingSuite}${path.sep}`) || !existsSync(mvPath))) throw new Error('Benchmark MV must exist under TestingSuite.');
 let pendingDecodeArtifact;
+const serverStarted = Date.now(), artifactRequestLog = [], allRequestLog = [], socketLog = [];
 const server = createServer((request, response) => {
+  // Diagnostics only: every request's status and whether the client went away first, dumped when a case fails.
+  const seen = { socket: request.socket.__diagId, method: request.method, url: request.url.slice(0, 160), startedMs: Date.now() - serverStarted, status: undefined, finishedMs: undefined, closedEarly: false };
+  allRequestLog.push(seen);
+  request.socket.__lastActiveMs = Date.now();
+  response.on('finish', () => { seen.status = response.statusCode; seen.finishedMs = Date.now() - serverStarted; });
+  response.on('close', () => { seen.closedEarly = !response.writableFinished; });
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const send = (type, bytes) => { response.writeHead(200, { 'Content-Type': type }); response.end(bytes); };
-  if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>globalThis.__exportBenchmarkConfig=${JSON.stringify({ width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, mv: Boolean(mvPath), mvName: mvPath ? path.basename(mvPath) : undefined })};const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
+  if (pathname === '/__export__/index.html') return send('text/html', `<!doctype html><script>globalThis.__exportBenchmarkConfig=${JSON.stringify({ width: benchmarkWidth, height: benchmarkHeight, fps: benchmarkFps, mv: Boolean(mvPath), mvName: mvPath ? path.basename(mvPath) : undefined, decodeOnly: new URL(request.url, 'http://localhost').searchParams.get('decode') === '1' })};const NativeWorker=Worker;window.Worker=new Proxy(NativeWorker,{construct(target,args){if(String(args[0]).endsWith('/export.worker.ts'))args[0]='/_app/immutable/workers/${worker}';return new target(...args);}});</script><script type="module" src="/__export__/test.js"></script>`);
   if (pathname === '/__export__/artifact') {
     if (!pendingDecodeArtifact) { response.writeHead(404); return response.end(); }
     const { bytes, contentType } = pendingDecodeArtifact;
     const range = request.headers.range;
+    // Diagnostics only: record every media request so a decode failure shows whether the browser asked and what was sent.
+    const entry = { case: new URL(request.url, 'http://localhost').searchParams.get('case'), range: range ?? null, startedMs: Date.now() - serverStarted, closedBeforeEnd: false };
+    artifactRequestLog.push(entry);
+    response.on('close', () => { entry.closedMs = Date.now() - serverStarted; entry.closedBeforeEnd = !response.writableEnded; });
     if (range) {
       const match = /bytes=(\d*)-(\d*)/.exec(range);
       const start = match && match[1] ? Number(match[1]) : 0;
       const end = match && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1;
+      // A start past EOF is unsatisfiable; never send an inverted 206 Content-Range.
+      if (start >= bytes.length) { response.writeHead(416, { 'Content-Range': `bytes */${bytes.length}` }); return response.end(); }
       const slice = bytes.subarray(start, end + 1);
       response.writeHead(206, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Length': slice.length });
       return response.end(slice);
@@ -63,6 +76,14 @@ const server = createServer((request, response) => {
   if (pathname.startsWith('/__export__/fixture/')) { const file = path.resolve(fixtures, pathname.slice('/__export__/fixture/'.length)); if (file.startsWith(fixtures + path.sep) && existsSync(file)) return send('application/octet-stream', readFileSync(file)); response.writeHead(404); return response.end(); }
   handler(request, response);
 });
+// Diagnostics only: record socket lifecycle so a request that failed in the browser can be matched to idle keep-alive closes.
+let socketSeq = 0;
+server.on('connection', (socket) => {
+  socket.__diagId = ++socketSeq;
+  socket.__lastActiveMs = Date.now();
+  socketLog.push({ socket: socket.__diagId, event: 'open', atMs: Date.now() - serverStarted });
+  socket.on('close', () => socketLog.push({ socket: socket.__diagId, event: 'close', atMs: Date.now() - serverStarted, idleMs: Date.now() - socket.__lastActiveMs }));
+});
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const profile = mkdtempSync(path.join(root, 'target/edge-export-'));
@@ -73,8 +94,15 @@ const reports = [];
 try {
   for (let i = 0; i < 120 && !existsSync(path.join(profile, 'DevToolsActivePort')); i++) await delay(250);
   const port = readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
-  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
-  const page = targets.find((target) => target.type === 'page'); socket = new WebSocket(page.webSocketDebuggerUrl);
+  // Edge may expose a start-up page before the harness page; wait for the harness URL instead of taking the first page target.
+  let page;
+  for (let i = 0; i < 120 && !page?.webSocketDebuggerUrl; i++) {
+    const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+    page = targets.find((target) => target.type === 'page' && target.url.startsWith(`${origin}/__export__/index.html`));
+    if (!page?.webSocketDebuggerUrl) await delay(250);
+  }
+  if (!page?.webSocketDebuggerUrl) throw new Error('Harness page target did not appear.');
+  socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   let next = 0; const pending = new Map();
   socket.onmessage = ({ data }) => { const message = JSON.parse(data); const request = pending.get(message.id); if (request) { pending.delete(message.id); if (message.error) request.reject(new Error(message.error.message)); else request.resolve(message.result); } };
@@ -161,7 +189,7 @@ try {
       // strict codec/seek/pixel checks run reliably without loosening timeouts.
       const artifactBytes = Buffer.from(result.encoded, 'base64');
       pendingDecodeArtifact = { bytes: artifactBytes, contentType: result.extension === 'webm' ? 'video/webm' : 'video/mp4' };
-      const decodeTarget = await browserSend('Target.createTarget', { url: `${origin}/__export__/index.html` });
+      const decodeTarget = await browserSend('Target.createTarget', { url: `${origin}/__export__/index.html?decode=1` });
       let decodeSocket;
       try {
         let decodePage;
@@ -184,7 +212,18 @@ try {
         };
         for (let i = 0; i < 80; i++) { if (await decodeEval('typeof exportTest !== "undefined"')) break; await delay(150); }
         await decodeEval('exportTest.then(value=>globalThis.exportTest=value)');
-        result.browserDecode = await decodeEval(`exportTest.verifyDecode(${JSON.stringify(`${origin}/__export__/artifact?case=${encodeURIComponent(test.name)}`)}, ${JSON.stringify(Boolean(benchmarkSettings.hud))})`);
+        // A freshly created target opens in the background; Chromium may hold a background <video> before its first
+        // request. Activate the decode tab (headless CDP target activation only) before the strict probe starts.
+        await browserSend('Target.activateTarget', { targetId: decodeTarget.targetId });
+        try {
+          result.browserDecode = await decodeEval(`exportTest.verifyDecode(${JSON.stringify(`${origin}/__export__/artifact?case=${encodeURIComponent(test.name)}`)}, ${JSON.stringify(Boolean(benchmarkSettings.hud))})`);
+        } catch (decodeError) {
+          // Keep the exact bytes that failed to decode, plus what the browser and server saw, so the failure can be probed offline.
+          const decodeResources = await decodeEval('JSON.stringify(performance.getEntriesByType("resource").map((entry) => ({ name: entry.name, start: entry.startTime, duration: entry.duration, status: entry.responseStatus, encodedBytes: entry.encodedBodySize, initiator: entry.initiatorType })))').then(JSON.parse).catch((error) => String(error));
+          writeFileSync(path.join(output, `${test.name}.decode-failed.${result.extension}`), artifactBytes);
+          writeFileSync(path.join(output, `${test.name}.decode-failed.json`), JSON.stringify({ error: String(decodeError), requests: artifactRequestLog, allRequests: allRequestLog, sockets: socketLog, decodeResources, nowMs: Date.now() - serverStarted }, null, 2));
+          throw decodeError;
+        }
       } finally {
         decodeSocket?.close();
         pendingDecodeArtifact = undefined;
@@ -202,7 +241,10 @@ try {
     if (other) { while(Date.now()-started<(test.returnAfterMs??0)){await delay(1000);} await send('Target.activateTarget', { targetId: page.id }); report.returnAfterMs=Date.now()-started;report.returnedState=await evaluate('exportTest.snapshot()'); await send('Target.closeTarget', { targetId: other.targetId }); }
     if (selected === 'stages') report.probe = probeStageOutput(path.join(output, `${test.name}.${result.extension}`));
     reports.push(report); writeFileSync(path.join(output, `${selected}-export-verification.json`), JSON.stringify(reports, null, 2));
-    if (state.error && !(test.cancel&&state.telemetry?.workerStatus==='cancelled'&&/abort|cancel/i.test(state.error))) throw new Error(`${test.name}: ${state.error}`);
+    if (state.error && !(test.cancel&&state.telemetry?.workerStatus==='cancelled'&&/abort|cancel/i.test(state.error))) {
+      writeFileSync(path.join(output, `${test.name}.export-failed.json`), JSON.stringify({ error: state.error, requests: allRequestLog, sockets: socketLog, nowMs: Date.now() - serverStarted }, null, 2));
+      throw new Error(`${test.name}: ${state.error}`);
+    }
     if(test.cancel&&!state.error)throw new Error('Cancellation did not stop the export.');
     if(test.loseDevice&&(!state.history.some(item=>item.backend==='webgpu')||result?.telemetry.backend!=='cpu'))throw new Error('GPU-loss export did not demonstrate GPU work followed by CPU recovery.');
   }

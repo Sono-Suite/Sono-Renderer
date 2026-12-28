@@ -787,8 +787,9 @@ function initialize(basePath: string): Promise<void> {
       let bindings: RendererBindings;
       try {
         bindings = await import(/* @vite-ignore */ moduleUrl.href) as RendererBindings;
-      } catch {
-        throw new Error('Renderer WASM files are missing. From /web, run npm run renderer:wasm after installing the wasm32 target and wasm-bindgen CLI.');
+      } catch (error) {
+        const cause = error instanceof Error ? error.message : String(error);
+        throw new Error(`Could not load the renderer: ${cause}. Check the connection and reload. In a local checkout, the WASM files may be missing; from /web, run npm run renderer:wasm.`);
       }
       const wasm = await bindings.default(wasmUrl);
       wasmMemory = wasm.memory;

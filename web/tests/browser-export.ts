@@ -40,6 +40,10 @@ async function verifyBrowserDecode(source: Blob | string, hud: boolean): Promise
   }
 }
 async function setup() {
+  const decodeConfig = (globalThis as unknown as { __exportBenchmarkConfig?: { decodeOnly?: boolean } }).__exportBenchmarkConfig;
+  // Decode-verification tabs only probe the exported artifact. Loading the export fixtures (and the optional MV) there
+  // adds unrelated page work right before the strict <video> probe, so they stay out of that tab.
+  if (decodeConfig?.decodeOnly) return { verifyDecode(source: Blob | string, hud = false) { return verifyBrowserDecode(source, hud); } };
   const files: Record<string, File> = {};
   for (const [key, name] of Object.entries({ engine: 'Horizon.zip', level: 'dreamer.json.gz', resources: 'project(1).scp', bgm: 'dreamer.mp3' })) files[key] = new File([await fetch(`/__export__/fixture/${encodeURIComponent(name)}`).then((response) => response.arrayBuffer())], name);
   const config = (globalThis as unknown as { __exportBenchmarkConfig?: { width?: number; height?: number; fps?: number; mv?: boolean; mvName?: string } }).__exportBenchmarkConfig ?? {};
