@@ -1,5 +1,58 @@
 # v1.3.0 carried work: reconciliation of v1.2.0 open items (CF-01, CF-02)
 
+## Recheck pass, 2026-12-28 (HEAD `d1d78ab5`; supersedes the counts below where they differ)
+
+Scope: every tracker row in `CAMPAIGN_TRACKER.md` whose status is still unfinished, rechecked against code, docs and GitHub Actions (read-only `gh`). Family-level classes below are assigned from the ID family; OWNER and ENVIRONMENT statuses are class (e). Rows changed this pass: `CA-2-11`, `VM-9-11` and `CA-9-02` are now `VERIFIED` with run IDs; `CA-2-12`, `CA-1-13` have current evidence and stay unfinished.
+
+**Counts (mechanical tally of unfinished status cells, 651 rows; 3 now verified, 648 open):**
+
+| Class | Meaning | Rows |
+| --- | --- | ---: |
+| (a) done, verified now | Evidence checked this pass | 3 |
+| (b) needs real code work | Implementation or test authoring | 308 |
+| (c) host verification only | Runnable on this host (commands below) | 135 |
+| (d) documentation only | Docs to write; not done in this pass | 135 |
+| (e) owner, hardware or app | Owner GUI, release decision, other hardware | 70 |
+
+Class counts are family-level, not per-criterion judgement. Rows still open but unchecked individually are listed under "Not assessed" below.
+
+**(a) Verified this pass:** `CA-2-11` (`ci.yml:291`, `:371`; run `52347936540`, `0d270f6e`, `windows-x86_64` and `linux-x86_64` success); `VM-9-11` (`ci.yml:140`, `:295`, `:176-184`; runs `52347936540`, `52362675223`); `CA-9-02` (`v1.2.0` tag `83bae159`, ancestor of `HEAD`, 53 commits behind; release published 2026-12-27T21:39:47Z).
+
+**(b) Top user-visible class (b) items, most visible first:**
+1. Experimental Svelte desktop: live frontend returns 404 (tracker row 139; `web/src/lib/routing/site.ts` double-prefixes `/_site/renderer`; `src/svelte_ui.rs` `captureFrame` unsupported). Files: `web/src/lib/routing/site.ts`, `src/svelte_ui*.rs`.
+2. Chart presentation produces no pixels in the browser or the Svelte shell (tracker row 195). Files: `src/` presentation path, `web/src/lib/renderer/`.
+3. Replay touch overlay not connected end to end (tracker rows 92, 194; `set_replay_touch` in `src/offline.rs` and `setReplayTouchTrack` in `web/src/lib/renderer/client.ts` have no callers). Files: `src/offline.rs`, `web/src/lib/renderer/client.ts`, egui preview.
+4. Desktop adapter not called by the Svelte frontend (`FP-4-05`, `FP-4-06`, tracker row 132; `createDesktopAdapter` has no callers). Files: `web/src/lib/renderer/desktop-adapter.ts`.
+5. Browser usability overhaul not started (`FP-3-01`, `CA-7-09`, `CA-3-73`). Files: `web/src/**`.
+6. Settings schema and AppService adoption not implemented (`FP-5-02`, tracker row 199; `FP-5-01`). Files: `web/src/lib/renderer/settings-schema.ts`, `src/gui.rs`, `src/main.rs`.
+7. Svelte desktop error handling not implemented (`FP-4-15`, `FP-4-20`). Files: `src/svelte_ui*.rs`.
+8. Export robustness tests missing: offline WebM backpressure (row 197), browser temp-file cleanup (row 198, `CA-3-57`). Files: `web/src/**`, `web/tests/**`.
+
+**Other (b) groups by file ownership:**
+- Testing VM reference and tests (`tests/reference_vm/**`, `docs/VM_TEST_*`): `VM-TEST-02..11`, `VM-V-01..08`, `VM-REF-01`, `VM-INV` research. Protected semantic changes need owner approval.
+- Production VM and runtime (`src/runtime*`, `src/sono_gcc*`, `web/crates/renderer-core/src/upstream/**`, `watch_wasm_jit.rs`): `VM-DISP-01..04`, `VM-PRO-02`, `VM-3`, `VM-4` (0 of 91 experimental instructions in the Testing VM), `VM-5`, `VM-6`, `VM-EX`. One worker, heavy Rust build.
+- CI and scripts (`.github/workflows/ci.yml`, `scripts/check_*.py`): `CA-2-15` (macOS headless not covered), `CA-2-12` (`ci.yml` runs fmt only; clippy is in `release.yml:284`, so the lint decision is open), `VM-CI-03..05`, `VM-CI-08`, `CA-1-10`, `ART-01..06` (test-directory cleanup).
+- Native desktop, export and watermark (`src/video_export*`, `src/watermark.rs`, `src/app_service.rs`, `src/gui*`): `WM-01..10`, AppService remainder (`:123`, `:131`), `CA-3` audit rows that need the native build.
+- Audit and documentation ledgers: `FP-1`, `FP-7` and `CA-5` ledger rows are (d); `CA-3` and `CA-4` exploratory rows are (b) and need recorded seeds (`CA-4-13`).
+
+**(c) Host checks this host can run (no owner, no foreground input):**
+- Read the docs-only CI result: `gh run view 52369072864 --json jobs` (`411fb57e`, still in progress when checked) for `CA-1-13`.
+- Re-run the CPU/WGPU NV12 MV check for `row 149` (waived colour delta; the local MV test fails and is not a pass). Use `cargo test --locked` filtered to the NV12 test name.
+- Performance baselines (`VM-2`, `CA-7`, `VM-7`, `VM-8`): run `scripts/benchmark_*.ps1` alone on a quiet host with 5 repetitions and warm-up.
+- `FIX-01` packaging: `SONO_RENDERER_GIT_COMMIT=<sha> pwsh scripts/package-windows.ps1`, then compare the recorded commit.
+- Native Sono-GCC coverage (`VM-INV`); `CC-01..03` compile matrix via `python scripts/inventory_test_coverage.py`.
+- Headless Edge MV export (`FP-6-08`) and matched browser comparison (`VR-02`) where Chromium or Edge is installed.
+
+**(d) Documentation only (not done in this pass):** `CA-2` adequacy review (17 rows), `CA-6` per-target records, `FP-1` per-field matrix, `FP-7` records, `NC-01..09` summary, `DOC-DISC-01` wording audit, `CA-10` report, `XP-03`.
+
+**(e) Owner, hardware or app:** owner GUI acceptance (`FP-4-08..12`, `FP-4-16..18`, `FP-6-01..07`, `FP-6-11..14`, `CA-3-60..61`, `CA-3-64`, `CA-3-66`, `CA-3-72`, `CA-10-05`, `CA-8-05`); AMD, Intel and physical macOS and Linux GPU runtimes (waived for v1.2.0 only); `VM-8-02` and `VM-8-19` (quiet host and Firefox); release and `main` merge (`CA-8`, `CA-9`, `PUB`, `VM-AC`); `AUD-004` reference.
+
+**Not assessed in this pass:**
+- Per-criterion checks for the roughly 560 open rows in families `CA-3`, `VM-2`..`VM-10`, `FP-1`, `FP-2`, `FP-3`, `FP-5`, `NC`, `WM`, `VM-BIN`, `VM-EX`. Classes are family-level.
+- `CA-2-19`: CI on current `HEAD` is not finished (run `52369072864` in progress). Green results cited here are from earlier commits.
+- `OPEN_CRITERIA.md`, `CONTINUATION.md` and `POST_V1_2_0_TRACKER.md` were not re-read in this pass.
+
+
 **Status date:** 2026-12-28. **Repository state read:** `dev` at `2241005d`, clean working tree at the start of the reconciliation.
 **Task:** [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md) rows CF-01 and CF-02. This file only records the reconciliation. It does not pass any criterion, does not change any status in the other trackers, and does not start release work.
 

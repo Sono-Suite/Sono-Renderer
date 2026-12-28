@@ -421,7 +421,7 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-1-10 | Investigate and correct CI failures incrementally. | PARTIALLY_VERIFIED | 58ba9f9 Linux packaging fixes; 2026-12-28 classifier gap for web-tree inputs read by the native build fixed locally (scripts/classify_change.py), WASM JIT parity job added for integration runs (`browser-jit-parity`); not yet observed on GitHub |
 | CA-1-11 | Distinguish infrastructure failures from implementation failures. | STANDING_CONSTRAINT | — |
 | CA-1-12 | Reuse existing successful build and test evidence where valid. | STANDING_CONSTRAINT | — |
-| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Implemented but not verified | 15ec594 classifier; 2026-12-28 web-only run 52345916747 skipped native jobs as designed; 30 classifier self-tests pass; web-asset fix not yet observed on GitHub |
+| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Implemented but not verified | 15ec594 classifier; 2026-12-28 web-only run 52345916747 skipped native jobs as designed; web-only run 52362675223 (`ae3a9ed1`) skipped `windows-x86_64`, `linux-x86_64` and `macos-build`; docs-only run 52369072864 (`411fb57e`) still in progress when checked. Stays `Implemented but not verified` until the docs-only result is read |
 | CA-1-14 | Do not bypass branch protection, disable required checks, weaken tests or manipulate workflow results to obtain a passing status. | STANDING_CONSTRAINT | — |
 | CA-1-15 | Sonnet owns Git operations and integration. Haiku workers must not independently push competing changes. | STANDING_CONSTRAINT | — |
 
@@ -439,8 +439,8 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `browser-renderer-production` runs `test:standalone-build` and packages and smoke-tests the Node-only deployment; adequacy review otherwise pending |
 | CA-2-09 | Review the existing workflows and determine whether they adequately cover: Experimental Svelte desktop builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `npm test` and `npm run check` run in `browser-renderer-production` and in `fast-check` for non-integration branches |
-| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | PARTIALLY_VERIFIED | `scripts/test_headless_protocol.py` run in `windows-x86_64` and `linux-x86_64` (ci.yml); passed locally 2026-12-28 against target/release/renderer.exe (3 groups); not yet observed on GitHub |
-| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | `cargo fmt --all -- --check` in `linux-x86_64` (run 52343364748 success) and `fast-check`; lint checks beyond fmt not reviewed |
+| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | VERIFIED | `scripts/test_headless_protocol.py` in `windows-x86_64` (`ci.yml:291`, step `Headless export protocol v1 compatibility`) and `linux-x86_64` (`ci.yml:371`, step `Smoke-test packaged Linux executable`); both `success` on run `52347936540` (`0d270f6e`); passed locally 2026-12-28 (3 groups). Not re-observed at current HEAD (see CA-2-19) |
+| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | `cargo fmt --all -- --check` in `linux-x86_64` (`ci.yml:338`; run `52347936540` step `Formatting` = success) and `fast-check` (`ci.yml:134`). Clippy runs only in `release.yml:284` (`cargo clippy --locked --all-targets`), not in `ci.yml`; the lint adequacy decision is still open |
 | CA-2-13 | Review the existing workflows and determine whether they adequately cover: Packaging and artifact integrity. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-14 | Review the existing workflows and determine whether they adequately cover: Regression and differential testing. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-15 | Improve workflow coverage where justified by identified gaps. | PARTIALLY_VERIFIED | headless protocol jobs added (windows, linux); WASM JIT parity job added for integration runs; macOS headless not covered; not yet observed on GitHub |
@@ -658,7 +658,7 @@ changes still need explicit owner authorization. Findings are recorded in
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
 | CA-9-01 | Authorization to push `dev` and integrate into `main` is not authorization to publish a release. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
-| CA-9-02 | The existing unpublished v1.2.0 tag may point to an outdated commit. | PARTIALLY_VERIFIED | tag exists per tracker line 170; commit relation not checked |
+| CA-9-02 | The existing unpublished v1.2.0 tag may point to an outdated commit. | VERIFIED | `git rev-parse v1.2.0^{commit}` = `83bae159`, an ancestor of `HEAD` (53 commits behind at `d1d78ab5`); `gh release view v1.2.0`: published 2026-12-27T21:39:47Z, targetCommitish `main`. Whether `83bae159` is the final accepted commit is CA-9-03 |
 | CA-9-03 | Report its relationship to the final accepted commit. | NOT_YET_IMPLEMENTED | — |
 | CA-9-04 | Do not move the tag, initiate publication or modify historical releases without explicit owner authorization. | SUPERSEDED (was STANDING_CONSTRAINT) | — |
 | CA-9-05 | After final main CI succeeds, report readiness for official v1.2.0 publication. | SUPERSEDED (was NOT_YET_IMPLEMENTED) | — |
@@ -1008,7 +1008,7 @@ and performance acceptance must both pass.
 | VM-9-08 | Provide: Reproducible benchmark commands. | NOT_YET_IMPLEMENTED |
 | VM-9-09 | Provide: Correctness verification associated with benchmark workloads. | NOT_YET_IMPLEMENTED |
 | VM-9-10 | Reuse existing infrastructure wherever possible. | PARTIALLY_VERIFIED — reuses scripts/test_harness.py |
-| VM-9-11 | Integrate deterministic VM conformance tests into appropriate GitHub Actions workflows. | NOT_YET_IMPLEMENTED — ci.yml has no reference_vm reference |
+| VM-9-11 | Integrate deterministic VM conformance tests into appropriate GitHub Actions workflows. | VERIFIED — `ci.yml:140` and `:295` run `cargo test --locked --test reference_vm_oracle --test vm_matrix_routing`; `ci.yml:176-177` reference-direction and `:182-184` matrix and report checks. Observed: run `52347936540` (`0d270f6e`, `windows-x86_64` `Testing VM independent reference oracle` = success) and run `52362675223` (`ae3a9ed1`, `docs-validation` reference-direction and VM-matrix steps = success) |
 | VM-9-12 | Use CI performance checks only where the execution environment supports meaningful and sufficiently repeatable comparisons. | NOT_YET_IMPLEMENTED |
 | VM-9-13 | Do not introduce flaky release gates based on noisy shared-runner timings. | STANDING_CONSTRAINT |
 | VM-9-14 | Where reliable CI timing comparisons are unavailable, use dedicated local benchmark evidence for performance acceptance. | NOT_YET_IMPLEMENTED |
