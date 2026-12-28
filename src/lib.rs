@@ -14,6 +14,7 @@ pub mod config_profiles;
 mod content_hash;
 pub mod media_audio;
 pub mod replay_touch;
+mod stall_watchdog;
 pub mod subtitles;
 #[cfg(feature = "svelte-ui")]
 pub mod svelte_preview_audio;

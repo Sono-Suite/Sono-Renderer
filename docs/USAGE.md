@@ -44,6 +44,11 @@ application open until the job reports completion.
   engine and skin match its requirements.
 - If custom resources are missing, re-import them and check the selected
   resource configuration and cache state.
+- A hardware decoder or encoder that stops responding is stopped after 30
+  seconds without a frame, and the export is retried with software decoding or
+  libx264. Set `SONO_RENDERER_STALL_TIMEOUT_SECS` to change the limit. A
+  hardware decoding check that does not finish within 15 seconds uses software
+  decoding for that video.
 - If export fails, verify the destination is writable and consult
   [installation requirements](INSTALLATION.md) for optional media tools.
 - If settings appear reset, check the active saved profile and per-user data

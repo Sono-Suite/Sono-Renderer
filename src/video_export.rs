@@ -3,6 +3,10 @@
 use crate::runtime::{
     AudioEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
 };
+use crate::stall_watchdog::{
+    reap, stall_stage, stall_timeout, wait_within, ChildWatchdog, HardwareStall, StallStage,
+    WatchedWriter,
+};
 use crate::{
     ffmpeg,
     offline::{
@@ -583,7 +587,9 @@ impl std::fmt::Display for VideoEncoderFailure {
 impl std::error::Error for VideoEncoderFailure {}
 
 fn is_video_encoder_failure(error: &anyhow::Error) -> bool {
-    if error.chain().any(|cause| cause.is::<VideoEncoderFailure>()) {
+    if error.chain().any(|cause| cause.is::<VideoEncoderFailure>())
+        || stall_stage(error) == Some(StallStage::VideoEncoder)
+    {
         return true;
     }
     let raw_frame_write = error
@@ -625,6 +631,28 @@ fn run_with_encoder_fallback<T>(
                 .context("libx264 retry after hardware video encoder failure")
         }
         Ok(result) => Ok(result),
+    }
+}
+
+/// Runs one export attempt. If hardware decoding was allowed and the video
+/// decoder stops making progress, retries once with software decoding.
+fn run_with_decoder_fallback<T>(
+    control: &crate::export_control::ExportControl,
+    hw_decode: &std::cell::Cell<bool>,
+    mut run: impl FnMut(bool) -> Result<T>,
+) -> Result<T> {
+    match run(hw_decode.get()) {
+        Err(error) if hw_decode.get() && stall_stage(&error) == Some(StallStage::VideoDecoder) => {
+            control.check()?;
+            let message = format!(
+                "Hardware video decoding stalled ({error:#}); retrying the export with software decoding."
+            );
+            control.log(&message);
+            eprintln!("{message}");
+            hw_decode.set(false);
+            run(false).context("software decoding retry after a video decoder stall")
+        }
+        result => result,
     }
 }
 
@@ -855,22 +883,22 @@ impl<T> Drop for JoinOnDrop<T> {
     }
 }
 
-struct ExportChild(std::process::Child);
-impl std::ops::Deref for ExportChild {
-    type Target = std::process::Child;
-    fn deref(&self) -> &Self::Target {
-        &self.0
+/// The encoder process, shared with its stall watchdog. Killed on drop.
+struct ExportChild(std::sync::Arc<std::sync::Mutex<std::process::Child>>);
+impl ExportChild {
+    fn new(child: std::process::Child) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(child)))
     }
-}
-impl std::ops::DerefMut for ExportChild {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::process::Child> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+    fn kill(&self) {
+        reap(&mut self.lock());
     }
 }
 impl Drop for ExportChild {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        self.kill();
     }
 }
 
@@ -904,22 +932,27 @@ fn export_using_tools_controlled(
     let installation = resolve_tools()?;
     let plan = choose_video_encoder(&request, &installation, &control, override_)?;
     let sink = std::sync::Arc::new(std::sync::Mutex::new(sink));
+    let hw_decode = std::cell::Cell::new(request.hw_mv_decode);
     run_with_encoder_fallback(
         &control,
         plan,
         override_ == EncoderOverride::Auto,
         |attempt| {
-            let sink = sink.clone();
-            let forward: crate::export_progress::ProgressSink = Box::new(move |event| {
-                (sink.lock().expect("export progress sink poisoned"))(event);
-            });
-            export_using_tools_controlled_once(
-                request.clone(),
-                forward,
-                || Ok(installation.clone()),
-                control.clone(),
-                attempt,
-            )
+            run_with_decoder_fallback(&control, &hw_decode, |hw_mv_decode| {
+                let sink = sink.clone();
+                let forward: crate::export_progress::ProgressSink = Box::new(move |event| {
+                    (sink.lock().expect("export progress sink poisoned"))(event);
+                });
+                let mut request = request.clone();
+                request.hw_mv_decode = hw_mv_decode;
+                export_using_tools_controlled_once(
+                    request,
+                    forward,
+                    || Ok(installation.clone()),
+                    control.clone(),
+                    attempt,
+                )
+            })
         },
     )
 }
@@ -1294,13 +1327,13 @@ fn export_using_tools_controlled_once(
             session.execution_mode_status(),
             session.parallel_updates_status()
         );
-        session.set_export_control(control.clone());
         if let Some(path) = request.mv {
             crate::export_mv::with_hw_mv_decode_setting(request.hw_mv_decode, || {
-                session.configure_mv(&installation, path, timeline)
+                session.configure_mv(&installation, path, timeline, &control)
             })?;
             session.set_mv_background(request.mv_background);
         }
+        session.set_export_control(control.clone());
         watch_traversals.set(watch_traversals.get() + 1);
         Ok::<_, anyhow::Error>(session)
     };
@@ -1761,16 +1794,16 @@ fn export_using_tools_controlled_once(
             let ffmpeg_stderr_writer = ffmpeg_stderr_capture
                 .try_clone()
                 .context("cloning FFmpeg diagnostic capture handle")?;
-            let mut child = ExportChild(
-                command
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::from(ffmpeg_stderr_writer))
-                    .spawn()
-                    .with_context(|| {
-                        format!("launching FFmpeg at {}", installation.ffmpeg.display())
-                    })?,
-            );
+            let mut process = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::from(ffmpeg_stderr_writer))
+                .spawn()
+                .with_context(|| {
+                    format!("launching FFmpeg at {}", installation.ffmpeg.display())
+                })?;
+            let stdin = process.stdin.take();
+            let child = ExportChild::new(process);
             if let Some(p) = profile.as_mut() {
                 p.record(
                     "FFmpeg startup",
@@ -1779,10 +1812,10 @@ fn export_using_tools_controlled_once(
             }
 
             let mut frame_pipeline_stats = None;
-            let stdin = child
-                .stdin
-                .take()
-                .context("FFmpeg process did not expose its raw-video input")?;
+            let stdin = WatchedWriter {
+                inner: stdin.context("FFmpeg process did not expose its raw-video input")?,
+                watchdog: ChildWatchdog::new(child.0.clone(), stall_timeout(), control.clone()),
+            };
             let stdin = ProgressWriter::new(
                 stdin,
                 progress.clone(),
@@ -1925,8 +1958,7 @@ fn export_using_tools_controlled_once(
                             (result.diagnostics, result.audio_requests)
                         }
                         Err(error) => {
-                            let _ = child.kill();
-                            let _ = child.wait();
+                            child.kill();
                             return Err(error).context("streaming pipelined RGB frames to FFmpeg");
                         }
                     }
@@ -1949,8 +1981,7 @@ fn export_using_tools_controlled_once(
                             (frames, requests)
                         }
                         Err(error) => {
-                            let _ = child.kill();
-                            let _ = child.wait();
+                            child.kill();
                             return Err(error)
                                 .context("streaming deterministic RGB frames to FFmpeg");
                         }
@@ -1976,6 +2007,8 @@ fn export_using_tools_controlled_once(
                             results,
                             pres_jacket.as_ref(),
                             &installation.ffmpeg,
+                            request.hw_mv_decode,
+                            &control,
                             last_frame_rgb.as_deref(),
                             request.backend == crate::render::RenderBackend::Wgpu,
                         )?;
@@ -1990,10 +2023,20 @@ fn export_using_tools_controlled_once(
             progress.validate_complete()?;
             progress.phase(ExportPhase::AudioMixing, None);
             let finalize_start = request.profile.then(Instant::now);
+            // Flushing and rewriting the index takes far longer than one frame.
+            let finalize_limit = stall_timeout() * 10;
+            let finalize_wait = Instant::now();
             let output = loop {
                 control.check()?;
-                if let Some(status) = child.try_wait()? {
+                if let Some(status) = child.lock().try_wait()? {
                     break status;
+                }
+                if finalize_wait.elapsed() >= finalize_limit {
+                    return Err(HardwareStall {
+                        stage: StallStage::VideoEncoder,
+                        waited: finalize_limit,
+                    })
+                    .context("waiting for FFmpeg to finish the video");
                 }
                 std::thread::sleep(Duration::from_millis(25));
             };
@@ -3688,6 +3731,8 @@ fn write_results_presentation_frames(
     results: &crate::chart_presentation::ChartResultsSummary,
     jacket: Option<&crate::render_ui::UiBitmap>,
     ffmpeg_path: &Path,
+    hw_decode: bool,
+    control: &crate::export_control::ExportControl,
     frozen_last_gameplay_frame: Option<&[u8]>,
     use_gpu: bool,
 ) -> Result<()> {
@@ -3709,7 +3754,7 @@ fn write_results_presentation_frames(
         crate::export_control::hide_child_window(&mut cmd);
         cmd.args(["-hide_banner", "-loglevel", "error"]);
         // Any vendor's decoder; ffmpeg falls back to software by itself.
-        if crate::export_mv::hw_mv_decode_requested() {
+        if crate::export_mv::resolve_hw_mv_decode(hw_decode) {
             cmd.args(["-hwaccel", "auto"]);
         }
         cmd.arg("-i")
@@ -3733,6 +3778,10 @@ fn write_results_presentation_frames(
         cmd.spawn().ok()
     });
     let mut ap_stdout = ap_child.as_mut().and_then(|c| c.stdout.take());
+    let ap_child = ap_child.map(ExportChild::new);
+    let ap_watchdog = ap_child
+        .as_ref()
+        .map(|child| ChildWatchdog::new(child.0.clone(), stall_timeout(), control.clone()));
     let mut ap_buf = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
         if let Some(base) = frozen_last_gameplay_frame {
@@ -3745,15 +3794,27 @@ fn write_results_presentation_frames(
             rgb.fill(0);
         }
         let local_seconds = idx as f64 / f64::from(fps.max(1));
-        let ap_frame_ok = if let Some(stdout) = ap_stdout.as_mut() {
-            if std::io::Read::read_exact(stdout, &mut ap_buf).is_ok() {
-                true
-            } else {
-                ap_stdout = None;
-                false
+        let ap_frame_ok = match (ap_stdout.as_mut(), ap_watchdog.as_ref()) {
+            (Some(stdout), Some(watchdog)) => {
+                let read = watchdog.watch(StallStage::VideoDecoder, || {
+                    std::io::Read::read_exact(stdout, &mut ap_buf)
+                });
+                control.check()?;
+                match read {
+                    Ok(()) => true,
+                    Err(error) => {
+                        let error = anyhow::Error::from(error);
+                        // A stalled hardware decoder is retried in software; any
+                        // other failure draws the static results screen.
+                        if hw_decode && stall_stage(&error).is_some() {
+                            return Err(error.context("decoding the ending animation"));
+                        }
+                        ap_stdout = None;
+                        false
+                    }
+                }
             }
-        } else {
-            false
+            _ => false,
         };
         let composed = gpu_composed(&mut compositor, |gpu| {
             if ap_frame_ok {
@@ -3806,8 +3867,10 @@ fn write_results_presentation_frames(
             .with_context(|| format!("writing presentation results frame {idx}"))?;
     }
     drop(ap_stdout);
-    if let Some(mut child) = ap_child {
-        let _ = child.wait();
+    drop(ap_watchdog);
+    if let Some(child) = ap_child {
+        // Its output is closed, so it exits by itself unless it is stuck.
+        let _ = wait_within(&mut child.lock(), Duration::from_secs(5));
     }
     drop(ap_temp);
     Ok(())

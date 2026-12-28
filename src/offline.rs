@@ -1469,6 +1469,7 @@ impl<'a> FrameSession<'a> {
         installation: &crate::ffmpeg::FfmpegInstallation,
         path: &std::path::Path,
         timeline: crate::export_timeline::ExportTimeline,
+        control: &crate::export_control::ExportControl,
     ) -> Result<()> {
         let configuration = self
             .render
@@ -1489,6 +1490,7 @@ impl<'a> FrameSession<'a> {
             // GPU sessions convert NV12 on the GPU (the owner accepts small colour
             // differences from the CPU RGBA path). CPU sessions keep RGBA frames.
             self.render.gpu.is_some(),
+            control,
         )?;
         self.mv = Some(decoder);
         Ok(())

@@ -1686,7 +1686,9 @@ fn mv_pipeline_matches_sequential_and_cpu_wgpu_share_composition() {
         )
         .unwrap();
         if mv_enabled {
-            session.configure_mv(&tools, &mv, timeline).unwrap();
+            session
+                .configure_mv(&tools, &mv, timeline, &Default::default())
+                .unwrap();
         }
         session
     };

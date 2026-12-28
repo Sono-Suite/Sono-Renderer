@@ -78,6 +78,7 @@ fn displayholic_mv_alpha_audit() {
                         level.bgm_offset.unwrap_or(0.0),
                     )
                     .unwrap(),
+                    &Default::default(),
                 )
                 .unwrap();
             session.set_mv_background(percent);

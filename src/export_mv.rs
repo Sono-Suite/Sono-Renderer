@@ -1,7 +1,13 @@
 //! Explicit custom MV: a bounded, timestamp-selected consumer of ExportTimeline.
 //! Video audio is never decoded. No looping or chart-end inference lives here.
+use crate::export_control::ExportControl;
+use crate::stall_watchdog::{
+    output_within, reap, recv_within, stall_timeout, status_within, wait_within, HardwareStall,
+    Received, StallStage,
+};
 use crate::{export_timeline::ExportTimeline, ffmpeg::FfmpegInstallation, formats};
 use anyhow::{bail, Context, Result};
+use std::time::Duration;
 use std::{
     cell::Cell,
     io::{BufRead, BufReader, Read},
@@ -129,8 +135,13 @@ pub fn hw_mv_decode_requested() -> bool {
 /// Probe whether `ffmpeg -hwaccel cuda -hwaccel_output_format cuda` can decode
 /// one frame of `path` to NV12 on this host. Returns `false` on any error so
 /// callers fall back cleanly to Gate 0 software NV12.
-fn probe_cuda_nv12_decode(tools: &FfmpegInstallation, path: &Path) -> bool {
-    crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
+fn probe_cuda_nv12_decode(
+    tools: &FfmpegInstallation,
+    path: &Path,
+    control: &ExportControl,
+) -> bool {
+    let mut command = Command::new(&tools.ffmpeg);
+    let command = crate::export_control::hide_child_window(&mut command)
         .args([
             "-nostdin",
             "-hide_banner",
@@ -141,6 +152,9 @@ fn probe_cuda_nv12_decode(tools: &FfmpegInstallation, path: &Path) -> bool {
             "cuda",
             "-hwaccel_output_format",
             "cuda",
+            "-xerror",
+            "-t",
+            PROBE_INPUT_SECONDS,
             "-i",
         ])
         .arg(path)
@@ -160,9 +174,25 @@ fn probe_cuda_nv12_decode(tools: &FfmpegInstallation, path: &Path) -> bool {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .stderr(Stdio::null());
+    probe_succeeds(command, "CUDA NV12", control)
+}
+
+/// A check that fails or does not finish means the decoder is not used.
+fn probe_succeeds(command: &mut Command, name: &str, control: &ExportControl) -> bool {
+    match status_within(command, DECODE_PROBE_TIMEOUT, control) {
+        Ok(Some(status)) => status.success(),
+        Ok(None) if !control.is_cancelled() => {
+            let message = format!(
+                "Hardware decode check ({name}) did not finish in {} seconds; not using it.",
+                DECODE_PROBE_TIMEOUT.as_secs()
+            );
+            control.log(&message);
+            eprintln!("{message}");
+            false
+        }
+        _ => false,
+    }
 }
 
 /// Hardware decoder families probed for MV decoding. AMD and Intel are
@@ -254,8 +284,14 @@ pub(crate) fn select_mv_decode_path(
 
 /// Probe whether `ffmpeg -hwaccel <kind>` decodes one frame of `path`. Frames
 /// are downloaded to system memory automatically. Any failure returns `false`.
-fn probe_hwaccel_decode(tools: &FfmpegInstallation, path: &Path, kind: HwDecodeKind) -> bool {
-    crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
+fn probe_hwaccel_decode(
+    tools: &FfmpegInstallation,
+    path: &Path,
+    kind: HwDecodeKind,
+    control: &ExportControl,
+) -> bool {
+    let mut command = Command::new(&tools.ffmpeg);
+    let command = crate::export_control::hide_child_window(&mut command)
         .args([
             "-nostdin",
             "-hide_banner",
@@ -265,7 +301,7 @@ fn probe_hwaccel_decode(tools: &FfmpegInstallation, path: &Path, kind: HwDecodeK
             "-hwaccel",
         ])
         .arg(kind.ffmpeg_name())
-        .arg("-i")
+        .args(["-xerror", "-t", PROBE_INPUT_SECONDS, "-i"])
         .arg(path)
         .args([
             "-map",
@@ -281,9 +317,8 @@ fn probe_hwaccel_decode(tools: &FfmpegInstallation, path: &Path, kind: HwDecodeK
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .stderr(Stdio::null());
+    probe_succeeds(command, kind.ffmpeg_name(), control)
 }
 
 enum TimestampSource {
@@ -310,11 +345,13 @@ fn probe_packet_timestamps(
     seek: f64,
     origin: f64,
     time_base: f64,
+    control: &ExportControl,
 ) -> Option<Vec<(f64, f64)>> {
     if !time_base.is_finite() || time_base <= 0.0 {
         return None;
     }
-    let output = crate::export_control::hide_child_window(&mut Command::new(&tools.ffprobe))
+    let mut command = Command::new(&tools.ffprobe);
+    crate::export_control::hide_child_window(&mut command)
         .args([
             "-v",
             "error",
@@ -325,9 +362,8 @@ fn probe_packet_timestamps(
             "-of",
             "csv=p=0",
         ])
-        .arg(path)
-        .output()
-        .ok()?;
+        .arg(path);
+    let output = output_within(&mut command, MEDIA_PROBE_TIMEOUT, control).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -381,7 +417,19 @@ fn probe_packet_timestamps(
     Some(slice)
 }
 
+/// How much of the video a decoder check may read. A decoder that cannot
+/// handle the codec would otherwise retry on every packet of the file.
+const PROBE_INPUT_SECONDS: &str = "1";
+/// Limit for the one-frame decoder checks.
+const DECODE_PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Limit for ffprobe passes, which may read the whole file.
+const MEDIA_PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+
 pub(crate) struct MvDecoder {
+    control: ExportControl,
+    stall_timeout: Duration,
+    /// Set once the decoder process is given up on, so dropping never blocks.
+    abandoned: bool,
     timeline: ExportTimeline,
     background_percentage: f64,
     child: Child,
@@ -420,7 +468,16 @@ impl MvDecoder {
         height: u32,
         configuration: formats::BackgroundConfiguration,
     ) -> Result<Self> {
-        Self::new_with_format(tools, path, timeline, width, height, configuration, false)
+        Self::new_with_format(
+            tools,
+            path,
+            timeline,
+            width,
+            height,
+            configuration,
+            false,
+            &ExportControl::default(),
+        )
     }
 
     pub fn new_with_format(
@@ -431,11 +488,15 @@ impl MvDecoder {
         height: u32,
         configuration: formats::BackgroundConfiguration,
         prefer_nv12: bool,
+        control: &ExportControl,
     ) -> Result<Self> {
-        let probe = crate::export_control::hide_child_window(&mut Command::new(&tools.ffprobe))
+        let mut probe_command = Command::new(&tools.ffprobe);
+        crate::export_control::hide_child_window(&mut probe_command)
             .args(["-v", "error", "-select_streams", "v:0", "-show_entries",
                 "stream=width,height,sample_aspect_ratio,avg_frame_rate,time_base,start_time,duration,color_space,color_range:stream_side_data=rotation:format=start_time,duration", "-of", "json"])
-            .arg(path).output().context("probing MV")?;
+            .arg(path);
+        let probe = output_within(&mut probe_command, MEDIA_PROBE_TIMEOUT, control)
+            .context("probing MV")?;
         if !probe.status.success() {
             bail!(
                 "MV probe failed: {}",
@@ -533,7 +594,8 @@ impl MvDecoder {
             prefer_nv12 && !source_has_higher_chroma && width % 2 == 0 && height % 2 == 0;
         let time_base =
             ratio(stream["time_base"].as_str().unwrap_or("0/0"), '/').unwrap_or(f64::NAN);
-        let indexed_timestamps = probe_packet_timestamps(tools, path, seek, origin, time_base);
+        let indexed_timestamps =
+            probe_packet_timestamps(tools, path, seek, origin, time_base, control);
         let use_showinfo = indexed_timestamps.is_none();
         let pix_fmt = if use_nv12 { "nv12" } else { "rgba" };
         let needs_scale = (sw - f64::from(width)).abs() > 0.5
@@ -548,11 +610,14 @@ impl MvDecoder {
         let decode_path = select_mv_decode_path(
             hw_mv_decode_requested(),
             use_nv12 && !needs_scale,
-            || probe_cuda_nv12_decode(tools, path),
+            || probe_cuda_nv12_decode(tools, path, control),
             hw_decode_probe_order(std::env::consts::OS),
-            |kind| probe_hwaccel_decode(tools, path, kind),
+            |kind| probe_hwaccel_decode(tools, path, kind, control),
         );
-        eprintln!("MV decoder: {}", decode_path.label());
+        control.check()?;
+        let message = format!("MV decoder: {}", decode_path.label());
+        control.log(&message);
+        eprintln!("{message}");
         let use_cuda = decode_path == MvDecodePath::CudaNv12;
         let vf = match (use_cuda, needs_scale, use_showinfo) {
             (true, _, true) => "hwdownload,format=nv12,showinfo".to_string(),
@@ -665,6 +730,9 @@ impl MvDecoder {
             (TimestampSource::Channel(receiver), stderr)
         };
         Ok(Self {
+            control: control.clone(),
+            stall_timeout: stall_timeout(),
+            abandoned: false,
             timeline,
             background_percentage: 100.0,
             child,
@@ -689,6 +757,20 @@ impl MvDecoder {
             source_end,
             last_time: None,
         })
+    }
+
+    fn abandon(&mut self) {
+        self.abandoned = true;
+        let _ = self.child.kill();
+    }
+
+    fn stalled(&mut self) -> anyhow::Error {
+        self.abandon();
+        HardwareStall {
+            stage: StallStage::VideoDecoder,
+            waited: self.stall_timeout,
+        }
+        .into()
     }
 
     fn retire_frame(&mut self, frame: Arc<MvFrame>) {
@@ -860,15 +942,24 @@ impl MvDecoder {
             .prefetched
             .as_ref()
             .context("MV prefetch channel unavailable")?;
-        let item = rx
-            .recv()
-            .context("MV prefetch decoder thread exited unexpectedly")??;
+        let item = match recv_within(rx, self.stall_timeout, Some(&self.control)) {
+            Received::Item(item) => item?,
+            Received::Disconnected => bail!("MV prefetch decoder thread exited unexpectedly"),
+            Received::TimedOut => return Err(self.stalled()),
+            Received::Cancelled => {
+                self.abandon();
+                self.control.check()?;
+                bail!("MV decoding cancelled");
+            }
+        };
         if item.is_none() {
             self.eof = true;
             if let Some(handle) = self.prefetch_thread.take() {
                 let _ = handle.join();
             }
-            let status = self.child.wait()?;
+            let Some(status) = wait_within(&mut self.child, self.stall_timeout)? else {
+                return Err(self.stalled());
+            };
             let errors = self
                 .stderr
                 .take()
@@ -927,7 +1018,10 @@ impl Drop for MvDecoder {
         let _ = self.child.kill();
         self.stdout.take();
         self.timestamps.take();
-        let _ = self.child.wait();
+        if !reap(&mut self.child) && self.abandoned {
+            // The pipes may never close; leave the reader threads to the OS.
+            return;
+        }
         if let Some(thread) = self.prefetch_thread.take() {
             let _ = thread.join();
         }

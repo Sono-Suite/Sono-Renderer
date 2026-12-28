@@ -733,7 +733,12 @@ impl RenderConfig {
                 level.bgm_offset.unwrap_or(0.0),
             )?;
             crate::export_mv::with_hw_mv_decode_setting(config.hw_mv_decode, || {
-                session.configure_mv(&crate::ffmpeg::resolve()?, path, timeline)
+                session.configure_mv(
+                    &crate::ffmpeg::resolve()?,
+                    path,
+                    timeline,
+                    &Default::default(),
+                )
             })?;
             session.set_mv_background(config.mv_background);
         }
