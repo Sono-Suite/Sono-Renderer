@@ -10,12 +10,15 @@
   import BuildInfoFooter from '$lib/components/BuildInfoFooter.svelte';
   import {
     createDesktopRendererAdapter,
+    DESKTOP_WATERMARK_TEXT_MAX_LENGTH,
     type DesktopPathHandle,
     type DesktopPickPurpose,
     type DesktopPreviewAudioStatus,
+    desktopWatermarkTextProblem,
     type DesktopRendererAdapter,
     type DesktopReplayTouchConfig
   } from '$lib/renderer/desktop-adapter';
+  import type { WatermarkModeId } from '$lib/renderer/api-contract';
   import { createWryDesktopTransport, isDesktopShellScope } from '$lib/renderer/desktop-transport';
   import { defaultSettingValue } from '$lib/renderer/settings-schema';
   import {
@@ -95,9 +98,11 @@
   let replayEnabled = $state(false);
   let previewAudioEnabled = $state(true);
   let previewAudioNote = $state('');
-  let watermarkEnabled = $state(true);
-  // The desktop shell offers the same three official modes as the native GUI; custom-only is not a choice here.
-  let watermarkMode = $state<'default' | 'custom_with_default' | 'none'>('default');
+  // The mode and moving text are read from the native configuration on connect, so a saved
+  // configuration is shown as it is. The shell offers the same three official modes as the native
+  // GUI; a loaded custom-only configuration is shown as its current state and replaced only by a choice.
+  let watermarkMode = $state<WatermarkModeId>('default');
+  let watermarkText = $state('');
   let profiles = $state<RenderProfile[]>([]);
   let profileName = $state('My profile');
   let chartId = $state('');
@@ -321,8 +326,35 @@
     try {
       await requireAdapter().setWatermark({ enabled: mode !== 'none', mode });
       watermarkMode = mode;
-      watermarkEnabled = mode !== 'none';
       status = 'Watermark settings updated.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  /** Saves the moving text without a mode, so the native switches (including a loaded custom-only state) are kept. */
+  async function saveWatermarkText(text: string) {
+    error = '';
+    const problem = desktopWatermarkTextProblem(text);
+    if (problem) {
+      error = problem;
+      return;
+    }
+    try {
+      const trimmed = text.trim();
+      await requireAdapter().setWatermark({ enabled: watermarkMode !== 'none', text: trimmed });
+      watermarkText = trimmed;
+      status = 'Watermark text updated.';
+    } catch (reason) {
+      error = messageOf(reason);
+    }
+  }
+
+  async function loadWatermarkState(adapterToRead: DesktopRendererAdapter) {
+    try {
+      const state = await adapterToRead.getWatermarkState();
+      watermarkMode = state.mode;
+      watermarkText = state.text;
     } catch (reason) {
       error = messageOf(reason);
     }
@@ -543,6 +575,7 @@
         .then(() => {
           status = 'Native renderer connected. Choose a chart level to begin.';
           void refreshProfiles();
+          if (adapter) void loadWatermarkState(adapter);
           void adapter?.getDiagnostics()
             .then((diagnostics) => { nativeRendererVersion = diagnostics.rendererVersion ?? null; })
             .catch(() => { nativeRendererVersion = null; });
@@ -690,10 +723,22 @@
       <span>Watermark</span>
       <select value={watermarkMode} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLSelectElement).value as 'default' | 'custom_with_default' | 'none')}>
         <option value="default">Default Sono-Renderer watermark</option>
-        <option value="custom_with_default">Custom watermark with Sono-Renderer watermark</option>
+        <option value="custom_with_default">Custom watermark alongside the Sono-Renderer watermark</option>
         <option value="none">No watermark</option>
+        {#if watermarkMode === 'custom_only'}
+          <option value="custom_only" disabled>Custom watermark only (loaded configuration)</option>
+        {/if}
       </select>
     </label>
+    {#if watermarkMode === 'custom_only'}
+      <p class="pl-6 text-sm text-amber-800 dark:text-amber-300" role="status">Loaded configuration: custom watermark only. Choose one of the modes above to replace it.</p>
+    {/if}
+    {#if watermarkMode === 'custom_with_default' || watermarkMode === 'custom_only'}
+      <label class="flex flex-wrap items-center gap-2 pl-6 text-sm">
+        <span>Custom watermark text</span>
+        <input type="text" class="min-w-0 flex-1 rounded border px-2 py-1 text-slate-900" maxlength={DESKTOP_WATERMARK_TEXT_MAX_LENGTH} value={watermarkText} disabled={!connected} onchange={(event) => saveWatermarkText((event.currentTarget as HTMLInputElement).value)} />
+      </label>
+    {/if}
   </section>
 
   <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700" aria-label="Output and playback settings">

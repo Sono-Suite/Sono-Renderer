@@ -632,6 +632,11 @@ const REDACTED_KEY_FRAGMENTS: [&str; 4] = ["path", "file", "root", "pack"];
 fn redacted_config_json(config: &crate::render::RenderConfig) -> Value {
     let mut value = serde_json::to_value(config).unwrap_or_else(|_| json!({}));
     redact_paths(&mut value);
+    // The shell reads the current mode from here (the single `WatermarkConfig::mode`
+    // mapping) rather than deriving it from the switches or assuming a default.
+    if let Some(watermark) = value.get_mut("watermark").and_then(Value::as_object_mut) {
+        watermark.insert("mode".into(), json!(config.watermark.mode().id()));
+    }
     value
 }
 
@@ -2754,6 +2759,65 @@ mod tests {
             empty_text.error.as_ref().map(|e| e.code),
             Some("invalid_argument")
         );
+    }
+
+    #[test]
+    fn get_settings_reports_watermark_mode_and_custom_text_for_the_shell() {
+        use crate::watermark::WatermarkMode;
+        let (_dir, state) = test_service();
+
+        // The shell must be able to read back what it stored: mode and custom text.
+        let custom = ipc(
+            &state,
+            120,
+            "setWatermark",
+            r#"{"enabled":true,"mode":"custom_with_default","text":"Shell Mark"}"#,
+        );
+        assert!(custom.ok, "{:?}", custom.error);
+        let settings = ipc(&state, 121, "getSettings", "null");
+        let wm = &settings.result.as_ref().expect("getSettings result")["watermark"];
+        assert_eq!(wm["mode"], json!("custom_with_default"));
+        assert_eq!(wm["moving"]["content"]["text"], json!("Shell Mark"));
+
+        // A mode-only change keeps the custom text; the shell sends no text in that case.
+        let default = ipc(
+            &state,
+            122,
+            "setWatermark",
+            r#"{"enabled":true,"mode":"default"}"#,
+        );
+        assert!(default.ok, "{:?}", default.error);
+        let settings = ipc(&state, 123, "getSettings", "null");
+        let wm = &settings.result.as_ref().expect("getSettings result")["watermark"];
+        assert_eq!(wm["mode"], json!("default"));
+        assert_eq!(wm["moving"]["content"]["text"], json!("Shell Mark"));
+
+        // A loaded custom-only configuration is reported as such (not hidden as default)
+        // and its text survives an unrelated text edit that keeps the switches.
+        state
+            .lock()
+            .unwrap()
+            .config
+            .watermark
+            .set_mode(WatermarkMode::CustomOnly);
+        let settings = ipc(&state, 124, "getSettings", "null");
+        let wm = &settings.result.as_ref().expect("getSettings result")["watermark"];
+        assert_eq!(wm["mode"], json!("custom_only"));
+        let edit = ipc(
+            &state,
+            125,
+            "setWatermark",
+            r#"{"enabled":true,"text":"Edited"}"#,
+        );
+        assert!(edit.ok, "{:?}", edit.error);
+        assert_eq!(
+            state.lock().unwrap().config.watermark.mode(),
+            WatermarkMode::CustomOnly
+        );
+        let settings = ipc(&state, 126, "getSettings", "null");
+        let wm = &settings.result.as_ref().expect("getSettings result")["watermark"];
+        assert_eq!(wm["mode"], json!("custom_only"));
+        assert_eq!(wm["moving"]["content"]["text"], json!("Edited"));
     }
 
     #[test]

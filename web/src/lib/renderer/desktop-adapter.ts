@@ -31,7 +31,8 @@ import {
   type RendererApiEvent,
   type RendererBackendAdapter,
   type RendererCapabilities,
-  type WatermarkConfigSummary
+  type WatermarkConfigSummary,
+  type WatermarkModeId
 } from './api-contract.ts';
 import type { ChartPresentationConfig } from './chart-presentation.ts';
 
@@ -210,7 +211,44 @@ export interface DesktopAcquiredChart {
   warnings?: string[];
 }
 
+/** Watermark state the shell shows: the shared mode and the moving text (empty for image content). */
+export interface DesktopWatermarkState {
+  mode: WatermarkModeId;
+  text: string;
+}
+
+const WATERMARK_MODE_VALUES: readonly WatermarkModeId[] = ['default', 'custom_with_default', 'custom_only', 'none'];
+
+/**
+ * Read the watermark state from the native `getSettings` payload. The mode comes from the
+ * native `WatermarkConfig::mode` mapping (`watermark.mode`), so the shell never re-derives it.
+ */
+export function parseDesktopWatermarkState(settings: unknown): DesktopWatermarkState {
+  const watermark = (settings as { watermark?: { mode?: unknown; moving?: { content?: { text?: unknown } } } } | null)?.watermark;
+  if (!watermark || typeof watermark.mode !== 'string' || !WATERMARK_MODE_VALUES.includes(watermark.mode as WatermarkModeId)) {
+    throw createApiError('internal_error', 'Native settings did not report a watermark mode.', false);
+  }
+  const text = watermark.moving?.content?.text;
+  return { mode: watermark.mode as WatermarkModeId, text: typeof text === 'string' ? text : '' };
+}
+
+/** Renderer limit for moving watermark text (`setWatermark`, 1..=1024 characters). */
+export const DESKTOP_WATERMARK_TEXT_MAX_LENGTH = 1024;
+
+/** The first problem with moving watermark text, or `null` when the native renderer accepts it. */
+export function desktopWatermarkTextProblem(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return 'The moving watermark needs text.';
+  if (trimmed.length > DESKTOP_WATERMARK_TEXT_MAX_LENGTH) {
+    return `Moving watermark text is limited to ${DESKTOP_WATERMARK_TEXT_MAX_LENGTH} characters.`;
+  }
+  if (/[\r\n]/.test(trimmed)) return 'Moving watermark text must be a single line.';
+  return null;
+}
+
 export interface DesktopRendererAdapter extends Omit<RendererBackendAdapter, 'previewPlay'> {
+  /** Reads the current watermark mode and moving text from the native configuration. */
+  getWatermarkState(): Promise<DesktopWatermarkState>;
   /** Returns the shared preview state plus the background-music preview outcome. */
   previewPlay(): Promise<DesktopPreviewPlayState>;
   loadChartResources(bundle: DesktopChartBundle): Promise<ChartLoadResult>;
@@ -648,6 +686,9 @@ export function createDesktopRendererAdapter(
         throw createApiError('invalid_config', errors.join('; '), true, { errors });
       }
       await call<void>('setSettings', config);
+    },
+    async getWatermarkState() {
+      return parseDesktopWatermarkState(await call<unknown>('getSettings'));
     },
     async setWatermark(config: WatermarkConfigSummary) {
       await call<void>('setWatermark', config);

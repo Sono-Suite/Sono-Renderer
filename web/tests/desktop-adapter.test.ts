@@ -11,6 +11,8 @@ import {
 import {
   createDesktopRendererAdapter,
   decodeCapturedFrameWire,
+  DESKTOP_WATERMARK_TEXT_MAX_LENGTH,
+  desktopWatermarkTextProblem,
   isTrustedDesktopOrigin,
   parseDesktopIpcMessage,
   type DesktopIpcRequest,
@@ -476,6 +478,53 @@ test('desktop setPresentation and setWatermark pass shell summaries through unch
   replyOk(adapter, sent[1].id, undefined);
   await wm;
   adapter.dispose();
+});
+
+test('desktop getWatermarkState reads the native mode and moving text, including a loaded custom-only state', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const read = adapter.getWatermarkState();
+  assert.equal(sent[0].method, 'getSettings');
+  replyOk(adapter, sent[0].id, {
+    watermark: { enabled: true, mode: 'custom_only', attribution: { enabled: false }, moving: { enabled: true, content: { kind: 'text', text: 'Loaded' } } }
+  });
+  assert.deepEqual(await read, { mode: 'custom_only', text: 'Loaded' });
+
+  const image = adapter.getWatermarkState();
+  replyOk(adapter, sent[1].id, { watermark: { enabled: true, mode: 'default', moving: { content: { kind: 'image' } } } });
+  assert.deepEqual(await image, { mode: 'default', text: '' });
+  adapter.dispose();
+});
+
+test('desktop getWatermarkState rejects a settings payload without a known watermark mode', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const missing = adapter.getWatermarkState();
+  replyOk(adapter, sent[0].id, { watermark: { enabled: true } });
+  await assert.rejects(missing, (err: unknown) => isApiError(err) && err.code === 'internal_error');
+
+  const unknownMode = adapter.getWatermarkState();
+  replyOk(adapter, sent[1].id, { watermark: { mode: 'invisible' } });
+  await assert.rejects(unknownMode, (err: unknown) => isApiError(err) && err.code === 'internal_error');
+  adapter.dispose();
+});
+
+test('desktop setWatermark with only text keeps the native mode (no mode sent)', async () => {
+  const { transport, sent } = createMockTransport('sono://app');
+  const adapter = createDesktopRendererAdapter(transport);
+  const wm = adapter.setWatermark({ enabled: true, text: 'Edited' });
+  assert.deepEqual(sent[0].params, { enabled: true, text: 'Edited' });
+  replyOk(adapter, sent[0].id, undefined);
+  await wm;
+  adapter.dispose();
+});
+
+test('desktop watermark text validation matches the native renderer limits', () => {
+  assert.equal(desktopWatermarkTextProblem('  Sono  '), null);
+  assert.equal(desktopWatermarkTextProblem('   '), 'The moving watermark needs text.');
+  assert.match(desktopWatermarkTextProblem('a\nb') ?? '', /single line/);
+  assert.equal(desktopWatermarkTextProblem('x'.repeat(DESKTOP_WATERMARK_TEXT_MAX_LENGTH)), null);
+  assert.match(desktopWatermarkTextProblem('x'.repeat(DESKTOP_WATERMARK_TEXT_MAX_LENGTH + 1)) ?? '', /limited to 1024/);
 });
 
 function acquireEvent(acquisitionId: string, payload: Record<string, unknown>) {
