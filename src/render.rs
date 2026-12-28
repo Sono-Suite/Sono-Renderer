@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 const CONFIG_FILE_FORMAT: &str = "sono-renderer-config";
 const CONFIG_FILE_SCHEMA_VERSION: u32 = 1;
+/// Marks configurations saved since the default watermark became 42 px. Sizes
+/// in older saved configurations are replaced by the default once.
+const WATERMARK_SIZE_REVISION_KEY: &str = "watermark_size_revision";
+const WATERMARK_SIZE_REVISION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LevelOptionValue {
@@ -355,6 +359,10 @@ impl RenderConfig {
         object.insert(
             "schema_version".into(),
             serde_json::Value::from(CONFIG_FILE_SCHEMA_VERSION),
+        );
+        object.insert(
+            WATERMARK_SIZE_REVISION_KEY.into(),
+            serde_json::Value::from(WATERMARK_SIZE_REVISION),
         );
         let bytes = serde_json::to_vec_pretty(&document)
             .context("serializing versioned renderer configuration")?;
@@ -1005,13 +1013,24 @@ impl RenderConfig {
 
 fn decode_config_file(bytes: &[u8]) -> Result<RenderConfig> {
     let mut document: serde_json::Value = serde_json::from_slice(bytes)?;
-    strip_optional_flat_schema(
+    let version = strip_optional_flat_schema(
         &mut document,
         CONFIG_FILE_FORMAT,
         CONFIG_FILE_SCHEMA_VERSION,
         "renderer configuration",
     )?;
-    Ok(serde_json::from_value(document)?)
+    let current_size = document
+        .as_object_mut()
+        .and_then(|object| object.remove(WATERMARK_SIZE_REVISION_KEY))
+        .is_some();
+    let mut config: RenderConfig = serde_json::from_value(document)?;
+    // Only files the application saved (they carry the schema marker); a size
+    // written by hand in an unmarked file is kept.
+    if version > 0 && !current_size {
+        config.watermark.attribution.font_size =
+            crate::watermark::AttributionConfig::default().font_size;
+    }
+    Ok(config)
 }
 
 /// Remove a flat JSON document's optional format/version markers and validate

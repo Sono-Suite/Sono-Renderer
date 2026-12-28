@@ -350,7 +350,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     valueType: 'number',
     min: 6,
     max: 96,
-    defaultValue: 32,
+    defaultValue: 42,
     browserStatus: 'wired'
   },
   {

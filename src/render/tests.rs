@@ -1305,3 +1305,40 @@ fn unset_export_input_is_reported_as_not_set_rather_than_an_empty_path() {
         "message ends with an empty path: {message}"
     );
 }
+
+#[test]
+fn saved_watermark_size_from_an_earlier_release_is_replaced_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.json");
+    let mut config = RenderConfig::default();
+    config.engine = "engine.zip".into();
+    config.resources = "resources.scp".into();
+    config.level = "level.json.gz".into();
+    config.watermark.attribution.font_size = 20.0;
+    config.save_config(&path).unwrap();
+    let saved_size = |path: &std::path::Path| {
+        RenderConfig::load_config(path)
+            .unwrap()
+            .watermark
+            .attribution
+            .font_size
+    };
+    // A size saved by this release is kept.
+    assert_eq!(saved_size(&path), 20.0);
+
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    document
+        .as_object_mut()
+        .unwrap()
+        .remove("watermark_size_revision");
+    std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(saved_size(&path), 42.0);
+
+    // A hand-written file without the schema marker keeps its size.
+    let object = document.as_object_mut().unwrap();
+    object.remove("format");
+    object.remove("schema_version");
+    std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(saved_size(&path), 20.0);
+}

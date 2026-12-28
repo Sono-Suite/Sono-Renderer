@@ -115,7 +115,7 @@ impl Default for AttributionConfig {
         Self {
             enabled: true,
             font: None,
-            font_size: 32.0,
+            font_size: 42.0,
             opacity: 0.72,
             margin: 10.0,
         }
@@ -1828,7 +1828,7 @@ mod tests {
     #[test]
     fn default_attribution_badge_scales_with_the_output() {
         let config = WatermarkConfig::default();
-        assert_eq!(config.attribution.font_size, 32.0);
+        assert_eq!(config.attribution.font_size, 42.0);
         assert_eq!(config.attribution.opacity, 0.72);
         assert_eq!(config.attribution.margin, 10.0);
         let bitmap = attribution_badge_bitmap();
@@ -1845,7 +1845,7 @@ mod tests {
             let [w, h] = [f64::from(width), f64::from(height)];
             let output_scale = w.min(h) / 1080.0;
             let margin = (10.0 * output_scale).min(w * 0.25).min(h * 0.25);
-            let target_h = 32.0 * output_scale;
+            let target_h = 42.0 * output_scale;
             let target_w = target_h * aspect;
             let scale = 1.0_f64
                 .min((w - margin * 2.0).max(0.1) / target_w.max(0.1))

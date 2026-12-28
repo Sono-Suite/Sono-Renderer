@@ -35,7 +35,7 @@
   import type { AspectMode } from '$lib/renderer/aspect-mode';
   import { blockingChecks, buildPreflight, buildRenderSummary, canStartRender, type QuickRenderInput } from '$lib/renderer/components/quick-render-preflight';
   import { checkFrameNumber, checkPlaybackSpeed } from '$lib/renderer/components/playback-input-checks';
-  import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
+  import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
 
   type LoadedFiles = { engine: File; level: File; resources: File; skinName: string };
@@ -379,6 +379,7 @@
           watermarkMovingEnabled,
           watermarkText,
           watermarkFontSize: Number(watermarkFontSize),
+          watermarkSizeRevision: WATERMARK_SIZE_REVISION,
           watermarkOpacity: Number(watermarkOpacity),
           animateScore,
           exportContainer,
@@ -440,7 +441,8 @@
         watermarkEnabled = watermarkSwitches.attributionEnabled;
         watermarkMovingEnabled = watermarkSwitches.movingEnabled;
         if (validateSettingValue('watermarkText', p.watermarkText) === null) watermarkText = p.watermarkText as string;
-        if (validateSettingValue('watermarkFontSize', p.watermarkFontSize) === null) watermarkFontSize = p.watermarkFontSize as number;
+        const savedFontSize = watermarkFontSizeFromSavedPrefs(p);
+        if (validateSettingValue('watermarkFontSize', savedFontSize) === null) watermarkFontSize = savedFontSize as number;
         if (validateSettingValue('watermarkOpacity', p.watermarkOpacity) === null) watermarkOpacity = p.watermarkOpacity as number;
         if (typeof p.animateScore === 'boolean') animateScore = p.animateScore;
         if (p.exportContainer === 'webm' || p.exportContainer === 'mp4') exportContainer = p.exportContainer;

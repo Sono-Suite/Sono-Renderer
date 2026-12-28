@@ -16,7 +16,14 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
-## v1.2.1 published (2026-12-28) — read this first
+## v1.2.2 authorized (2026-12-28) — read this first
+
+The owner authorized publishing **v1.2.2** ("Push it as v1.2.2"). Scope: recovery
+from stalled hardware decoding and encoding (FIX-15) and the 42 px default
+watermark (FIX-14). Notes: `release-notes/v1.2.2.md`. No other release is
+authorized. After publication the owner verifies FIX-15 on the AMD laptop.
+
+## v1.2.1 published (2026-12-28)
 
 v1.2.1 is released and verified. No work is pending or scheduled; the next work
 needs a new owner instruction. Sections below that describe earlier releases as

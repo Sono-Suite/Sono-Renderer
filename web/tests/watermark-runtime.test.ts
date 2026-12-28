@@ -14,7 +14,7 @@ import { browserDefaultSettingValue, browserSettingStatus, defaultSettingValue }
 test('watermark controls serialize to the renderer WatermarkConfig shape', () => {
   const json = JSON.parse(watermarkRuntimeConfigJson({ ...DEFAULT_WATERMARK_RUNTIME_SETTINGS, movingEnabled: true, movingText: '  Hello  ' }));
   assert.equal(json.enabled, true);
-  assert.equal(json.attribution.font_size, 32);
+  assert.equal(json.attribution.font_size, 42);
   assert.equal(json.attribution.opacity, 0.72);
   assert.equal(json.attribution.font, null);
   assert.equal(json.moving.enabled, true);

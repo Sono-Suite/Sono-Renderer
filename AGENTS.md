@@ -155,7 +155,8 @@ product failure. Never conceal a failed test or publish a release without
 authorization. Preview publication must remain explicit and source-validated;
 stable releases are owner decisions. v1.2.0
 publication is already authorized; v1.2.1 publication was authorized by the owner on
-2026-12-27. Keep third-party provenance and
+2026-12-27; v1.2.2 publication was authorized by the owner on
+2026-12-28. Keep third-party provenance and
 `AGPL-3.0-or-later` (plus `LICENSE-EXCEPTIONS.md`) intact.
 
 Supported native/web Rust workspace commands and validation tiers are in

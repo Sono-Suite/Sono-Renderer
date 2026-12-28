@@ -68,6 +68,14 @@ export function watermarkSwitchesFromSavedPrefs(
   return { attributionEnabled, movingEnabled };
 }
 
+/** Saved with the preferences; sizes saved before the default became 42 px are dropped once. */
+export const WATERMARK_SIZE_REVISION = 2;
+
+/** The saved attribution size to restore, or `undefined` to keep the default. */
+export function watermarkFontSizeFromSavedPrefs(saved: { watermarkFontSize?: unknown; watermarkSizeRevision?: unknown }): unknown {
+  return saved.watermarkSizeRevision === WATERMARK_SIZE_REVISION ? saved.watermarkFontSize : undefined;
+}
+
 /** Plain-language name of the watermark mode the two switches select, for the render summary. */
 export function watermarkModeLabel(attributionEnabled: boolean, movingEnabled: boolean): string {
   const mode = watermarkModeFromSwitches(watermarkMasterEnabled(attributionEnabled, movingEnabled), movingEnabled, attributionEnabled);
@@ -87,7 +95,7 @@ const ATTRIBUTION_MARGIN = 10;
 
 export const DEFAULT_WATERMARK_RUNTIME_SETTINGS: WatermarkRuntimeSettings = {
   enabled: true,
-  attributionFontSize: 32,
+  attributionFontSize: 42,
   attributionOpacity: 0.72,
   movingEnabled: false,
   movingText: 'Sono-Renderer'
