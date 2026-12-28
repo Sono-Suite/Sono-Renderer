@@ -1,7 +1,6 @@
 # Post-v1.2.0 campaign tracker
 
-**Campaign status:** v1.2.1 is in progress (publication authorized by the owner on
-2026-12-27; scope in [CONTINUATION.md](CONTINUATION.md)). v1.2.0 published 2026-12-27.
+**Campaign status:** v1.2.1 published 2026-12-28; v1.2.0 published 2026-12-27.
 v1.3.0 and later have not started. No repository audit has been made, and no baseline has been recorded. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
 
@@ -12,14 +11,15 @@ release each row belongs to.
 
 | ID | Requirement | Release | Status |
 | --- | --- | --- | --- |
-| HW-01 | Restore hardware MV decoding (lost in v1.2.0) | v1.2.1 | Planned |
-| HW-02 | Hardware video encoding by default, including intro and AP ending exports | v1.2.1 | Planned |
-| HW-03 | Experimental AMD (AMF, D3D11VA) and Intel (QSV, VAAPI) encoding and decoding, on by default; not tested on AMD or Intel hardware. Ships labelled experimental; remove the label once tested, in v1.3.0 or a later release (owner, 2026-12-27) | v1.2.1 | Planned |
-| HW-04 | Faster rendering | v1.2.1 | Planned |
-| GPU-01 | GPU test policy (AGENTS.md): GPU output need not match CPU output pixel for pixel; GPU tests guard only against catastrophic faults; amend tests and docs to match | v1.2.1 | Planned |
-| GPU-02 | Draw the intro and ending screens on the GPU (owner: immediately if they delay exports a lot; measured, they did) | v1.2.1 | Planned |
-| CR-01 | State the credit policy: appreciated, not required; the watermark suffices | v1.2.1 | Planned |
+| HW-01 | Restore hardware MV decoding (lost in v1.2.0) | v1.2.1 | Done |
+| HW-02 | Hardware video encoding by default, including intro and AP ending exports | v1.2.1 | Done |
+| HW-03 | Experimental AMD (AMF, D3D11VA) and Intel (QSV, VAAPI) encoding and decoding, on by default; not tested on AMD or Intel hardware. Ships labelled experimental; remove the label once tested, in v1.3.0 or a later release (owner, 2026-12-27) | v1.2.1 | Done |
+| HW-04 | Faster rendering | v1.2.1 | Done |
+| GPU-01 | GPU test policy (AGENTS.md): GPU output need not match CPU output pixel for pixel; GPU tests guard only against catastrophic faults; amend tests and docs to match | v1.2.1 | Done |
+| GPU-02 | Draw the intro and ending screens on the GPU (owner: immediately if they delay exports a lot; measured, they did) | v1.2.1 | Done |
+| CR-01 | State the credit policy: appreciated, not required; the watermark suffices | v1.2.1 | Done |
 | FIX-01 | Packaging scripts must prefer `SONO_RENDERER_GIT_COMMIT` over `GITHUB_SHA` | v1.3.0 | Planned |
+| FIX-11 | Write `SHA256SUMS.txt` in the Windows release with LF line endings; with CRLF, `sha256sum -c` cannot read it (also in v1.2.0) | v1.3.0 | Planned |
 | FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Planned |
 | FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Planned |
 | FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Planned |
@@ -31,6 +31,8 @@ release each row belongs to.
 | FIX-10 | Document chart acquisition in the README or user guide, and update the README's out-of-date maintenance line (disclosure and acknowledgements unchanged) | v1.3.0 | Planned |
 | NF-01 | Browser drag-and-drop file input | v1.4.0 | Planned |
 | NF-02 | Optional loudness normalisation of exported audio, off by default | v1.6.0 | Planned |
+| NF-04 | Optional PJSK stage background generated from the cover jacket (downloaded with the chart, or a manually chosen image); opt-in. See the specification | v1.6.0 (proposed) | Planned |
+| NF-05 | One opt-in setting to disable the official Project SEKAI assets and use ProSeka Faithful ones instead. See the specification | v1.4.0 (proposed) | Planned |
 | NF-03 | Flash-risk report for renders | v1.7.0 | Planned |
 | RM-01 | Remove the unused Intel/AMD D3D12 video encoder | v1.3.0 | Approved |
 | RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.4.0 | Approved |

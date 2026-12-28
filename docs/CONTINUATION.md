@@ -16,7 +16,27 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
-## v1.2.1 publication authorized (2026-12-27) — read this first
+## v1.2.1 published (2026-12-28) — read this first
+
+v1.2.1 is released and verified. No work is pending or scheduled; the next work
+needs a new owner instruction. Sections below that describe earlier releases as
+pending are history.
+
+- Source and tag: `b7aaad4f`; release run `52230560880`, dispatched from `main`
+  without a waiver.
+- Certification: Windows 10 of 10 and Linux 10 of 10 at `b7aaad4f`. Linux ran with
+  the file permission override dropped, so the read-only file test is meaningful.
+- Verified: 12 assets, checksum lists, provenance of every file, both manifests
+  record `b7aaad4f`, and the published Windows build renders with NVENC and NVDEC.
+- Added beyond the scope below at the owner's request: the default watermark is
+  32 px at 1080p and scales with the output.
+- AMD and Intel hardware paths are untested on hardware; the owner may test AMD.
+- Known: the Windows `SHA256SUMS.txt` has CRLF line endings (FIX-11).
+- After the release: `Exorcist.zip` removed (its three tests build an invented
+  chart instead), opt-in fallback images added in `proseka-faithful/`, and roadmap
+  items NF-04 and NF-05 recorded.
+
+## v1.2.1 publication authorized (2026-12-27)
 
 The owner has authorized publication of **v1.2.1**. The earlier notes below that
 say v1.2.1 is deferred, or needs separate approval, are superseded by this section.

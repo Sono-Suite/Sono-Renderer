@@ -174,7 +174,7 @@ does not establish that every path is used by a non-ignored test.
 | Horizon / Dreamer | `TestingSuite/Horizon/dreamer.json.gz` | Yes | Browser chart-end/presentation tests are ignored pending local genuine references; watch benchmark and Horizon resource tests reference it |
 | ARMAGEDDON | `TestingSuite/Next Sekai Engine/levels/Touhou - ARMAGEDDON/Armageddon.json.gz` | Yes | `src/render.rs` has a fixture-backed renderer initialization and traversal test |
 | Larp 64x | `TestingSuite/Next Sekai Engine/levels/larp 64x/larp 64x.json.gz` | Yes | Watch scheduler and import/export tests; performance and render paths reference related Larp files |
-| Exorcist | `TestingSuite/Next Sekai Engine/levels/exorcist/exorcist.json.gz` | Yes | No exact reference to this level path found in `src`, `tests`, or browser-core tests. `tests/m0.rs` references a separate `Exorcist.zip`; equivalence is unverified |
+| Exorcist | `TestingSuite/Next Sekai Engine/levels/exorcist/exorcist.json.gz` | Yes | No exact reference to this level path found in `src`, `tests`, or browser-core tests. `tests/m0.rs` uses an invented chart, not this one |
 | Bike | `TestingSuite/Next Sekai Engine/levels/bike/bike.json.gz` | Yes | Score overlay fixture regression in `src/sono_overlay_scoring.rs` |
 
 Paths and test references are case-sensitive in Linux CI. Large media and

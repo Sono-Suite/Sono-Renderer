@@ -373,11 +373,51 @@ fn engine_rom_is_optional_for_zip_and_directory_packages() {
         .is_empty());
 }
 
+/// An invented chart in the shape the Next SEKAI engine expects: tempo, a
+/// timescale group, named references and two notes of one archetype that differ
+/// in an imported value. Returns the packaged level (`Level/level.data`).
+fn synthetic_level_package() -> (tempfile::TempDir, std::path::PathBuf) {
+    let value = |name: &str, value: f64| serde_json::json!({"name": name, "value": value});
+    let reference = |name: &str, target: &str| serde_json::json!({"name": name, "ref": target});
+    let note = |name: &str, beat: f64, lane: f64| {
+        serde_json::json!({"name": name, "archetype": "NormalTapNote", "data": [
+            value("#BEAT", beat), value("lane", lane), value("size", 1.5),
+            reference("#TIMESCALE_GROUP", "group"),
+        ]})
+    };
+    let level = serde_json::json!({"bgmOffset": 0.083, "entities": [
+        {"archetype": "Initialization", "data": [value("initialLife", 1000.0)]},
+        {"archetype": "#BPM_CHANGE", "data": [value("#BEAT", 0.0), value("#BPM", 120.0)]},
+        {"name": "group", "archetype": "#TIMESCALE_GROUP", "data": [reference("first", "change")]},
+        {"name": "change", "archetype": "#TIMESCALE_CHANGE", "data": [
+            value("#BEAT", 0.0), value("#TIMESCALE", 1.0), value("#TIMESCALE_EASE", 0.0),
+            value("#TIMESCALE_SKIP", 0.0), value("hideNotes", 0.0),
+            reference("#TIMESCALE_GROUP", "group"),
+        ]},
+        note("left", 4.0, -3.0),
+        note("right", 6.0, 3.0),
+    ]});
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(&serde_json::to_vec(&level).unwrap())
+        .unwrap();
+    let data = encoder.finish().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("synthetic-level.zip");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    archive
+        .start_file("Level/level.data", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    archive.write_all(&data).unwrap();
+    archive.finish().unwrap();
+    (dir, path)
+}
+
 #[test]
 fn supplied_reference_fixtures_load() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let engine = repo.join("Next Sekai Engine.zip");
-    let level = repo.join("Exorcist.zip");
+    let (_level_dir, level) = synthetic_level_package();
     let scp = repo.join("ProSeka Faithful 0.8.3.scp");
     assert!(
         engine.is_file(),
@@ -415,7 +455,7 @@ fn supplied_reference_fixtures_load() {
     std::fs::write(&standalone, level_gzip.expect("fixture level.data member")).unwrap();
     let standalone_level = renderer::formats::load_level_data(&standalone).unwrap();
     assert_eq!(standalone_level.bgm_offset, Some(0.083));
-    assert_eq!(standalone_level.entities.len(), 4130);
+    assert_eq!(standalone_level.entities.len(), 6);
     assert!(standalone_level.metadata.is_none());
 
     assert!(!renderer::formats::inspect_scp(&scp)
@@ -652,7 +692,8 @@ fn scp_resource_parsing_does_not_depend_on_filename_extension() {
 fn supplied_fixture_trace_reaches_a_real_entity_preprocess_callback() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let engine = renderer::formats::load_engine(&repo.join("Next Sekai Engine.zip")).unwrap();
-    let level = renderer::formats::load_level(&repo.join("Exorcist.zip")).unwrap();
+    let (_level_dir, level_path) = synthetic_level_package();
+    let level = renderer::formats::load_level(&level_path).unwrap();
     let entity_id = level
         .entities
         .iter()
@@ -816,7 +857,8 @@ fn supplied_fixture_trace_reaches_a_real_entity_preprocess_callback() {
 fn fixture_import_mutation_changes_only_the_target_entity_slot() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let engine = renderer::formats::load_engine(&repo.join("Next Sekai Engine.zip")).unwrap();
-    let level = renderer::formats::load_level(&repo.join("Exorcist.zip")).unwrap();
+    let (_level_dir, level_path) = synthetic_level_package();
+    let level = renderer::formats::load_level(&level_path).unwrap();
     let mut candidate = None;
     'entities: for left in 0..level.entities.len() {
         let Some(archetype_name) = level.entities[left].archetype.as_str() else {

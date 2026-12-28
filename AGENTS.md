@@ -58,6 +58,13 @@ Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is use
 - CPU rendering stays deterministic. The pinned `libm`, draw order, Watch semantics and
   the Testing VM are unchanged by this policy.
 
+## Default watermark size (permanent, owner 2026-12-28)
+
+The default attribution watermark scales with the output: its size and margin are
+pixels at a 1080 px short edge (`AttributionConfig::default` in `src/watermark.rs`
+and the web defaults). When the owner asks for it bigger or smaller, change the
+1080p base size and keep the scaling; do not return to a fixed pixel size.
+
 ## Delegated engineering decisions (permanent)
 
 Within an authorized campaign scope, ordinary engineering decisions belong to the

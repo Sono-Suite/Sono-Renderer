@@ -139,6 +139,48 @@ Added features:
   loudness. Off by default.
 - **Flash-risk report:** warn about rapid luminance flashes in a render.
 
+- **Generated PJSK background** (owner request, 2026-12-28; release proposed as
+  v1.6.0): build a Project SEKAI style stage background from the chart's cover
+  jacket. Details below.
+
+### Generated PJSK background
+
+- **Opt-in.** Off by default; without it, background selection is unchanged.
+- **Input:** the jacket that chart download already fetches, or an image the user
+  chooses, which takes precedence.
+- **Scheduling:** generation runs apart from rendering. It must not block the
+  interface or slow frame rendering; generate once, reuse the result, and have it
+  ready before an export that uses it starts.
+- **Failure:** report it and keep the normally selected background.
+- **References** (read 2026-12-28; no code or artwork copied):
+  [UntitledCharts/pjsekai-background-gen-pillow-upd](https://github.com/UntitledCharts/pjsekai-background-gen-pillow-upd)
+  (Python, GPL-3.0, v1 and v3 stage styles, after `sevenc-nanashi`'s Rust
+  generator) and
+  [SweetSea-ButImNotSweet/pjsekai-bg-generator](https://github.com/SweetSea-ButImNotSweet/pjsekai-bg-generator)
+  (TypeScript, GPL-3.0).
+- **Code (owner, 2026-12-28):** write an independent implementation; do not port
+  or copy the GPL-3.0 code.
+- **Artwork (owner, 2026-12-28):** use the existing stage frame and mask artwork.
+  The feature stays explicitly opt-in, and the artwork must be easy to withdraw:
+  keep it in its own directory with its source and credit recorded, so that the
+  renderer builds and works without it. Its original source is not yet
+  established.
+
+### Disabling the official Project SEKAI assets
+
+Owner request, 2026-12-28; release proposed as v1.4.0.
+
+- One setting, in both desktop and browser, replaces the official assets with
+  ProSeka Faithful ones. Off by default.
+- Images come from `proseka-faithful/`; default skin, sound effects, particles and
+  background come from ProSeka Faithful 0.8.4. The owner has its collaborators'
+  permission; some assets inside are doubtful and must be checked before use.
+- With the setting on, no official asset may be loaded silently. Where there is
+  no replacement yet, including images identical in both sets, list it and leave
+  it out or draw our own.
+- Packaging must include what the setting needs, and must also be able to build a
+  release without the official assets at all.
+
 Optional, only if convenient and never holding up a release: reduced motion in
 the browser (v1.4.0), video chapter list (v1.6.0), command-line shell completions
 and a translation review round-trip (v1.7.0). The browser Levels page is for the
