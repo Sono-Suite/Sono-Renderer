@@ -23,6 +23,8 @@ release each row belongs to.
 | FIX-12 | Intro or results screens switch direct NVENC off for the whole export; let the direct path encode those frames too, so gameplay is unaffected (deferred by the owner, 2026-12-28: not critical) | v1.3.0 | Planned |
 | FIX-13 | Queued renders refuse an existing output path. Offer to overwrite it, with a confirmation prompt every time and no saved preference (owner, 2026-12-28; not critical). Keep the existing file until the new render has succeeded | v1.3.0 | Planned |
 | FIX-14 | Default watermark 42 px at 1080p on desktop and browser, still adjustable and scaling with the output (owner, 2026-12-28; cosmetic). The release that ships it also replaces any previously saved size with 42 once, on desktop and browser; sizes the user sets after that are kept | v1.2.2 or v1.3.0, whichever comes first | Planned |
+| FIX-15 | AMD: export hangs at zero frames after the encoder probe passes (owner, AMD laptop, 2026-12-28; NVIDIA tried first, AMF selected). A hang is a catastrophic fault under the GPU policy. Cause not yet established; also detect a stalled hardware encoder or decoder and fall back, because the fallback only covers errors | Release not yet decided | Open |
+| FIX-16 | Sono-GCC compilation takes a very long time (experimental; owner, 2026-12-28) | v1.3.0 | Planned |
 | FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Planned |
 | FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Planned |
 | FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Planned |
