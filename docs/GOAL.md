@@ -38,6 +38,13 @@ modes and NF-06) moves to v1.4.0 or later. Defects stay in v1.3.0, including
 defects in experimental features; FIX-18 stays unfixed as already decided. The
 moved items remain open: they are not waived or passed.
 
+**Owner amendment 2026-12-28 (carried rows):** carried rows that would take the
+most time may be deferred to v1.3.x patch releases; the easy ones are done for
+v1.3.0. Deferred rows stay open: they are not waived, passed or removed, and the
+v1.3.0 report lists them. Known defects and the watchdog requirements are not
+"carried rows" for this purpose and stay in v1.3.0, except where a row here or in
+the tracker records the owner's acceptance.
+
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
 
