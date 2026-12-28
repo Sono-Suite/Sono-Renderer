@@ -38,6 +38,13 @@ job never got a runner, which the release gate accepts. Known: the Linux `.sha25
 **Current work (owner, 2026-12-28): v1.3.0**, to a verified, unpublished release candidate.
 v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
+State at `264d2b97` (2026-12-28):
+
+- Done: known-issue fixes and native watchdogs (statuses in [POST_V1_2_0_TRACKER.md](POST_V1_2_0_TRACKER.md)); per-stream MV textures; faster Sono-GCC compile; VM oracle split and easing interior tests; CLI checks for variable speed, presentation and watermark modes.
+- In progress: browser watchdogs (WD-03 to WD-06).
+- Next: the doable-now groups in [V1_3_0_CARRIED_WORK.md](V1_3_0_CARRIED_WORK.md) (VM verification, CI review, web, production VM, audit ledgers, then benchmarks on a quiet host), then the release candidate.
+- Open: VM questions in the POST tracker; browser visual comparison beyond Horizon in Edge; local `web/artifacts` HUD fixtures predate the current assets.
+
 ## v1.2.1 published (2026-12-28)
 
 v1.2.1 is released and verified. No work is pending or scheduled; the next work
