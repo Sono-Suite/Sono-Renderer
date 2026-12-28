@@ -4,8 +4,8 @@ use crate::runtime::{
     AudioEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
 };
 use crate::stall_watchdog::{
-    reap, stall_stage, stall_timeout, wait_within, ChildWatchdog, HardwareStall, StallStage,
-    WatchedWriter,
+    reap, stall_stage, stall_timeout, wait_within, ChildWatchdog, HardwareStall, PhaseMonitor,
+    StallStage, WatchedWriter, Workload,
 };
 use crate::{
     ffmpeg,
@@ -933,7 +933,14 @@ fn export_using_tools_controlled(
     let plan = choose_video_encoder(&request, &installation, &control, override_)?;
     let sink = std::sync::Arc::new(std::sync::Mutex::new(sink));
     let hw_decode = std::cell::Cell::new(request.hw_mv_decode);
-    run_with_encoder_fallback(
+    control.set_watch_job(request.output.display().to_string());
+    // Device-loss reports from before this export belong to other devices.
+    let _ = crate::stall_watchdog::DEVICE_LOSS.take();
+    let monitor = {
+        let watched = control.clone();
+        PhaseMonitor::start(move || watched.watch_tick())
+    };
+    let result = run_with_encoder_fallback(
         &control,
         plan,
         override_ == EncoderOverride::Auto,
@@ -954,7 +961,45 @@ fn export_using_tools_controlled(
                 )
             })
         },
-    )
+    );
+    drop(monitor);
+    settle_watched(result, &control)
+}
+
+/// A watchdog stall stops the export through cancellation, so it is checked
+/// before the result: a stalled export never reports success, and a stall is
+/// never reported as a cancellation.
+fn settle_watched<T>(
+    result: Result<T>,
+    control: &crate::export_control::ExportControl,
+) -> Result<T> {
+    match control.watchdog_stall() {
+        Some(stall) => Err(anyhow::Error::new(stall)),
+        None => result,
+    }
+}
+
+/// Workload facts for the phase watchdog, from the export request.
+fn export_workload(request: &ExportRequest<'_>, frames: u64) -> Workload {
+    Workload {
+        chart_seconds: Some(frames as f64 / f64::from(request.fps.max(1))),
+        frame_count: Some(frames),
+        width: Some(request.width),
+        height: Some(request.height),
+        fps: Some(f64::from(request.fps)),
+        effects: u32::from(request.particles_enabled),
+    }
+}
+
+/// Keeps a stall as a stall, and wraps any other encoder failure so the
+/// libx264 fallback runs for it.
+#[cfg_attr(not(windows), allow(dead_code))] // Used by the Windows NVENC path only.
+fn encoder_failure(error: anyhow::Error, context: String) -> anyhow::Error {
+    if stall_stage(&error).is_some() {
+        error.context(context)
+    } else {
+        VideoEncoderFailure(format!("{context}: {error:#}")).into()
+    }
 }
 
 /// Whole-chart schedule end in seconds for the chart configured in `config`.
@@ -1036,6 +1081,7 @@ fn export_using_tools_controlled_once(
     control.check()?;
     use crate::export_progress::{ExportPhase, ProgressTracker, ProgressWriter};
     let progress = ProgressTracker::new(sink);
+    progress.attach_watch(control.phase_watch());
     progress.phase(ExportPhase::Preparing, None);
     let export_started_at = Instant::now();
     let export_started_unix_ms = crate::performance::unix_time_ms();
@@ -1103,6 +1149,11 @@ fn export_using_tools_controlled_once(
     }
     // Validate before initializing any runtime/discovery pass.
     FrameRange::new(request.start_time, request.duration, request.fps)?;
+    let chart_loading = control.phase_scope(
+        crate::stall_watchdog::Phase::ChartLoading,
+        crate::stall_watchdog::Backend::Cpu,
+        Workload::default(),
+    );
     let mut resource_cache = crate::resource_resolver::ResourceCache::default();
     let resolved = crate::resource_resolver::resolve_local_chart_resources(
         &mut resource_cache,
@@ -1127,6 +1178,7 @@ fn export_using_tools_controlled_once(
     if !bgm_offset.is_finite() {
         bail!("level bgmOffset must be finite");
     }
+    drop(chart_loading);
     let installation = resolve_tools()?;
     let bgm_source_duration = request
         .bgm_enabled
@@ -1387,6 +1439,14 @@ fn export_using_tools_controlled_once(
     });
     // FFmpeg process startup and the streaming FrameSession/resource setup are
     // preparation work. Keep them out of the Rendering phase wall span.
+    let workload = export_workload(&request, total_video_frames);
+    #[cfg_attr(not(windows), allow(unused_variables))] // Read by the Windows NVENC producer.
+    let request_backend_is_wgpu = request.backend == crate::render::RenderBackend::Wgpu;
+    let init_scope = control.phase_scope(
+        crate::stall_watchdog::Phase::Initialization,
+        crate::stall_watchdog::Backend::Cpu,
+        workload,
+    );
     progress.phase(ExportPhase::Preparing, Some(total_video_frames));
     let ffmpeg_start = request.profile.then(Instant::now);
     let mut command = Command::new(&installation.ffmpeg);
@@ -1607,6 +1667,22 @@ fn export_using_tools_controlled_once(
     #[cfg(not(windows))]
     let use_direct_nvenc = false;
 
+    drop(init_scope);
+    // On the CPU backend the frames are rasterized on the CPU inside this phase,
+    // so its expected cost is the CPU cost even when FFmpeg encodes on hardware.
+    let encode_backend = if request.backend == crate::render::RenderBackend::Wgpu
+        && (encoder_plan.ffmpeg.is_some() || encoder_plan.direct_nvenc)
+    {
+        crate::stall_watchdog::Backend::Hardware
+    } else {
+        crate::stall_watchdog::Backend::Cpu
+    };
+    // Frames beat this scope as they complete; it ends once frames are written.
+    let encoding_scope = control.phase_scope(
+        crate::stall_watchdog::Phase::Encoding,
+        encode_backend,
+        workload,
+    );
     #[cfg(windows)]
     let direct_nvenc_result = if use_direct_nvenc {
         let session_and_enc = make_session().and_then(|streaming_session| {
@@ -1738,9 +1814,12 @@ fn export_using_tools_controlled_once(
                                 )
                                 .map_err(|e| {
                                     cancelled_ref.store(true, std::sync::atomic::Ordering::Relaxed);
-                                    VideoEncoderFailure(format!(
-                                        "direct NVENC encode failed at frame {global_index}: {e:#}"
-                                    ))
+                                    encoder_failure(
+                                        e,
+                                        format!(
+                                            "direct NVENC encode failed at frame {global_index}"
+                                        ),
+                                    )
                                 })?;
                             encode_wall += enc_start.elapsed();
                             let rendered = RenderedFrame {
@@ -1828,6 +1907,21 @@ fn export_using_tools_controlled_once(
                     let producer = (|| -> Result<()> {
                         let mut prep_wall = Duration::ZERO;
                         let mut send_wait = Duration::ZERO;
+                        let raster_backend = if request_backend_is_wgpu {
+                            crate::stall_watchdog::Backend::Gpu
+                        } else {
+                            crate::stall_watchdog::Backend::Cpu
+                        };
+                        let watch_scope = control_ref.phase_scope(
+                            crate::stall_watchdog::Phase::WatchEvaluation,
+                            crate::stall_watchdog::Backend::Cpu,
+                            workload,
+                        );
+                        let raster_scope = control_ref.phase_scope(
+                            crate::stall_watchdog::Phase::Rasterization,
+                            raster_backend,
+                            workload,
+                        );
                         for segment_index in 0..frame_count {
                             if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
                                 break;
@@ -1843,6 +1937,8 @@ fn export_using_tools_controlled_once(
                                     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                                 })?;
                             prep_wall += prep_start.elapsed();
+                            watch_scope.beat();
+                            raster_scope.beat();
                             let send_start = Instant::now();
                             if tx
                                 .send((
@@ -2119,21 +2215,16 @@ fn export_using_tools_controlled_once(
             let finalize_start = request.profile.then(Instant::now);
             // Flushing and rewriting the index takes far longer than one frame.
             let finalize_limit = stall_timeout() * 10;
-            let finalize_wait = Instant::now();
-            let output = loop {
-                control.check()?;
-                if let Some(status) = child.lock().try_wait()? {
-                    break status;
-                }
-                if finalize_wait.elapsed() >= finalize_limit {
-                    return Err(HardwareStall {
-                        stage: StallStage::VideoEncoder,
-                        waited: finalize_limit,
-                    })
+            let finalization = control.phase_scope(
+                crate::stall_watchdog::Phase::Finalization,
+                crate::stall_watchdog::Backend::Cpu,
+                workload,
+            );
+            let output =
+                wait_for_finalization(|| child.lock().try_wait(), finalize_limit, &control)
                     .context("waiting for FFmpeg to finish the video");
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            };
+            drop(finalization);
+            let output = output?;
             ffmpeg_stderr_capture
                 .seek(SeekFrom::Start(0))
                 .context("rewinding FFmpeg diagnostic capture")?;
@@ -2163,6 +2254,7 @@ fn export_using_tools_controlled_once(
                 frame_pipeline_stats,
             )
         };
+    drop(encoding_scope);
     // Audio comes exclusively from the authoritative rendering Watch producer.
     let audio_requests = if request.sfx_enabled {
         audio_requests
@@ -2363,6 +2455,11 @@ fn export_using_tools_controlled_once(
             .output(mux.arg(final_file.path()))
             .context("muxing collected Watch audio with encoded video")
     };
+    let muxing = control.phase_scope(
+        crate::stall_watchdog::Phase::Muxing,
+        crate::stall_watchdog::Backend::Cpu,
+        workload,
+    );
     let mut mux_result = run_mux(preferred_aac_encoder)?;
     if !mux_result.status.success() && preferred_aac_encoder != "aac" {
         let detail = String::from_utf8_lossy(&mux_result.stderr);
@@ -2371,6 +2468,7 @@ fn export_using_tools_controlled_once(
         ));
         mux_result = run_mux("aac")?;
     }
+    drop(muxing);
     if !mux_result.status.success() {
         bail!(
             "post-render audio mux failed: {}",
@@ -3772,9 +3870,10 @@ fn encode_presentation_frame_to_nvenc(
 ) -> Result<()> {
     control.check()?;
     nvenc.encode_rgb24(rgb, frame_idx, out).map_err(|e| {
-        VideoEncoderFailure(format!(
-            "direct NVENC encode failed at presentation frame {frame_idx}: {e:#}"
-        ))
+        encoder_failure(
+            e,
+            format!("direct NVENC encode failed at presentation frame {frame_idx}"),
+        )
     })?;
     progress.frame();
     Ok(())
@@ -3899,6 +3998,26 @@ fn write_results_presentation_frames(
     let ap_watchdog = ap_child
         .as_ref()
         .map(|child| ChildWatchdog::new(child.0.clone(), stall_timeout(), control.clone()));
+    let ap_backend = if hw_decode {
+        crate::stall_watchdog::Backend::Hardware
+    } else {
+        crate::stall_watchdog::Backend::Cpu
+    };
+    let ap_workload = Workload {
+        chart_seconds: Some(frame_count as f64 / f64::from(fps.max(1))),
+        frame_count: Some(frame_count),
+        width: Some(width),
+        height: Some(height),
+        fps: Some(f64::from(fps)),
+        effects: 0,
+    };
+    let mut ap_decoding = ap_child.as_ref().map(|_| {
+        control.phase_scope(
+            crate::stall_watchdog::Phase::Decoding,
+            ap_backend,
+            ap_workload,
+        )
+    });
     let mut ap_buf = vec![0u8; frame_bytes];
     for idx in 0..frame_count {
         if let Some(base) = frozen_last_gameplay_frame {
@@ -3918,7 +4037,12 @@ fn write_results_presentation_frames(
                 });
                 control.check()?;
                 match read {
-                    Ok(()) => true,
+                    Ok(()) => {
+                        if let Some(scope) = &ap_decoding {
+                            scope.beat();
+                        }
+                        true
+                    }
                     Err(error) => {
                         let error = anyhow::Error::from(error);
                         // A stalled hardware decoder is retried in software; any
@@ -3926,7 +4050,19 @@ fn write_results_presentation_frames(
                         if hw_decode && stall_stage(&error).is_some() {
                             return Err(error.context("decoding the ending animation"));
                         }
+                        if stall_stage(&error).is_some() {
+                            // Still the static screen, but a stall is never silent.
+                            control.record_watchdog_fallback(
+                                crate::stall_watchdog::Phase::Decoding,
+                                ap_backend,
+                                stall_timeout(),
+                                format!(
+                                    "ending animation decoder stalled ({error:#}); the static results screen was used"
+                                ),
+                            );
+                        }
                         ap_stdout = None;
+                        ap_decoding = None;
                         false
                     }
                 }
@@ -3982,6 +4118,7 @@ fn write_results_presentation_frames(
         emit(idx, rgb.as_slice())
             .with_context(|| format!("writing presentation results frame {idx}"))?;
     }
+    drop(ap_decoding);
     drop(ap_stdout);
     drop(ap_watchdog);
     if let Some(child) = ap_child {
@@ -3990,6 +4127,31 @@ fn write_results_presentation_frames(
     }
     drop(ap_temp);
     Ok(())
+}
+
+/// Waits for FFmpeg to exit after its input closes. The limit is a stall
+/// limit: exceeding it kills nothing here, but returns a [`HardwareStall`] so
+/// the encoder fallback can run. Cancellation is honoured while waiting.
+fn wait_for_finalization(
+    mut try_wait: impl FnMut() -> std::io::Result<Option<std::process::ExitStatus>>,
+    limit: Duration,
+    control: &crate::export_control::ExportControl,
+) -> Result<std::process::ExitStatus> {
+    let started = Instant::now();
+    loop {
+        control.check()?;
+        if let Some(status) = try_wait()? {
+            return Ok(status);
+        }
+        if started.elapsed() >= limit {
+            return Err(HardwareStall {
+                stage: StallStage::VideoEncoder,
+                waited: limit,
+            }
+            .into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn presentation_compositor(

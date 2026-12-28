@@ -61,6 +61,9 @@ impl JobState {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum JobFailureKind {
+    /// A phase or I/O watchdog stopped the job. Never retried automatically:
+    /// the job did not complete, and it is not a user cancellation.
+    Watchdog,
     Transient,
     Configuration,
     Renderer,
@@ -1815,7 +1818,9 @@ fn execution_backend(config: &RenderConfig) -> String {
 
 fn classify_failure(message: &str) -> JobFailureKind {
     let lower = message.to_ascii_lowercase();
-    if [
+    if lower.contains("watchdog stall:") {
+        JobFailureKind::Watchdog
+    } else if [
         "temporarily unavailable",
         "temporary network",
         "resource busy",
@@ -2332,3 +2337,29 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
 #[cfg(test)]
 #[path = "job_manager/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod watchdog_classification_tests {
+    use super::{classify_failure, JobFailureKind};
+
+    #[test]
+    fn watchdog_stalls_are_their_own_failure_kind() {
+        assert_eq!(
+            classify_failure(
+                "watchdog stall: out.mp4 stalled in encoding on cpu (NoProgress) after 40000 ms"
+            ),
+            JobFailureKind::Watchdog
+        );
+        assert_eq!(
+            classify_failure(
+                "watchdog stall: Video encoder made no progress for 30 seconds and was stopped"
+            ),
+            JobFailureKind::Watchdog
+        );
+        assert_ne!(
+            classify_failure("Export cancelled"),
+            JobFailureKind::Watchdog
+        );
+        assert_ne!(classify_failure("disk full"), JobFailureKind::Watchdog);
+    }
+}

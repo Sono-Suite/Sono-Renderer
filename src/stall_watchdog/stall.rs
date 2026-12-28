@@ -12,10 +12,14 @@ pub(crate) enum StallReason {
     NoProgress,
     /// The phase ran past its absolute limit, even if it was still beating.
     AbsoluteOverrun,
+    /// The GPU device was lost (reported by a wgpu device-lost callback).
+    DeviceLost,
 }
 
-/// What the pipeline should do about the stall. Recommended here, enacted by
-/// the pipeline in a later slice.
+/// What the pipeline does about the stall. The phase monitor always enacts
+/// [`RecoveryAction::GracefulCancel`]; the hardware fallbacks run inside the
+/// I/O watchdog (see `stall_watchdog::HardwareStall`), which reports its own
+/// action. `recovery_for` is the recommendation, kept for diagnostics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RecoveryAction {
@@ -45,7 +49,9 @@ pub(crate) struct WatchdogStall {
 }
 
 impl WatchdogStall {
-    /// JSON object for the CLI event protocol, tagged with `"event"`.
+    /// JSON object tagged with `"event": "watchdog_stall"`: the record shape
+    /// used by the phase watchdog's own tests.
+    #[cfg(test)]
     pub(crate) fn to_event_json(&self) -> serde_json::Value {
         let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
         if let serde_json::Value::Object(map) = &mut value {
@@ -55,6 +61,24 @@ impl WatchdogStall {
             );
         }
         value
+    }
+
+    /// The `error` event for the CLI JSON protocol (`protocol_version` 1).
+    pub(crate) fn to_error_event(&self) -> serde_json::Value {
+        serde_json::json!({
+            "protocol_version": 1,
+            "event": "error",
+            "code": "watchdog_stall",
+            "job": self.job,
+            "phase": self.phase.as_str(),
+            "backend": self.backend.as_str(),
+            "reason": self.reason,
+            "elapsed_ms": self.elapsed_ms,
+            "last_progress_ms": self.last_progress_ms,
+            "expected_ms": self.expected_ms,
+            "action": self.recovery,
+            "message": self.to_string(),
+        })
     }
 }
 
@@ -66,7 +90,7 @@ impl std::fmt::Display for WatchdogStall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} stalled in {} on {} ({:?}) after {} ms; last progress at {} ms; expected {} ms; recovery {:?}",
+            "watchdog stall: {} stalled in {} on {} ({:?}) after {} ms; last progress at {} ms; expected {} ms; action {:?}",
             self.job,
             self.phase.as_str(),
             self.backend.as_str(),

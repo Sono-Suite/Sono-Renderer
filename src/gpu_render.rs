@@ -1826,6 +1826,9 @@ fn gpu() -> Result<Gpu> {
         ..Default::default()
     }))
     .context("requesting wgpu device")?;
+    device.set_device_lost_callback(|reason, message| {
+        crate::stall_watchdog::DEVICE_LOSS.report(format!("{reason:?}: {message}"));
+    });
     gpu_from_parts(device, queue, adapter_info)
 }
 

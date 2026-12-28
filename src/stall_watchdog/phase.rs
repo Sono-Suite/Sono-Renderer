@@ -17,6 +17,7 @@ pub(crate) enum Phase {
 }
 
 impl Phase {
+    #[allow(dead_code)] // Iterated by the phase-coverage tests.
     pub(crate) const ALL: [Phase; 8] = [
         Phase::ChartLoading,
         Phase::Initialization,
@@ -39,6 +40,16 @@ impl Phase {
             Phase::Muxing => "muxing",
             Phase::Finalization => "finalization",
         }
+    }
+
+    /// Whether the phase has per-unit progress beats (completed frames or
+    /// chunks). Phases without them are judged by their absolute limit only,
+    /// so a slow chart load or mux is never mistaken for a silent stall.
+    pub(crate) fn reports_progress(self) -> bool {
+        matches!(
+            self,
+            Phase::WatchEvaluation | Phase::Rasterization | Phase::Encoding | Phase::Decoding
+        )
     }
 
     /// Fixed overhead a phase is expected to pay regardless of workload.
@@ -71,9 +82,11 @@ impl Phase {
                 },
                 true,
             ),
+            // The CPU backend rasterizes inside the frame loop that encodes, so
+            // its encoding cost also covers the CPU rasterization work.
             Phase::Encoding => (
                 match backend {
-                    Backend::Cpu => 0.01,
+                    Backend::Cpu => 0.06,
                     Backend::Wasm => 0.03,
                     Backend::Gpu | Backend::Hardware => 0.003,
                 },
@@ -101,6 +114,7 @@ impl Phase {
 pub(crate) enum Backend {
     Cpu,
     Gpu,
+    #[allow(dead_code)] // Constructed by the browser build's watchdog, not the native pipeline.
     Wasm,
     Hardware,
 }

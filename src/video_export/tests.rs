@@ -3275,3 +3275,95 @@ fn presentation_emit_failure_stops_the_screen_with_frame_context() {
     assert!(text.contains("presentation intro frame 2"), "{text}");
     assert!(text.contains("sink closed"), "{text}");
 }
+
+/// A process that never exits on its own, for stall tests.
+fn hung_process() -> std::process::Child {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("ping");
+        command.args(["-n", "60", "127.0.0.1"]);
+        command
+    } else {
+        let mut command = Command::new("sleep");
+        command.arg("60");
+        command
+    };
+    crate::export_control::hide_child_window(&mut command);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawning the hung test process")
+}
+
+#[test]
+fn hung_finalization_is_a_stall_and_the_child_is_reaped() {
+    let mut child = hung_process();
+    let control = crate::export_control::ExportControl::default();
+    let started = Instant::now();
+    let error = wait_for_finalization(|| child.try_wait(), Duration::from_millis(300), &control)
+        .expect_err("a child that never exits must stall finalization");
+    assert_eq!(stall_stage(&error), Some(StallStage::VideoEncoder));
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(reap(&mut child));
+}
+
+#[test]
+fn cancelled_finalization_is_cancellation_not_a_stall() {
+    let mut child = hung_process();
+    let control = crate::export_control::ExportControl::default();
+    control.cancel();
+    let started = Instant::now();
+    let error = wait_for_finalization(|| child.try_wait(), Duration::from_secs(120), &control)
+        .expect_err("cancelled finalization must stop");
+    assert!(error.is::<crate::export_control::Cancelled>());
+    assert_eq!(stall_stage(&error), None);
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(reap(&mut child));
+}
+
+#[test]
+fn finalization_that_completes_within_the_limit_is_not_stalled() {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "exit 0"]);
+        command
+    } else {
+        Command::new("true")
+    };
+    crate::export_control::hide_child_window(&mut command);
+    let mut child = command.spawn().expect("spawning a trivial process");
+    let control = crate::export_control::ExportControl::default();
+    let status = wait_for_finalization(|| child.try_wait(), Duration::from_secs(30), &control)
+        .expect("a child that exits must not be a stall");
+    assert!(status.success());
+}
+
+#[test]
+fn a_watchdog_stall_never_reports_success_or_cancellation() {
+    let control = crate::export_control::ExportControl::default();
+    let stall = crate::stall_watchdog::WatchdogStall {
+        job: "job".into(),
+        phase: crate::stall_watchdog::Phase::Encoding,
+        backend: crate::stall_watchdog::Backend::Cpu,
+        reason: crate::stall_watchdog::StallReason::NoProgress,
+        elapsed_ms: 40_000,
+        last_progress_ms: 5_000,
+        expected_ms: 20_000,
+        recovery: crate::stall_watchdog::RecoveryAction::GracefulCancel,
+    };
+    control.inject_watchdog_stall_for_tests(stall);
+    // Even a result that looks successful is replaced by the stall.
+    let error = settle_watched(Ok(()), &control).expect_err("stalled export must fail");
+    assert!(error
+        .downcast_ref::<crate::stall_watchdog::WatchdogStall>()
+        .is_some());
+    assert!(!error.is::<crate::export_control::Cancelled>());
+
+    let healthy = crate::export_control::ExportControl::default();
+    assert!(settle_watched(Ok(7), &healthy).is_ok());
+    let cancelled: Result<()> = Err(crate::export_control::Cancelled.into());
+    assert!(settle_watched(cancelled, &healthy)
+        .unwrap_err()
+        .is::<crate::export_control::Cancelled>());
+}

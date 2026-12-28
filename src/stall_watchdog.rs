@@ -12,20 +12,20 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-// Phase watchdog (v1.3.0 slice 1). Not wired into the pipeline yet, so the
-// items are unused outside tests until the next slice.
-#[allow(dead_code)]
+// Phase watchdog: the registry is wired into the native export pipeline.
 mod clock;
-#[allow(dead_code)]
 mod estimate;
-#[allow(dead_code)]
+mod monitor;
 mod phase;
-#[allow(dead_code)]
 mod phase_clock;
 #[cfg(test)]
 mod phase_tests;
-#[allow(dead_code)]
 mod stall;
+
+pub(crate) use estimate::Workload;
+pub(crate) use monitor::{PhaseMonitor, PhaseScope, PhaseWatch, WatchdogObservation, DEVICE_LOSS};
+pub(crate) use phase::{Backend, Phase};
+pub(crate) use stall::{RecoveryAction, StallReason, WatchdogStall};
 
 const DEFAULT_STALL_SECONDS: u64 = 30;
 const POLL: Duration = Duration::from_millis(50);
@@ -62,6 +62,28 @@ pub(crate) struct HardwareStall {
     pub waited: Duration,
 }
 
+impl HardwareStall {
+    /// The stall as a watchdog diagnostic. The I/O watchdog knows neither the
+    /// last beat nor an expected duration, so `last_progress_ms` is 0 and the
+    /// threshold stands in for the expected duration.
+    pub(crate) fn to_watchdog_stall(self, job: &str) -> WatchdogStall {
+        let threshold = stall::millis(self.waited);
+        WatchdogStall {
+            job: job.to_owned(),
+            phase: match self.stage {
+                StallStage::VideoDecoder => Phase::Decoding,
+                StallStage::VideoEncoder => Phase::Encoding,
+            },
+            backend: Backend::Hardware,
+            reason: StallReason::NoProgress,
+            elapsed_ms: threshold,
+            last_progress_ms: 0,
+            expected_ms: threshold,
+            recovery: RecoveryAction::GracefulCancel,
+        }
+    }
+}
+
 impl std::fmt::Display for HardwareStall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match self.stage {
@@ -70,7 +92,7 @@ impl std::fmt::Display for HardwareStall {
         };
         write!(
             f,
-            "{what} made no progress for {:.0} seconds and was stopped",
+            "watchdog stall: {what} made no progress for {:.0} seconds and was stopped",
             self.waited.as_secs_f64()
         )
     }
@@ -92,6 +114,32 @@ pub(crate) fn stall_stage(error: &anyhow::Error) -> Option<StallStage> {
             })
             .map(|stall| stall.stage)
     })
+}
+
+/// The watchdog stall behind `error`, from the phase monitor or from an I/O
+/// watchdog, with `job` set. `None` for ordinary errors and for cancellation.
+pub(crate) fn watchdog_stall_of(error: &anyhow::Error, job: &str) -> Option<WatchdogStall> {
+    error.chain().find_map(|cause| {
+        if let Some(stall) = cause.downcast_ref::<WatchdogStall>() {
+            return Some(WatchdogStall {
+                job: job.to_owned(),
+                ..stall.clone()
+            });
+        }
+        if let Some(stall) = cause.downcast_ref::<HardwareStall>() {
+            return Some(stall.to_watchdog_stall(job));
+        }
+        let stall = cause
+            .downcast_ref::<io::Error>()?
+            .get_ref()?
+            .downcast_ref::<HardwareStall>()?;
+        Some(stall.to_watchdog_stall(job))
+    })
+}
+
+/// The CLI `error` event for a watchdog stall in `error`, if it is one.
+pub fn watchdog_error_event(error: &anyhow::Error, job: &str) -> Option<serde_json::Value> {
+    watchdog_stall_of(error, job).map(|stall| stall.to_error_event())
 }
 
 /// Outcome of a bounded channel wait.

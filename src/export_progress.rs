@@ -37,6 +37,8 @@ pub type ProgressSink = Box<dyn FnMut(ExportProgress) + Send>;
 pub(crate) struct ProgressTracker(Arc<Mutex<State>>);
 struct State {
     sink: ProgressSink,
+    /// Phase registry that completed frames beat as `Encoding` work.
+    watch: Option<std::sync::Arc<crate::stall_watchdog::PhaseWatch>>,
     start: Instant,
     phase_started: Instant,
     phase_durations: BTreeMap<ExportPhase, Duration>,
@@ -53,6 +55,7 @@ impl ProgressTracker {
     pub fn new(sink: ProgressSink) -> Self {
         Self(Arc::new(Mutex::new(State {
             sink,
+            watch: None,
             start: Instant::now(),
             phase_started: Instant::now(),
             phase_durations: BTreeMap::new(),
@@ -107,8 +110,16 @@ impl ProgressTracker {
             state.emit();
         }
     }
+    /// Makes every completed frame a beat of the `Encoding` phase.
+    pub(crate) fn attach_watch(&self, watch: std::sync::Arc<crate::stall_watchdog::PhaseWatch>) {
+        self.0.lock().unwrap().watch = Some(watch);
+    }
+
     pub(crate) fn frame(&self) {
         let mut state = self.0.lock().unwrap();
+        if let Some(watch) = &state.watch {
+            watch.beat(crate::stall_watchdog::Phase::Encoding);
+        }
         state.completed += 1;
         if state.first_frame.is_none() {
             state.first_frame = Some(Instant::now());

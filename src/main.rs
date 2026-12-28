@@ -1883,8 +1883,15 @@ fn run_cli(cli: Cli) -> Result<()> {
             };
             let control = renderer::export_control::ExportControl::default();
             spawn_cli_interrupt_watcher(control.clone());
+            let watch_handle = control.clone();
             let report = render_with_diagnostics(&config, sink, control);
             flush_cli_notifications();
+            if json_events {
+                // Watchdog observations are additive warnings; they never fail the export.
+                for event in watch_handle.watchdog_warning_events() {
+                    emit_event(event);
+                }
+            }
             let report = match report {
                 Ok(report) => report,
                 Err(err) if err.is::<renderer::export_control::Cancelled>() => {
@@ -1903,12 +1910,18 @@ fn run_cli(cli: Cli) -> Result<()> {
                 }
                 Err(err) => {
                     if json_events {
-                        emit_event(serde_json::json!({
-                            "protocol_version": 1,
-                            "event": "error",
-                            "code": "render_failed",
-                            "message": err.to_string(),
-                        }));
+                        // A watchdog stall has its own code; a stall is never a cancellation.
+                        let event =
+                            renderer::watchdog_error_event(&err, &output.display().to_string())
+                                .unwrap_or_else(|| {
+                                    serde_json::json!({
+                                        "protocol_version": 1,
+                                        "event": "error",
+                                        "code": "render_failed",
+                                        "message": err.to_string(),
+                                    })
+                                });
+                        emit_event(event);
                     }
                     return Err(err);
                 }

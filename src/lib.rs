@@ -15,6 +15,7 @@ mod content_hash;
 pub mod media_audio;
 pub mod replay_touch;
 mod stall_watchdog;
+pub use stall_watchdog::watchdog_error_event;
 pub mod subtitles;
 #[cfg(feature = "svelte-ui")]
 pub mod svelte_preview_audio;

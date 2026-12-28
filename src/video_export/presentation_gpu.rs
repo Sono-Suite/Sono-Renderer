@@ -159,6 +159,9 @@ impl Compositor {
             ..Default::default()
         }))
         .context("requesting wgpu device")?;
+        device.set_device_lost_callback(|reason, message| {
+            crate::stall_watchdog::DEVICE_LOSS.report(format!("{reason:?}: {message}"));
+        });
         let pixels = width as usize * height as usize;
         // Each invocation handles the four pixels packed into three words.
         let frame_bytes = pixels.div_ceil(4) * 12;

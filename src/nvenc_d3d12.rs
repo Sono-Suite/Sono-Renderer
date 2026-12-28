@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Direct3D12::{
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
-use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
@@ -529,6 +529,15 @@ pub struct NvencD3d12Encoder {
     initialized: bool,
 }
 
+/// Whether a fence that reads `completed` has reached `target`. A removed device
+/// reads as `u64::MAX`, which is an error, never completion.
+pub(crate) fn fence_reached(completed: u64, target: u64) -> Result<bool> {
+    if completed == u64::MAX {
+        bail!("D3D12 device was removed while NVENC work was in flight");
+    }
+    Ok(completed >= target)
+}
+
 unsafe impl Send for NvencD3d12Encoder {}
 
 impl Drop for NvencD3d12Encoder {
@@ -536,7 +545,10 @@ impl Drop for NvencD3d12Encoder {
         if !self.encoder.is_null() {
             // Wait for any in-flight GPU copy and NVENC encode work before
             // unmapping/unregistering resources or destroying the encoder.
-            self.wait_idle();
+            if let Err(error) = self.wait_idle() {
+                // Teardown cannot return an error; say what may still be in flight.
+                eprintln!("NVENC teardown: {error:#}");
+            }
             for slot in self.slots.drain(..) {
                 unsafe {
                     if !slot.mapped_input.is_null() {
@@ -933,19 +945,24 @@ impl NvencD3d12Encoder {
         Ok(this)
     }
 
-    fn wait_encode_fence(&self, target: u64) {
+    /// Waits until NVENC has finished encoding through `target`. A wait that
+    /// outlasts the per-frame stall limit, or a removed device, is an error, so
+    /// the caller's encoder fallback runs instead of reading an unfinished slot.
+    fn wait_encode_fence(&self, target: u64) -> Result<()> {
         if target == 0 {
-            return;
+            return Ok(());
         }
+        let limit = crate::stall_watchdog::stall_timeout();
+        let check = |completed: u64| fence_reached(completed, target);
         unsafe {
             // Fast bounded spin to avoid kernel transition latency when NVENC is nearly done.
             for _ in 0..64 {
-                let completed = self.encode_fence.GetCompletedValue();
-                if completed >= target || completed == u64::MAX {
-                    return;
+                if check(self.encode_fence.GetCompletedValue())? {
+                    return Ok(());
                 }
                 std::hint::spin_loop();
             }
+            let started = std::time::Instant::now();
             if !self.encode_event.is_null()
                 && self
                     .encode_fence
@@ -955,36 +972,40 @@ impl NvencD3d12Encoder {
                     )
                     .is_ok()
             {
-                let mut waited_ms = 0u32;
-                while waited_ms < 5_000 {
-                    let wait = WaitForSingleObject(self.encode_event, 250);
-                    let completed = self.encode_fence.GetCompletedValue();
-                    if completed >= target || completed == u64::MAX {
-                        return;
+                loop {
+                    // A stale signal from an earlier wait returns early; the
+                    // fence value and the time limit decide, not the event.
+                    let _ = WaitForSingleObject(self.encode_event, 250);
+                    if check(self.encode_fence.GetCompletedValue())? {
+                        return Ok(());
                     }
-                    if wait == WAIT_OBJECT_0 {
-                        // Stale signal from a prior timed-out wait; keep waiting until fence advances.
-                        continue;
+                    if started.elapsed() >= limit {
+                        break;
                     }
-                    waited_ms = waited_ms.saturating_add(250);
                 }
-                return;
-            }
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while std::time::Instant::now() < deadline {
-                let completed = self.encode_fence.GetCompletedValue();
-                if completed >= target || completed == u64::MAX {
-                    return;
+            } else {
+                while started.elapsed() < limit {
+                    if check(self.encode_fence.GetCompletedValue())? {
+                        return Ok(());
+                    }
+                    std::hint::spin_loop();
                 }
-                std::hint::spin_loop();
             }
         }
+        Err(anyhow::Error::new(crate::stall_watchdog::HardwareStall {
+            stage: crate::stall_watchdog::StallStage::VideoEncoder,
+            waited: limit,
+        })
+        .context(format!(
+            "NVENC encode fence {target} did not complete within {} seconds",
+            limit.as_secs()
+        )))
     }
 
-    /// Waits for all submitted GPU copies and NVENC encodes to retire (with a
-    /// bounded timeout and DX12 device-removal guard) so teardown during
-    /// cancellation or error recovery cannot destroy in-flight resources.
-    pub fn wait_idle(&self) {
+    /// Waits for all submitted GPU copies and NVENC encodes to retire, with a
+    /// bounded timeout, so teardown during cancellation or error recovery cannot
+    /// destroy in-flight resources. Errors describe what was still in flight.
+    pub fn wait_idle(&self) -> Result<()> {
         let max_encode = self
             .slots
             .iter()
@@ -992,19 +1013,26 @@ impl NvencD3d12Encoder {
             .max()
             .unwrap_or(0);
         if max_encode > 0 {
-            self.wait_encode_fence(max_encode);
+            self.wait_encode_fence(max_encode)?;
         }
         let copy_target = self.fence_value;
         if copy_target > 0 {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while std::time::Instant::now() < deadline {
+            loop {
                 let completed = unsafe { self.copy_fence.GetCompletedValue() };
-                if completed >= copy_target || completed == u64::MAX {
+                if completed == u64::MAX {
+                    bail!("D3D12 device was removed while GPU copies were in flight");
+                }
+                if completed >= copy_target {
                     break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    bail!("GPU copy fence {copy_target} did not complete within 2 seconds");
                 }
                 std::hint::spin_loop();
             }
         }
+        Ok(())
     }
 
     fn drain_oldest(&mut self, out: &mut (impl Write + ?Sized)) -> Result<usize> {
@@ -1013,7 +1041,7 @@ impl NvencD3d12Encoder {
         };
         let t_lock = std::time::Instant::now();
         let target_fence = self.slots[item.slot_idx].last_encode_fence;
-        self.wait_encode_fence(target_fence);
+        self.wait_encode_fence(target_fence)?;
         let out_res_ptr = self.slots[item.slot_idx].out_res.as_mut_ptr();
         let mut lock = NvEncLockBitstream::default();
         lock.set_u32(0, NV_ENC_LOCK_BITSTREAM_VER);
@@ -1120,7 +1148,7 @@ impl NvencD3d12Encoder {
 
         let t_copy = std::time::Instant::now();
         let slot_prev_fence = self.slots[slot_idx].last_encode_fence;
-        self.wait_encode_fence(slot_prev_fence);
+        self.wait_encode_fence(slot_prev_fence)?;
         unsafe {
             let slot_alloc = &self.slots[slot_idx].cmd_alloc;
             slot_alloc
@@ -1502,6 +1530,15 @@ fn transition_barrier(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fence_completion_is_reached_only_at_target_and_device_loss_is_an_error() {
+        assert!(!fence_reached(4, 5).unwrap());
+        assert!(fence_reached(5, 5).unwrap());
+        assert!(fence_reached(9, 5).unwrap());
+        let lost = fence_reached(u64::MAX, 5).expect_err("a removed device is not completion");
+        assert!(lost.to_string().contains("device was removed"));
+    }
     use std::process::Command;
 
     #[test]

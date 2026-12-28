@@ -1,4 +1,7 @@
 //! Cooperative export cancellation shared by desktop worker and backend.
+use crate::stall_watchdog::{
+    Backend, Phase, PhaseScope, PhaseWatch, WatchdogObservation, WatchdogStall, Workload,
+};
 use std::{
     collections::BTreeMap,
     io::{Read, Seek, SeekFrom},
@@ -14,7 +17,19 @@ pub struct ExportControl {
     log: Option<Arc<dyn Fn(String) + Send + Sync>>,
     phase_sink: Option<Arc<dyn Fn(crate::export_progress::ExportPhase) + Send + Sync>>,
     logged_once: Arc<Mutex<BTreeMap<String, String>>>,
+    /// Phase registry shared by every clone of this control.
+    watch: Arc<PhaseWatch>,
 }
+fn observation_text(observation: &WatchdogObservation) -> String {
+    format!(
+        "watchdog observed {} in {} on {}: {}",
+        observation.job,
+        observation.phase.as_str(),
+        observation.backend.as_str(),
+        observation.detail
+    )
+}
+
 #[derive(Debug)]
 pub struct Cancelled;
 impl std::fmt::Display for Cancelled {
@@ -42,6 +57,80 @@ impl ExportControl {
             sink(phase);
         }
     }
+    /// Keeps `phase` active until the returned scope is dropped.
+    pub(crate) fn phase_scope(
+        &self,
+        phase: Phase,
+        backend: Backend,
+        workload: Workload,
+    ) -> PhaseScope {
+        PhaseScope::new(self.watch.clone(), phase, backend, workload)
+    }
+
+    /// Names the job that watchdog diagnostics refer to.
+    pub(crate) fn set_watch_job(&self, job: impl Into<String>) {
+        self.watch.set_job(job);
+    }
+
+    pub(crate) fn phase_watch(&self) -> Arc<PhaseWatch> {
+        self.watch.clone()
+    }
+
+    /// One monitor pass. The first stall cancels the export, so the pipeline
+    /// unwinds through its normal cancellation path and then reports the stall.
+    pub(crate) fn watch_tick(&self) {
+        if !self.is_cancelled() {
+            if let Some(detail) = crate::stall_watchdog::DEVICE_LOSS.take() {
+                eprintln!("GPU device lost: {detail}");
+                if let Some(stall) = self.watch.device_lost() {
+                    eprintln!("{stall}");
+                    self.cancel();
+                    return;
+                }
+            }
+        }
+        let outcome = self.watch.tick(self.is_cancelled());
+        for observation in &outcome.observed {
+            eprintln!("{}", observation_text(observation));
+        }
+        if let Some(stall) = &outcome.stall {
+            eprintln!("{stall}");
+            self.cancel();
+        }
+    }
+
+    /// The first watchdog stall of this export, if one stopped it.
+    #[cfg(test)]
+    pub(crate) fn inject_watchdog_stall_for_tests(&self, stall: WatchdogStall) {
+        self.watch.set_stall_for_tests(stall);
+    }
+
+    /// The first watchdog stall of this export, if one stopped it.
+    pub(crate) fn watchdog_stall(&self) -> Option<WatchdogStall> {
+        self.watch.stall()
+    }
+
+    /// Records a recovered failure that left a degraded result.
+    pub(crate) fn record_watchdog_fallback(
+        &self,
+        phase: Phase,
+        backend: Backend,
+        elapsed: std::time::Duration,
+        detail: impl Into<String>,
+    ) {
+        let observation = self.watch.record_fallback(phase, backend, elapsed, detail);
+        eprintln!("{}", observation_text(&observation));
+    }
+
+    /// `warning` events for the CLI JSON protocol, in the order observed.
+    pub fn watchdog_warning_events(&self) -> Vec<serde_json::Value> {
+        self.watch
+            .observations()
+            .iter()
+            .map(WatchdogObservation::to_warning_event)
+            .collect()
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -198,6 +287,12 @@ impl crate::watch_runtime::WatchHostControl for ExportControl {
                 crate::export_progress::ExportPhase::Compiling
             }
         };
+        // Sono-GCC compilation reports `Compiling` and then `Preparing` when it
+        // ends. It emits no beats, so the phase monitor stays quiet between them.
+        match phase {
+            crate::watch_runtime::WatchHostPhase::Compiling => self.watch.begin_quiet(),
+            crate::watch_runtime::WatchHostPhase::Preparing => self.watch.end_quiet(),
+        }
         ExportControl::report_phase(self, export_phase);
     }
 

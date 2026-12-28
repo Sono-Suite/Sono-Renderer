@@ -36,6 +36,7 @@ pub(crate) struct PhaseClock<C: Clock> {
     job: String,
     phase: Phase,
     backend: Backend,
+    #[allow(dead_code)] // Read by the workload-aware diagnostics slice and tests.
     workload: Workload,
     entered: Instant,
     last_progress: Instant,
@@ -64,6 +65,7 @@ impl<C: Clock> PhaseClock<C> {
     }
 
     /// Ends the current phase and starts `phase` with its own workload.
+    #[allow(dead_code)]
     pub(crate) fn transition(&mut self, phase: Phase, backend: Backend, workload: Workload) {
         let now = self.clock.now();
         self.phase = phase;
@@ -85,10 +87,12 @@ impl<C: Clock> PhaseClock<C> {
         self.limits
     }
 
+    #[allow(dead_code)]
     pub(crate) fn phase(&self) -> Phase {
         self.phase
     }
 
+    #[allow(dead_code)]
     pub(crate) fn workload(&self) -> Workload {
         self.workload
     }
@@ -131,6 +135,29 @@ impl<C: Clock> PhaseClock<C> {
             });
         }
         Evaluation::Healthy
+    }
+
+    /// Verdict for a phase with no evidence of progress: a phase that has not
+    /// beaten yet, or one whose work emits no beats (chart loading, Sono-GCC
+    /// compilation, muxing, finalization). Past the absolute limit it is only
+    /// observed. Silence proves nothing for such work, and a hung child process
+    /// is stopped by its own I/O watchdog instead.
+    pub(crate) fn evaluate_unbeaten(&self) -> Evaluation {
+        let now = self.clock.now();
+        let elapsed = now.saturating_duration_since(self.entered);
+        if elapsed >= self.limits.absolute {
+            return Evaluation::Observe(Observation::Overrun {
+                elapsed,
+                absolute: self.limits.absolute,
+            });
+        }
+        Evaluation::Healthy
+    }
+
+    /// A stall found outside the clock rules, such as a lost device.
+    pub(crate) fn stall_now(&self, reason: StallReason) -> WatchdogStall {
+        let elapsed = self.clock.now().saturating_duration_since(self.entered);
+        self.stall(reason, elapsed)
     }
 
     fn stall(&self, reason: StallReason, elapsed: Duration) -> WatchdogStall {
