@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Sono-Renderer is approaching feature completion.**
 >
-> As this project matures fully, Sono-Renderer will undergo a final release cycle (v1.2.0 --> v1.7.x), and then enter maintenance mode.
+> As this project matures fully, Sono-Renderer will undergo a final release cycle (v1.3.0 --> v1.7.x), with as many patch releases within each minor version as bug fixes and optimization need, and then enter maintenance mode.
 >
 > I do intend to keep up with Sonolus updates, but for the most part, this program is effectively complete. Please do not ask for additional features outside the scope of this project.
 >
@@ -38,6 +38,7 @@ However, I'll ask you to credit regardless, as crediting is a good faith move in
 
 - [Installation and platform requirements](docs/INSTALLATION.md)
 - [User guide](docs/USAGE.md)
+- [Fetching a chart by ID or URL](docs/USAGE.md#fetch-a-chart-by-id-or-url) (desktop and `chart acquire`)
 - [Developer and architecture documentation](docs/DEVELOPMENT.md)
 - [Compatibility and conformance evidence](docs/CONFORMANCE.md)
 - [Operations and release procedures](docs/OPERATIONS.md)

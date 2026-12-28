@@ -2410,6 +2410,10 @@ struct Desktop {
             std::result::Result<crate::app_service::ChartAcquisitionOutcome, String>,
         >,
     >,
+    /// Control of the running acquisition; `cancel()` kills its `curl` child.
+    chart_acquire_control: Option<ExportControl>,
+    /// Progress lines from the running acquisition, shown as its status.
+    chart_acquire_progress: Option<mpsc::Receiver<String>>,
     preview_time: f64,
     preview_frame: Option<ProgramPreviewFrame>,
     preview_texture: Option<egui::TextureHandle>,
@@ -2767,6 +2771,8 @@ impl Default for Desktop {
             chart_acquire_input: String::new(),
             chart_acquire_status: None,
             chart_acquire_in_flight: None,
+            chart_acquire_control: None,
+            chart_acquire_progress: None,
             preview_time: 0.0,
             preview_frame: None,
             preview_texture: None,
@@ -12902,32 +12908,35 @@ impl Desktop {
                 .clicked()
             {
                 let id = self.chart_acquire_input.trim().to_owned();
-                let safe_dir: String = id
-                    .chars()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                            c
-                        } else {
-                            '_'
-                        }
-                    })
-                    .collect();
-                let dest = std::env::temp_dir().join("sono-renderer-charts").join(
-                    if safe_dir.is_empty() {
-                        "chart".to_owned()
-                    } else {
-                        safe_dir
-                    },
-                );
-                let (tx, rx) = std::sync::mpsc::channel();
+                let dest = chart_download_dir(&id);
+                let (tx, rx) = mpsc::channel();
+                let (progress_tx, progress_rx) = mpsc::channel::<String>();
+                let control = ExportControl::with_log(move |line| {
+                    let _ = progress_tx.send(line);
+                });
+                let worker_control = control.clone();
                 self.chart_acquire_status = Some(format!("Fetching {id}…"));
                 self.chart_acquire_in_flight = Some(rx);
+                self.chart_acquire_control = Some(control);
+                self.chart_acquire_progress = Some(progress_rx);
                 std::thread::spawn(move || {
-                    let result = crate::app_service::AppService::open_default()
-                        .and_then(|service| service.acquire_chart(&id, None, &dest, true))
-                        .map_err(|err| format!("{err:#}"));
+                    let result = crate::app_service::acquire_chart_outcome_controlled(
+                        &id,
+                        None,
+                        &dest,
+                        true,
+                        &worker_control,
+                    )
+                    .map_err(|err| format!("{err:#}"));
                     let _ = tx.send(result);
                 });
+            }
+            let cancel = egui::Button::new("Cancel");
+            if ui.add_enabled(busy, cancel).clicked() {
+                if let Some(control) = self.chart_acquire_control.as_ref() {
+                    control.cancel();
+                }
+                self.chart_acquire_status = Some("Cancelling chart fetch…".to_owned());
             }
         });
         if let Some(status) = &self.chart_acquire_status {
@@ -12935,58 +12944,62 @@ impl Desktop {
         }
     }
 
+    fn clear_chart_acquisition_job(&mut self) {
+        self.chart_acquire_in_flight = None;
+        self.chart_acquire_control = None;
+        self.chart_acquire_progress = None;
+    }
+
     fn poll_chart_acquisition(&mut self, ctx: &egui::Context) {
+        if let Some(progress) = self.chart_acquire_progress.as_ref() {
+            let mut latest = None;
+            while let Ok(line) = progress.try_recv() {
+                latest = Some(line);
+            }
+            if let Some(line) = latest {
+                self.chart_acquire_status = Some(line);
+            }
+        }
         let Some(rx) = self.chart_acquire_in_flight.as_ref() else {
             return;
         };
         match rx.try_recv() {
             Ok(Ok(outcome)) => {
-                self.chart_acquire_in_flight = None;
+                self.clear_chart_acquisition_job();
+                apply_chart_acquisition(&mut self.config, &outcome);
                 let source_name = outcome.source.name.clone();
-                if let Some(paths) = outcome.paths {
-                    self.config.level = paths.level_data_path.clone();
-                    if let Some(bgm) = paths.bgm_path {
-                        self.config.music = Some(bgm);
-                    }
-                    if let Some(cover) = paths.cover_path {
-                        self.config.presentation.metadata_overrides.cover_path = Some(cover);
-                    }
+                let mut msg = format!("Fetched {} from {source_name}.", outcome.chart_id);
+                if !outcome.warnings.is_empty() {
+                    msg.push(' ');
+                    msg.push_str(&outcome.warnings.join(" "));
                 }
-                if let Some(overrides) = outcome.metadata_overrides {
-                    if overrides.title.is_some() {
-                        self.config.presentation.metadata_overrides.title = overrides.title;
-                    }
-                    if overrides.artists.is_some() {
-                        self.config.presentation.metadata_overrides.artists = overrides.artists;
-                    }
-                    if overrides.author.is_some() {
-                        self.config.presentation.metadata_overrides.author = overrides.author;
-                    }
-                    if overrides.difficulty.is_some() {
-                        self.config.presentation.metadata_overrides.difficulty =
-                            overrides.difficulty;
-                    }
-                    if overrides.level.is_some() {
-                        self.config.presentation.metadata_overrides.level = overrides.level;
-                    }
-                }
-                let msg = format!("Fetched {} from {source_name}.", outcome.chart_id);
                 self.chart_acquire_status = Some(msg.clone());
                 self.summary = msg;
                 self.error = false;
             }
             Ok(Err(err)) => {
-                self.chart_acquire_in_flight = None;
-                let msg = format!("Chart fetch failed: {err}");
-                self.chart_acquire_status = Some(msg.clone());
-                self.summary = msg;
-                self.error = true;
+                let cancelled = self
+                    .chart_acquire_control
+                    .as_ref()
+                    .is_some_and(|control| control.is_cancelled());
+                self.clear_chart_acquisition_job();
+                if cancelled {
+                    let msg = "Chart fetch cancelled.".to_owned();
+                    self.chart_acquire_status = Some(msg.clone());
+                    self.summary = msg;
+                    self.error = false;
+                } else {
+                    let msg = format!("Chart fetch failed: {err}");
+                    self.chart_acquire_status = Some(msg.clone());
+                    self.summary = msg;
+                    self.error = true;
+                }
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
+            Err(mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.chart_acquire_in_flight = None;
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.clear_chart_acquisition_job();
                 let msg = "Chart fetch worker terminated unexpectedly.".to_owned();
                 self.chart_acquire_status = Some(msg.clone());
                 self.summary = msg;
@@ -13382,7 +13395,7 @@ impl Desktop {
                     &mut self.config.direct_gpu_encode,
                     "Direct GPU-resident video encode (DX12 NVENC on NVIDIA)",
                 )
-                .on_hover_text("Keeps frames on GPU VRAM from rasterization through NVENC encoding on Windows/NVIDIA. Intel/AMD D3D12 Video Encode is unvalidated and falls back safely to FFmpeg; any init/encode error warns and completes via FFmpeg.");
+                .on_hover_text("Keeps frames on GPU VRAM from rasterization through NVENC encoding on Windows/NVIDIA. Other GPUs use the FFmpeg encoders; any init/encode error warns and completes via FFmpeg.");
                 ui.checkbox(
                     &mut self.config.packed_gpu_readback,
                     "Packed GPU RGB readback (FFmpeg fallback on NVIDIA Vulkan)",
@@ -20594,6 +20607,101 @@ fn quick_render_speed_audio_summary(
         export_playback_speed_label(speed),
         audio_speed_mode_label(mode)
     )
+}
+
+/// Download folder for a fetched chart. It lives under the user data root, not the
+/// temporary folder, so an acquired chart is still there after a restart.
+fn chart_download_dir(chart_id: &str) -> PathBuf {
+    let safe: String = chart_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    crate::store_paths::user_data_root()
+        .join("acquired-charts")
+        .join(if safe.is_empty() {
+            "chart".to_owned()
+        } else {
+            safe
+        })
+}
+
+/// Make an acquired chart the render's chart. Every chart-owned field is replaced,
+/// so a chart without music, cover or song details does not keep the previous
+/// chart's. Nothing changes when the outcome has no downloaded files.
+fn apply_chart_acquisition(
+    config: &mut RenderConfig,
+    outcome: &crate::app_service::ChartAcquisitionOutcome,
+) {
+    let Some(paths) = outcome.paths.as_ref() else {
+        return;
+    };
+    config.level = paths.level_data_path.clone();
+    config.music = paths.bgm_path.clone();
+    let details = outcome.metadata_overrides.clone().unwrap_or_default();
+    config.presentation.metadata_overrides = crate::chart_presentation::ChartMetadataOverrides {
+        cover_path: paths.cover_path.clone(),
+        ..details
+    };
+}
+
+#[cfg(test)]
+mod chart_acquire_apply_tests {
+    use super::*;
+    use crate::chart_acquisition::{AcquiredChartPaths, ChartSource, ServerStatus};
+
+    #[test]
+    fn acquired_chart_replaces_every_chart_field() {
+        let mut config = RenderConfig::default();
+        config.music = Some(PathBuf::from("old/bgm.mp3"));
+        config.presentation.metadata_overrides.title = Some("Old title".to_owned());
+        config.presentation.metadata_overrides.subtitle = Some("Old subtitle".to_owned());
+        config.presentation.metadata_overrides.cover_path = Some(PathBuf::from("old/cover.png"));
+        let outcome = crate::app_service::ChartAcquisitionOutcome {
+            chart_id: "new".to_owned(),
+            source: ChartSource {
+                id: "sekai_best".to_owned(),
+                name: "Sekai Best".to_owned(),
+                color_hex: "#4C6EF5".to_owned(),
+                host: "sonolus.sekai.best".to_owned(),
+                status: ServerStatus::Active,
+            },
+            level_info_url: String::new(),
+            fetched: true,
+            paths: Some(AcquiredChartPaths {
+                level_data_path: PathBuf::from("new/level.data"),
+                bgm_path: None,
+                cover_path: None,
+                info_json_path: PathBuf::from("new/info.json"),
+                warnings: Vec::new(),
+            }),
+            metadata_overrides: Some(crate::chart_presentation::ChartMetadataOverrides {
+                title: Some("New title".to_owned()),
+                ..Default::default()
+            }),
+            warnings: Vec::new(),
+        };
+        apply_chart_acquisition(&mut config, &outcome);
+        assert_eq!(config.level, PathBuf::from("new/level.data"));
+        assert_eq!(config.music, None);
+        let meta = &config.presentation.metadata_overrides;
+        assert_eq!(meta.title.as_deref(), Some("New title"));
+        assert_eq!(meta.subtitle, None);
+        assert_eq!(meta.cover_path, None);
+    }
+
+    #[test]
+    fn chart_download_dir_is_durable_and_sanitized() {
+        let dir = chart_download_dir("sekai-best-1/../x");
+        assert!(dir.ends_with(PathBuf::from("acquired-charts").join("sekai-best-1____x")));
+        assert!(!dir.starts_with(std::env::temp_dir()));
+        assert!(chart_download_dir("").ends_with(PathBuf::from("acquired-charts").join("chart")));
+    }
 }
 
 #[cfg(test)]

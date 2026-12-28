@@ -6,6 +6,8 @@
 //! data and `wasm32`-compatible: it performs no network or filesystem I/O.
 
 use crate::chart_presentation::ChartMetadataOverrides;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::export_control::ExportControl;
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -156,11 +158,29 @@ pub fn parse_chart_reference(
     if host.is_empty() {
         return None;
     }
-    let rel = path.strip_prefix("sonolus/").unwrap_or(path);
-    let level_name = rel.strip_prefix("levels/")?.trim_matches('/');
-    if level_name.is_empty() || level_name.contains('/') {
+    // Level URLs are `{server}/{base}/sonolus/levels/{name}`. The base path (for
+    // example `next-sekai` on `coconut.sonolus.com`) is optional and is kept as
+    // part of the host, the same convention `detect_chart_source` uses, so
+    // `level_info_url` and `download_chart_bundle` build URLs under it.
+    // The level name is the last segment, directly after a `levels` segment.
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let count = segments.len();
+    if count < 2 || segments[count - 2] != "levels" {
         return None;
     }
+    let level_name = segments[count - 1].trim();
+    if level_name.is_empty() {
+        return None;
+    }
+    let mut base: Vec<&str> = segments[..count - 2].to_vec();
+    if base.last() == Some(&"sonolus") {
+        base.pop();
+    }
+    let full_host = if base.is_empty() {
+        host.to_owned()
+    } else {
+        format!("{host}/{}", base.join("/"))
+    };
     let id = if is_http {
         "local_server"
     } else {
@@ -169,9 +189,9 @@ pub fn parse_chart_reference(
     Some((
         ChartSource {
             id: id.to_owned(),
-            name: host.to_owned(),
+            name: full_host.clone(),
             color_hex: "#339AF0".to_owned(),
-            host: host.to_owned(),
+            host: full_host,
             status: ServerStatus::Active,
         },
         level_name.to_owned(),
@@ -303,6 +323,30 @@ pub fn to_metadata_overrides(info: &LevelInfo) -> ChartMetadataOverrides {
     }
 }
 
+/// Notes for a chart's engine and background. Neither is downloaded (an engine is
+/// a whole package of its own), so the user is told when the chart asks for one
+/// that may differ from what the renderer uses.
+pub fn engine_and_background_warnings(info: &LevelInfo) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let engine_name = info.engine.name.trim();
+    if !engine_name.is_empty() {
+        warnings.push(format!(
+            "This chart asks for the engine '{engine_name}' (version {}). The engine is not downloaded; the configured engine is used and may differ.",
+            info.engine.version
+        ));
+    }
+    if !info.use_background.use_default {
+        if let Some(background) = info.use_background.item.as_ref() {
+            let name = background.name.trim();
+            let label = if name.is_empty() { "custom" } else { name };
+            warnings.push(format!(
+                "This chart uses the background '{label}', which is not downloaded. The renderer's own background is used and may differ."
+            ));
+        }
+    }
+    warnings
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub const MAX_INFO_JSON_BYTES: u64 = 4 * 1024 * 1024;
 #[cfg(not(target_arch = "wasm32"))]
@@ -321,6 +365,34 @@ pub struct AcquiredChartPaths {
     pub bgm_path: Option<PathBuf>,
     pub cover_path: Option<PathBuf>,
     pub info_json_path: PathBuf,
+    /// Human-readable notes about the acquired chart that the user should see,
+    /// such as a preview clip standing in for the music or an engine mismatch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// Bundle file names written by [`download_chart_bundle`]. Only these files are
+/// ever removed from a chart's destination directory.
+#[cfg(not(target_arch = "wasm32"))]
+const BUNDLE_FILE_NAMES: [&str; 4] = ["level.data", "bgm.mp3", "cover.png", "info.json"];
+
+/// Remove the files a previous acquisition left in `dest_dir`, so a new chart
+/// never keeps the previous chart's music, cover or details. Only the four
+/// bundle file names are touched; a missing file is not an error.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn clear_chart_bundle_files(dest_dir: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    for name in BUNDLE_FILE_NAMES {
+        let path = dest_dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(err).with_context(|| format!("removing stale {}", path.display()));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -351,12 +423,21 @@ fn verify_sha1_if_present(bytes: &[u8], expected_hash: &str, label: &str) -> any
     Ok(())
 }
 
+/// Download one URL with the system `curl`. The child runs under `control`: a
+/// cancel kills it, and on Windows it gets no console window.
 #[cfg(not(target_arch = "wasm32"))]
-fn download_bytes_curl(url: &str, max_bytes: u64, timeout_secs: u64) -> anyhow::Result<Vec<u8>> {
+fn download_bytes_curl(
+    url: &str,
+    max_bytes: u64,
+    timeout_secs: u64,
+    control: &ExportControl,
+) -> anyhow::Result<Vec<u8>> {
     use anyhow::Context;
     validate_http_url(url)?;
+    control.check()?;
     let timeout = timeout_secs.max(1).to_string();
-    let output = std::process::Command::new("curl")
+    let mut command = std::process::Command::new("curl");
+    command
         .args([
             "--disable",
             "--fail",
@@ -372,8 +453,10 @@ fn download_bytes_curl(url: &str, max_bytes: u64, timeout_secs: u64) -> anyhow::
         .arg(&timeout)
         .args(["--max-filesize"])
         .arg(max_bytes.to_string())
-        .arg(url.trim())
-        .output()
+        .arg(url.trim());
+    crate::export_control::hide_child_window(&mut command);
+    let output = control
+        .output(&mut command)
         .with_context(|| format!("running system curl for {url}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -409,9 +492,13 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 
 /// Fetch and parse a Sonolus [`LevelInfo`] document from an explicit HTTP(S) URL.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn fetch_level_info_from_url(url: &str, timeout_secs: u64) -> anyhow::Result<LevelInfo> {
+pub fn fetch_level_info_from_url(
+    url: &str,
+    timeout_secs: u64,
+    control: &ExportControl,
+) -> anyhow::Result<LevelInfo> {
     use anyhow::Context;
-    let bytes = download_bytes_curl(url, MAX_INFO_JSON_BYTES, timeout_secs)?;
+    let bytes = download_bytes_curl(url, MAX_INFO_JSON_BYTES, timeout_secs, control)?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).with_context(|| format!("decoding JSON from {url}"))?;
     if value.get("item").is_some() {
@@ -429,20 +516,27 @@ pub fn fetch_level_info(
     source: &ChartSource,
     chart_id: &str,
     timeout_secs: u64,
+    control: &ExportControl,
 ) -> anyhow::Result<LevelInfo> {
     let url = level_info_url(source, chart_id);
-    fetch_level_info_from_url(&url, timeout_secs)
+    fetch_level_info_from_url(&url, timeout_secs, control)
 }
 
 /// Download a chart's level data, optional BGM preview, optional cover image,
 /// and serialized `info.json` into `dest_dir` with atomic temp-file writes and
 /// SHA-1 verification when `Srl.hash` is provided.
+///
+/// Stale bundle files from an earlier chart in `dest_dir` are removed first, so
+/// the result never mixes files from two charts. Progress lines go to
+/// `control.log`; a cancel stops the active download and returns `Cancelled`.
+/// Notes for the user are returned in [`AcquiredChartPaths::warnings`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn download_chart_bundle(
     source: &ChartSource,
     info: &LevelInfo,
     dest_dir: &Path,
     timeout_secs: u64,
+    control: &ExportControl,
 ) -> anyhow::Result<AcquiredChartPaths> {
     let scheme = if source.id == "local_server" {
         "http"
@@ -450,10 +544,13 @@ pub fn download_chart_bundle(
         "https"
     };
     let base = format!("{scheme}://{}", source.host.trim_end_matches('/'));
+    clear_chart_bundle_files(dest_dir)?;
+    let mut warnings = Vec::new();
 
+    control.log("Downloading level data…");
     let data_url = join_sonolus_url(&base, &info.data.url);
     validate_http_url(&data_url)?;
-    let data_bytes = download_bytes_curl(&data_url, MAX_LEVEL_DATA_BYTES, timeout_secs)?;
+    let data_bytes = download_bytes_curl(&data_url, MAX_LEVEL_DATA_BYTES, timeout_secs, control)?;
     verify_sha1_if_present(&data_bytes, &info.data.hash, "level data")?;
     let level_data_path = dest_dir.join("level.data");
     write_atomic(&level_data_path, &data_bytes)?;
@@ -461,14 +558,19 @@ pub fn download_chart_bundle(
     let audio_srl = if !info.bgm.url.trim().is_empty() {
         Some((&info.bgm, "level BGM audio"))
     } else if !info.preview.url.trim().is_empty() {
+        warnings.push(
+            "This chart has no full music track. The preview clip is used as the music instead."
+                .to_owned(),
+        );
         Some((&info.preview, "level preview audio"))
     } else {
         None
     };
     let bgm_path = if let Some((srl, label)) = audio_srl {
+        control.log(format!("Downloading {label}…"));
         let url = join_sonolus_url(&base, &srl.url);
         validate_http_url(&url)?;
-        let bytes = download_bytes_curl(&url, MAX_AUDIO_BYTES, timeout_secs)?;
+        let bytes = download_bytes_curl(&url, MAX_AUDIO_BYTES, timeout_secs, control)?;
         verify_sha1_if_present(&bytes, &srl.hash, label)?;
         let path = dest_dir.join("bgm.mp3");
         write_atomic(&path, &bytes)?;
@@ -478,9 +580,10 @@ pub fn download_chart_bundle(
     };
 
     let cover_path = if !info.cover.url.trim().is_empty() {
+        control.log("Downloading cover…");
         let url = join_sonolus_url(&base, &info.cover.url);
         validate_http_url(&url)?;
-        let bytes = download_bytes_curl(&url, MAX_COVER_BYTES, timeout_secs)?;
+        let bytes = download_bytes_curl(&url, MAX_COVER_BYTES, timeout_secs, control)?;
         verify_sha1_if_present(&bytes, &info.cover.hash, "level cover")?;
         let path = dest_dir.join("cover.png");
         write_atomic(&path, &bytes)?;
@@ -488,6 +591,8 @@ pub fn download_chart_bundle(
     } else {
         None
     };
+
+    warnings.extend(engine_and_background_warnings(info));
 
     let info_json_path = dest_dir.join("info.json");
     let info_bytes = serde_json::to_vec_pretty(info)?;
@@ -498,6 +603,7 @@ pub fn download_chart_bundle(
         bgm_path,
         cover_path,
         info_json_path,
+        warnings,
     })
 }
 
@@ -752,7 +858,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn fetch_and_bundle_reject_non_http_urls_without_network() {
-        assert!(fetch_level_info_from_url("file:///tmp/info.json", 5).is_err());
+        let control = ExportControl::default();
+        assert!(fetch_level_info_from_url("file:///tmp/info.json", 5, &control).is_err());
         let dir = tempfile::tempdir().expect("tempdir");
         let source = detect_chart_source("sekai-best-1", None).expect("source");
         let info = LevelInfo {
@@ -762,8 +869,105 @@ mod tests {
             },
             ..Default::default()
         };
-        assert!(download_chart_bundle(&source, &info, dir.path(), 5).is_err());
+        assert!(download_chart_bundle(&source, &info, dir.path(), 5, &control).is_err());
         assert!(!dir.path().join("level.data").exists());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn cancelled_control_stops_before_any_download() {
+        let control = ExportControl::default();
+        control.cancel();
+        let err = download_bytes_curl("https://example.com/level.data", 1024, 5, &control)
+            .expect_err("a cancelled acquisition must not download");
+        assert!(err.is::<crate::export_control::Cancelled>());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn clearing_a_bundle_removes_only_the_bundle_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in [
+            "level.data",
+            "bgm.mp3",
+            "cover.png",
+            "info.json",
+            "notes.txt",
+        ] {
+            std::fs::write(dir.path().join(name), b"old").expect("write fixture");
+        }
+        clear_chart_bundle_files(dir.path()).expect("clear bundle");
+        for name in ["level.data", "bgm.mp3", "cover.png", "info.json"] {
+            assert!(!dir.path().join(name).exists(), "{name} should be removed");
+        }
+        assert!(dir.path().join("notes.txt").exists());
+        // An empty or missing destination is not an error.
+        clear_chart_bundle_files(dir.path()).expect("second clear is a no-op");
+    }
+
+    #[test]
+    fn engine_and_background_are_reported_not_silently_ignored() {
+        let plain = LevelInfo::default();
+        assert!(engine_and_background_warnings(&plain).is_empty());
+
+        let info = LevelInfo {
+            engine: EngineInfo {
+                name: "next-sekai".to_owned(),
+                version: 13,
+                ..Default::default()
+            },
+            use_background: UseItem {
+                use_default: false,
+                item: Some(BackgroundInfo {
+                    name: "bg-1".to_owned(),
+                    ..Default::default()
+                }),
+            },
+            ..Default::default()
+        };
+        let warnings = engine_and_background_warnings(&info);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("next-sekai") && warnings[0].contains("13"));
+        assert!(warnings[1].contains("bg-1"));
+
+        // The default background needs no note.
+        let default_bg = LevelInfo {
+            use_background: UseItem {
+                use_default: true,
+                item: None,
+            },
+            ..Default::default()
+        };
+        assert!(engine_and_background_warnings(&default_bg).is_empty());
+    }
+
+    #[test]
+    fn parse_chart_reference_accepts_base_paths() {
+        let (src, name) = parse_chart_reference(
+            "https://coconut.sonolus.com/next-sekai/levels/my-chart",
+            None,
+        )
+        .expect("base path URL should parse");
+        assert_eq!(src.host, "coconut.sonolus.com/next-sekai");
+        assert_eq!(name, "my-chart");
+        assert_eq!(
+            level_info_url(&src, &name),
+            "https://coconut.sonolus.com/next-sekai/sonolus/levels/my-chart"
+        );
+
+        let (with_sonolus, _) = parse_chart_reference(
+            "https://coconut.sonolus.com/next-sekai/sonolus/levels/my-chart/",
+            None,
+        )
+        .expect("base path with /sonolus/ should parse");
+        assert_eq!(with_sonolus.host, "coconut.sonolus.com/next-sekai");
+
+        // The level name must directly follow `levels`.
+        assert!(
+            parse_chart_reference("https://coconut.sonolus.com/next-sekai/levels/a/b", None)
+                .is_none()
+        );
+        assert!(parse_chart_reference("https://coconut.sonolus.com/next-sekai/x", None).is_none());
     }
 
     #[test]
@@ -797,12 +1001,15 @@ mod tests {
     fn live_acquire_signal_from_nexint() {
         let (src, name) =
             parse_chart_reference("https://sono.nexint.ca/levels/Signal", None).expect("parse URL");
-        let info = fetch_level_info(&src, &name, 30).expect("fetch LevelInfo from sono.nexint.ca");
+        let control = ExportControl::default();
+        let info = fetch_level_info(&src, &name, 30, &control)
+            .expect("fetch LevelInfo from sono.nexint.ca");
         assert_eq!(info.title, "Signal");
         assert_eq!(info.artists, "VirtualCQP");
         assert_eq!(info.rating, 29);
         let dir = tempfile::tempdir().expect("tempdir");
-        let paths = download_chart_bundle(&src, &info, dir.path(), 60).expect("download bundle");
+        let paths =
+            download_chart_bundle(&src, &info, dir.path(), 60, &control).expect("download bundle");
         assert!(paths.level_data_path.is_file());
         assert!(paths.bgm_path.as_ref().is_some_and(|p| p.is_file()));
         assert!(paths.cover_path.as_ref().is_some_and(|p| p.is_file()));

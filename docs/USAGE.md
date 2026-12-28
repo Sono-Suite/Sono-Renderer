@@ -7,6 +7,45 @@ chart/package through the renderer UI, or use an available Sonolus server
 connection. Select the chart and start a preview. Generic engines are
 supported. There is no required default engine ecosystem.
 
+## Fetch a chart by ID or URL
+
+The desktop application can download a Sonolus chart straight from its server
+instead of importing local files. In the desktop window, enter a chart ID
+(for example `sekai-best-123`, `chcy-abc`, `ptlv-42`, `UnCh-xyz`,
+`coconut-horizon-7`, `coconut-next-sekai-5`, `sss-1`) or a full level URL, then
+select **Fetch** (or **Acquire chart** in the webview window). A level URL works
+on servers with a base path too, such as
+`https://coconut.sonolus.com/next-sekai/levels/my-chart`.
+
+The download includes the level data, the music (or preview clip), the cover
+and the chart's `info.json`. Downloaded files go to a folder under your user
+data directory (`acquired-charts/<chart id>`). A new fetch replaces only the
+previous files in that chart's own folder, so the new chart never keeps the old
+chart's music, cover or details. In the **Fetch** window, the status line shows
+progress while a fetch runs, and **Cancel** stops it.
+
+The status line reports anything that may need your attention:
+
+- **No full music track**: the server has only a preview clip, which is used as
+  the music.
+- **Engine**: the chart asks for a specific engine. Engines are not downloaded;
+  the engine you configured is used, and it may differ from the chart's.
+- **Background**: the chart uses a background that is not downloaded; the
+  renderer's own background is used instead.
+
+From the command line, the same download is available with
+`chart acquire`. It writes the files to a folder you choose and prints the
+same warnings:
+
+```text
+Sono-Renderer chart acquire sekai-best-123 --dest ./charts/sekai-best-123
+Sono-Renderer chart acquire https://coconut.sonolus.com/next-sekai/levels/my-chart --dest ./charts/my-chart --json
+```
+
+Add `--instance 0|1|<host>` for `chcy-` IDs that use a non-default server, and
+`--json` for machine-readable output. Press Ctrl+C to cancel. The acquisition
+uses the system `curl` to download; downloads are limited in size and time.
+
 ## Engines, skins, and resources
 
 Choose an engine and matching skin when the chart requires them. Custom engine

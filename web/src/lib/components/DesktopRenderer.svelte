@@ -231,7 +231,8 @@
       level = acquired.paths.level;
       chart = null;
       previewReady = false;
-      status = `Acquired ${acquired.chartId}. Press Load chart to preview it.`;
+      const notes = (acquired.warnings ?? []).join(' ');
+      status = `Acquired ${acquired.chartId}. Press Load chart to preview it.${notes ? ` ${notes}` : ''}`;
     } catch (reason) {
       error = messageOf(reason);
       status = 'Chart acquisition failed.';

@@ -206,6 +206,8 @@ export interface DesktopAcquiredChart {
     infoJson?: DesktopPathHandle;
   };
   metadataOverrides?: unknown;
+  /** Notes to show the user, such as a preview clip used in place of the full music. */
+  warnings?: string[];
 }
 
 export interface DesktopRendererAdapter extends Omit<RendererBackendAdapter, 'previewPlay'> {

@@ -33,6 +33,10 @@ pub struct ChartAcquisitionOutcome {
     pub paths: Option<AcquiredChartPaths>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata_overrides: Option<ChartMetadataOverrides>,
+    /// Notes for the user about the download (for example a preview clip used in
+    /// place of the full music). Empty when nothing needs attention.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Serializable desktop preview state snapshot matching `api-contract.ts::PreviewState`.
@@ -227,12 +231,32 @@ impl AppService {
 
 /// Resolve a chart source and, when `fetch` is set, download its bundle into
 /// `dest_dir`. Stateless: it never touches `AppService`, so IPC can run it off the
-/// shared state lock.
+/// shared state lock. Uses a fresh, never-cancelled control; see
+/// [`acquire_chart_outcome_controlled`] for cancel and progress.
 pub fn acquire_chart_outcome(
     chart_id: &str,
     instance_override: Option<&str>,
     dest_dir: &Path,
     fetch: bool,
+) -> Result<ChartAcquisitionOutcome> {
+    acquire_chart_outcome_controlled(
+        chart_id,
+        instance_override,
+        dest_dir,
+        fetch,
+        &ExportControl::default(),
+    )
+}
+
+/// [`acquire_chart_outcome`] under `control`: cancelling it kills the active
+/// `curl` child and returns a `Cancelled` error; progress lines go to `control.log`.
+/// A download first clears the previous bundle files in `dest_dir`.
+pub fn acquire_chart_outcome_controlled(
+    chart_id: &str,
+    instance_override: Option<&str>,
+    dest_dir: &Path,
+    fetch: bool,
+    control: &ExportControl,
 ) -> Result<ChartAcquisitionOutcome> {
     let trimmed = chart_id.trim();
     if trimmed.is_empty() {
@@ -250,12 +274,17 @@ pub fn acquire_chart_outcome(
             fetched: false,
             paths: None,
             metadata_overrides: None,
+            warnings: Vec::new(),
         });
     }
-    let info = fetch_level_info(&source, &level_name, 60)?;
-    let paths = download_chart_bundle(&source, &info, dest_dir, 120)?;
+    control.check()?;
+    control.log(format!("Fetching level info for {level_name}…"));
+    let info = fetch_level_info(&source, &level_name, 60, control)?;
+    control.check()?;
+    let paths = download_chart_bundle(&source, &info, dest_dir, 120, control)?;
     let mut metadata_overrides = to_metadata_overrides(&info);
     metadata_overrides.cover_path = paths.cover_path.clone();
+    let warnings = paths.warnings.clone();
     Ok(ChartAcquisitionOutcome {
         chart_id: level_name,
         source,
@@ -263,6 +292,7 @@ pub fn acquire_chart_outcome(
         fetched: true,
         paths: Some(paths),
         metadata_overrides: Some(metadata_overrides),
+        warnings,
     })
 }
 
@@ -347,5 +377,18 @@ mod tests {
         assert!(!outcome.fetched);
         assert!(outcome.paths.is_none());
         assert!(outcome.level_info_url.contains("sekai-best-123"));
+        assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn cancelled_acquisition_stops_before_any_network_work() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let control = ExportControl::default();
+        control.cancel();
+        let err =
+            acquire_chart_outcome_controlled("sekai-best-123", None, dir.path(), true, &control)
+                .expect_err("a cancelled acquisition must not fetch");
+        assert!(err.is::<crate::export_control::Cancelled>());
+        assert!(!dir.path().join("level.data").exists());
     }
 }

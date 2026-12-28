@@ -524,6 +524,11 @@ enum Command {
         #[command(subcommand)]
         action: MediaAction,
     },
+    /// Acquire Sonolus charts (prefixed IDs or level URLs) into local files.
+    Chart {
+        #[command(subcommand)]
+        action: ChartAction,
+    },
     /// Inspect or preflight a reusable project file.
     Project {
         #[command(subcommand)]
@@ -957,6 +962,24 @@ enum Command {
     Profiles {
         #[command(subcommand)]
         action: ProfileAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ChartAction {
+    /// Download a chart's level data, music, cover and info.json into a folder.
+    Acquire {
+        /// Chart ID (for example sekai-best-123) or a Sonolus level URL.
+        reference: String,
+        /// Folder that receives the downloaded files (created if missing).
+        #[arg(long)]
+        dest: PathBuf,
+        /// Server instance selector for chcy- IDs: 0, 1, or a custom host.
+        #[arg(long)]
+        instance: Option<String>,
+        /// Emit the acquisition outcome as JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1595,6 +1618,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             }
         },
         Command::Media { action } => run_media_action(action)?,
+        Command::Chart { action } => run_chart_action(action)?,
         Command::Project { action } => run_project_command(profile_store, action)?,
         Command::InspectPresentationAssetPack { path, json } => {
             run_presentation_command(path, json)?
@@ -3364,6 +3388,46 @@ fn run_cli(cli: Cli) -> Result<()> {
         Command::Regression { action } => run_regression_command(action)?,
     }
     Ok(())
+}
+
+fn run_chart_action(action: ChartAction) -> Result<()> {
+    match action {
+        ChartAction::Acquire {
+            reference,
+            dest,
+            instance,
+            json,
+        } => {
+            let control = renderer::export_control::ExportControl::default();
+            spawn_cli_interrupt_watcher(control.clone());
+            let outcome = renderer::app_service::acquire_chart_outcome_controlled(
+                &reference,
+                instance.as_deref(),
+                &dest,
+                true,
+                &control,
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
+                return Ok(());
+            }
+            println!("Acquired {} from {}", outcome.chart_id, outcome.source.name);
+            if let Some(paths) = outcome.paths.as_ref() {
+                println!("level: {}", paths.level_data_path.display());
+                if let Some(bgm) = paths.bgm_path.as_ref() {
+                    println!("music: {}", bgm.display());
+                }
+                if let Some(cover) = paths.cover_path.as_ref() {
+                    println!("cover: {}", cover.display());
+                }
+                println!("info: {}", paths.info_json_path.display());
+            }
+            for warning in &outcome.warnings {
+                println!("warning: {warning}");
+            }
+            Ok(())
+        }
+    }
 }
 
 fn run_media_action(action: MediaAction) -> Result<()> {
@@ -5313,6 +5377,46 @@ mod cli_tests {
     use super::{assign_acquired_media, parse_level_option_override};
     use clap::Parser;
     use std::path::PathBuf;
+
+    #[test]
+    fn chart_acquire_command_parses_reference_dest_and_options() {
+        let cli = super::Cli::try_parse_from([
+            "renderer",
+            "chart",
+            "acquire",
+            "https://coconut.sonolus.com/next-sekai/levels/my-chart",
+            "--dest",
+            "out/chart",
+            "--instance",
+            "1",
+            "--json",
+        ])
+        .expect("chart acquire should parse");
+        match cli.command {
+            super::Command::Chart {
+                action:
+                    super::ChartAction::Acquire {
+                        reference,
+                        dest,
+                        instance,
+                        json,
+                    },
+            } => {
+                assert_eq!(
+                    reference,
+                    "https://coconut.sonolus.com/next-sekai/levels/my-chart"
+                );
+                assert_eq!(dest, PathBuf::from("out/chart"));
+                assert_eq!(instance.as_deref(), Some("1"));
+                assert!(json);
+            }
+            _ => panic!("expected `chart acquire`"),
+        }
+        // `--dest` is required: the command never writes to an implicit location.
+        assert!(
+            super::Cli::try_parse_from(["renderer", "chart", "acquire", "sekai-best-1"]).is_err()
+        );
+    }
 
     #[test]
     fn chart_studio_identity_validation_and_export_commands_parse() {
