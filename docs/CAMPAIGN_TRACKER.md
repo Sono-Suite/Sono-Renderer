@@ -350,7 +350,7 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | FP-6-05 | At minimum, exercise: Preview playback and seeking. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
 | FP-6-06 | At minimum, exercise: Settings changes and persistence. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
 | FP-6-07 | At minimum, exercise: Standard video export. | OWNER_VERIFICATION_REQUIRED | owner-run GUI workflows; guide A, J |
-| FP-6-08 | At minimum, exercise: MV export. | PARTIALLY_VERIFIED | native MV export test (real_signal_mv_export_combo_glow_capture); browser not run |
+| FP-6-08 | At minimum, exercise: MV export. | PARTIALLY_VERIFIED | Headless Edge MV export (2026-12-28) passed on four pipelines with 116 MV frames; one WebM decode stall in two runs, passed on rerun |
 | FP-6-09 | At minimum, exercise: Variable-speed export. | VERIFIED | CLI on NVIDIA (2026-12-28): Horizon at 1.0x, 0.5x preserve-pitch, 2.0x pitch-shift and 0.5x mute gave the expected duration and frame count through direct NVENC; GUI path not exercised |
 | FP-6-10 | At minimum, exercise: Presentation-enabled export. | VERIFIED | CLI `render-config` with intro and results (2026-12-28, 72 frames with audio) and `real_chart_presentation_intro_and_ap_results_export` |
 | FP-6-11 | At minimum, exercise: Replay visualization where genuine compatible data is available. | OWNER_VERIFICATION_REQUIRED | no genuine replay file; guide D |
@@ -417,11 +417,11 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-1-06 | Review worker changes before committing. | STANDING_CONSTRAINT | — |
 | CA-1-07 | Run appropriate targeted local tests before pushing. | STANDING_CONSTRAINT | — |
 | CA-1-08 | Push meaningful implementation increments rather than waiting until the entire campaign is complete. | PARTIALLY_VERIFIED | increments pushed; large uncommitted backlog remains |
-| CA-1-09 | Use the GitHub CLI (`gh`) to inspect workflow runs, job statuses, failures and artifacts. | PARTIALLY_VERIFIED | earlier runs cited; current runs not inspected in this pass |
-| CA-1-10 | Investigate and correct CI failures incrementally. | PARTIALLY_VERIFIED | 58ba9f9 Linux packaging fixes |
+| CA-1-09 | Use the GitHub CLI (`gh`) to inspect workflow runs, job statuses, failures and artifacts. | PARTIALLY_VERIFIED | 2026-12-28 read-only `gh run list`/`gh run view` pass: 52345916747 (1c98f74a) success; 52343364748 (3c7e67e5) run failure with `macos-build` cancelled before any runner; 52287836057 `linux-x86_64` failure |
+| CA-1-10 | Investigate and correct CI failures incrementally. | PARTIALLY_VERIFIED | 58ba9f9 Linux packaging fixes; 2026-12-28 classifier gap for web-tree inputs read by the native build fixed locally (scripts/classify_change.py), WASM JIT parity job added for integration runs (`browser-jit-parity`); not yet observed on GitHub |
 | CA-1-11 | Distinguish infrastructure failures from implementation failures. | STANDING_CONSTRAINT | — |
 | CA-1-12 | Reuse existing successful build and test evidence where valid. | STANDING_CONSTRAINT | — |
-| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Implemented but not verified | 15ec594 classifier; not yet observed on GitHub Actions |
+| CA-1-13 | Avoid triggering redundant workflows for trivial or incomplete changes. | Implemented but not verified | 15ec594 classifier; 2026-12-28 web-only run 52345916747 skipped native jobs as designed; 30 classifier self-tests pass; web-asset fix not yet observed on GitHub |
 | CA-1-14 | Do not bypass branch protection, disable required checks, weaken tests or manipulate workflow results to obtain a passing status. | STANDING_CONSTRAINT | — |
 | CA-1-15 | Sonnet owns Git operations and integration. Haiku workers must not independently push competing changes. | STANDING_CONSTRAINT | — |
 
@@ -430,20 +430,20 @@ changes still need explicit owner authorization. Findings are recorded in
 | ID | Acceptance criterion | Status | Evidence / limitations |
 | --- | --- | --- | --- |
 | CA-2-01 | Use CI/CD as an ongoing validation mechanism, not merely a final release step. | PARTIALLY_VERIFIED | CI runs cited in tracker rows 135-136 |
-| CA-2-02 | Review the existing workflows and determine whether they adequately cover: Windows builds and tests. | PARTIALLY_VERIFIED | Windows release harness (scripts/test_harness.py); ci.yml review pending |
-| CA-2-03 | Review the existing workflows and determine whether they adequately cover: Linux builds and tests. | PARTIALLY_VERIFIED | linux-x86_64 CI 52036146197 cited; review pending |
-| CA-2-04 | Review the existing workflows and determine whether they adequately cover: macOS builds and tests. | PARTIALLY_VERIFIED | macos-build CI cited; review pending |
+| CA-2-02 | Review the existing workflows and determine whether they adequately cover: Windows builds and tests. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `windows-x86_64` builds the release exe, runs headless protocol v1, lib tests and the VM oracle; Windows release harness (scripts/test_harness.py); native CPU/WGPU adequacy still pending |
+| CA-2-03 | Review the existing workflows and determine whether they adequately cover: Linux builds and tests. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `linux-x86_64` runs fmt, svelte-ui check, pinned NSE tests, packaging smoke test and headless protocol; run 52343364748 linux success; full adequacy review pending |
+| CA-2-04 | Review the existing workflows and determine whether they adequately cover: macOS builds and tests. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `macos-build` only checks and runs chart presentation tests; recent runs show it cancelled with no runner assigned, not investigated to a cause (read-only) |
 | CA-2-05 | Review the existing workflows and determine whether they adequately cover: Native CPU rendering. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-06 | Review the existing workflows and determine whether they adequately cover: WGPU rendering where available. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-07 | Review the existing workflows and determine whether they adequately cover: Browser and WASM builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
+| CA-2-07 | Review the existing workflows and determine whether they adequately cover: Browser and WASM builds. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `browser-renderer-wasm` builds the artifact set; `browser-renderer-production` runs on Ubuntu and Windows; WASM JIT parity now runs on integration runs via `browser-jit-parity` |
+| CA-2-08 | Review the existing workflows and determine whether they adequately cover: Standalone Node-only web builds. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `browser-renderer-production` runs `test:standalone-build` and packages and smoke-tests the Node-only deployment; adequacy review otherwise pending |
 | CA-2-09 | Review the existing workflows and determine whether they adequately cover: Experimental Svelte desktop builds. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | PARTIALLY_VERIFIED | scripts/test_headless_protocol.py passes locally; CI jobs added, not yet observed |
-| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | fmt check exists; currently fails in tests/reference_vm* |
+| CA-2-10 | Review the existing workflows and determine whether they adequately cover: Frontend tests and type checking. | PARTIALLY_VERIFIED | ci.yml reviewed 2026-12-28: `npm test` and `npm run check` run in `browser-renderer-production` and in `fast-check` for non-integration branches |
+| CA-2-11 | Review the existing workflows and determine whether they adequately cover: CLI and headless protocol compatibility. | PARTIALLY_VERIFIED | `scripts/test_headless_protocol.py` run in `windows-x86_64` and `linux-x86_64` (ci.yml); passed locally 2026-12-28 against target/release/renderer.exe (3 groups); not yet observed on GitHub |
+| CA-2-12 | Review the existing workflows and determine whether they adequately cover: Formatting and applicable lint checks. | PARTIALLY_VERIFIED | `cargo fmt --all -- --check` in `linux-x86_64` (run 52343364748 success) and `fast-check`; lint checks beyond fmt not reviewed |
 | CA-2-13 | Review the existing workflows and determine whether they adequately cover: Packaging and artifact integrity. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
 | CA-2-14 | Review the existing workflows and determine whether they adequately cover: Regression and differential testing. | PARTIALLY_VERIFIED | coverage cited in tracker; adequacy review pending |
-| CA-2-15 | Improve workflow coverage where justified by identified gaps. | NOT_YET_IMPLEMENTED | no headless protocol job identified |
+| CA-2-15 | Improve workflow coverage where justified by identified gaps. | PARTIALLY_VERIFIED | headless protocol jobs added (windows, linux); WASM JIT parity job added for integration runs; macOS headless not covered; not yet observed on GitHub |
 | CA-2-16 | Use `gh run list`, `gh run view`, `gh run watch`, `gh run download` and related commands as appropriate. | PARTIALLY_VERIFIED | gh and commit identity used for recorded runs |
 | CA-2-17 | Continue independent implementation and investigation while CI runs, provided the work does not invalidate the tested snapshot. | STANDING_CONSTRAINT | — |
 | CA-2-18 | Track which exact commit each successful workflow validates. | PARTIALLY_VERIFIED | gh and commit identity used for recorded runs |

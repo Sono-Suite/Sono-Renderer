@@ -7,6 +7,7 @@ Run by the harness-validation job: python3 scripts/test_classify_change.py
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,16 @@ class PathClassificationTests(unittest.TestCase):
         ("web/src/lib/renderer/api-contract.ts", "M", cc.BROWSER),
         ("web/crates/renderer-core/src/lib.rs", "M", cc.NATIVE_BROWSER),
         ("web/crates/renderer-wasm/src/lib.rs", "M", cc.NATIVE_BROWSER),
+        # Web-tree inputs compiled or read by the native build: must not be browser-only.
+        ("web/dist/admin.js", "M", cc.NATIVE_BROWSER),
+        ("web/static/presentation/manifest.json", "M", cc.NATIVE_BROWSER),
+        ("web/static/presentation/next-sekai-ui-pack-70b82a9900b2.zip", "M", cc.NATIVE_BROWSER),
+        ("web/static/nse/next-sekai-skin.scp", "M", cc.NATIVE_BROWSER),
+        ("web/Cargo.toml", "M", cc.NATIVE_BROWSER),
+        ("web/Cargo.lock", "M", cc.NATIVE_BROWSER),
+        # Browser-only web inputs stay browser-only.
+        ("web/static/renderer-wasm/renderer.wasm", "M", cc.BROWSER),
+        ("web/package-lock.json", "M", cc.BROWSER),
         (".github/workflows/ci.yml", "M", cc.WORKFLOW),
         (".github/actions/setup/action.yml", "M", cc.WORKFLOW),
         ("scripts/classify_change.py", "M", cc.WORKFLOW),
@@ -170,6 +181,39 @@ class PlanTests(unittest.TestCase):
             self.assertIn(key, outputs)
         for key in ("docs-only", "native", "browser", "workflow", "integration", "fast", "full"):
             self.assertIn(outputs[key], ("true", "false"))
+
+
+class NativeInputPlanTests(unittest.TestCase):
+    """Web-tree files that the native build reads must still trigger native jobs."""
+
+    def test_web_asset_read_by_native_build_runs_native_jobs(self) -> None:
+        for path in (
+            "web/static/presentation/manifest.json",
+            "web/static/nse/next-sekai-skin.scp",
+            "web/dist/admin.css",
+            "web/Cargo.lock",
+        ):
+            with self.subTest(path=path):
+                result = cc.plan(
+                    "push",
+                    ref="refs/heads/feature/x",
+                    base_ref="",
+                    changes=docs(path),
+                    base_validated=True,
+                )
+                self.assertTrue(result.native)
+                self.assertTrue(result.browser)
+
+    def test_browser_only_web_change_stays_browser_only(self) -> None:
+        result = cc.plan(
+            "push",
+            ref="refs/heads/feature/x",
+            base_ref="",
+            changes=docs("web/src/lib/app.ts"),
+            base_validated=True,
+        )
+        self.assertFalse(result.native)
+        self.assertTrue(result.browser)
 
 
 class GitRangeTests(unittest.TestCase):
@@ -283,6 +327,24 @@ class WorkflowWiringTests(unittest.TestCase):
         end = self.release.index("pinned-resources:")
         block = self.release[start:end]
         self.assertIn("actions: read", block)
+
+    def test_every_ci_job_is_required_by_the_summary(self) -> None:
+        # A job missing from validation-summary's needs would be reported but never gate a run.
+        jobs_block = self.ci.split("\njobs:\n", 1)[1]
+        job_names = re.findall(r"^  ([a-z0-9-]+):\n", jobs_block, flags=re.MULTILINE)
+        summary = jobs_block[jobs_block.index("  validation-summary:"):]
+        needs_line = re.search(r"needs: \[([^\]]*)\]", summary).group(1)
+        needed = {name.strip() for name in needs_line.split(",")}
+        # macos-build is deliberately not gating: ci.yml documents that release.yml runs the
+        # same check itself, so an unavailable hosted runner is not a product failure.
+        exempt = {"validation-summary", "classify-change", "macos-build"}
+        for job in job_names:
+            if job in exempt:
+                continue
+            self.assertIn(job, needed, f"{job} does not gate validation-summary")
+        # Each needed job also gets an explicit result check.
+        for job in needed:
+            self.assertIn(f"needs.{job}.result", summary)
 
     def test_harness_validation_runs_classifier_tests(self) -> None:
         self.assertIn("scripts/test_classify_change.py", self.ci)

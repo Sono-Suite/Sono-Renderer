@@ -192,7 +192,7 @@ jobs:
 
   validation-summary:
     if: always()
-    needs: [harness-validation, classify-change, docs-validation, fast-check, nse-engine-bundle, windows-x86_64, linux-x86_64, browser-renderer-wasm, browser-renderer-production]
+    needs: [harness-validation, classify-change, docs-validation, fast-check, nse-engine-bundle, windows-x86_64, linux-x86_64, browser-renderer-wasm, browser-renderer-production, browser-jit-parity]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -208,6 +208,7 @@ jobs:
           LINUX: ${{ needs.linux-x86_64.result }}
           WASM: ${{ needs.browser-renderer-wasm.result }}
           BROWSER: ${{ needs.browser-renderer-production.result }}
+          JIT_PARITY: ${{ needs.browser-jit-parity.result }}
         run: |
           set -euo pipefail
           for result in "$HARNESS" "$CLASSIFY"; do
@@ -216,7 +217,7 @@ jobs:
               exit 1
             fi
           done
-          for result in "$DOCS" "$FAST" "$BUNDLE" "$WINDOWS" "$LINUX" "$WASM" "$BROWSER"; do
+          for result in "$DOCS" "$FAST" "$BUNDLE" "$WINDOWS" "$LINUX" "$WASM" "$BROWSER" "$JIT_PARITY"; do
             if [[ "$result" != success && "$result" != skipped ]]; then
               echo "Applicable validation failed: $result" >&2
               exit 1
@@ -396,6 +397,49 @@ jobs:
         run: cargo check --locked --features svelte-ui
       - name: Run chart presentation smoke test on Apple Silicon
         run: 'cargo test --locked --lib chart_presentation::'
+
+  browser-jit-parity:
+    # fast-check is skipped on integration branches (dev, main) and it alone ran the WASM JIT
+    # parity runners, so integration pushes would never execute them. This job runs the same
+    # VM-DISP-02 steps for integration runs (VM-DISP-02 / VM-CI-05).
+    needs: [classify-change, nse-engine-bundle]
+    if: needs.classify-change.outputs.integration == 'true' && needs.classify-change.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sono-renderer-nse-engine
+          path: .
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            web -> web/target
+      - name: Install native Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config python3 libasound2-dev libudev-dev \
+            libx11-dev libxkbcommon-dev libwayland-dev libxrandr-dev libxi-dev \
+            libxcursor-dev libxinerama-dev libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: web
+      - name: WASM JIT parity modules and runners (VM-DISP-02)
+        run: |
+          cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_live_execution_parity_test_module
+          cargo test --locked --manifest-path web/Cargo.toml -p renderer-core --lib emits_findings_parity_test_module
+          node web/scripts/watch-jit-parity-run.mjs --require
+          node web/scripts/watch-jit-findings-run.mjs --require
+          cargo test --locked --test reference_vm_oracle findings_jit_manifest_matches_testing_vm
 
   browser-renderer-wasm:
     needs: [classify-change, nse-engine-bundle]

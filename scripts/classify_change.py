@@ -45,6 +45,15 @@ NATIVE_EXACT = {
     # the reference-VM evidence the native tests are checked against: needs the native tier.
     "docs/vm-conformance-matrix.json",
 }
+WEB_NATIVE_EXACT = {
+    "web/Cargo.toml",  # renderer-core workspace; native linux job runs its tests
+    "web/Cargo.lock",
+}
+WEB_NATIVE_PREFIXES = (
+    "web/dist/",             # embedded by src/admin.rs
+    "web/static/nse/",       # read by src/formats.rs tests and the native NSE checks
+    "web/static/presentation/",  # embedded by src/presentation_assets.rs
+)
 WORKFLOW_EXACT = {
     "scripts/classify_change.py",
     "scripts/test_classify_change.py",
@@ -69,6 +78,11 @@ def classify_path(path: str, status: str = "M") -> str:
     if path.startswith(".github/") or path in WORKFLOW_EXACT:
         return WORKFLOW
     if path.startswith("web/crates/renderer-core/") or path.startswith("web/crates/renderer-wasm/"):
+        return NATIVE_BROWSER
+    if path in WEB_NATIVE_EXACT or path.startswith(WEB_NATIVE_PREFIXES):
+        # Web-tree inputs that the native build or native tests also read: embedded with
+        # include_bytes!/include_str! (src/admin.rs, src/presentation_assets.rs), read at test
+        # time (src/formats.rs), or workspace manifests of the native renderer-core crate.
         return NATIVE_BROWSER
     if path.startswith("web/docs/licenses/"):
         # web/scripts/prepare-ffmpeg.mjs copies GPL-2.0.txt into the browser build.
