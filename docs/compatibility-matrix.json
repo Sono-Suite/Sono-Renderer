@@ -69,7 +69,7 @@
       "vendor": "NVIDIA GeForce",
       "pciVendorId": "0x10DE",
       "graphicsBackend": "D3D12 / Vulkan",
-      "readbackPath": "Opt-in packed RGB on Vulkan (SONO_WGPU_EXPERIMENTAL_PACKED_READBACK); standard RGBA default",
+      "readbackPath": "Packed RGB readback on by default on NVIDIA Vulkan (opt-out SONO_WGPU_EXPERIMENTAL_PACKED_READBACK=0 or GUI; src/gpu_render.rs:2166 allow_packed_readback_backend); other Vulkan vendors use standard RGBA",
       "hwMvDecode": "CUDA / NVDEC (when available)",
       "hwVideoEncode": "Direct NVENC (Windows D3D12)",
       "fallback": "FFmpeg sw encode / RGBA readback",
@@ -81,8 +81,8 @@
       "pciVendorId": "0x1002",
       "graphicsBackend": "D3D12 / Vulkan",
       "readbackPath": "Safe standard RGBA readback (src/gpu_render.rs:2100)",
-      "hwMvDecode": "Software fallback",
-      "hwVideoEncode": "AMF Unsupported",
+      "hwMvDecode": "D3D11VA (Windows) / VA-API (Linux) probe, experimental, on by default; software fallback",
+      "hwVideoEncode": "AMF probe (h264_amf), experimental, on by default; falls back to FFmpeg sw encode",
       "fallback": "FFmpeg sw encode / RGBA readback",
       "statusCategory": "OWNER_WAIVED",
       "statusDetail": "Audit & unit-tested; physical AMD runtime OWNER_WAIVED for v1.2.0 (owner will verify when hardware is available)"
@@ -92,8 +92,8 @@
       "pciVendorId": "0x8086",
       "graphicsBackend": "D3D12 / Vulkan",
       "readbackPath": "Safe standard RGBA readback (src/gpu_render.rs:2100)",
-      "hwMvDecode": "Software fallback",
-      "hwVideoEncode": "QSV / VA-API Unsupported",
+      "hwMvDecode": "D3D11VA (Windows) / VA-API (Linux) probe, experimental, on by default; software fallback",
+      "hwVideoEncode": "QSV probe (h264_qsv), experimental, on by default; falls back to FFmpeg sw encode; VA-API encode unsupported",
       "fallback": "FFmpeg sw encode / RGBA readback",
       "statusCategory": "OWNER_WAIVED",
       "statusDetail": "Audit & unit-tested; physical Intel runtime OWNER_WAIVED for v1.2.0"
@@ -103,11 +103,11 @@
       "pciVendorId": null,
       "graphicsBackend": "Vulkan / GLES",
       "readbackPath": "Safe standard RGBA readback",
-      "hwMvDecode": "Software fallback",
-      "hwVideoEncode": "VA-API Unsupported",
+      "hwMvDecode": "VA-API decode probe (src/export_mv.rs), experimental, on by default; software fallback",
+      "hwVideoEncode": "Encode unsupported (no h264_vaapi path)",
       "fallback": "FFmpeg sw encode",
-      "statusCategory": "Unsupported",
-      "statusDetail": "Unsupported"
+      "statusCategory": "Unverified (no hardware)",
+      "statusDetail": "Decode probe experimental and unverified on hardware; encode unsupported"
     }
   ],
   "safetyGuarantees": [

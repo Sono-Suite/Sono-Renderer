@@ -158,6 +158,27 @@ Classification trusts git history reachable from the checkout; a rewritten
 history that cannot be resolved falls back to full CI. Branch protection must
 require `validation-summary` (not individual jobs) so skipped tiers do not block.
 
+## CI adequacy record (CA-2-05 to CA-2-14, source read 2026-12-28)
+
+Read of `.github/workflows/ci.yml` and `Cargo.toml` only. No workflow run was
+inspected for this record, and no test was run for it. Job scope: `fast-check`
+runs on non-integration branches; `windows-x86_64`, `linux-x86_64`,
+`macos-build`, `browser-jit-parity` and the browser jobs run on integration
+branches (`dev`, `main`) per their `if:` conditions.
+
+| Area | Covered by | Not covered by CI (per the workflow text) |
+| --- | --- | --- |
+| Native CPU rendering (CA-2-05) | `cargo test --locked --lib` in `windows-x86_64` (`ci.yml:293`); `fast-check` runs the same lib command with a named skip list (`ci.yml:135-137`) | Linux runs the lib suite minus the skip list; the skipped tests are not run in that job |
+| WGPU rendering (CA-2-06) | Lib tests run on hosted runners that have no GPU | No job has a GPU. `ci.yml` does not state whether GPU tests skip or run on a software adapter; the skip report (`ci.yml:296-306`) lists only what a test writes to `target/test-skips.log` |
+| Experimental Svelte desktop (CA-2-09) | `cargo check --locked --features svelte-ui` on `linux-x86_64` (`ci.yml:339-340`) and `macos-build` (`ci.yml:396-397`) | `windows-x86_64` builds without the feature (`ci.yml:289`), and `fast-check` tests run without it (`Cargo.toml:9` defines the feature). No job starts the shell or a WebView |
+| Packaging and artifact integrity (CA-2-13) | Linux tarball checksum, member list and headless smoke (`ci.yml:349-372`); Node-only web package build and smoke (`browser-renderer-production`) | `ci.yml` does not run `scripts/package-windows.ps1`; it runs in `release.yml`, which was not reviewed in this record |
+| Regression and differential testing (CA-2-14) | Testing VM oracle and routing (`ci.yml:140`, `:295`); WASM JIT parity (`ci.yml:151-158`, `browser-jit-parity`); web `npm test` and `npm run check` (`ci.yml:149`) | No CPU-versus-GPU output comparison job. GPU output need not match CPU output (`AGENTS.md`, GPU policy), so this is a policy gap, not a defect |
+
+Open decisions recorded here, not resolved: the adequacy of the GPU test
+skip behaviour (CA-2-06) needs a CI log read; whether `release.yml` covers
+Windows packaging integrity (CA-2-13) needs its own review. Lint scope
+(CA-2-12) is recorded in the tracker.
+
 ## Publication and failure handling
 
 Build/validation artifacts are traceable to source and configuration. Publish
