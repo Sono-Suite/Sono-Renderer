@@ -70,6 +70,13 @@ impl ReplayTouchOverlayConfig {
         }
         Ok(())
     }
+
+    /// True when the overlay composites onto CPU RGB frames. Paths that never
+    /// read pixels back to the CPU (realtime GPU preview, direct NVENC) must
+    /// step aside so the overlay is not silently dropped. Off by default.
+    pub fn requires_rgb_readback(&self) -> bool {
+        self.enabled
+    }
 }
 
 /// Sonolus replay play area (`width` × `height`); touch positions use the same
@@ -718,5 +725,87 @@ mod tests {
         assert!(json.contains("\"replayPath\":\"replay.json.gz\""));
         let back: ReplayTouchOverlayConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(back, with_path);
+    }
+
+    /// SYNTHETIC FIXTURE (not captured from Sonolus): one stroke of three samples
+    /// at 0 ms, 500 ms and 1000 ms with x deltas 0, 4, 4.
+    const SYNTHETIC_TOUCH_JSON: &[u8] = br#"{"playArea":{"width":16.0,"height":9.0},"touches":{"l":[3],"t":[0,500,500],"x":[0,4,4],"y":[0,0,0]}}"#;
+
+    fn fnv1a(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &b| {
+            (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    }
+
+    #[test]
+    fn synthetic_replay_decodes_to_expected_intervals_and_gzip_matches_json() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+
+        let track = ReplayTouchTrack::from_replay_json(SYNTHETIC_TOUCH_JSON).unwrap();
+        assert_eq!(
+            track.touches,
+            vec![
+                ReplayTouch {
+                    start_time: 0.0,
+                    end_time: 0.5,
+                    x: 4.0,
+                    y: 0.0
+                },
+                ReplayTouch {
+                    start_time: 0.5,
+                    end_time: 1.0,
+                    x: 8.0,
+                    y: 0.0
+                },
+            ]
+        );
+        assert_eq!(track.active_touches_at(0.25).len(), 1);
+        assert_eq!(track.active_touches_at(1.0).len(), 0);
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(SYNTHETIC_TOUCH_JSON).unwrap();
+        let gz = encoder.finish().unwrap();
+        assert_eq!(ReplayTouchTrack::from_replay_gzip(&gz).unwrap(), track);
+    }
+
+    #[test]
+    fn synthetic_replay_overlay_changes_pixels_only_when_enabled_and_active() {
+        let track = ReplayTouchTrack::from_replay_json(SYNTHETIC_TOUCH_JSON).unwrap();
+        let (width, height) = (64u32, 36u32);
+        let baseline = vec![0u8; (width * height * 3) as usize];
+        let pixel = |buf: &[u8], x: usize, y: usize| {
+            let idx = (y * width as usize + x) * 3;
+            [buf[idx], buf[idx + 1], buf[idx + 2]]
+        };
+
+        // Off: the overlay is a strict no-op, so the output hash is unchanged.
+        let off = ReplayTouchOverlayConfig::default();
+        let mut off_buf = baseline.clone();
+        render_replay_touches_rgb24(&mut off_buf, width, height, &track, 0.25, &off);
+        assert_eq!(fnv1a(&off_buf), fnv1a(&baseline));
+
+        // On, but no touch active at t = 2.0 s: still identical.
+        let on = ReplayTouchOverlayConfig {
+            enabled: true,
+            opacity: 1.0,
+            radius: 6.0,
+            thickness: 2.0,
+            replay_path: None,
+        };
+        let mut idle_buf = baseline.clone();
+        render_replay_touches_rgb24(&mut idle_buf, width, height, &track, 2.0, &on);
+        assert_eq!(fnv1a(&idle_buf), fnv1a(&baseline));
+
+        // On with an active touch at x = 4 (px 48, y 18): the ring is drawn, the centre is not.
+        let mut buf = baseline.clone();
+        render_replay_touches_rgb24(&mut buf, width, height, &track, 0.25, &on);
+        assert_ne!(fnv1a(&buf), fnv1a(&baseline));
+        assert_eq!(pixel(&buf, 53, 18), [192, 192, 192]);
+        assert_eq!(pixel(&buf, 48, 18), [0, 0, 0]);
+
+        // Requires RGB readback only when enabled.
+        assert!(!off.requires_rgb_readback());
+        assert!(on.requires_rgb_readback());
     }
 }

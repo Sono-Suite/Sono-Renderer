@@ -1640,7 +1640,9 @@ fn export_using_tools_controlled_once(
         && !compute_hashes
         && direct_nvenc_env_allowed
         && encoder_plan.direct_nvenc
-        && request.video_crf != 0;
+        && request.video_crf != 0
+        // The replay touch overlay is composited on CPU RGB, which direct NVENC never reads back.
+        && !request.replay_touch.requires_rgb_readback();
     #[cfg(windows)]
     if !use_direct_nvenc && request.backend == crate::render::RenderBackend::Wgpu {
         let reason = if !request.direct_gpu_encode {
@@ -1657,6 +1659,8 @@ fn export_using_tools_controlled_once(
             "software or non-NVIDIA encoder selected"
         } else if request.video_crf == 0 {
             "lossless CRF 0"
+        } else if request.replay_touch.requires_rgb_readback() {
+            "replay touch overlay needs RGB readback"
         } else {
             "conditions not met"
         };

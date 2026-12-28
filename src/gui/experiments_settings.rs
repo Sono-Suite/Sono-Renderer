@@ -37,6 +37,36 @@ impl Desktop {
             "Show replay touch overlay",
         );
         ui.weak("Renders genuinely recorded Sonolus 1.1.5 touches only. Touch points are never fabricated from note locations.");
+        ui.horizontal(|ui| {
+            ui.label("Replay file");
+            let current = self
+                .config
+                .replay_touch
+                .replay_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "no replay file".to_owned());
+            ui.monospace(current);
+            if ui.button("Choose replay file…").clicked() {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_title("Choose Sonolus replay data (gzip JSON)")
+                    .add_filter("Sonolus replay data", &["gz"])
+                    .add_filter("All files", &["*"]);
+                if let Some(parent) = self.parent.as_deref() {
+                    dialog = dialog.set_parent(parent);
+                }
+                if let Some(path) = dialog.pick_file() {
+                    self.config.replay_touch.replay_path = Some(path);
+                }
+            }
+            let has_path = self.config.replay_touch.replay_path.is_some();
+            if ui
+                .add_enabled(has_path, egui::Button::new("Clear replay file"))
+                .clicked()
+            {
+                self.config.replay_touch.replay_path = None;
+            }
+        });
         ui.add_enabled_ui(self.config.replay_touch.enabled, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Opacity");

@@ -19367,6 +19367,9 @@ impl Desktop {
         self.preview_gpu.is_some()
             && self.wgpu_render_state.is_some()
             && self.config.backend == crate::render::RenderBackend::Wgpu
+            // The replay touch overlay is drawn on CPU RGB, which the direct
+            // GPU preview texture never reads back; the CPU program preview applies it.
+            && !self.config.replay_touch.requires_rgb_readback()
     }
 
     fn ensure_realtime_preview(&mut self, ctx: egui::Context) -> bool {
@@ -20124,6 +20127,12 @@ impl Desktop {
     }
 
     fn program_preview_ui(&mut self, ui: &mut egui::Ui) {
+        if self.config.replay_touch.requires_rgb_readback() {
+            // Stop a direct GPU preview started before the overlay was enabled.
+            if let Some(mut old) = self.preview_live.take() {
+                old.stop();
+            }
+        }
         let gpu_mode = self.can_use_realtime_gpu_preview();
         ui.horizontal(|ui| {
             ui.heading("Program preview");
