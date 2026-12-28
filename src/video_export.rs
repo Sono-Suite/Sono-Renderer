@@ -1316,6 +1316,12 @@ fn export_using_tools_controlled_once(
         )?;
         session.set_parallel_updates(request.parallel_watch_updates, request.watch_workers)?;
         session.set_apply_engine_background_rotation(request.apply_engine_background_rotation);
+        session.set_auto_play_badge(
+            request
+                .presentation
+                .auto_play_badge
+                .then_some(request.presentation.aspect_mode),
+        );
         if request.replay_touch.enabled {
             session.set_replay_touch(replay_touch_track.clone(), request.replay_touch.clone())?;
         }

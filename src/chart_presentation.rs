@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
+#[path = "chart_presentation/auto_play_badge.rs"]
+pub mod auto_play_badge;
 #[path = "chart_presentation/render.rs"]
 pub mod render;
 #[path = "chart_presentation/typography.rs"]
@@ -84,6 +86,10 @@ pub struct ChartPresentationConfig {
     /// Output aspect-ratio mode (`16:9` default preserves legacy behavior).
     #[serde(default, alias = "aspectMode")]
     pub aspect_mode: AspectMode,
+    /// Draw the AUTO-PLAY badge over gameplay frames (NF-06). Off by default so
+    /// existing profiles render unchanged; independent of `enabled`.
+    #[serde(default, alias = "autoPlayBadge")]
+    pub auto_play_badge: bool,
 }
 
 impl Default for ChartPresentationConfig {
@@ -100,6 +106,7 @@ impl Default for ChartPresentationConfig {
             results_source: ResultDataMode::default(),
             manual_results: None,
             aspect_mode: AspectMode::default(),
+            auto_play_badge: false,
         }
     }
 }
@@ -790,5 +797,30 @@ mod tests {
         assert!(serialized.get("intro_enabled").is_some());
         assert!(serialized.get("introEnabled").is_none());
         assert_eq!(serialized["intro"]["duration_seconds"].as_f64(), Some(2.5));
+    }
+}
+
+#[cfg(test)]
+mod auto_play_badge_profile_tests {
+    use super::*;
+
+    #[test]
+    fn auto_play_badge_defaults_off_and_round_trips_through_profiles() {
+        let default = ChartPresentationConfig::default();
+        assert!(!default.auto_play_badge);
+        let legacy: ChartPresentationConfig = serde_json::from_str("{\"enabled\":true}").unwrap();
+        assert!(
+            !legacy.auto_play_badge,
+            "saved profiles without the key stay off"
+        );
+        let mut on = ChartPresentationConfig::default();
+        on.auto_play_badge = true;
+        let saved = serde_json::to_string(&on).unwrap();
+        let restored: ChartPresentationConfig = serde_json::from_str(&saved).unwrap();
+        assert!(restored.auto_play_badge);
+        assert_eq!(restored, on);
+        let camel: ChartPresentationConfig =
+            serde_json::from_str("{\"autoPlayBadge\":true}").unwrap();
+        assert!(camel.auto_play_badge);
     }
 }

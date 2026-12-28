@@ -183,6 +183,8 @@ export interface ChartPresentationConfig {
   manualResults?: ChartResultsSummary;
   /** Mirrors Rust `aspect_mode` (serialized as `aspectMode` over IPC). */
   aspectMode: AspectMode;
+  /** Mirrors Rust `auto_play_badge`: draw the AUTO-PLAY badge on gameplay (default off). */
+  autoPlayBadge?: boolean;
 }
 
 export interface ResolvedChartMetadata {
@@ -277,7 +279,8 @@ export function defaultChartPresentationConfig(): ChartPresentationConfig {
       transitionSeconds: 0
     },
     resultsSource: 'auto',
-    aspectMode: '16:9'
+    aspectMode: '16:9',
+    autoPlayBadge: false
   };
 }
 

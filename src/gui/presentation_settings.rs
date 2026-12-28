@@ -32,6 +32,11 @@ impl Desktop {
             );
         });
 
+        ui.checkbox(
+            &mut self.config.presentation.auto_play_badge,
+            "Show AUTO-PLAY badge on gameplay (off by default; fades in and out)",
+        );
+
         ui.add_enabled_ui(self.config.presentation.enabled, |ui| {
             ui.separator();
             ui.heading("Metadata overrides");

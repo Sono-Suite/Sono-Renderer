@@ -326,6 +326,7 @@ fn scheduler_selects_priority_but_ages_old_low_priority_jobs() {
             cancellation_requested: false,
             staging_path_owned: false,
             history_persisted: false,
+            overwrite_confirmed: false,
         };
         push_log(&mut job, "queued");
         state.jobs.push(job);
@@ -357,4 +358,66 @@ fn manager_configuration_is_validated_and_defaults_conservatively() {
     }
     .validate()
     .is_err());
+}
+
+#[test]
+fn confirmed_overwrite_replaces_output_only_at_publish_and_unconfirmed_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("replace.mp4");
+    let staged = dir.path().join(".replace.test.partial.mp4");
+    fs::write(&output, b"old bytes").unwrap();
+    fs::write(&staged, b"new bytes").unwrap();
+    assert!(publish_output(&staged, &output, false).is_err());
+    assert_eq!(fs::read(&output).unwrap(), b"old bytes");
+    assert!(staged.exists());
+    publish_output(&staged, &output, true).unwrap();
+    assert_eq!(fs::read(&output).unwrap(), b"new bytes");
+    assert!(!staged.exists());
+}
+
+#[test]
+fn queue_refuses_existing_output_without_confirmation_and_failed_render_keeps_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = manager(&dir, JobManagerConfig::default());
+    let submitted = config(dir.path(), "kept.mp4");
+    let output = submitted.output.clone().unwrap();
+    fs::write(&output, b"previous video").unwrap();
+    assert!(manager.enqueue(submitted.clone(), None).is_err());
+    let level = submitted.level.clone();
+    let id = manager
+        .enqueue_with_confirmed_overwrite(submitted, None, None, RenderJobMetadata::default())
+        .unwrap();
+    assert!(manager.inspect(&id).unwrap().overwrite_confirmed);
+    // Removing an input after submission makes the queued render fail before
+    // any frame is produced, so the confirmed publish step is never reached.
+    fs::remove_file(&level).unwrap();
+    // Workers only run after `start`; the job is still queued until now.
+    manager.start().unwrap();
+    manager.wait_until_idle().unwrap();
+    assert_eq!(manager.inspect(&id).unwrap().state, JobState::Failed);
+    assert_eq!(fs::read(&output).unwrap(), b"previous video");
+}
+
+#[test]
+fn retry_clears_overwrite_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jobs.json");
+    let manager = RenderJobManager::open_at(&path, JobManagerConfig::default()).unwrap();
+    let id = manager
+        .enqueue_with_confirmed_overwrite(
+            config(dir.path(), "confirmed-retry.mp4"),
+            None,
+            None,
+            RenderJobMetadata::default(),
+        )
+        .unwrap();
+    {
+        let mut state = manager.shared.state.lock().unwrap();
+        let job = find_job_mut(&mut state, &id).unwrap();
+        job.state = JobState::Failed;
+        touch(job);
+        save_queue(&path, &state).unwrap();
+    }
+    manager.retry(&id).unwrap();
+    assert!(!manager.inspect(&id).unwrap().overwrite_confirmed);
 }

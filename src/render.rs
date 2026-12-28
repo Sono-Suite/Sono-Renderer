@@ -715,6 +715,12 @@ impl RenderConfig {
             bundled_skin_path.as_deref(),
         )?;
         session.set_apply_engine_background_rotation(config.apply_engine_background_rotation);
+        session.set_auto_play_badge(
+            config
+                .presentation
+                .auto_play_badge
+                .then_some(config.presentation.aspect_mode),
+        );
         session.set_execution_mode_with_compile_policy(
             config.execution_mode,
             config.compile_sono_gcc_on_demand,

@@ -265,6 +265,8 @@ pub(crate) struct FrameRenderResources {
     particles_enabled: bool,
     ui: crate::render_ui::RendererUiConfig,
     watermark: crate::watermark::WatermarkConfig,
+    /// AUTO-PLAY badge over gameplay frames (NF-06); set per render from the presentation profile.
+    auto_play_badge: Option<crate::chart_presentation::AspectMode>,
     replay_touch_track: Option<crate::replay_touch::ReplayTouchTrack>,
     replay_touch_config: crate::replay_touch::ReplayTouchOverlayConfig,
     ui_segment_start: f64,
@@ -1333,6 +1335,7 @@ impl<'a> FrameSession<'a> {
             particles_enabled,
             ui,
             watermark,
+            auto_play_badge: None,
             replay_touch_track: None,
             replay_touch_config: crate::replay_touch::ReplayTouchOverlayConfig::default(),
             ui_segment_start,
@@ -1396,6 +1399,14 @@ impl<'a> FrameSession<'a> {
         self.stepper.set_max_sim_dt(max_sim_dt)?;
         self.sync_checkpoint_timeline();
         Ok(())
+    }
+
+    /// Enable or disable the AUTO-PLAY badge (NF-06). Off leaves frames unchanged.
+    pub(crate) fn set_auto_play_badge(
+        &mut self,
+        mode: Option<crate::chart_presentation::AspectMode>,
+    ) {
+        std::sync::Arc::make_mut(&mut self.render).auto_play_badge = mode;
     }
 
     pub(crate) fn set_watermark(
@@ -1626,6 +1637,13 @@ impl<'a> FrameSession<'a> {
         let ui_rendered_on_gpu =
             crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
         if ui_rendered_on_gpu {
+            if let Some(mode) = resources.auto_play_badge {
+                crate::chart_presentation::auto_play_badge::append_auto_play_badge_gpu_plan(
+                    &mut ui_plan,
+                    mode,
+                    ui_state.time,
+                );
+            }
             crate::watermark::append_after_gameplay_ui_gpu_plan(
                 &mut ui_plan,
                 &resources.watermark,
@@ -1741,6 +1759,13 @@ impl<'a> FrameSession<'a> {
         let ui_rendered_on_gpu =
             crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
         if ui_rendered_on_gpu {
+            if let Some(mode) = resources.auto_play_badge {
+                crate::chart_presentation::auto_play_badge::append_auto_play_badge_gpu_plan(
+                    &mut ui_plan,
+                    mode,
+                    ui_state.time,
+                );
+            }
             crate::watermark::append_after_gameplay_ui_gpu_plan(
                 &mut ui_plan,
                 &resources.watermark,
@@ -2086,6 +2111,15 @@ impl PendingGpuPreparedFrame<'_> {
                 &self.resources.ui,
                 &self.ui_state,
             )?;
+            if let Some(mode) = self.resources.auto_play_badge {
+                crate::chart_presentation::auto_play_badge::render_auto_play_badge(
+                    &mut rgb,
+                    self.resources.width,
+                    self.resources.height,
+                    mode,
+                    self.ui_state.time,
+                );
+            }
             crate::watermark::render_after_gameplay_ui(
                 &mut rgb,
                 self.resources.width,
@@ -2198,6 +2232,13 @@ pub(crate) fn submit_prepared_gpu_frame(
     let ui_rendered_on_gpu =
         crate::render_ui::append_gameplay_ui_gpu_plan(&mut ui_plan, &resources.ui, &ui_state)?;
     if ui_rendered_on_gpu {
+        if let Some(mode) = resources.auto_play_badge {
+            crate::chart_presentation::auto_play_badge::append_auto_play_badge_gpu_plan(
+                &mut ui_plan,
+                mode,
+                ui_state.time,
+            );
+        }
         crate::watermark::append_after_gameplay_ui_gpu_plan(
             &mut ui_plan,
             &resources.watermark,
@@ -2371,6 +2412,13 @@ pub(crate) fn render_prepared_frame_into(
                 &ui_state,
             )?;
             if ui_rendered_on_gpu {
+                if let Some(mode) = resources.auto_play_badge {
+                    crate::chart_presentation::auto_play_badge::append_auto_play_badge_gpu_plan(
+                        &mut ui_plan,
+                        mode,
+                        ui_state.time,
+                    );
+                }
                 crate::watermark::append_after_gameplay_ui_gpu_plan(
                     &mut ui_plan,
                     &resources.watermark,
@@ -2467,6 +2515,15 @@ pub(crate) fn render_prepared_frame_into(
             &resources.ui,
             &ui_state,
         )?;
+        if let Some(mode) = resources.auto_play_badge {
+            crate::chart_presentation::auto_play_badge::render_auto_play_badge(
+                &mut rgb,
+                resources.width,
+                resources.height,
+                mode,
+                ui_state.time,
+            );
+        }
         crate::watermark::render_after_gameplay_ui(
             &mut rgb,
             resources.width,

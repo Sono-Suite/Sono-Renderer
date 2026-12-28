@@ -146,6 +146,13 @@ pub fn launch() -> Result<()> {
     result
 }
 
+/// Queue actions that can pause for an overwrite confirmation (FIX-13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QueueSubmission {
+    QuickRender,
+    ProjectJob,
+}
+
 #[derive(Default)]
 struct LiveState {
     progress: Option<ExportProgress>,
@@ -2328,6 +2335,8 @@ struct Desktop {
     confirm_profile_delete: bool,
     confirm_profile_reset: bool,
     confirm_output_overwrite: Option<PathBuf>,
+    /// Queue submission waiting for a per-submission overwrite confirmation (FIX-13).
+    confirm_queue_overwrite: Option<(QueueSubmission, PathBuf)>,
     gameplay_ui_asset_pack: Option<crate::presentation_assets::PresentationAssetPack>,
     gameplay_ui_import_report: Option<crate::render_ui::AssetPackImportReport>,
     gameplay_ui_selected_element: Option<String>,
@@ -2688,6 +2697,7 @@ impl Default for Desktop {
             confirm_profile_delete: false,
             confirm_profile_reset: false,
             confirm_output_overwrite: None,
+            confirm_queue_overwrite: None,
             gameplay_ui_asset_pack: None,
             gameplay_ui_import_report: None,
             gameplay_ui_selected_element: None,
@@ -2849,7 +2859,7 @@ fn path_row(
         "Skin / SCP" => "Required. The engine resource package supplies the skin and assets used by the level.",
         "Music / BGM" => "Optional if Include music is off. Otherwise select the chart's music file.",
         "MV (optional)" => "Optional background video shown behind gameplay. Supported containers depend on FFmpeg; common choices are MP4, WebM, MKV, and MOV.",
-        "Output MP4" => "Choose where the finished video will be saved. Existing files are not overwritten by queued jobs.",
+        "Output MP4" => "Choose where the finished video will be saved. Queued renders ask for confirmation before replacing an existing file.",
         "Particle SCP (optional)" => "Optional particle asset package override. The engine's default package is used when this is empty.",
         _ => "Choose the file used for this render input.",
     };
@@ -2956,7 +2966,7 @@ fn friendly_beginner_error(details: &str) -> String {
     } else if lower.contains("bgm") || lower.contains("music") {
         "Music is enabled, but a readable music file is missing. Select Music / BGM or turn off Include music.".into()
     } else if lower.contains("output") || lower.contains("mp4") {
-        "Choose a new output MP4 path. Queued renders do not overwrite existing files.".into()
+        "Choose a new output MP4 path. Queued renders ask for confirmation before replacing an existing file.".into()
     } else if lower.contains("not a directory") || lower.contains("output folder") {
         "Choose an output path inside a folder that exists, or create the folder first.".into()
     } else {
@@ -3405,26 +3415,58 @@ impl Desktop {
     }
 
     fn create_project_job(&mut self) {
-        let result = (|| -> Result<String> {
+        self.submit_project_job(false);
+    }
+
+    fn submit_project_job(&mut self, overwrite_confirmed: bool) {
+        let result = (|| -> Result<Option<String>> {
             let profile = self.apply_project_config()?;
             obvious_validation(&self.config)?;
             self.config.validate_export_inputs()?;
+            if !overwrite_confirmed
+                && self
+                    .config
+                    .output
+                    .as_ref()
+                    .is_some_and(|path| path.exists())
+            {
+                return Ok(None);
+            }
             let manager = self
                 .job_manager
                 .as_ref()
                 .context("render queue is unavailable")?;
             let project_path = self.project_path.clone();
-            let id = manager.enqueue_with_metadata(
-                self.config.clone(),
-                None,
-                profile.map(|profile| (profile.id, profile.name)),
-                crate::job_manager::RenderJobMetadata {
-                    project_path,
-                    ..Default::default()
-                },
-            )?;
-            Ok(id)
+            let metadata = crate::job_manager::RenderJobMetadata {
+                project_path,
+                ..Default::default()
+            };
+            let profile = profile.map(|profile| (profile.id, profile.name));
+            let id = if overwrite_confirmed {
+                manager.enqueue_with_confirmed_overwrite(
+                    self.config.clone(),
+                    None,
+                    profile,
+                    metadata,
+                )?
+            } else {
+                manager.enqueue_with_metadata(self.config.clone(), None, profile, metadata)?
+            };
+            Ok(Some(id))
         })();
+        let result = match result {
+            Ok(Some(id)) => Ok(id),
+            Ok(None) => {
+                if let Some(output) = self.config.output.clone() {
+                    self.confirm_queue_overwrite =
+                        Some((QueueSubmission::ProjectJob, output.clone()));
+                    self.summary = format!("Output file already exists: {}. Confirm overwrite or choose a new filename.", output.display());
+                    self.error = false;
+                }
+                return;
+            }
+            Err(error) => Err(error),
+        };
         match result {
             Ok(id) => {
                 self.summary = format!("Created render job {id} from the saved project snapshot.");
@@ -16551,6 +16593,42 @@ impl eframe::App for Desktop {
         if self.admin_server.is_some() {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
+        if let Some((submission, existing_path)) = self.confirm_queue_overwrite.clone() {
+            // Asked every time a queued render targets an existing file; the answer
+            // is never saved to profiles, and retries/reruns do not reuse it.
+            let mut overwrite_confirmed = false;
+            let mut cancelled = false;
+            egui::Window::new("Replace existing video when queued render succeeds?")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label("The selected output file already exists:");
+                    ui.monospace(existing_path.display().to_string());
+                    ui.add_space(6.0);
+                    ui.label("Queue this render and replace the file only after the new render succeeds? The existing file is kept if it fails or is cancelled.");
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Overwrite and queue").clicked() {
+                            overwrite_confirmed = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancelled = true;
+                        }
+                    });
+                });
+            if overwrite_confirmed {
+                self.confirm_queue_overwrite = None;
+                match submission {
+                    QueueSubmission::QuickRender => self.submit_quick_render(true),
+                    QueueSubmission::ProjectJob => self.submit_project_job(true),
+                }
+            } else if cancelled {
+                self.confirm_queue_overwrite = None;
+                self.summary = "Queued render cancelled; existing output file was kept.".into();
+                self.error = false;
+            }
+        }
         if let Some(existing_path) = self.confirm_output_overwrite.clone() {
             let mut overwrite_confirmed = false;
             let mut cancelled = false;
@@ -16975,6 +17053,10 @@ impl Desktop {
     }
 
     fn enqueue_quick_render(&mut self) {
+        self.submit_quick_render(false);
+    }
+
+    fn submit_quick_render(&mut self, overwrite_confirmed: bool) {
         if self.quick_validation_config.as_ref() != Some(&self.config) {
             self.quick_validation_result = Some(Err(
                 "Check the current inputs before adding this render to the queue.".into(),
@@ -16986,7 +17068,16 @@ impl Desktop {
             _ => self.config.clone(),
         };
         let _ = resolved_config.apply_zero_setup_defaults();
-        let result = (|| -> Result<String> {
+        let output_path = resolved_config.output.clone();
+        let result = (|| -> Result<Option<String>> {
+            if !overwrite_confirmed
+                && resolved_config
+                    .output
+                    .as_ref()
+                    .is_some_and(|path| path.exists())
+            {
+                return Ok(None);
+            }
             let manager = self
                 .job_manager
                 .as_ref()
@@ -16995,16 +17086,36 @@ impl Desktop {
                 .active_profile_id
                 .as_deref()
                 .and_then(|id| self.profile_manager.as_ref()?.get(id).ok());
-            manager.enqueue_with_metadata(
-                resolved_config,
-                None,
-                profile.map(|profile| (profile.id, profile.name)),
-                crate::job_manager::RenderJobMetadata {
-                    project_path: self.project_path.clone(),
-                    ..Default::default()
-                },
-            )
+            let profile = profile.map(|profile| (profile.id, profile.name));
+            let metadata = crate::job_manager::RenderJobMetadata {
+                project_path: self.project_path.clone(),
+                ..Default::default()
+            };
+            let id = if overwrite_confirmed {
+                manager.enqueue_with_confirmed_overwrite(
+                    resolved_config,
+                    None,
+                    profile,
+                    metadata,
+                )?
+            } else {
+                manager.enqueue_with_metadata(resolved_config, None, profile, metadata)?
+            };
+            Ok(Some(id))
         })();
+        let result = match result {
+            Ok(Some(id)) => Ok(id),
+            Ok(None) => {
+                if let Some(output) = output_path {
+                    self.confirm_queue_overwrite =
+                        Some((QueueSubmission::QuickRender, output.clone()));
+                    self.summary = format!("Output file already exists: {}. Confirm overwrite or choose a new filename.", output.display());
+                    self.error = false;
+                }
+                return;
+            }
+            Err(error) => Err(error),
+        };
         match result {
             Ok(id) => {
                 self.quick_job_id = Some(id.clone());

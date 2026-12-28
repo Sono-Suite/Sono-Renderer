@@ -148,6 +148,10 @@ pub struct RenderJob {
     /// Queue acknowledgment that this terminal attempt has a durable history record.
     #[serde(default)]
     pub history_persisted: bool,
+    /// Set only by a per-submission overwrite confirmation (FIX-13). It is never
+    /// copied from profiles, history reruns or retries; `retry` clears it.
+    #[serde(default)]
+    pub overwrite_confirmed: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -548,7 +552,21 @@ impl RenderJobManager {
     }
 
     pub fn enqueue(&self, config: RenderConfig, priority: Option<JobPriority>) -> Result<String> {
-        self.enqueue_internal(config, priority, None, RenderJobMetadata::default())
+        self.enqueue_internal(config, priority, None, RenderJobMetadata::default(), false)
+    }
+
+    /// Submit a render whose existing output file the user has explicitly agreed
+    /// to replace (FIX-13). The old file is kept until the new render succeeds,
+    /// then replaced by an atomic rename. The confirmation applies to this one
+    /// submission only.
+    pub fn enqueue_with_confirmed_overwrite(
+        &self,
+        config: RenderConfig,
+        priority: Option<JobPriority>,
+        profile: Option<(String, String)>,
+        metadata: RenderJobMetadata,
+    ) -> Result<String> {
+        self.enqueue_internal(config, priority, profile, metadata, true)
     }
 
     /// Enqueue a resolved profile config and retain its source identity.
@@ -565,6 +583,7 @@ impl RenderJobManager {
             priority,
             Some((profile_id, profile_name)),
             RenderJobMetadata::default(),
+            false,
         )
     }
 
@@ -576,7 +595,7 @@ impl RenderJobManager {
         profile: Option<(String, String)>,
         metadata: RenderJobMetadata,
     ) -> Result<String> {
-        self.enqueue_internal(config, priority, profile, metadata)
+        self.enqueue_internal(config, priority, profile, metadata, false)
     }
 
     fn enqueue_internal(
@@ -585,6 +604,7 @@ impl RenderJobManager {
         priority: Option<JobPriority>,
         profile: Option<(String, String)>,
         metadata: RenderJobMetadata,
+        overwrite_confirmed: bool,
     ) -> Result<String> {
         self.configure(config.job_manager.clone())?;
         config.validate_export_inputs()?;
@@ -593,7 +613,7 @@ impl RenderJobManager {
             .as_deref()
             .context("render job configuration must include an output path")?;
         ensure_output_parent(output)?;
-        if output.exists() {
+        if output.exists() && !overwrite_confirmed {
             bail!(
                 "refusing to replace existing output file: {}",
                 output.display()
@@ -651,6 +671,7 @@ impl RenderJobManager {
             cancellation_requested: false,
             staging_path_owned: false,
             history_persisted: false,
+            overwrite_confirmed,
         };
         push_log(&mut job, "Job queued.");
         state.jobs.push(job.clone());
@@ -786,6 +807,8 @@ impl RenderJobManager {
         if job.output_path().is_some_and(Path::exists) {
             bail!("retry output already exists; move or remove it before retrying job {id}");
         }
+        // An overwrite confirmation belongs to the original submission only.
+        job.overwrite_confirmed = false;
         let previous_history_id = crate::render_history::history_id(&job.id, job.attempt);
         // Preserve the failed attempt before changing this queue row back to a
         // pending state. History persistence is idempotent by attempt ID.
@@ -1217,7 +1240,7 @@ fn execute_job(shared: Arc<Shared>, job: RenderJob) {
     .and_then(|result| result)
     .and_then(|report| {
         control.check()?;
-        if let Err(error) = publish_output(&staged_output, output) {
+        if let Err(error) = publish_output(&staged_output, output, job.overwrite_confirmed) {
             preserve_stage_for_recovery = true;
             return Err(error);
         }
@@ -2265,7 +2288,20 @@ fn ensure_output_not_input(output: &Path, config: &RenderConfig) -> Result<()> {
     Ok(())
 }
 
-fn publish_output(staged: &Path, output: &Path) -> Result<()> {
+fn publish_output(staged: &Path, output: &Path, replace_confirmed: bool) -> Result<()> {
+    if replace_confirmed {
+        // The staged render is complete before this point, so the previous file
+        // survives any earlier failure. `fs::rename` replaces the destination
+        // atomically on Unix and on Windows (MoveFileExW with replace semantics).
+        fs::rename(staged, output).with_context(|| {
+            format!(
+                "publishing completed render over the confirmed existing output (staging file remains at {}): {}",
+                staged.display(),
+                output.display()
+            )
+        })?;
+        return Ok(());
+    }
     if output.exists() {
         bail!(
             "output appeared while render was running; refusing to replace {}",
