@@ -362,3 +362,7 @@ The `active_update_orders_track_entity_spawn_and_despawn_boundaries` unit test
 also compares sequential/backward frame evaluation with fresh direct seeks at
 each tested lifecycle boundary, including active entity membership and update
 order.
+
+## Verification note (2026-12-28, Owner G)
+
+The test inventory was not regenerated in this pass. The one check made was the `fast-check` skip list at `.github/workflows/ci.yml` line 137 (four skipped SFX tests), which matches `TESTING_STRATEGY.md`. Run-level CI state on `dev` is recorded in `TESTING_STRATEGY.md`.

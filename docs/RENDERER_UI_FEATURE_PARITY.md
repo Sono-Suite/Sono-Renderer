@@ -231,9 +231,9 @@
   1. `aspectMode` / Presentation aspect mode (`ExperimentsPanel.svelte`, `+page.svelte:97,140,1797`) — no runtime consumer.
   2. Unified chart presentation intro/results/AP ending — UI absent; `setPresentation` drops all but enabled/animate/duration/fastHud (`browser-adapter.ts:268-276`).
   3. Watermark text and font weight (`settings-schema.ts:268-290`) — schema only.
-  4. `experimentalVmEnabled` — schema entry with no UI; `browser-adapter.ts:238` rejects `true`.
+  4. `experimentalVmEnabled` — schema entry with no UI; the adapter branch is now at `browser-adapter.ts:318` (the old line 238 reference is stale, and what the branch does was not re-read).
   5. `interfaceLanguage` (`settings-schema.ts:74-81`) — no consumer found.
-  6. `hwMvDecode` default mismatch: schema `true` (`settings-schema.ts:143-150`) vs adapter `false` (`browser-adapter.ts:99`).
+  6. ~~`hwMvDecode` default mismatch~~ **Not a defect (2026-12-28):** schema `defaultValue` is `true` and `browserDefaultValue` is `false` by design (`web/src/lib/renderer/settings-schema.ts`, about lines 165-176; the browser note says CUDA/NVDEC is desktop-only). The adapter reads `browserDefaultSettingValue` (`browser-adapter.ts:177`).
 - **Svelte-shell pins (no control; values fixed in `DesktopRenderer.svelte` `playbackConfig`, §23):** `mvEnabled: false`, `mvBackground: 100`, `hwMvDecode: false`, `hwVideoEncode: false`, `executionMode` (schema default), `fps` (60), `videoCrf` (schema default), `experimentalVmEnabled` (default off), `bgmVolume` / `sfxVolume` (1), `startTime: 0`, `wholeChart: false`. Backend, output size, HUD mode, playback speed and audio speed mode are now shell controls. The export button label is derived from the live config, so it no longer goes stale.
 - **Quick Render usability gaps (browser):** no preflight ("Check inputs"); no render summary; no queue; export errors surface late; settings split across four collapsible sections; no global reset; no chart acquisition; no history beyond the last export; no keyboard shortcuts. The planned revamp (below) is partly done: section structure exists (`+page.svelte:1621-1905`) but the preflight and summary are not.
 - **Quick Render usability gaps (egui):** none material from this pass; egui's Quick Render is the reference workflow.
@@ -364,3 +364,9 @@ Scope: `web/src/lib/components/DesktopRenderer.svelte` (shell UI), `web/src/lib/
 - `npm --prefix web test` → 264 pass, 0 fail.
 - `npm --prefix web run check` → 0 errors, 0 warnings.
 - Not run: any WebView or window, real audio output, a real export from the shell, and any cross-frontend comparison on real charts.
+
+## Verification note (2026-12-28, Owner G)
+
+- Section 19 line references are stale after commit `4221c9f9`. Treat them as pointers, not as current evidence. Item 6 is corrected above.
+- FP-1-07 to FP-1-14 (per-field completeness): not reconciled in this pass. Section 21's statement that no real application run was made still stands.
+- Section 20 (CLI parity) remains unverified.

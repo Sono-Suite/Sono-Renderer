@@ -42,3 +42,10 @@ Hardware video encoding and decoding (NVIDIA; AMD and Intel experimental) is use
 
 Existing GPU-versus-CPU pixel tolerances stay in place until the tests are amended.
 New GPU tests guard only against catastrophic faults. CPU output expectations are unchanged.
+
+## Verification note (2026-12-28, Owner G)
+
+- Known gap 1 is accurate: `.github/workflows/ci.yml` line 137 skips four SFX tests in `fast-check`.
+- CI on `dev` (checked with read-only `gh run list` and `gh run view`): the latest runs on `dev` ended in `failure` at run level (for example runs `52344138399`, `52343364748`, `52339955023`, `52336482421`). In the run checked, the failure was not attributed to a job: the `fast-check` job showed `skipped` and `macos-build` showed `cancelled`. The cause is not established. Investigate before treating `dev` as green.
+- Run `52351137946` (`dev` HEAD `4221c9f9`) was in progress when checked.
+- NC-01 to NC-09 baseline: `docs/VM_CONFORMANCE_AUDIT.md` section 17 (per-implementation table, denominator 191). It is not a complete repeat (NC-09 is outstanding).

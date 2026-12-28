@@ -372,7 +372,7 @@ is [RENDERER_UI_FEATURE_PARITY.md](RENDERER_UI_FEATURE_PARITY.md).
 | --- | --- | --- | --- |
 | FP-7-01 | Add this scope amendment to the canonical v1.2.0 campaign tracker with individual acceptance criteria. | VERIFIED | amendment registered in this tracker |
 | FP-7-02 | Sonnet remains responsible for architecture, integration, scheduling, review and acceptance. | STANDING_CONSTRAINT | — |
-| FP-7-03 | Maintain a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT | cap now 3 per owner 2026-12-27 (supersedes 5) |
+| FP-7-03 | Maintain a maximum of five concurrently active Haiku workers. | STANDING_CONSTRAINT | non-VM cap 3; five total only during the VM campaign (GOAL.md execution policy, owner 2026-12-27) |
 | FP-7-04 | Use available worker slots for: Frontend feature inventory and parity audit. | PARTIALLY_VERIFIED | parity audit and egui/Svelte gaps committed |
 | FP-7-05 | Use available worker slots for: Browser usability and missing functionality. | NOT_YET_IMPLEMENTED | — |
 | FP-7-06 | Use available worker slots for: Native desktop missing functionality. | PARTIALLY_VERIFIED | parity audit and egui/Svelte gaps committed |
@@ -597,14 +597,14 @@ changes still need explicit owner authorization. Findings are recorded in
 | CA-6-05 | Examples include: Physical macOS Metal execution. | OWNER_WAIVED | tracker row 135 (macOS Metal) |
 | CA-6-06 | Examples include: Linux desktop GPU execution. | OWNER_WAIVED | tracker row 136 (Linux GPU) |
 | CA-6-07 | Examples include: Hardware-specific encoding and decoding configurations. | KNOWN_LIMITATION | NVENC verified; AMF/QSV/VA-API not available |
-| CA-6-08 | For each unavailable validation target, record: What functionality is implemented. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-09 | For each unavailable validation target, record: What compile-time or CI evidence exists. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-10 | For each unavailable validation target, record: What software fallback exists. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-11 | For each unavailable validation target, record: What actual hardware verification remains unavailable. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-12 | For each unavailable validation target, record: Why the verification cannot currently be completed. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-13 | For each unavailable validation target, record: Exact recommended verification steps for future hardware access. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-14 | For each unavailable validation target, record: Any known incompatibilities. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
-| CA-6-15 | Update `docs/COMPATIBILITY_MATRIX.md` and its machine-readable counterpart. | PARTIALLY_VERIFIED | guide E and compatibility matrix; per-target review pending |
+| CA-6-08 | For each unavailable validation target, record: What functionality is implemented. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-09 | For each unavailable validation target, record: What compile-time or CI evidence exists. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-10 | For each unavailable validation target, record: What software fallback exists. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-11 | For each unavailable validation target, record: What actual hardware verification remains unavailable. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-12 | For each unavailable validation target, record: Why the verification cannot currently be completed. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-13 | For each unavailable validation target, record: Exact recommended verification steps for future hardware access. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-14 | For each unavailable validation target, record: Any known incompatibilities. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
+| CA-6-15 | Update `docs/COMPATIBILITY_MATRIX.md` and its machine-readable counterpart. | PARTIALLY_VERIFIED | COMPATIBILITY_MATRIX.md per-target records (2026-12-28); CI currency at HEAD still to confirm |
 | CA-6-16 | Preserve existing owner-approved hardware waivers. | STANDING_CONSTRAINT | — |
 | CA-6-17 | Do not claim hardware compatibility merely because a build succeeds. | STANDING_CONSTRAINT | — |
 | CA-6-18 | Unavailable physical hardware does not automatically constitute a software defect, nor does it justify removing support. | STANDING_CONSTRAINT | — |
@@ -1450,7 +1450,7 @@ accepted until Sonnet has reviewed them.
 | VM-BIN-11 | Sonnet reviews semantic conclusions and accepts each evidence classification. | STANDING_CONSTRAINT |
 | VM-BIN-12 | Work in logical family batches with durable incremental records; reuse internal verification records and helper findings. | STANDING_CONSTRAINT |
 | VM-BIN-13 | Consult official specifications, release notes and repositories per instruction; keep a local source index with URLs, versions, retrieval dates and snapshots; record specification discrepancies. Official application behaviour takes precedence. | NOT_YET_IMPLEMENTED |
-| DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets (except ARC-01) and third-party attribution. | NOT_YET_IMPLEMENTED — in progress |
+| DOC-DISC-01 | Apply the documentation and disclosure policy to tracked files, repository history, tags and release descriptions, preserving published release assets (except ARC-01) and third-party attribution. | PARTIALLY_VERIFIED — keyword scan of tracked tree (excluding docs/archive), docs/archive, commit messages, all 25 tags and v1.1.0–v1.2.2 release bodies found no restricted wording (2026-12-28). Not done: implied-meaning review of prose, reading docs/archive, release assets, and history correction (none needed by the scan) |
 
 Scope is
 VM compatibility and interoperability, not other client functionality.
@@ -1581,15 +1581,15 @@ Detailed evidence stays in the local TestingSuite workspace.
 
 | ID | Acceptance criterion | Status |
 | --- | --- | --- |
-| NC-01 | Compare separately: Testing VM, Watch interpreter, compiled graph, Sono-GCC, Watch-to-WASM JIT, and the browser WASM runtime with its platform differences from native. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-02 | For every official instruction applicable to Watch mode record documented behavior, established application behavior, their discrepancies, Testing VM and each backend's behavior. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-03 | Record evaluation order, return values, precision, state and memory effects, lifecycle restrictions and exceptional cases. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-04 | Record each backend's execution class: direct, partial, intentional fallback, rejected or unsupported. Fallback is never counted as direct coverage. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-05 | Record evidence strength and a reproducible verification method, distinguishing runtime observation, static evidence, documentation, mathematics, implementation agreement and assumption. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-06 | Per implementation, counts and percentages for: verified agreement with native; confirmed divergence from native; divergence from documentation; documented agreement unverified against native; suspected divergence; implemented but insufficiently verified; intentional fallback; unsupported or missing; not applicable to Watch. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-07 | Report instruction-level and test-case-level statistics separately, with denominators and overlapping categories stated. Untested never counts as conformant; agreement between backends never counts as verification. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | PARTIALLY_VERIFIED (baseline, audit section 17) |
-| NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | PARTIALLY_VERIFIED (baseline, audit section 17) |
+| NC-01 | Compare separately: Testing VM, Watch interpreter, compiled graph, Sono-GCC, Watch-to-WASM JIT, and the browser WASM runtime with its platform differences from native. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-02 | For every official instruction applicable to Watch mode record documented behavior, established application behavior, their discrepancies, Testing VM and each backend's behavior. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-03 | Record evaluation order, return values, precision, state and memory effects, lifecycle restrictions and exceptional cases. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-04 | Record each backend's execution class: direct, partial, intentional fallback, rejected or unsupported. Fallback is never counted as direct coverage. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-05 | Record evidence strength and a reproducible verification method, distinguishing runtime observation, static evidence, documentation, mathematics, implementation agreement and assumption. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-06 | Per implementation, counts and percentages for: verified agreement with native; confirmed divergence from native; divergence from documentation; documented agreement unverified against native; suspected divergence; implemented but insufficiently verified; intentional fallback; unsupported or missing; not applicable to Watch. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-07 | Report instruction-level and test-case-level statistics separately, with denominators and overlapping categories stated. Untested never counts as conformant; agreement between backends never counts as verification. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-08 | Produce the per-instruction matrix and an aggregate comparison with severity and likely practical impact, reusing B1 to B8, contested-behaviour and baseline findings. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
+| NC-09 | Phase 1 produces the baseline; repeat after the Phase 2 corrections and after Phase 3 optimization, so changes are measurable. | PARTIALLY_VERIFIED (baseline, docs/VM_CONFORMANCE_AUDIT.md section 17; NC-09 repeat outstanding) |
 
 ## Owner clarification 2026-12-27: exhaustive VM audit scope
 
