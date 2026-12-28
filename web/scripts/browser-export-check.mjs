@@ -22,7 +22,11 @@ function probeStageOutput(file) {
   };
 }
 
-const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'artifacts');
+const root = fileURLToPath(new URL('../', import.meta.url));
+// Honour SONO_BROWSER_TEST_OUTPUT_DIR like browser-check.mjs; default stays web/artifacts.
+// Read-only fixtures (reference frame, presentation pack) always come from web/artifacts.
+const artifactRoot = path.join(root, 'artifacts');
+const output = process.env.SONO_BROWSER_TEST_OUTPUT_DIR ? path.resolve(process.env.SONO_BROWSER_TEST_OUTPUT_DIR) : path.join(root, 'artifacts');
 mkdirSync(output, { recursive: true });
 await build({ entryPoints: [path.join(root, 'tests/browser-export.ts')], bundle: true, platform: 'browser', format: 'esm', target: 'es2022', outfile: path.join(output, 'export-verification.js') });
 const worker = readdirSync(path.join(root, 'build/_app/immutable/workers')).find((name) => name.startsWith('export.worker-'));
@@ -54,8 +58,8 @@ const server = createServer((request, response) => {
   }
   if (pathname === '/__export__/test.js') return send('text/javascript', readFileSync(path.join(output, 'export-verification.js')));
   if (pathname === '/__export__/mv') { if (!mvPath) { response.writeHead(404); return response.end(); } return send('video/mp4', readFileSync(mvPath)); }
-  if (pathname === '/__export__/presentation.zip') return send('application/zip',readFileSync(path.join(output,'horizon-presentation.zip')));
-  if (pathname === '/__export__/reference.png') return send('image/png',readFileSync(path.join(output,'desktop-horizon/interpreter-320x180/checkpoint-02-frame-00000030.png')));
+  if (pathname === '/__export__/presentation.zip') return send('application/zip',readFileSync(path.join(artifactRoot,'horizon-presentation.zip')));
+  if (pathname === '/__export__/reference.png') return send('image/png',readFileSync(path.join(artifactRoot,'desktop-horizon/interpreter-320x180/checkpoint-02-frame-00000030.png')));
   if (pathname.startsWith('/__export__/fixture/')) { const file = path.resolve(fixtures, pathname.slice('/__export__/fixture/'.length)); if (file.startsWith(fixtures + path.sep) && existsSync(file)) return send('application/octet-stream', readFileSync(file)); response.writeHead(404); return response.end(); }
   handler(request, response);
 });
