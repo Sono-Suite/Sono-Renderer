@@ -240,6 +240,64 @@ fn differential_parity_fuzzer_sono_gcc_coverage_matches_node_count() {
     }
 }
 
+#[test]
+fn differential_parity_entity_input_writes_follow_the_watch_policy() {
+    use crate::watch_runtime::LifecycleStage as Stage;
+
+    // Entity Input (4004) is writable in every callback stage except updateSpawn.
+    // Interpreter and compiled-graph evaluation must agree on the committed value.
+    let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value": 4004}, {"value": 0}, {"value": 5.5},
+        {"func": "Set", "args": [0, 1, 2]}
+    ]))
+    .unwrap();
+    let compiled = CompiledWatchGraph::compile(&nodes);
+    let stages = [
+        Stage::Preprocess,
+        Stage::SpawnTime,
+        Stage::DespawnTime,
+        Stage::UpdateSpawn,
+        Stage::Initialize,
+        Stage::UpdateSequential,
+        Stage::UpdateParallel,
+        Stage::Terminate,
+    ];
+    for stage in stages {
+        let expected_memory = if stage == Stage::UpdateSpawn {
+            -1.0
+        } else {
+            5.5
+        };
+
+        let mut vm_oracle = WatchVm::new(&nodes);
+        vm_oracle.compiled_graph = None;
+        vm_oracle.context.lifecycle_stage = Some(stage as u8);
+        vm_oracle.memory.set(4004, 0, -1.0);
+        let expected = vm_oracle.execute(3);
+
+        let mut vm_compiled = WatchVm::new(&nodes);
+        vm_compiled.compiled_graph = Some(&compiled);
+        vm_compiled.context.lifecycle_stage = Some(stage as u8);
+        vm_compiled.memory.set(4004, 0, -1.0);
+        let actual = vm_compiled.execute(3);
+
+        assert!(
+            results_match(&expected, &actual),
+            "Entity Input Set at {stage:?}: eval={expected:?} compiled={actual:?}"
+        );
+        assert_eq!(
+            vm_oracle.memory.get(4004, 0),
+            expected_memory,
+            "interpreter Entity Input commit at {stage:?}"
+        );
+        assert_eq!(
+            vm_compiled.memory.get(4004, 0),
+            expected_memory,
+            "compiled Entity Input commit at {stage:?}"
+        );
+    }
+}
+
 #[allow(dead_code)] // unused where the 3-way test is compiled out (wasm32, browser-core)
 /// Visible skip record: prints a `SKIPPED` line (shown with `--nocapture`) and
 /// appends it to `<target>/test-skips.log`, which CI prints after the test step.

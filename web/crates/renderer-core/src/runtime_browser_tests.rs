@@ -26,6 +26,26 @@ mod watch_block_write_tests {
         assert_eq!(vm.execute(7).unwrap(), 99.0);
         assert_eq!(vm.memory.get(4000, 0), 11.0);
     }
+
+    #[test]
+    fn entity_input_writes_follow_the_official_stage_table_in_the_browser_vm() {
+        let nodes: Vec<EngineNode> = serde_json::from_value(serde_json::json!([
+            {"value":4004},{"value":0},{"value":5.5},{"func":"Set","args":[0,1,2]}
+        ]))
+        .unwrap();
+        let mut vm = WatchVm::new(&nodes);
+
+        // Entity Input is writable in every callback stage except updateSpawn.
+        vm.memory.set(4004, 0, -1.0);
+        vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSequential as u8);
+        assert_eq!(vm.execute(3).unwrap(), 5.5);
+        assert_eq!(vm.memory.get(4004, 0), 5.5);
+
+        vm.memory.set(4004, 0, -1.0);
+        vm.context.lifecycle_stage = Some(LifecycleStage::UpdateSpawn as u8);
+        assert_eq!(vm.execute(3).unwrap(), 5.5);
+        assert_eq!(vm.memory.get(4004, 0), -1.0);
+    }
 }
 
 #[cfg(test)]

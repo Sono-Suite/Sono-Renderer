@@ -15,20 +15,13 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         // Read-only for every callback.
         1001 | 2002 | 3000 | 4003 | 4103 => Some(false),
         // Preprocess-only blocks in Sonolus v1.1.5 Watch mode.
-        // `4004` (Entity Input). Open discrepancy (VM-DISP-04 register): the wiki allows every
-        // stage except updateSpawn; kept preprocess-only because the wiki/compiler conflict is not
-        // resolved and no engine writes it outside preprocess. The Testing VM follows the wiki.
-        // is set only during preprocessing;
-        // InitializeJob, UpdateSequentialJob, UpdateParallelJob, TerminateJob,
-        // and early update leave it false, and the writable-range table
-        // returns 0 when false.
         1000
         | 1005
         | 1006
         | 2001
         | 2003..=2005
         | 4001
-        | 4004..=4006
+        | 4005..=4006
         | 4101
         | 4104..=4106
         | 5000..=5001 => stage.map(|stage| stage == preprocess),
@@ -36,9 +29,11 @@ pub(crate) fn watch_block_write_allowed(block: i64, stage: Option<u8>) -> Option
         1002..=1004 | 2000 | 4002 | 4102 => {
             stage.map(|stage| stage == preprocess || stage == update_sequential)
         }
-        // Entity Memory is writable whenever the active entity index is >= 0
-        // (i.e. all entity callbacks, but not the global updateSpawn callback).
-        4000 => stage.map(|stage| stage != update_spawn),
+        // Entity Memory and Entity Input are writable whenever the active entity
+        // index is >= 0 (i.e. all entity callbacks, but not the global updateSpawn
+        // callback). Entity Input (4004) follows the official wiki write table; the
+        // Testing VM uses the same rule as the independent semantic reference.
+        4000 | 4004 => stage.map(|stage| stage != update_spawn),
         // Temporary Memory is writable throughout the complete Watch
         // lifecycle, including updateSpawn.
         10000 => Some(true),
@@ -124,11 +119,18 @@ mod tests {
             (4001, &[Preprocess as u8]),
             (4002, &[Preprocess as u8, UpdateSequential as u8]),
             (4003, &[]),
-            // Sonolus v1.1.5 Watch mode enables the Entity Input write flag
-            // only during preprocessing;
-            // InitializeJob, UpdateSequentialJob, UpdateParallelJob,
-            // TerminateJob, and EarlyUpdateJob leave it false.
-            (4004, &[Preprocess as u8]),
+            (
+                4004,
+                &[
+                    Preprocess as u8,
+                    SpawnTime as u8,
+                    DespawnTime as u8,
+                    Initialize as u8,
+                    UpdateSequential as u8,
+                    UpdateParallel as u8,
+                    Terminate as u8,
+                ],
+            ),
             (4005, &[Preprocess as u8]),
             (4006, &[Preprocess as u8]),
             (4101, &[Preprocess as u8]),

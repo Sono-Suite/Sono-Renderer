@@ -1097,6 +1097,31 @@ fn watch_mem_view_flat_slabs_bounds_and_watch_single_rounding() {
     }
 }
 
+#[test]
+fn entity_input_is_never_a_flat_slab_write_so_policy_is_enforced_by_the_vm() {
+    // Entity Input (4004) has no flat slab in the sono_gcc view. Writes must be
+    // refused here so the caller falls back to the policy-checked WatchVm path.
+    let mut temp = vec![0.0_f64; 4];
+    let mut entity_mem = vec![0.0_f64; 4];
+    let mut entity_shared = vec![0.0_f64; 2];
+    let mut view = WatchMemView {
+        temp: temp.as_mut_ptr(),
+        temp_len: temp.len(),
+        entity_mem: entity_mem.as_mut_ptr(),
+        entity_mem_len: entity_mem.len(),
+        entity_mem_block: 4000,
+        entity_shared: entity_shared.as_mut_ptr(),
+        entity_shared_len: entity_shared.len(),
+        entity_shared_writable: 1,
+        ..Default::default()
+    };
+    unsafe {
+        assert!(!view.write(4004, 0, 5.5));
+        assert!(!view.write(4004, 1, 5.5));
+    }
+    assert_eq!(entity_mem, vec![0.0; 4]);
+}
+
 #[cfg(windows)]
 #[test]
 fn single_table_export_and_cfg_lowering_emit_valid_abi_v5() {
