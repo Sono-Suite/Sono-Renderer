@@ -204,3 +204,66 @@ with `--watch-workers 1`, where no gate applies, the two binaries differed by -1
 to +1.4%. A 128-entity stage gate did not remove it and lost most of the larp gain.
 A 5 s larp 720p60 wgpu export gave identical video and audio frame hashes with the
 lower gates, and 3.78 s against 4.40 s (one run each).
+
+## Phase A: v1.2.2 (dbca6302) against dev (a845b0bd) (2026-12-28)
+
+Baseline: `artifacts/baseline-v1.3.0/bin/renderer-dbca6302.exe`, SHA-256
+61341C9B...AB20. Current: `renderer.exe` built from `a845b0bd` with
+`cargo +1.99.0 build --locked --release`, copied to
+`artifacts/perf-phaseA-20261228/bin/renderer-a845b0bd.exe`, SHA-256
+5695EF47...C3BC91. Both use rustc 1.99.0, the same inputs and the same host
+(i7-12700KF, RTX 3070 and RTX 3050, driver 32.0.16.1692, Windows 11). Both report
+version 1.2.2; identify builds by SHA-256. Every child process ran with a
+per-binary LOCALAPPDATA and TEMP under `C:\sono-phaseA-20261228` (each with its
+own copy of the managed FFmpeg 8.1), so the owner's caches and performance
+history were not written (checked: no owner file changed). Host load was 2-8%
+with no other renderer or build running. Variant order alternated each round to
+cancel drift.
+
+Export (`render-video`, Horizon, 1280x720, 30 fps, 5 s, CRF 23, interpreter,
+`--no-ui`): 1 warm-up, then 5 measured rounds. Median (min to max) wall seconds.
+
+| Workload | Baseline | Current | Median change | Peak WS (MiB) base / cur |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 9.379 (9.281 to 9.416) | 9.465 (9.404 to 9.747) | +0.9% | 51.2 / 52.6 |
+| WGPU | 2.212 (2.171 to 2.397) | 2.336 (2.225 to 2.389) | +5.6% (see below) | 252.6 / 252.5 |
+| CPU + MV (`TestingSuite/dreamer_recording.mp4`, 1170x2532 60 fps) | 10.075 (9.836 to 10.119) | 10.151 (10.061 to 10.171) | +0.8% | 80.1 / 80.2 |
+| WGPU + MV | 3.704 (3.545 to 3.949) | 3.801 (3.631 to 4.182) | +2.6% | 272.3 / 270.5 |
+
+Output identity: the MP4 SHA-256 and the decoded-frame hash are identical between
+baseline and current in every measured round of all four workloads, and the
+sizes match (1,428,609 / 1,900,991 / 2,650,831 / 3,141,633 bytes). PSNR between
+the round-1 outputs is infinite (identical).
+
+WGPU follow-up (the +5.6% was not trusted from five rounds):
+- 15 alternating rounds, 5 s: baseline 2.213 (2.173 to 2.394), current 2.267 (2.201 to 2.477); median +2.4%, mean +2.3%.
+- 30 s export, 5 alternating rounds: baseline 4.303 (4.229 to 4.316), current 4.202 (4.153 to 4.313); median -2.3%.
+- One `--profile` pair (5 s): total export 1.992 s baseline, 1.950 s current; render phase 0.743 s and 0.690 s; no stage grew.
+
+The gap is at most about 50 ms per process and turns negative at 30 s, so it reads as fixed per-process cost or run-order noise, not a per-frame regression. The stall watchdog (100 ms monitor tick) has no switch, so it was not isolated; no reproducible per-frame slowdown was found.
+
+Performance benchmark (`performance benchmark`, `--warmup 1 --iterations 5 --compare-vm-gcc`, 3 alternating rounds = 15 measured samples per mode). Median execution ms (min to max):
+
+| Backend | Mode | Baseline | Current | Change |
+| --- | --- | ---: | ---: | ---: |
+| CPU | interpreter | 8940.9 (8742 to 9040) | 8882.0 (8718 to 9158) | -0.7% |
+| CPU | sono-gcc | 8927.6 (8746 to 9089) | 8798.7 (8663 to 9020) | -1.4% |
+| WGPU | interpreter | 904.6 (820 to 1051) | 839.1 (752 to 1064) | -7.2% (noisy) |
+| WGPU | sono-gcc | 859.4 (761 to 1105) | 884.1 (725 to 986) | +2.9% (noisy) |
+
+run-watch Horizon t=10 (`scripts/benchmark_sono_gcc.ps1`, 3 alternating rounds x 5 runs per mode, Watch ms at 1 ms resolution): interpreter 19 / 19 (0%); sono-gcc 19 / 20 (+5%, which is one millisecond of quantization). Draw SHA-1 `10d402a9...` identical in every run of both builds.
+
+Verdict: pass for CPU exports and the 30 s WGPU export; inconclusive for short WGPU exports (5 s: +2.4% over 15 rounds; with MV +2.6% over 5 rounds), about 50 to 100 ms per process. Recheck on the release candidate. Not covered by this run: AUTO-PLAY badge and overwrite checks (outside the measured export path), the desktop UI (`--no-ui` only), the browser, and GPU timestamps.
+
+## Phase B: production bottleneck screen (2026-12-28)
+
+No optimization was made. Measured for P2 on Horizon (current build,
+`run-watch --profile --no-vm-accounting`, 10 s): 6,017 callbacks, 169,501
+node evaluations, 73,922 compiled dispatches, 1,567 ordered callbacks,
+0 parallel callbacks. The generic-op fallback (`WatchOp::Generic` routed to
+`eval`, `src/runtime.rs`) has no counter in the tree, so its share is not
+measured and P2 remains open. Changing it would mean adding instrumentation
+first. P1 and P5 are UI and GPU paths outside `src/runtime*` and `src/sono_gcc*`.
+Decision: nothing was changed in this pass, and no candidate met the bar
+(reproducible gain above noise with identical draw hashes). Next step for P2:
+count generic fallbacks in a throwaway instrumented build, then decide.
