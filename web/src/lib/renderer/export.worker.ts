@@ -18,5 +18,5 @@ scope.onmessage = async ({ data }) => {
   try {
     const result = await runWorkerExport(data.files as ExportFiles, data.settings as ExportSettings, data.base, abort.signal, decode, (telemetry) => scope.postMessage({ type: 'progress', telemetry }), (client) => { renderer = client; }, data.fileHandle);
     scope.postMessage({ type: 'complete', result });
-  } catch (error) { scope.postMessage({ type: 'error', error: String(error), cancelled: abort.signal.aborted }); }
+  } catch (error) { scope.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error), cancelled: abort.signal.aborted }); }
 };

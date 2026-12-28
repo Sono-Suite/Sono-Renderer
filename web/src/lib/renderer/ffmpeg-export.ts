@@ -1,6 +1,7 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import ffmpegWorkerUrl from './ffmpeg-loader.worker.ts?worker&url';
 import type { ExportPhase, ExportStageUpdate, FFmpegInitializationEvent } from './export-types';
+import { retryTransientNetworkError } from './transient-fetch';
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
 
 const FFMPEG_INITIALIZATION_TIMEOUT_MS = 90_000;
@@ -85,7 +86,13 @@ async function probeFfmpegAsset(url: string, assetName: string, signal: AbortSig
   report(stage, { url });
   const started = performance.now();
   let response: Response;
-  try { response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal }); }
+  try {
+    // A transient transport failure (a reused keep-alive socket closed by the server) is retried before the export is failed.
+    response = await retryTransientNetworkError(() => fetch(url, { method: 'HEAD', cache: 'no-store', signal }), {
+      signal,
+      onRetry: (attempt, error) => report(`${stage}-retry`, { url, error: `attempt ${attempt} failed: ${String(error)}` })
+    });
+  }
   catch (error) {
     const message = `Cannot reach the local FFmpeg ${assetName} asset at ${url}: ${String(error)}`;
     report(`${stage}-failed`, { url, error: message });
