@@ -1,5 +1,5 @@
 import { RendererWorkerClient, type FrameAudioEvents, type RenderedPixels } from './client';
-import { exportTimeline } from './offline-export';
+import { exportTimeline, waitForEncodeQueue } from './offline-export';
 import { effectiveIntroFrames, effectiveResultsFrames, type ChartPresentationConfig } from './chart-presentation';
 import { buildAudioPlan, mixAudioBlock, type PcmClip } from './offline-audio';
 import { WebMMuxer, StreamingWebMMuxer } from './webm';
@@ -131,6 +131,9 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       const track = await client.loadReplayTouchFile(files.replayTouches);
       client.setReplayTouchConfig({ ...defaultReplayTouchOverlayConfig(), enabled: true });
       client.setReplayTouchTrack(track);
+    } else {
+      // Detach any track left by an earlier preview so the export output stays unchanged.
+      client.setReplayTouchTrack(null);
     }
     emit('preparation', 'Decoding local audio without an audio playback context.', true);
     const clips = new Map<number, PcmClip>(), names = new Map<string, PcmClip>();
@@ -341,7 +344,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       const timestamp = Math.round(outputIndex * 1e6 / settings.fps), nextTimestamp = Math.round((outputIndex + 1) * 1e6 / settings.fps);
       const frame = new VideoFrame(stageCanvas, { timestamp, duration: nextTimestamp - timestamp });
       try { video!.encode(frame, { keyFrame: outputIndex % (settings.fps * 2) === 0 }); } finally { frame.close(); }
-      while (video!.encodeQueueSize >= 8) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      await waitForEncodeQueue(video!, 8, check);
       writeAudioThrough(outputIndex);
     };
     const stageCanvas = new OffscreenCanvas(settings.width, settings.height);
@@ -420,23 +423,11 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
       writeAudioThrough(index + introFrames);
       stageTimes.audioMs += performance.now() - audioStarted;
       stageTimes.videoQueueDepthSum += video.encodeQueueSize; stageTimes.videoQueueDepthSamples++; stageTimes.maxVideoQueueDepth = Math.max(stageTimes.maxVideoQueueDepth, video.encodeQueueSize);
-      const videoWaitStarted = performance.now(); let videoWaited = false;
-      while (video.encodeQueueSize >= 8) {
-        videoWaited = true;
-        await new Promise<void>((resolve) => {
-          const encoder = video!;
-          let timer: ReturnType<typeof setTimeout>;
-          const done = () => { clearTimeout(timer); encoder.removeEventListener('dequeue', done); resolve(); };
-          encoder.addEventListener('dequeue', done, { once: true });
-          // A bounded timer also rechecks cancellation and encoder failures if
-          // the browser does not deliver a dequeue event.
-          timer = setTimeout(done, 10);
-        });
-        check();
-      }
+      const videoWaitStarted = performance.now(); const videoWaited = video.encodeQueueSize >= 8;
+      await waitForEncodeQueue(video, 8, check);
       if (videoWaited) { stageTimes.videoQueueWaitMs += performance.now() - videoWaitStarted; stageTimes.videoQueueWaits++; }
       const audioWaitStarted = performance.now();
-      while (audio && audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+      if (audio) await waitForEncodeQueue(audio, 16, check);
       stageTimes.audioQueueWaitMs += performance.now() - audioWaitStarted;
       const muxWaitStarted = performance.now();
       while (pendingWrites > 32) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
@@ -511,7 +502,9 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     clearInterval(watchdog);
     if (video && video.state !== 'closed') video.close(); if (audio && audio.state !== 'closed') audio.close();
     if (output && output.state !== 'finalized') await output.cancel().catch(() => {});
-    if (writable && signal.aborted) await writable.abort().catch(() => {});
+    // A selected-file stream that did not finish (cancel or any encoder/mux failure) is aborted so the
+    // user's file handle is released instead of waiting for garbage collection.
+    if (writable && (signal.aborted || (output && output.state !== 'finalized'))) await writable.abort().catch(() => {});
     await spool?.dispose();
     await pcmSpool?.dispose();
     signal.removeEventListener('abort', cancel); client.dispose();

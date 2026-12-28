@@ -214,7 +214,7 @@ export async function exportOffline(o: ExportOptions): Promise<{ blob: Blob; war
         try { audio.encode(data); } finally { data.close(); }
         // Flushing Opus midway can add encoder padding at every batch boundary.
         // Backpressure waits for dequeue; only the final flush ends the stream.
-        while (audio.encodeQueueSize >= 16) { await new Promise((resolve) => setTimeout(resolve, 0)); check(); }
+        await waitForEncodeQueue(audio, 16, check);
         o.progress(`Mixing offline audio: ${Math.min(samples, sample + count)} of ${samples} samples…`);
       }
       await audio.flush();

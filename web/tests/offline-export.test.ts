@@ -158,3 +158,39 @@ test('offline video backpressure returns immediately below the queue limit', asy
   await waitForEncodeQueue(encoder, 4, () => { checks++; });
   assert.equal(checks, 0);
 });
+
+test('offline video backpressure keeps a simulated slow encoder bounded and still finishes', async () => {
+  class SlowEncoder extends EventTarget {
+    encodeQueueSize = 0;
+    maxQueue = 0;
+    encode() {
+      this.encodeQueueSize++;
+      this.maxQueue = Math.max(this.maxQueue, this.encodeQueueSize);
+      // The encoder completes one frame every 2 ms, emitting dequeue as the browser does.
+      setTimeout(() => { this.encodeQueueSize--; this.dispatchEvent(new Event('dequeue')); }, 2);
+    }
+  }
+  const encoder = new SlowEncoder();
+  const frames = 60;
+  for (let index = 0; index < frames; index++) {
+    encoder.encode();
+    await waitForEncodeQueue(encoder, 4, () => {});
+  }
+  while (encoder.encodeQueueSize > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.ok(encoder.maxQueue <= 4, `queue reached ${encoder.maxQueue}, above the limit of 4`);
+});
+
+test('offline video backpressure makes progress when the browser drains the queue without dequeue events', async () => {
+  // Some browsers can drop the dequeue event for a drained frame; the bounded timer must notice the lower queue size.
+  class SilentEncoder extends EventTarget {
+    encodeQueueSize = 8;
+    drainAfter = 3;
+  }
+  const encoder = new SilentEncoder();
+  let rechecks = 0;
+  const pending = waitForEncodeQueue(encoder, 4, () => { rechecks++; });
+  setTimeout(() => { encoder.encodeQueueSize = 3; }, 25);
+  await pending;
+  assert.equal(encoder.encodeQueueSize, 3);
+  assert.ok(rechecks >= 1);
+});

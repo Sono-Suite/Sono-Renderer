@@ -55,7 +55,14 @@ class ExportManager {
     this.startedAt = performance.now();
     this.stalled = undefined;
     this.state = { running: true, telemetry: { phase:'preparation',frames:0,totalFrames:0,chartTime:0,frameProgress:0,workflowStep:1,workflowSteps:7,phaseProgress:null,phaseElapsedMs:0,lastProgressElapsedMs:0,phaseTimingsMs:{},elapsedMs:0,throughput:0,etaSeconds:null,workerStatus:'starting export worker',outputBytes:0,diagnostics:{watchdogWarnings:0},evaluationMs:0,rasterMs:0,encodingMs:0 } }; this.notify();
-    const worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' }); this.worker = worker;
+    let worker: Worker;
+    try { worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' }); }
+    catch (error) {
+      // A worker that cannot be created must not leave the manager marked as running.
+      this.state = { running: false, error: String(error) }; this.notify();
+      throw error;
+    }
+    this.worker = worker;
     const workloadOf = (frames: number): WatchdogWorkload => ({
       frameCount: frames > 0 ? frames : undefined,
       chartSeconds: frames > 0 && settings.fps > 0 ? frames / settings.fps : undefined,
@@ -92,7 +99,9 @@ class ExportManager {
         const name = this.state.telemetry?.temporaryFile;
         if (name && /^sono-export-[0-9a-f-]+\.(webm|f32)$/.test(name)) void (async () => {
           const root = await navigator.storage.getDirectory();
-          for (let attempt = 0; attempt < 5; attempt++) { try { await root.removeEntry(name); return; } catch (error) { if ((error as DOMException).name === 'NotFoundError') return; await new Promise((resolve) => setTimeout(resolve, 200)); } }
+          // A terminated worker releases its OPFS sync handle asynchronously, so removal can stay locked for a
+          // few seconds after the worker is gone. Retry for about 10 s before giving up.
+          for (let attempt = 0; attempt < 50; attempt++) { try { await root.removeEntry(name); return; } catch (error) { if ((error as DOMException).name === 'NotFoundError') return; await new Promise((resolve) => setTimeout(resolve, 200)); } }
         })().catch(() => {});
         this.notify();
       };
