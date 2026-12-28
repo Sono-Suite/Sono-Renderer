@@ -50,7 +50,7 @@ executing it, unless the row says otherwise.
 | G3 | AP ending audio starts early when length is non-default | Audio timing investigation | KNOWN_LIMITATION | [G](#g-ap-ending-visual-and-audio-checks) |
 | G4 | Intro, 4:3 and arbitrary-resolution interactive acceptance | Tracker OWNER_DEFERRED rows | Reopened, open work | [G](#g-ap-ending-visual-and-audio-checks) |
 | H | Performance measurements on a quiet host | VM-8-02, VM-8-11 | Campaign work | [H](#h-performance-measurements-on-a-quiet-host) |
-| I | Four-digit combo glow, visual review | CA-7-03, CA-3-16, AUD-001 | OWNER_VERIFICATION_REQUIRED | [I](#i-four-digit-combo-glow-and-clipping-visual-review) |
+| I | Four-digit combo glow, visual review | CA-7-03, CA-3-16, AUD-001 | VERIFIED (owner, 2026-12-28: combo 2545 in a v1.2.1 export) | [I](#i-four-digit-combo-glow-and-clipping-visual-review) |
 | J | Settings and Experiments GUI (egui) | FP-6-06, FP-6-13 | OWNER_VERIFICATION_REQUIRED | [J](#j-settings-and-experiments-gui-egui) |
 | K | Browser first-run workflow and responsive layout | FP-3-11, FP-3-17, CA-3-72, CA-3-74 | OWNER_VERIFICATION_REQUIRED | [K](#k-browser-first-run-workflow-and-responsive-layout) |
 | L | Watermark visual check (after WP-1 commit) | WM-08, WM-02 | OWNER_VERIFICATION_REQUIRED | [L](#l-watermark-visual-check-default-custom-with-default-none) |
