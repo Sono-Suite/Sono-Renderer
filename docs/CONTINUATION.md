@@ -35,19 +35,19 @@ every asset, manifests record `dbca6302`, and the published Windows build render
 job never got a runner, which the release gate accepts. Known: the Linux `.sha256` file names
 `target/distribution/...`, so `sha256sum -c` fails beside the download (the hash is correct).
 
-**Current work (owner, 2026-12-28): v1.3.0.**
+**Current work: v1.3.x patches and the deferred rows.**
 v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
-**Publication (owner, 2026-12-28):** v1.3.0 may be published once release validation passes,
-and v1.3.x patches are authorized in advance. This replaces "stop at an unpublished candidate".
+**v1.3.0 published and verified (2026-12-28):** source `f1d13e00`, release run `52433713292` (all jobs
+green). Windows and Linux certification passed 10 of 10 jobs each on that commit (Linux in WSL
+Ubuntu-24.04 with the read-permission override dropped). Checked after publication: 12 assets, every
+checksum list, attestation of every asset, manifests record `f1d13e00`, and the Windows portable build
+renders with NVENC (direct path) and NVDEC, with bundled and custom archives.
+v1.3.x patch releases are authorized in advance.
 
-State on 2026-12-28:
-
-- Version is 1.3.0; notes: `release-notes/v1.3.0.md`.
-- Done: known-issue fixes (FIX rows in the [POST tracker](POST_V1_2_0_TRACKER.md)), custom resource archive lists and fallbacks, watchdogs, CI gaps.
-- Next: merge `dev` to `main`, release certification on Windows and Linux (WSL Ubuntu-24.04) on the exact commit (the v1.2.0 waiver does not cover v1.3.0), dispatch `release.yml`, verify the published assets.
 - Deferred to v1.3.x (open): FIX-16, WD-03 to WD-05 and the slow carried rows ([V1_3_0_CARRIED_WORK.md](V1_3_0_CARRIED_WORK.md)). Open defects: FIX-18, FIX-21.
 - Waiting on the owner: AMD laptop check (FIX-15), real replay testing, Android retest of custom archives, desktop-window checks of the new lists and prompts.
+- CI gap: the Linux CI job does not run the full library tests; a Windows-only test reached certification that way.
 
 ## v1.2.1 published (2026-12-28)
 
