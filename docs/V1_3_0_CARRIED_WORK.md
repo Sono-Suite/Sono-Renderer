@@ -327,3 +327,38 @@ Scope: the ID rows of `CAMPAIGN_TRACKER.md` whose status is still unfinished, cl
 **Not covered by this classification:** the watchdog (WD) rows, which the 2026-12-28 amendment places in v1.3.0, are in `POST_V1_2_0_TRACKER.md`, not in `CAMPAIGN_TRACKER.md`; they need their own pass. Named unfinished rows other than those cited above (for example rows 92, 93, 132, 139, 194, 195, 196, 197, 198, 199) are not separately classified.
 
 **Checks run for this section:** `python scripts/check_doc_links.py .` and `python scripts/check_reference_direction.py` (both passed: 45 active Markdown files checked, exit 0; reference-direction check 0 findings). No build, test run, git command, keyboard, mouse or foreground input was used. No tracker status was changed.
+
+## Carried-row pass, 2026-12-28 (v1.3.0 easy-row pass; HEAD `0c198ff3`)
+
+Scope: class D (102 rows) and the cheap class V rows, per the owner's carried-rows amendment in `GOAL.md`. Rules: a row is `VERIFIED` only when its whole criterion has evidence; otherwise `PARTIALLY_VERIFIED` with the gap stated. No GUI, hardware or foreground input; no build, benchmark or full test run; read-only `gh`.
+
+**Rows closed to `VERIFIED` in this pass: 0.** No class D row was fully evidenced. The candidates checked were blocked by a gap the tracker itself names: CA-6-08..14 need CI on `HEAD`, and the cited run (`52351137946`) is `success` on `4221c9f9`, not `0c198ff3`. CA-6-15's JSON counterpart holds only the GPU vendor and platform fields, not the per-target steps or known-incompatibility fields. VM-INV-02 has two functions whose official pages return 404 (no alternate official source recorded).
+
+**Rows whose evidence was refreshed, still `PARTIALLY_VERIFIED`: 10.** CA-6-08..15 (run currency, and the JSON gap for CA-6-15) and CA-1-09 (today's read-only `gh` results: run `52412516170` in progress on `a4fa4998`; run `52409001753` on `df1e6fe5` failed with only `macos-build` cancelled). `docs/COMPATIBILITY_MATRIX.md` carries the same CI-currency note.
+
+**Deferred to v1.3.x patch releases (open, not waived or passed): all 102 class D rows.** The class D rows need substantive authoring or depend on work not done yet:
+
+| Reason | Rows |
+| --- | --- |
+| Implementation re-audit and per-field matrix (long document work) | FP-1-01..05, FP-1-07..15 (14) |
+| Worker-slot and parity records | FP-2-28, FP-7-04 (2) |
+| CI adequacy reviews (per-platform review of `ci.yml`, plus lint and packaging decisions) | CA-2-02..10, CA-2-12..14, CA-2-18 (13) |
+| Per-step ledger for every audit entry | CA-5-02, CA-5-03, CA-5-09 (3) |
+| Per-target records waiting on CI at `HEAD` | CA-6-08..15 (8) |
+| Documentation reconciliation and final-accuracy checks (after the v1.3.0 work is done) | CA-7-11, CA-8-01, CA-8-03, CA-8-08 (4) |
+| Consolidated report (depends on completed work; CA-10-01..03 and CA-10-07 not started) | CA-10-01..04, CA-10-07..11, CA-10-14 (10) |
+| VM performance report and per-instruction fields; the report rows (VM-10-13, VM-10-16..32) need quiet-host benchmarks | VM-10-01..35 (35; VM-10-36 is already VERIFIED and not counted) |
+| Disclosure implied-meaning review of prose and release assets | DOC-DISC-01 (1) |
+| Shared-helper consolidation (duplication kept deliberately for independence) | VM-TEST-13 (1) |
+| Baseline repeat after corrections (NC-09 needs the corrections first) | NC-01..09 (9) |
+| Register carry-forward under CF-01; policy row | VM-DISP-04, XP-03 (2) |
+
+Note on the classification: the D class is not purely documentation. VM-10-13 and VM-10-16..32 need benchmark data, and NC-09 needs later corrections. These are deferred for that reason, not for the wording alone.
+
+**V rows not closed in this pass (all remain open):** `CA-1-13` (docs-only run `52369072864` succeeded with native jobs running; the skip is not shown for docs-only pushes, so the row stays `Implemented but not verified`); `VM-INV-02` (two 404 functions); the remaining V rows, which need code, test or CI runs beyond the cheap read-only checks used here.
+
+**Counts (this pass):** closed to VERIFIED 0; refreshed PARTIALLY_VERIFIED 10; D rows still open 102 (deferred to v1.3.x, as above).
+
+**Defects seen, not fixed (no code changed):** none in product code. CI on `dev`: run `52409001753` (`df1e6fe5`) failed because the `macos-build` job was cancelled; the same job was cancelled with no runner in earlier runs (`CA-2-04`). Not investigated to a cause (read-only scope). Run `52405618449` (`3cf2b946`) also `failure`; its jobs were not read.
+
+**Checks run (2026-12-28, after the edits above):** `python scripts/check_doc_links.py .` (45 files, no broken links); `python scripts/check_reference_direction.py` (0 findings); `python scripts/check_vm_matrix.py` (191 official, 91 experimental, 0 findings); `python scripts/generate_vm_test_report.py --check` (up to date). Read-only `gh run list` and `gh run view` only. No build, test run, keyboard, mouse or foreground input.

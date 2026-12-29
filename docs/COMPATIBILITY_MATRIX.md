@@ -54,4 +54,4 @@ Each row records what is implemented, what compile or CI evidence exists, the so
 
 **CA-6-15 (machine-readable counterpart), 2026-12-28:** the GPU vendor and platform rows of `docs/compatibility-matrix.json` were reconciled with this document by reading the source: AMF and QSV encoder probes (`src/video_export.rs`, `HardwareEncoder::PROBE_ORDER`, on by default through `hw_video_encode`), D3D11VA/VA-API decode probes (`src/export_mv.rs`, `hw_decode_probe_order`), and packed readback on NVIDIA Vulkan (`src/gpu_render.rs`, `allow_packed_readback_backend`). This is a source read only; no export or GPU run was performed.
 
-**Remaining step for CA-6-08 to CA-6-14 to become VERIFIED:** confirm that the cited CI evidence is current at `dev` `HEAD` (run `52351137946` was in progress when checked on 2026-12-28).
+**Remaining step for CA-6-08 to CA-6-14 to become VERIFIED:** confirm that the cited CI evidence is current at `dev` `HEAD`. Checked read-only on 2026-12-28: run `52351137946` is `success` on `4221c9f9`, which is not `HEAD` (`0c198ff3`), so the currency gap remains.
