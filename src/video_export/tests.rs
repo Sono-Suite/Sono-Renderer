@@ -3241,6 +3241,29 @@ fn none_choice_loads_nothing_for_its_category_and_leaves_other_defaults_alone() 
 }
 
 #[test]
+fn next_sekai_default_choice_resolves_to_the_engine_default_name() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/nse/next-sekai-engine.zip");
+    let package = crate::formats::load_engine(&engine).unwrap();
+    let defaults =
+        select_resource_names(&package, None, &crate::render::ResourceOverrides::default())
+            .unwrap();
+    let overrides = crate::render::ResourceOverrides {
+        background_name: Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into()),
+        particle_name: Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into()),
+        ..Default::default()
+    };
+    let selected = select_resource_names(
+        &package,
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME),
+        &overrides,
+    )
+    .unwrap();
+    assert_eq!(selected.skin, defaults.skin);
+    assert_eq!(selected.background, defaults.background);
+    assert_eq!(selected.particle, defaults.particle);
+}
+
+#[test]
 fn intro_presentation_frames_are_emitted_in_order_at_full_frame_size() {
     let config = crate::chart_presentation::ChartPresentationConfig::default();
     let metadata = crate::chart_presentation::ResolvedChartMetadata::default();

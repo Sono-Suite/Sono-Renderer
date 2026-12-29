@@ -224,6 +224,9 @@ impl VideoPreset {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ResourceOverrides {
+    /// Archive the skin loads from when it is a bundled Next SEKAI skin. Absent keeps `resources`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<PathBuf>,
     pub particles: Option<PathBuf>,
     pub effects: Option<PathBuf>,
     pub background: Option<PathBuf>,

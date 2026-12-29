@@ -3228,6 +3228,9 @@ impl Desktop {
                             .filter(|p| !p.as_os_str().is_empty())
                             .unwrap_or_else(|| std::path::Path::new("."));
                         let paths = project.resolved_inputs(base);
+                        if let Some(choices) = &project.overrides.resource_choices {
+                            crate::resource_selection::write_choices(&mut self.config, choices);
+                        }
                         self.config.engine = paths.engine.unwrap_or_default();
                         self.config.level = paths.level.unwrap_or_default();
                         self.config.resources = paths.resources.unwrap_or_default();
@@ -13128,6 +13131,9 @@ impl Desktop {
             }
         }
         ui.add_space(12.0);
+        // Automatic choices are shown here, outside the collapsing section, so they stay visible.
+        self.resource_picker.sync(&mut self.config);
+        self.resource_picker.notices_ui(ui);
         let has_custom_overrides = !self.config.engine.as_os_str().is_empty()
             || !self.config.resources.as_os_str().is_empty()
             || self.config.resource_overrides.particles.is_some()
@@ -13781,9 +13787,10 @@ impl Desktop {
             .button("Analyze current engine, resources, and level")
             .clicked()
         {
-            match crate::compatibility::analyze_with_options(
+            match crate::compatibility::analyze_with_skin_source(
                 &self.config.engine,
                 &self.config.resources,
+                crate::resource_selection::skin_override(&self.config),
                 &self.config.level,
                 self.compatibility_dynamic,
             ) {
@@ -16931,8 +16938,10 @@ impl Desktop {
         if self.quick_validation_job.is_some() {
             return;
         }
+        self.resource_picker.sync(&mut self.config);
         let config = self.config.clone();
         let mut worker_config = config.clone();
+        let picker_owned = self.resource_picker.owned();
         let wake = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
@@ -16943,8 +16952,12 @@ impl Desktop {
                         .apply_zero_setup_defaults()
                         .context("Resolving default Next SEKAI Engine and Skin")?;
                     // Custom archives: every category must resolve to an item in the archive, or None.
-                    crate::resource_selection::finalize_custom_choices(&mut worker_config)
-                        .context("Choosing resources from the custom resource archive")?;
+                    let mut picker_owned = picker_owned;
+                    let notices = crate::resource_selection::finalize_custom_choices(
+                        &mut worker_config,
+                        &mut picker_owned,
+                    )
+                    .context("Choosing resources from the custom resource archive")?;
                     obvious_validation(&worker_config)?;
                     worker_config
                         .validate_export_inputs()
@@ -16986,10 +16999,12 @@ impl Desktop {
                             "Could not inspect FFmpeg yet: {error:#}. Export will report a detailed error if the tools cannot be resolved."
                         ),
                     };
-                    let report = crate::compatibility::analyze(
+                    let report = crate::compatibility::analyze_with_skin_source(
                         &worker_config.engine,
                         &worker_config.resources,
+                        crate::resource_selection::skin_override(&worker_config),
                         &worker_config.level,
+                        false,
                     )
                     .context("Reading the engine, level, and resource package")?;
                     let summary = if let Some(warning) = &output_warning {
@@ -17000,6 +17015,13 @@ impl Desktop {
                         "Required files are readable. Compatibility analysis is complete; review any findings below before rendering.".into()
                     };
                     let mut details = crate::compatibility::render_human_readable(&report);
+                    if !notices.is_empty() {
+                        let lines: Vec<String> = notices
+                            .iter()
+                            .map(|notice| format!("Automatic choice: {notice}"))
+                            .collect();
+                        details = format!("{}\n\n{details}", lines.join("\n"));
+                    }
                     if let Some(warning) = output_warning {
                         details = format!("{warning}\n\n{details}");
                     }
@@ -20041,7 +20063,10 @@ impl Desktop {
         let mut config = self.config.clone();
         self.preview_error = None;
         // A custom archive must have every category chosen before a still frame renders.
-        if let Err(error) = crate::resource_selection::finalize_custom_choices(&mut config) {
+        let mut picker_owned = self.resource_picker.owned();
+        if let Err(error) =
+            crate::resource_selection::finalize_custom_choices(&mut config, &mut picker_owned)
+        {
             self.preview_error = Some(format!("{error:#}"));
             return;
         }

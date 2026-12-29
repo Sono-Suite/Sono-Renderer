@@ -438,11 +438,18 @@ pub(crate) fn select_resource_names(
 ) -> Result<SelectedResourceNames> {
     let resource_defaults: std::collections::BTreeMap<_, _> =
         package.metadata.resource_defaults().into_iter().collect();
-    let skin = skin_override
-        .map(str::to_owned)
-        .or_else(|| resource_defaults.get("skins").cloned())
-        .or_else(|| package.metadata.skin_name.clone())
-        .context("engine has no default skin name")?;
+    // The Next SEKAI default skin is the engine default name, as for an absent skin.
+    let default_skin = || {
+        resource_defaults
+            .get("skins")
+            .cloned()
+            .or_else(|| package.metadata.skin_name.clone())
+    };
+    let skin = match skin_override {
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) | None => default_skin(),
+        Some(name) => Some(name.to_owned()),
+    }
+    .context("engine has no default skin name")?;
     // `NONE_NAME` loads nothing for that category and never falls back to a default.
     let effect = choose_resource_name(overrides.effect_name.as_deref(), || {
         resource_defaults
@@ -477,6 +484,7 @@ fn choose_resource_name(
 ) -> Option<String> {
     match explicit {
         Some(crate::resource_selection::NONE_NAME) => None,
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) => fallback(),
         Some(name) => Some(name.to_owned()),
         None => fallback(),
     }
@@ -485,11 +493,23 @@ fn choose_resource_name(
 /// Loads the named resources the Watch session needs for `config`, using the same
 /// names, sources and loaders as the export pipeline. Nothing is rendered.
 pub fn preflight_selected_resources(config: &RenderConfig) -> Result<()> {
+    let mut headless = config.clone();
+    for notice in crate::resource_selection::finalize_headless(&mut headless)? {
+        eprintln!("warning: {notice}");
+    }
+    let config = &headless;
     let package = crate::formats::load_engine(&config.engine)?;
     let selected =
         select_resource_names(&package, config.skin.as_deref(), &config.resource_overrides)?;
     let overrides = &config.resource_overrides;
-    crate::formats::load_skin_sprite_names(&config.resources, &selected.skin)?;
+    crate::formats::load_skin_sprite_names(
+        config
+            .resource_overrides
+            .skin
+            .as_deref()
+            .unwrap_or(&config.resources),
+        &selected.skin,
+    )?;
     if let Some(name) = selected.effect.as_deref() {
         crate::formats::load_effect_clip_names(
             overrides.effects.as_deref().unwrap_or(&config.resources),
@@ -521,6 +541,11 @@ fn export_config_with_tools_controlled(
     resolve_tools: impl FnOnce() -> Result<ffmpeg::FfmpegInstallation>,
     control: crate::export_control::ExportControl,
 ) -> Result<ExportReport> {
+    let mut headless = config.clone();
+    for notice in crate::resource_selection::finalize_headless(&mut headless)? {
+        eprintln!("warning: {notice}");
+    }
+    let config = &headless;
     config.validate()?;
     control.check()?;
     let output = config

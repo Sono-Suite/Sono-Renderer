@@ -232,9 +232,23 @@ pub fn analyze_with_options(
     level_path: &Path,
     dynamic: bool,
 ) -> Result<CompatibilityReport> {
+    analyze_with_skin_source(engine, resource_path, None, level_path, dynamic)
+}
+
+/// Like `analyze_with_options`, but the skin is read from `skin_source` when given. Export loads
+/// the skin from the same place (`resource_selection::skin_source`), so the report and the render
+/// agree. Other categories still come from `resource_path`.
+pub fn analyze_with_skin_source(
+    engine: &Path,
+    resource_path: &Path,
+    skin_source: Option<&Path>,
+    level_path: &Path,
+    dynamic: bool,
+) -> Result<CompatibilityReport> {
     let (pkg, engine_report) = report(engine)?;
     let level = formats::load_level(level_path)?;
-    let (resources, resource_parse_error) = match formats::inspect_scp(resource_path) {
+    let skin_path = skin_source.unwrap_or(resource_path);
+    let (mut resources, resource_parse_error) = match formats::inspect_scp(resource_path) {
         Ok(resources) => (resources, None),
         Err(error) => (
             formats::ScpIndex {
@@ -243,6 +257,18 @@ pub fn analyze_with_options(
             Some(format!("{error:#}")),
         ),
     };
+    if skin_source.is_some() {
+        // Skin entries come from the skin source only, as the render loads them.
+        resources.resources.retain(|r| r.category != "skins");
+        if let Ok(skin_index) = formats::inspect_scp(skin_path) {
+            resources.resources.extend(
+                skin_index
+                    .resources
+                    .into_iter()
+                    .filter(|r| r.category == "skins"),
+            );
+        }
+    }
     let integrity_result = formats::verify_scp_references(resource_path);
     let resource_integrity_issues = match &integrity_result {
         Ok(issues) => issues.clone(),
@@ -280,14 +306,15 @@ pub fn analyze_with_options(
                 .resources
                 .iter()
                 .any(|r| r.category == category && r.name == name);
+            let source = if category == "skins" { skin_path } else { resource_path };
             let (integrity, detail) = if !resolved {
-                match selected_manifest_exists(resource_path, &category, &name) {
+                match selected_manifest_exists(source, &category, &name) {
                     Ok(true) => (ResourceIntegrity::Malformed, Some("a manifest exists at the selected resource path but it did not form a matching valid SCP index entry".into())),
                     Ok(false) => (ResourceIntegrity::Missing, Some("required engine default is absent from the selected SCP".into())),
                     Err(error) => (ResourceIntegrity::Malformed, Some(format!("could not inspect selected resource manifest: {error:#}"))),
                 }
             } else {
-                validate_selected_resource(resource_path, &category, &name)
+                validate_selected_resource(source, &category, &name)
             };
             ResourceStatus { category, name, resolved, integrity, detail }
         })
@@ -1277,6 +1304,36 @@ mod tests {
         assert_eq!(
             report.dynamic_validation.unwrap().outcome,
             DynamicOutcome::PreprocessCompleted
+        );
+    }
+
+    #[test]
+    fn skin_source_supplies_the_required_skin_when_the_archive_lacks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, resources, level) = tiny_engine_and_inputs_with_metadata(
+            dir.path(),
+            "Add",
+            r#"{"version":1,"skin":{"name":"missing-skin"}}"#,
+        );
+        let skin = dir.path().join("skin-source.scp");
+        let mut zip = ZipWriter::new(fs::File::create(&skin).unwrap());
+        zip.start_file("sonolus/skins/missing-skin", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"not-json").unwrap();
+        zip.finish().unwrap();
+
+        let without = analyze(&engine, &resources, &level).unwrap();
+        assert_eq!(
+            without.required_resource_status[0].integrity,
+            ResourceIntegrity::Missing,
+            "the custom archive has no skin"
+        );
+        let with =
+            analyze_with_skin_source(&engine, &resources, Some(&skin), &level, false).unwrap();
+        assert_ne!(
+            with.required_resource_status[0].integrity,
+            ResourceIntegrity::Missing,
+            "the skin source holds the skin, so the report must look there"
         );
     }
 }

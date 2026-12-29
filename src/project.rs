@@ -106,6 +106,10 @@ pub struct ProjectOverrides {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub layers: Option<crate::render::RenderLayers>,
+    /// Chosen skin, background, effects and particle names for a custom archive. Saved as names
+    /// (never a bundled path), so the Next SEKAI default is looked up again on open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_choices: Option<crate::resource_selection::ResourceChoices>,
     /// Per-project override for applying Watch Runtime Background geometry
     /// to a selected MV source.
     pub apply_engine_background_rotation: Option<bool>,
@@ -158,15 +162,26 @@ impl RenderProject {
                 resources: nonempty_path(&config.resources),
                 music: config.music.clone(),
                 mv: config.mv.clone(),
-                particle_resources: config.resource_overrides.particles.clone(),
-                effects_resources: config.resource_overrides.effects.clone(),
-                background_resources: config.resource_overrides.background.clone(),
+                particle_resources: crate::resource_selection::persisted_source(
+                    config.resource_overrides.particle_name.as_deref(),
+                    config.resource_overrides.particles.as_ref(),
+                ),
+                effects_resources: crate::resource_selection::persisted_source(
+                    config.resource_overrides.effect_name.as_deref(),
+                    config.resource_overrides.effects.as_ref(),
+                ),
+                background_resources: crate::resource_selection::persisted_source(
+                    config.resource_overrides.background_name.as_deref(),
+                    config.resource_overrides.background.as_ref(),
+                ),
                 ..ProjectFileInputs::default()
             },
             profile,
             overrides: ProjectOverrides {
                 output: config.output.clone(),
                 apply_engine_background_rotation: Some(config.apply_engine_background_rotation),
+                resource_choices: Some(crate::resource_selection::choices_of(config))
+                    .filter(|choices| *choices != Default::default()),
                 ..ProjectOverrides::default()
             },
             ..Self::default()
@@ -324,6 +339,9 @@ impl RenderProject {
         config.resource_overrides.effects = self.inputs.effects_resources.as_deref().map(resolve);
         config.resource_overrides.background =
             self.inputs.background_resources.as_deref().map(resolve);
+        if let Some(choices) = &self.overrides.resource_choices {
+            crate::resource_selection::write_choices(&mut config, choices);
+        }
         if let Some(path) = &self.overrides.output {
             config.output = Some(resolve(path));
         }
@@ -1165,6 +1183,47 @@ mod tests {
         let migrated = RenderProject::load(&path).unwrap();
         assert_eq!(migrated.schema_version, PROJECT_SCHEMA_VERSION);
         assert_eq!(migrated.extra["old_extension"]["keep"], true);
+    }
+
+    #[test]
+    fn resource_choices_survive_reload_and_the_bundled_default_path_is_never_stored() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut config = crate::render::RenderConfig {
+            resources: directory.path().join("custom.scp"),
+            ..Default::default()
+        };
+        config.skin = Some("my-skin".into());
+        config.resource_overrides.effect_name = Some("my-fx".into());
+        config.resource_overrides.background_name =
+            Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into());
+        config.resource_overrides.background = Some(directory.path().join("bundled-defaults.scp"));
+        let mut project = RenderProject::from_config(&config, None);
+        assert_eq!(
+            project.inputs.background_resources, None,
+            "the Next SEKAI default is saved as its name, not as the bundled path"
+        );
+        let path = directory.path().join("choices.sonoproject");
+        project.save(&path).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("bundled-defaults.scp"), "{saved}");
+
+        let (restored, _) = RenderProject::load(&path)
+            .unwrap()
+            .resolve_config(&path, &crate::render::RenderConfig::default(), None, None)
+            .unwrap();
+        assert_eq!(restored.skin.as_deref(), Some("my-skin"));
+        assert_eq!(
+            restored.resource_overrides.effect_name.as_deref(),
+            Some("my-fx")
+        );
+        assert_eq!(
+            restored.resource_overrides.background_name.as_deref(),
+            Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME)
+        );
+        assert_eq!(
+            restored.resource_overrides.background, None,
+            "the picker re-attaches the bundled source when it resolves the choice"
+        );
     }
 
     #[test]

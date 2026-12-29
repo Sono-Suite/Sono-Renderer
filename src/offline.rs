@@ -750,7 +750,10 @@ impl<'a> EventSession<'a> {
         runtime.set_vm_accounting(false);
         runtime.set_screen_aspect_ratio(f64::from(width) / f64::from(height))?;
 
-        let sprite_names = formats::load_skin_sprite_names(resources_path, skin_name)?;
+        let sprite_names = formats::load_skin_sprite_names(
+            sources.skin.as_deref().unwrap_or(resources_path),
+            skin_name,
+        )?;
         runtime.bind_skin_sprite_names(&sprite_names)?;
         if let Some(name) = effect_name {
             let names = formats::load_effect_clip_names(
@@ -1209,7 +1212,9 @@ impl<'a> FrameSession<'a> {
         runtime.set_profiling(profile);
         runtime.set_vm_accounting(false);
         runtime.set_screen_aspect_ratio(f64::from(width) / f64::from(height))?;
-        let skin_path = skin_archive_path.unwrap_or(resources_path);
+        let skin_path = skin_archive_path
+            .or(sources.skin.as_deref())
+            .unwrap_or(resources_path);
         let skin = formats::load_cached_skin_assets(skin_path, skin_name)
             .with_context(|| format!("loading skin {skin_name:?}"))?;
         let bindings = skin_bindings(watch)?;
