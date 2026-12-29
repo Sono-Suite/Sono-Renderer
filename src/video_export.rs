@@ -1,5 +1,6 @@
 //! FFmpeg-backed media export. Deterministic frames come from `offline`.
 
+use crate::render_diagnostics::{tag_failure, FailurePhase};
 use crate::runtime::{
     AudioEffectEvent, ScheduledEffect, ScheduledLoopedEffect, ScheduledLoopedEffectStop,
 };
@@ -1157,17 +1158,24 @@ fn export_using_tools_controlled_once(
             request.music.display()
         );
     }
-    preflight_output_destination(request.output)?;
+    if request.width % 2 != 0 || request.height % 2 != 0 {
+        return Err(tag_failure(
+            FailurePhase::InputValidation,
+            anyhow::anyhow!("H.264 yuv420p output requires even frame dimensions"),
+        ));
+    }
+    crate::output_path::reject_reserved_device_name(request.output)
+        .map_err(|error| tag_failure(FailurePhase::OutputSetup, error))?;
+    preflight_output_destination(request.output)
+        .map_err(|error| tag_failure(FailurePhase::OutputSetup, error))?;
     if let Some(parent) = request
         .output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
     {
         fs::create_dir_all(parent)
-            .with_context(|| format!("creating output directory {}", parent.display()))?;
-    }
-    if request.width % 2 != 0 || request.height % 2 != 0 {
-        bail!("H.264 yuv420p output requires even frame dimensions");
+            .with_context(|| format!("creating output directory {}", parent.display()))
+            .map_err(|error| tag_failure(FailurePhase::OutputSetup, error))?;
     }
     if let Ok(output_path) = request.output.canonicalize() {
         for input in [

@@ -38,6 +38,67 @@ pub enum FindingKind {
     Unavailable,
 }
 
+/// The render phase whose failure is known exactly at the failing site, before
+/// any progress event exists. Attached with [`tag_failure`] and read back with
+/// [`failure_phase_label`], so the structured summary and the plain-text error
+/// agree on the phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailurePhase {
+    InputValidation,
+    OutputSetup,
+}
+
+impl FailurePhase {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::InputValidation => "input validation",
+            Self::OutputSetup => "output setup",
+        }
+    }
+}
+
+/// Wraps an error with the phase that produced it. The wrapper forwards the
+/// message and `source()` chain unchanged, so plain-text output is identical;
+/// it is only visible to [`failure_phase_label`].
+#[derive(Debug)]
+pub struct PhasedFailure {
+    phase: FailurePhase,
+    error: anyhow::Error,
+}
+
+impl std::fmt::Display for PhasedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.error)
+    }
+}
+
+impl std::error::Error for PhasedFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.error.source()
+    }
+}
+
+pub fn tag_failure(phase: FailurePhase, error: anyhow::Error) -> anyhow::Error {
+    anyhow::Error::new(PhasedFailure { phase, error })
+}
+
+/// The phase label for a failed render: the exact tagged phase when the
+/// failing site recorded one, otherwise the last observed progress phase.
+pub fn failure_phase_label(
+    error: &anyhow::Error,
+    observed_progress_phase: Option<String>,
+) -> Option<String> {
+    error
+        .chain()
+        .find_map(|cause| {
+            cause
+                .downcast_ref::<PhasedFailure>()
+                .map(|tagged| tagged.phase)
+        })
+        .map(|phase| phase.label().to_owned())
+        .or(observed_progress_phase)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DiagnosticFinding {
     pub kind: FindingKind,
@@ -1116,6 +1177,77 @@ mod tests {
         assert!(sanitized.contains("<path>"));
         assert!(sanitized.contains("token=<redacted>"));
         assert!(sanitized.contains("Authorization: <redacted>"));
+    }
+
+    #[test]
+    fn tagged_failure_keeps_message_and_cause_chain_and_names_its_phase() {
+        let inner = anyhow::anyhow!("root cause").context("outer context");
+        let tagged = tag_failure(FailurePhase::OutputSetup, inner);
+        let chain: Vec<String> = tagged.chain().map(ToString::to_string).collect();
+        assert_eq!(chain, ["outer context", "root cause"]);
+        assert_eq!(format!("{tagged}"), "outer context");
+        assert_eq!(
+            failure_phase_label(&tagged, Some("Rendering".into())).as_deref(),
+            Some("output setup")
+        );
+        let untagged = anyhow::anyhow!("no tag");
+        assert_eq!(
+            failure_phase_label(&untagged, Some("Rendering".into())).as_deref(),
+            Some("Rendering")
+        );
+        assert_eq!(failure_phase_label(&untagged, None), None);
+    }
+
+    #[test]
+    fn invalid_dimensions_are_tagged_as_input_validation() {
+        let mut config = RenderConfig::default();
+        config.width = 0;
+        let error = config.validate().expect_err("zero width must be refused");
+        assert_eq!(
+            failure_phase_label(&error, None).as_deref(),
+            Some("input validation")
+        );
+        assert_eq!(
+            format!("{error:#}"),
+            "render dimensions must be in 1..=8192"
+        );
+    }
+
+    #[test]
+    fn failed_summary_names_the_tagged_phase_in_text_and_json() {
+        let config = RenderConfig::default();
+        let error = tag_failure(
+            FailurePhase::InputValidation,
+            anyhow::anyhow!("H.264 yuv420p output requires even frame dimensions"),
+        );
+        let chain: Vec<String> = error.chain().map(ToString::to_string).collect();
+        let phase = failure_phase_label(&error, None);
+        let report = RenderDiagnosticRecord::from_failure(
+            "diagnostic-phase-test",
+            None,
+            &config,
+            phase,
+            Some("renderer".into()),
+            &chain,
+            DiagnosticOutcome::Failed,
+        );
+        let summary = &report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "render_failure")
+            .expect("render_failure finding")
+            .summary;
+        assert_eq!(summary, "Render ended as Failed during input validation.");
+        assert_eq!(
+            report.error.as_ref().unwrap().phase.as_deref(),
+            Some("input validation")
+        );
+        assert_eq!(
+            report.lifecycle_events[0].phase.as_deref(),
+            Some("input validation")
+        );
+        let json = serde_json::to_string(&report).unwrap();
+        assert!(!json.contains("unknown phase"), "{json}");
     }
 
     #[test]

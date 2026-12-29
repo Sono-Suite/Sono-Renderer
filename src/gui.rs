@@ -6416,13 +6416,15 @@ impl Desktop {
                     Err(error) => {
                         let cancelled = job.control.is_cancelled() || error.is::<Cancelled>();
                         self.error = !cancelled;
-                        let phase = self
-                            .live
-                            .lock()
-                            .unwrap()
-                            .progress
-                            .as_ref()
-                            .map(|p| format!("{:?}", p.phase));
+                        let phase = crate::render_diagnostics::failure_phase_label(
+                            &error,
+                            self.live
+                                .lock()
+                                .unwrap()
+                                .progress
+                                .as_ref()
+                                .map(|p| format!("{:?}", p.phase)),
+                        );
                         let error_chain =
                             error.chain().map(ToString::to_string).collect::<Vec<_>>();
                         let diagnostic =

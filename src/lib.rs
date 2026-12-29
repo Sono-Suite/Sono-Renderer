@@ -44,6 +44,7 @@ pub mod nse_updater;
 pub mod nvenc_d3d12;
 pub mod offline;
 mod onboarding;
+pub mod output_path;
 pub mod particles;
 pub mod performance;
 pub mod presentation_assets;

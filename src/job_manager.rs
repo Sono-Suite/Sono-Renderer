@@ -1393,10 +1393,12 @@ fn finish_job(
             let diagnostic = format!("{error:#}");
             job.state = JobState::Failed;
             let failure_kind = classify_failure(&diagnostic);
-            let phase = job
-                .progress
-                .as_ref()
-                .map(|progress| format!("{:?}", progress.phase));
+            let phase = crate::render_diagnostics::failure_phase_label(
+                &error,
+                job.progress
+                    .as_ref()
+                    .map(|progress| format!("{:?}", progress.phase)),
+            );
             let error_chain = error.chain().map(ToString::to_string).collect::<Vec<_>>();
             job.failure_kind = Some(failure_kind);
             job.diagnostic = Some(diagnostic.clone());

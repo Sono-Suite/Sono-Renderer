@@ -3921,7 +3921,7 @@ fn render_with_diagnostics(
                 format!("diagnostic-cli-{}", renderer::performance::unix_time_ms()),
                 None,
                 config,
-                None,
+                renderer::render_diagnostics::failure_phase_label(&error, None),
                 Some("renderer".into()),
                 &chain,
                 renderer::render_diagnostics::DiagnosticOutcome::Failed,

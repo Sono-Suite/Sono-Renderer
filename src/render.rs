@@ -435,6 +435,15 @@ impl RenderConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.check_fields().map_err(|error| {
+            crate::render_diagnostics::tag_failure(
+                crate::render_diagnostics::FailurePhase::InputValidation,
+                error,
+            )
+        })
+    }
+
+    fn check_fields(&self) -> Result<()> {
         if self.width == 0 || self.height == 0 || self.width > 8192 || self.height > 8192 {
             bail!("render dimensions must be in 1..=8192");
         }
@@ -552,6 +561,15 @@ impl RenderConfig {
     /// This is intended for config-file preflight before loading an engine or
     /// starting other expensive render work.
     pub fn validate_export_inputs(&self) -> Result<()> {
+        self.check_export_inputs().map_err(|error| {
+            crate::render_diagnostics::tag_failure(
+                crate::render_diagnostics::FailurePhase::InputValidation,
+                error,
+            )
+        })
+    }
+
+    fn check_export_inputs(&self) -> Result<()> {
         self.validate()?;
         for (name, path) in [
             ("engine", &self.engine),
@@ -574,6 +592,9 @@ impl RenderConfig {
             .is_none_or(|path| path.as_os_str().is_empty())
         {
             bail!("video output path is required");
+        }
+        if let Some(output) = self.output.as_deref() {
+            crate::output_path::reject_reserved_device_name(output)?;
         }
         if self.width % 2 != 0 || self.height % 2 != 0 {
             bail!("MP4 requires even width and height");
@@ -906,6 +927,10 @@ impl RenderConfig {
             } else if let Err(error) = &result {
                 let error_chain = error.chain().map(ToString::to_string).collect::<Vec<_>>();
                 let cancelled = error.is::<crate::export_control::Cancelled>();
+                let phase = crate::render_diagnostics::failure_phase_label(
+                    error,
+                    latest_phase.lock().ok().and_then(|phase| phase.clone()),
+                );
                 let diagnostic = crate::render_diagnostics::RenderDiagnosticRecord::from_failure(
                     format!(
                         "diagnostic-failure-{}",
@@ -916,7 +941,7 @@ impl RenderConfig {
                     ),
                     None,
                     self,
-                    latest_phase.lock().ok().and_then(|phase| phase.clone()),
+                    phase,
                     Some(if cancelled { "cancelled" } else { "renderer" }.into()),
                     &error_chain,
                     if cancelled {
