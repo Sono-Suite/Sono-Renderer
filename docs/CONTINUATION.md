@@ -38,6 +38,11 @@ job never got a runner, which the release gate accepts. Known: the Linux `.sha25
 **Current work: v1.3.x patches and the deferred rows.**
 v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
+**v1.3.1 published and verified (2026-12-29):** source `2196de1c`, release run `52448901578`. It makes
+`BeatToBPM` and `BeatToStartingBeat` return 0 before the first BPM change (FIX-26). Certification
+passed 10 of 10 on Windows and Linux; 12 assets, checksums, attestations and manifests checked; the
+Windows portable build renders with NVENC.
+
 **v1.3.0 published and verified (2026-12-28):** source `f1d13e00`, release run `52433713292` (all jobs
 green). Windows and Linux certification passed 10 of 10 jobs each on that commit (Linux in WSL
 Ubuntu-24.04 with the read-permission override dropped). Checked after publication: 12 assets, every
