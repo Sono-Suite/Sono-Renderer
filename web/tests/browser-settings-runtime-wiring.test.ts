@@ -126,3 +126,8 @@ test('the moving watermark text limit matches the native 1024-character limit', 
   assert.match(page, /maxlength="1024"/);
   assert.match(read('src/lib/renderer/components/watermark-runtime.ts'), /WATERMARK_MOVING_TEXT_MAX_LENGTH = 1024;/);
 });
+
+test('export posts a plain copy of the resource choices, not the reactive object', () => {
+  // A Svelte $state proxy cannot be posted to a worker, so custom archive exports never started.
+  assert.match(page, /resourceSelection: resourcesFile \? \$state\.snapshot\(resourceSelection\) : null/);
+});

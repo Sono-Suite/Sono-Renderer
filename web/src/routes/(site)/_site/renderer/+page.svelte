@@ -1518,7 +1518,7 @@
         activePresentation = await loadBundledPresentation();
       }
       const usingBundledNse = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
-      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: '', resourceSelection: resourcesFile ? resourceSelection : null, nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
+      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: '', resourceSelection: resourcesFile ? $state.snapshot(resourceSelection) : null, nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
       const exportSettings: ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings } = {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),

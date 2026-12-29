@@ -144,7 +144,12 @@ class ExportManager {
         if (settleStalled()) return;
         this.state = { ...this.state, running: false, error: event.message,telemetry:this.state.telemetry?{...this.state.telemetry,phase:'failed',workerStatus:'failed',message:event.message}:undefined }; finish(); reject(new Error(event.message));
       };
-      worker.postMessage({ type: 'start', files, settings, base, fileHandle });
+      // A job that cannot be posted (an uncloneable value) must end, not stay running forever.
+      try { worker.postMessage({ type: 'start', files, settings, base, fileHandle }); }
+      catch (error) {
+        const message = `Export could not start: ${error instanceof Error ? error.message : String(error)}`;
+        this.state = { running: false, error: message }; finish(); reject(new Error(message));
+      }
     });
   }
   markDelivered(status: string, bytes: number) {

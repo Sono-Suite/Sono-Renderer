@@ -1,10 +1,11 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, mkdtempSync, existsSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
+import { unzipSync, zipSync } from 'fflate';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { createFrontendServer } from '../server.js';
@@ -29,7 +30,8 @@ const rendererUiFixtures = new Map([
   ['/__test__/ui/nse-engine', path.resolve(root, '../TestingSuite/Next Sekai Engine/engine/Next Sekai Engine.zip')],
   ['/__test__/ui/nse-skin', path.resolve(root, '../TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp')],
   ['/__test__/ui/nse-level', path.join(nseSampleRoot, 'displayholic full.json.gz')],
-  ['/__test__/ui/nse-music', path.join(nseSampleRoot, 'displayholic full.mp3')]
+  ['/__test__/ui/nse-music', path.join(nseSampleRoot, 'displayholic full.mp3')],
+  ['/__test__/ui/custom-art', path.resolve(root, '../TestingSuite/custom_art.scp')]
 ]);
 const app = createFrontendServer();
 const handler = app.listeners('request')[0];
@@ -39,6 +41,22 @@ const mvFixturePath = process.env.SONO_BROWSER_MV_FIXTURE
   : undefined;
 if (mvFixturePath && !existsSync(mvFixturePath)) throw new Error(`MV browser fixture does not exist: ${mvFixturePath}`);
 const packageProbeName = process.env.SONO_BROWSER_PACKAGE_PROBE;
+// Speed and resource-fallback scenario (SONO_BROWSER_SCENARIO=speed-fallback). Its custom archives are built in memory
+// from the bundled ProSeka Faithful fixture, so nothing is written to the repository.
+const scenarioName = process.env.SONO_BROWSER_SCENARIO;
+if (scenarioName && scenarioName !== 'speed-fallback') throw new Error(`Unknown browser scenario: ${scenarioName}`);
+const scenarioFiles = new Map();
+if (scenarioName) {
+  const sourceEntries = unzipSync(new Uint8Array(readFileSync(rendererUiFixtures.get('/__test__/ui/nse-skin'))));
+  const isItem = (name, category) => name.startsWith(`sonolus/${category}/`) && !name.endsWith('/') && !/\/(info|list)$/.test(name);
+  const withoutItems = (...categories) => Object.fromEntries(Object.entries(sourceEntries).filter(([name]) => !name.endsWith('/') && !categories.some((category) => isItem(name, category))));
+  // Skin only: one skin item (so it is selected automatically) and no background, effects or particle items.
+  const skinOnly = Object.fromEntries(Object.entries(withoutItems('backgrounds', 'effects', 'particles')).filter(([name]) => !name.startsWith('sonolus/skins/') || name === 'sonolus/skins/ProSekaFaithful'));
+  // No skin: every other category, so the skin falls back to the built-in Next SEKAI skin.
+  const noSkin = withoutItems('skins');
+  scenarioFiles.set('skin-only.scp', Buffer.from(zipSync(skinOnly, { level: 0 })));
+  scenarioFiles.set('no-skin.scp', Buffer.from(zipSync(noSkin, { level: 0 })));
+}
 const packageProbeFiles = new Map();
 let packageProbeConfig;
 if (packageProbeName) {
@@ -104,14 +122,345 @@ const server = createServer((request, response) => {
       return send(file.endsWith('.png') ? 'image/png' : 'application/octet-stream', readFileSync(file));
     }
   }
+  if (pathname.startsWith('/__test__/scenario/') && scenarioFiles.has(pathname.slice('/__test__/scenario/'.length))) return send('application/octet-stream', scenarioFiles.get(pathname.slice('/__test__/scenario/'.length)));
   handler(request, response);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 const profile = mkdtempSync(path.join(root, 'target/edge-verify-'));
 const binary = process.env.SONO_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const verificationUrl = `http://127.0.0.1:${port}/__test__/index.html`;
+const verificationUrl = `http://127.0.0.1:${port}${scenarioName ? '/renderer' : '/__test__/index.html'}`;
 const browser = spawn(binary, ['--headless=new', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--remote-allow-origins=*', `--user-data-dir=${profile}`, verificationUrl], { stdio: 'ignore', windowsHide: true, env: { ...process.env, TEMP: profile, TMP: profile, LOCALAPPDATA: profile } });
+// Drives the real /renderer page through the speed and fallback checks. Each export is decoded with the repository
+// ffmpeg (test-only) so frame count, duration, audio and pixel content are measured, not inferred from the page.
+async function runSpeedFallbackScenario(websocket, { port, output, debugPort }) {
+  const failures = [];
+  const expect = (condition, message) => { if (!condition) failures.push(message); };
+  let id = 1;
+  const waiting = new Map();
+  const events = [];
+  websocket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.method === 'Runtime.exceptionThrown') events.push(String(message.params.exceptionDetails?.exception?.description ?? 'exception').split('\n')[0]);
+    const pending = waiting.get(message.id);
+    if (!pending) return;
+    waiting.delete(message.id);
+    if (message.error) pending.reject(new Error(message.error.message)); else pending.resolve(message.result);
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => { const current = id++; waiting.set(current, { resolve, reject }); websocket.send(JSON.stringify({ id: current, method, params })); });
+  const evaluate = async (expression) => {
+    const evaluated = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (evaluated.exceptionDetails) throw new Error(evaluated.exceptionDetails.exception?.description ?? evaluated.exceptionDetails.text);
+    return evaluated.result.value;
+  };
+  const waitFor = async (predicate, label) => {
+    for (let attempt = 0; attempt < 480; attempt++) { if (await predicate()) return; await delay(250); }
+    const text = await evaluate('document.body.innerText').catch(() => '');
+    throw new Error(`Timed out waiting for ${label}: ${String(text).slice(-500)} | page events: ${JSON.stringify(events.slice(-8))}`);
+  };
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: output });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await waitFor(() => evaluate('document.querySelectorAll("input[type=file]").length >= 6'), 'renderer route hydration');
+
+  const loadFixture = (labelText, url, name) => evaluate(`(async () => {
+    const label = [...document.querySelectorAll('label')].find((item) => item.querySelector('span')?.textContent.trim() === ${JSON.stringify(labelText)});
+    const input = label?.querySelector('input[type=file]');
+    if (!input) throw new Error('Missing file input: ' + ${JSON.stringify(labelText)});
+    const response = await fetch(${JSON.stringify(url)});
+    if (!response.ok) throw new Error('Fixture request failed (' + response.status + '): ' + ${JSON.stringify(url)});
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([await response.arrayBuffer()], ${JSON.stringify(name)}));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const loadArchive = (name, url = '/__test__/scenario/' + name) => evaluate(`(async () => {
+    const label = [...document.querySelectorAll('label')].find((item) => item.querySelector('span')?.textContent.trim() === 'Resource archive (optional override)');
+    const input = label?.querySelector('input[type=file]');
+    if (!input) throw new Error('Missing resource archive input.');
+    const response = await fetch(${JSON.stringify(url)});
+    if (!response.ok) throw new Error('Archive request failed (' + response.status + ')');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([await response.arrayBuffer()], ${JSON.stringify(name)}));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const setControl = async (labelText, value) => {
+    const actual = await evaluate(`(() => {
+      const label = [...document.querySelectorAll('label')].find((item) => item.querySelector('span')?.textContent.trim() === ${JSON.stringify(labelText)});
+      const control = label?.querySelector('select,input');
+      if (!control) throw new Error('Missing control: ' + ${JSON.stringify(labelText)});
+      control.value = ${JSON.stringify(String(value))};
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+      return control.value;
+    })()`);
+    if (actual !== String(value)) throw new Error(`Control ${labelText} did not accept ${value} (now "${actual}").`);
+  };
+  const clickButton = (text) => evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === ${JSON.stringify(text)});
+    if (!button || button.disabled) throw new Error('Unavailable button: ' + ${JSON.stringify(text)});
+    button.click();
+    return true;
+  })()`);
+  const renderReady = () => evaluate(`[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Render frame' && !button.disabled)`);
+  const idle = () => evaluate(`!document.body.innerText.includes('Rendering\\u2026') && !document.body.innerText.includes('Exporting\\u2026')`);
+  const canvasStats = () => evaluate(`(() => {
+    const canvas = document.querySelector('canvas[aria-label="Rendered chart frame"]');
+    if (!canvas) throw new Error('Missing rendered chart canvas.');
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let sum = 0, sumSquares = 0, count = 0;
+    for (let i = 0; i < data.length; i += 4) { const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; sum += luma; sumSquares += luma * luma; count++; }
+    const mean = sum / count;
+    return { width: canvas.width, height: canvas.height, meanLuma: mean, stdLuma: Math.sqrt(Math.max(0, sumSquares / count - mean * mean)) };
+  })()`);
+  // Diagnostic for a stalled export: sample the CPU profile of every dedicated worker target and name its hottest frames.
+  // Every step is bounded: a target that does not answer is reported, never awaited forever.
+  const bounded = (promise, ms, fallback) => Promise.race([promise.catch(() => fallback), delay(ms).then(() => fallback)]);
+  const sampleTarget = async (target) => {
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    try {
+      const opened = await bounded(new Promise((resolve, reject) => { socket.onopen = () => resolve(true); socket.onerror = reject; }), 5000, false);
+      if (!opened) return `${target.type}: not attachable`;
+      const pending = new Map();
+      let nextId = 1;
+      socket.onmessage = ({ data }) => { const message = JSON.parse(data); const waiter = pending.get(message.id); if (waiter) { pending.delete(message.id); waiter(message); } };
+      const call = (method, params = {}) => bounded(new Promise((resolve) => { const current = nextId++; pending.set(current, resolve); socket.send(JSON.stringify({ id: current, method, params })); }), 8000, { error: { message: 'no response' } });
+      await call('Profiler.enable');
+      await call('Profiler.start');
+      await delay(3000);
+      const stopped = await call('Profiler.stop');
+      if (!stopped.result?.profile) return `${target.type} ${(target.url || '').split('/').pop()}: no profile (${stopped.error?.message ?? 'unknown'})`;
+      const hottest = [...stopped.result.profile.nodes].sort((a, b) => b.hitCount - a.hitCount).slice(0, 3).map((node) => `${node.callFrame.functionName || '(anonymous)'}@${(node.callFrame.url || '').split('/').pop()}:${node.callFrame.lineNumber} x${node.hitCount}`);
+      return `${target.type} ${(target.url || '').split('/').pop()}: ${hottest.join(', ')}`;
+    } finally {
+      socket.close();
+    }
+  };
+  const hotFrames = async () => {
+    const targets = await bounded(fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json()), 5000, []);
+    const sampled = [];
+    for (const target of targets.filter((item) => item.type !== 'page' && item.webSocketDebuggerUrl)) sampled.push(await bounded(sampleTarget(target), 25000, `${target.type}: sampling timed out`));
+    return sampled.join(' || ') || `no worker targets among ${targets.map((item) => item.type).join(',')}`;
+  };
+  const isDownload = (file) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(file);
+  const exportClip = async (name, { speed, audioMode = 'preserve-pitch', backend }) => {
+    if (backend) await setControl('Rendering backend', backend);
+    await setControl('Speed', speed);
+    await setControl('Audio speed mode', audioMode);
+    const before = new Set(readdirSync(output));
+    await clickButton('Export offline WebM');
+    const pageLines = () => evaluate(`document.body.innerText.split('\\n').filter((line) => /export|error|fail|unable|cannot|could not|saved|frame|archive|resource|\\bstopped\\b/i.test(line)).slice(-12).join(' | ')`);
+    await waitFor(() => readdirSync(output).some((file) => isDownload(file) && !before.has(file)), `download for ${name}`)
+      .catch(async (error) => { throw new Error(`${error.message.split(' | ')[0]} | export lines: ${await pageLines()} | hot frames: ${await hotFrames()}`); });
+    await delay(500);
+    await waitFor(idle, `export to finish for ${name}`);
+    const status = await evaluate(`(document.body.innerText.match(/Saved offline WebM:[^\\n]*/) ?? [null])[0]`);
+    const file = readdirSync(output).find((entry) => isDownload(entry) && !before.has(entry));
+    renameSync(path.join(output, file), path.join(output, name));
+    return { name, speed, audioMode, status };
+  };
+  const renderPreview = async () => {
+    await clickButton('Render frame');
+    await delay(400);
+    await waitFor(idle, 'preview render to finish');
+  };
+
+  if (process.env.SONO_BROWSER_CUSTOM_ART === '1') {
+    // Owner check: TestingSuite/custom_art.scp (read-only) on the bundled Next SEKAI engine. Its skin is named like the
+    // built-in one, so the preview must use the archive's own skin (pixels differ from the bundled render).
+    const custom = { status: 'FAIL', failures: [] };
+    const canvasHash = () => evaluate(`(() => { const c = document.querySelector('canvas[aria-label="Rendered chart frame"]'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 2166136261; for (const b of d) { h ^= b; h = Math.imul(h, 16777619); } return h >>> 0; })()`);
+    const selects = () => evaluate(`[...document.querySelectorAll('label')].filter((item) => item.querySelector('span') && item.querySelector('select') && /^(Skin|Background|Effects|Particles)/.test(item.querySelector('span').textContent.trim())).map((item) => ({ category: item.querySelector('span').textContent.trim(), value: item.querySelector('select').value, options: [...item.querySelectorAll('option')].map((option) => option.value).slice(0, 12) }))`);
+    await loadFixture('Level', '/__test__/ui/nse-level', 'displayholic full.json.gz');
+    await loadFixture('Music / BGM', '/__test__/ui/nse-music', 'displayholic full.mp3');
+    await waitFor(renderReady, 'bundled render ready');
+    await setControl('Width', 320); await setControl('Height', 180); await setControl('Frame', 180);
+    await renderPreview();
+    custom.bundledHash = await canvasHash();
+    await loadArchive('custom_art.scp', '/__test__/ui/custom-art');
+    await delay(3000);
+    custom.selectsAfterLoad = await selects();
+    custom.notices = await evaluate(`[...document.querySelectorAll('[data-resource-fallbacks] li')].map((item) => item.textContent.trim())`);
+    custom.problemsAfterLoad = await evaluate(`[...document.querySelectorAll('[role=alert], .text-red-700, .text-red-800')].map((item) => item.textContent.trim()).filter(Boolean).slice(0, 5)`);
+    custom.renderReadyAfterLoad = await renderReady();
+    if (!custom.renderReadyAfterLoad) {
+      // Pick the first real item for each category that is still unset, as a user would.
+      for (const entry of custom.selectsAfterLoad) {
+        if (entry.value) continue;
+        const item = entry.options.find((value) => value && value !== 'none');
+        if (item) await setControl(entry.category, item);
+      }
+      await waitFor(renderReady, 'custom archive render ready');
+    }
+    await renderPreview();
+    custom.customHash = await canvasHash();
+    custom.customPreview = await canvasStats();
+    custom.pixelsDifferFromBundled = custom.customHash !== custom.bundledHash;
+    custom.warningLines = await evaluate(`document.body.innerText.split('\\n').filter((line) => /warn|particle|skipped|could not|failed|not loaded|unsupported/i.test(line)).slice(0, 12)`);
+    try {
+      await exportClip('custom-art-1x.webm', { speed: 1 });
+      custom.exported = true;
+    } catch (error) {
+      custom.exported = false;
+      custom.exportError = error.message.slice(0, 1500);
+    }
+    custom.status = custom.pixelsDifferFromBundled && custom.exported ? 'PASS' : 'FAIL';
+    writeFileSync(path.join(output, 'custom-art-verification.json'), JSON.stringify(custom, null, 2));
+    console.log(JSON.stringify(custom, null, 2));
+    if (custom.status !== 'PASS') process.exitCode = 1;
+    await send('Browser.close').catch(() => undefined);
+    return;
+  }
+  // Bundled Next SEKAI defaults: the short 1x, 0.5x, 2x and muted 0.5x clips from the same chart window (8 s to 9 s, 20 fps).
+  await loadFixture('Level', '/__test__/ui/nse-level', 'displayholic full.json.gz');
+  await loadFixture('Music / BGM', '/__test__/ui/nse-music', 'displayholic full.mp3');
+  await waitFor(renderReady, 'bundled render ready');
+  await setControl('Container', 'webm');
+  await setControl('Frame rate', 20);
+  await setControl('Width', 320);
+  await setControl('Height', 180);
+  await setControl('Start (seconds)', 8);
+  await setControl('End (seconds)', 9);
+  const clips = [];
+  clips.push(await exportClip('speed-1x.webm', { speed: 1 }));
+  clips.push(await exportClip('speed-0.5x.webm', { speed: 0.5 }));
+  clips.push(await exportClip('speed-2x.webm', { speed: 2 }));
+  clips.push(await exportClip('speed-0.5x-mute.webm', { speed: 0.5, audioMode: 'mute' }));
+  await setControl('Speed', 1);
+  await setControl('Frame', 180);
+  await renderPreview();
+  const bundledPreview = await canvasStats();
+
+  let skinOnlyNotices = [], noSkinNotices = [], skinOnlyPreview = null, noSkinPreview = null, noSkinBlockedBeforePicks = null;
+  // A failing fallback export is recorded and the speed analysis still runs on the clips that were produced.
+  try {
+    // Skin-only custom archive: every missing category must fall back to the Next SEKAI default, and the skin is the archive's one.
+    await loadArchive('skin-only.scp');
+    await waitFor(() => evaluate('!!document.querySelector("[data-resource-fallbacks]")'), 'fallback notices for the skin-only archive');
+    skinOnlyNotices = await evaluate(`[...document.querySelectorAll('[data-resource-fallbacks] li')].map((item) => item.textContent.trim())`);
+    await waitFor(renderReady, 'skin-only archive render ready');
+    await renderPreview();
+    skinOnlyPreview = await canvasStats();
+    await exportClip('fallback-skin-only.webm', { speed: 1, backend: 'cpu' });
+
+    // No-skin custom archive: the skin falls back to the built-in Next SEKAI skin. Several items remain in the other
+    // categories, so the user picks them from the archive's list.
+    await loadArchive('no-skin.scp');
+    await waitFor(() => evaluate('!!document.querySelector("[data-resource-fallbacks]")'), 'fallback notices for the no-skin archive');
+    noSkinNotices = await evaluate(`[...document.querySelectorAll('[data-resource-fallbacks] li')].map((item) => item.textContent.trim())`);
+    noSkinBlockedBeforePicks = !(await renderReady()); // Recorded only: the picker is required when several items remain.
+    await setControl('Background (optional)', 'Nexint-V4-black');
+    await setControl('Effects (optional)', 'kyle-sfx');
+    await setControl('Particles (optional)', 'ProSekaFaithful');
+    await waitFor(renderReady, 'no-skin archive render ready');
+    await renderPreview();
+    noSkinPreview = await canvasStats();
+    await exportClip('fallback-no-skin.webm', { speed: 1 });
+  } catch (error) {
+    failures.push(`fallback section: ${error.message.split(' | ')[0]} | ${error.message.split(' | ').slice(1).join(' | ').slice(0, 1500)}`);
+  }
+
+  // Decode and measure every clip with the repository ffmpeg (test-only).
+  const tools = path.resolve(root, '../dependencies/ffmpeg/8.1');
+  const runTool = (binary, args, maxBuffer = 512 * 1024 * 1024) => {
+    const result = spawnSync(path.join(tools, `${binary}.exe`), args, { maxBuffer, windowsHide: true });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`${binary} failed: ${result.stderr.toString().slice(0, 400)}`);
+    return result.stdout;
+  };
+  const probe = (name) => {
+    const info = JSON.parse(runTool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path.join(output, name)], 64 * 1024 * 1024).toString());
+    const video = info.streams.find((stream) => stream.codec_type === 'video');
+    return { width: video.width, height: video.height, durationSeconds: Number(info.format.duration), audioStreams: info.streams.filter((stream) => stream.codec_type === 'audio').length };
+  };
+  const decode = (name, width, height) => {
+    const raw = runTool('ffmpeg', ['-v', 'error', '-i', path.join(output, name), '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+    const size = width * height * 3;
+    if (raw.length % size !== 0) throw new Error(`Decoded bytes are not whole frames: ${name}`);
+    const frames = [];
+    for (let offset = 0; offset < raw.length; offset += size) frames.push(raw.subarray(offset, offset + size));
+    return frames;
+  };
+  const lumaStd = (frame) => {
+    let sum = 0, sumSquares = 0;
+    const pixels = frame.length / 3;
+    for (let i = 0; i < frame.length; i += 3) { const luma = 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2]; sum += luma; sumSquares += luma * luma; }
+    const mean = sum / pixels;
+    return Math.sqrt(Math.max(0, sumSquares / pixels - mean * mean));
+  };
+  const meanAbsDiff = (a, b) => { let total = 0; for (let i = 0; i < a.length; i++) total += Math.abs(a[i] - b[i]); return total / a.length; };
+  const clipReports = {};
+  const decoded = {};
+  for (const name of ['speed-1x.webm', 'speed-0.5x.webm', 'speed-2x.webm', 'speed-0.5x-mute.webm', 'fallback-skin-only.webm', 'fallback-no-skin.webm'].filter((file) => existsSync(path.join(output, file)))) {
+    const info = probe(name);
+    const frames = decode(name, info.width, info.height);
+    decoded[name] = frames;
+    const stds = frames.map(lumaStd);
+    clipReports[name] = { ...info, frames: frames.length, minLumaStd: Math.min(...stds), blankFrames: stds.filter((value) => value < 2).length, firstToLastMeanAbsDiff: Number(meanAbsDiff(frames[0], frames.at(-1)).toFixed(2)) };
+  }
+  // Expected counts and durations follow the export timeline: count = chart seconds * fps / speed, duration = chart seconds / speed.
+  const expectations = { 'speed-1x.webm': [20, 1], 'speed-0.5x.webm': [40, 2], 'speed-2x.webm': [10, 0.5], 'speed-0.5x-mute.webm': [40, 2], 'fallback-skin-only.webm': [20, 1], 'fallback-no-skin.webm': [20, 1] };
+  for (const [name, [frameCount, seconds]] of Object.entries(expectations)) {
+    const report = clipReports[name];
+    if (!report) { expect(false, `${name} was not exported`); continue; }
+    expect(report.frames === frameCount, `${name}: expected ${frameCount} frames, decoded ${report.frames}`);
+    expect(Math.abs(report.durationSeconds - seconds) <= 0.1, `${name}: expected ${seconds}s, probed ${report.durationSeconds}s`);
+    expect(report.width === 320 && report.height === 180, `${name}: expected 320x180, got ${report.width}x${report.height}`);
+    expect(report.audioStreams === (name === 'speed-0.5x-mute.webm' ? 0 : 1), `${name}: unexpected audio stream count ${report.audioStreams}`);
+    expect(report.blankFrames === 0, `${name}: ${report.blankFrames} blank frames`);
+    expect(report.firstToLastMeanAbsDiff > 1, `${name}: first and last frames are effectively identical`);
+  }
+  // A 0.5x frame at output index 2j is the chart time of 1x frame j; 2x frame k is 1x frame 2k. Compare each pair with
+  // a control pair five frames later on the 1x timeline (the frames must change over time for the control to mean anything).
+  const pairReports = [];
+  const comparePairs = (fastName, pairs, slowName) => {
+    for (const [fastIndex, slowIndex] of pairs) {
+      const fast = decoded[fastName][fastIndex];
+      const slow = decoded[slowName][slowIndex];
+      const control = decoded[slowName][slowIndex + 5];
+      const matched = meanAbsDiff(fast, slow);
+      const unmatched = meanAbsDiff(fast, control);
+      pairReports.push({ fastName, slowName, fastFrame: fastIndex, slowFrame: slowIndex, matched: Number(matched.toFixed(2)), control: Number(unmatched.toFixed(2)) });
+      expect(matched <= 6, `${fastName} frame ${fastIndex} differs from ${slowName} frame ${slowIndex} by ${matched.toFixed(2)} (limit 6)`);
+      expect(unmatched > matched * 2, `${fastName} frame ${fastIndex} is not closer to its matching chart time than to a later one`);
+    }
+  };
+  if (decoded['speed-1x.webm'] && decoded['speed-0.5x.webm'] && decoded['speed-2x.webm']) {
+    // 0.5x frame 2j and 1x frame j share a chart time; 2x frame k and 1x frame 2k do too. Controls are five 1x frames later.
+    comparePairs('speed-0.5x.webm', [[8, 4], [16, 8], [24, 12]], 'speed-1x.webm');
+    comparePairs('speed-2x.webm', [[2, 4], [4, 8], [6, 12]], 'speed-1x.webm');
+  }
+  // Preview and fallback checks.
+  for (const [label, stats] of [['bundled', bundledPreview], ['skin-only', skinOnlyPreview], ['no-skin', noSkinPreview]].filter(([, value]) => value)) {
+    expect(stats.stdLuma > 5, `${label} preview looks blank (luma std ${stats.stdLuma.toFixed(2)})`);
+  }
+  const expectedSkinOnly = [
+    'Background: the archive has no background items, so the Next SEKAI default is used.',
+    'Effects: the archive has no effects items, so the Next SEKAI default is used.',
+    'Particles: the archive has no particles items, so the Next SEKAI default is used.'
+  ];
+  if (skinOnlyNotices.length) for (const notice of expectedSkinOnly) expect(skinOnlyNotices.includes(notice), `skin-only archive is missing the notice: ${notice}`);
+  if (noSkinNotices.length) expect(noSkinNotices.includes('Skin: the archive has no skins, so the Next SEKAI default skin is used.'), `no-skin archive is missing the skin notice: ${JSON.stringify(noSkinNotices)}`);
+
+  const report = {
+    status: failures.length ? 'FAIL' : 'PASS',
+    failures,
+    clips: clipReports,
+    pairs: pairReports,
+    notices: { skinOnly: skinOnlyNotices, noSkin: noSkinNotices, noSkinBlockedBeforePicks },
+    previews: { bundled: bundledPreview, skinOnly: skinOnlyPreview, noSkin: noSkinPreview },
+    exports: clips
+  };
+  writeFileSync(path.join(output, 'speed-fallback-verification.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+  if (failures.length) process.exitCode = 1;
+  await send('Browser.close').catch(() => undefined);
+}
+
 let websocket;
 let verificationCompleted = false;
 try {
@@ -128,6 +477,7 @@ try {
   if (!page) throw new Error(`Browser did not open its renderer verification page: ${verificationUrl}`);
   websocket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
+  if (scenarioName) await runSpeedFallbackScenario(websocket, { port, output, debugPort }); else {
   let id = 1;
   const waiting = new Map();
   const pageEvents = [];
@@ -554,6 +904,7 @@ try {
   if (!report.gpu.blocked && (!report.blurParity?.at320x180?.pairedPass || !report.blurParity?.at320x180?.halfResolutionPass || !report.blurParity?.at1920x1080?.pairedPass || !report.blurParity?.at1920x1080?.halfResolutionPass)) process.exitCode = 1;
   if (!report.cancelledAndRecovered || !report.video.nonBlackPixels) process.exitCode = 1;
   await send('Browser.close').catch(() => undefined);
+  }
   }
   verificationCompleted = true;
 } finally {

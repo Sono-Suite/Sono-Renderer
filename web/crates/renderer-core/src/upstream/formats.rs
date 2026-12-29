@@ -1006,37 +1006,18 @@ fn validate_particle_effect(effect: &ParticleEffectData, sprite_count: usize) ->
         }
         validate_particle_expression(effect, expression.keys())?;
     }
-    let invalid_starts = effect
-        .groups
-        .iter()
-        .enumerate()
-        .flat_map(|(group_index, group)| {
-            group
-                .particles
-                .iter()
-                .enumerate()
-                .filter_map(move |(particle_index, particle)| {
-                    if !particle.start.is_finite() {
-                        Some(format!(
-                            "group {group_index} particle {particle_index} start is non-finite ({})",
-                            particle.start
-                        ))
-                    } else if !(0.0..=1.0).contains(&particle.start) {
-                        Some(format!(
-                            "group {group_index} particle {particle_index} start={} is outside the Sonolus [0, 1] range",
-                            particle.start
-                        ))
-                    } else {
-                        None
-                    }
-                })
-        })
-        .collect::<Vec<_>>();
-    if !invalid_starts.is_empty() {
-        bail!(
-            "particle timeline has invalid start values: {}",
-            invalid_starts.join("; ")
-        );
+    // Start values outside [0, 1] are kept: authored resources use them for
+    // delayed or already-running particles, and playback timing handles both.
+    // Only values that are not real numbers are rejected.
+    for (group_index, group) in effect.groups.iter().enumerate() {
+        for (particle_index, particle) in group.particles.iter().enumerate() {
+            if !particle.start.is_finite() {
+                bail!(
+                    "particle group {group_index} particle {particle_index} start is non-finite ({})",
+                    particle.start
+                );
+            }
+        }
     }
     for (group_index, group) in effect.groups.iter().enumerate() {
         for (particle_index, particle) in group.particles.iter().enumerate() {
@@ -1821,58 +1802,45 @@ mod particle_resource_tests {
     }
 
     #[test]
-    fn toasted_bread_skips_only_the_out_of_range_circular_hold_particles() {
+    fn toasted_bread_keeps_particles_that_start_outside_the_unit_range() {
         let Some(path) = fixture() else {
-            eprintln!("skipping fixture-backed particle test: local proseka_official+2.scp is unavailable");
+            eprintln!("skipping fixture-backed particle test: local TestingSuite/proseka_official+2.scp is unavailable");
             return;
         };
         let assets = load_particle_assets(&path, "toasted-bread-st").unwrap();
-        assert!(!assets.effects.contains_key("#NOTE_CIRCULAR_HOLD_GREEN"));
-
-        let warnings = assets
-            .warnings
+        let effect = &assets.effects["#NOTE_CIRCULAR_HOLD_GREEN"];
+        assert!(effect
+            .groups
             .iter()
-            .filter(|warning| warning.effect_name == "#NOTE_CIRCULAR_HOLD_GREEN")
-            .collect::<Vec<_>>();
-        assert_eq!(warnings.len(), 1, "effect warning must be deduplicated");
-        assert!(warnings[0]
-            .reason
-            .contains("group 13 particle 3 start=1.08"));
-        assert!(warnings[0]
-            .reason
-            .contains("outside the Sonolus [0, 1] range"));
-        for location in [
-            "group 13 particle 3 start=1.08",
-            "group 13 particle 4 start=1.28",
-            "group 13 particle 7 start=1.08",
-            "group 13 particle 8 start=1.28",
-            "group 14 particle 3 start=1.07",
-            "group 14 particle 7 start=1.07",
-        ] {
-            assert!(warnings[0].reason.contains(location), "{location}");
-        }
-
-        // This package has additional invalid entries, but unrelated valid
-        // timelines and the shared atlas remain available to the renderer.
-        assert!(assets.effects.contains_key("#NOTE_CIRCULAR_TAP_GREEN"));
-        assert!(!assets.effects.is_empty());
+            .flat_map(|group| &group.particles)
+            .any(|particle| particle.start > 1.0));
     }
 
     #[test]
-    fn strict_particle_validation_reports_the_exact_effect_and_field() {
-        let Some(path) = fixture() else {
-            eprintln!("skipping fixture-backed particle test: local proseka_official+2.scp is unavailable");
-            return;
-        };
-        let error = load_particle_assets_with_mode(
-            &path,
-            "toasted-bread-st",
-            ParticleValidationMode::Strict,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("#NOTE_CIRCULAR_HOLD_GREEN"), "{error}");
-        assert!(error.contains("group 13 particle 3 start=1.08"), "{error}");
+    fn particle_start_accepts_any_finite_value() {
+        let mut effect: ParticleEffectData = serde_json::from_value(serde_json::json!({
+            "name": "synthetic",
+            "transform": {
+                "x1": {"x1": 1}, "x2": {"x2": 1}, "x3": {"x3": 1}, "x4": {"x4": 1},
+                "y1": {"y1": 1}, "y2": {"y2": 1}, "y3": {"y3": 1}, "y4": {"y4": 1}
+            },
+            "groups": [{"count": 1, "particles": [{
+                "sprite": 0, "color": "#ffffff", "start": 1.28, "duration": 0.5,
+                "x": {"from": {}, "to": {}, "ease": "linear"},
+                "y": {"from": {}, "to": {}, "ease": "linear"},
+                "w": {"from": {}, "to": {}, "ease": "linear"},
+                "h": {"from": {}, "to": {}, "ease": "linear"},
+                "r": {"from": {}, "to": {}, "ease": "linear"},
+                "a": {"from": {}, "to": {}, "ease": "linear"}
+            }]}]
+        }))
+        .unwrap();
+        validate_particle_effect(&effect, 1).unwrap();
+        effect.groups[0].particles[0].start = -0.5;
+        validate_particle_effect(&effect, 1).unwrap();
+        effect.groups[0].particles[0].start = f64::NAN;
+        let error = validate_particle_effect(&effect, 1).unwrap_err().to_string();
+        assert!(error.contains("non-finite"), "{error}");
     }
 
     #[test]

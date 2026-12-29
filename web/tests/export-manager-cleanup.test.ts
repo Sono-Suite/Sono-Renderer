@@ -199,3 +199,13 @@ test('removal keeps retrying while a terminated worker still holds the temporary
   for (let step = 0; step < 60; step++) { now += 100; mock.timers.tick(100); await settleAsync(); }
   assert.equal(directoryEntries.has(NAME), false, 'a lock that outlasts a single short retry window must not leak the file');
 });
+
+test('a job that cannot be posted to the worker fails instead of staying running', async () => {
+  const Uncloneable = class extends FakeWorker { override postMessage(message: { type: string }) { structuredClone(message); } };
+  (globalThis as { Worker?: unknown }).Worker = Uncloneable;
+  // A proxy, like a Svelte $state object, cannot be structured-cloned.
+  const proxied = { resourceSelection: new Proxy({ skins: 'a' }, {}) } as never;
+  await assert.rejects(exportManager.start(proxied, settings as never, 'base'), /could not start/);
+  assert.equal(exportManager.state.running, false);
+  assert.equal(FakeWorker.instances.at(-1)!.terminated, true);
+});
