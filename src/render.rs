@@ -557,6 +557,39 @@ impl RenderConfig {
         Ok(())
     }
 
+    /// Confirms that the engine and resources inputs exist and can be opened.
+    /// Used by resource preflight, which loads only Watch resources.
+    pub(crate) fn check_resource_inputs(&self) -> Result<()> {
+        tag_input_failure(check_readable_inputs(&[
+            ("engine", self.engine.as_path()),
+            ("resources", self.resources.as_path()),
+        ]))
+    }
+
+    /// Confirms that every export input exists and can be opened: engine,
+    /// resources, level and (when BGM is enabled) music. Runs before any
+    /// archive is read, so a missing or unreadable file reports the
+    /// input-validation phase.
+    pub(crate) fn check_input_files(&self) -> Result<()> {
+        tag_input_failure(self.check_export_input_files())
+    }
+
+    fn check_export_input_files(&self) -> Result<()> {
+        check_readable_inputs(&[
+            ("engine", self.engine.as_path()),
+            ("resources", self.resources.as_path()),
+            ("level", self.level.as_path()),
+        ])?;
+        if self.layers.bgm {
+            let music = self
+                .music
+                .as_deref()
+                .context("BGM is enabled but no music file is selected")?;
+            check_readable_inputs(&[("music", music)])?;
+        }
+        Ok(())
+    }
+
     /// Validate the filesystem and media requirements for an MP4 export.
     /// This is intended for config-file preflight before loading an engine or
     /// starting other expensive render work.
@@ -1197,3 +1230,27 @@ impl Default for RenderConfig {
 #[cfg(test)]
 #[path = "render/tests.rs"]
 mod tests;
+
+fn tag_input_failure(result: Result<()>) -> Result<()> {
+    result.map_err(|error| {
+        crate::render_diagnostics::tag_failure(
+            crate::render_diagnostics::FailurePhase::InputValidation,
+            error,
+        )
+    })
+}
+
+/// Each named input must be set, a regular file, and openable for reading.
+fn check_readable_inputs(inputs: &[(&str, &std::path::Path)]) -> Result<()> {
+    for (name, path) in inputs {
+        if path.as_os_str().is_empty() {
+            bail!("{name} input is not set; choose a file for it");
+        }
+        if !path.is_file() {
+            bail!("{name} input is missing or not a file: {}", path.display());
+        }
+        std::fs::File::open(path)
+            .with_context(|| format!("{name} input is not readable: {}", path.display()))?;
+    }
+    Ok(())
+}

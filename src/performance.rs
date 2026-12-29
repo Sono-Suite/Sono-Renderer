@@ -791,9 +791,13 @@ pub fn run_benchmark(
 pub fn default_store_path() -> PathBuf {
     #[cfg(test)]
     {
+        if let Some(path) = test_store_override() {
+            return path;
+        }
         // Each test process owns one store directory. Directories left by
         // processes that have exited are swept once per process, so repeated
-        // test runs do not accumulate them.
+        // test runs do not accumulate them. Tests that write records use
+        // `IsolatedTestStore`, which removes its directory on every exit path.
         static SWEEP_ONCE: std::sync::Once = std::sync::Once::new();
         let base = std::env::temp_dir();
         SWEEP_ONCE.call_once(|| {
@@ -1164,6 +1168,72 @@ mod tests {
 #[cfg(test)]
 const TEST_STORE_PREFIX: &str = "sono-renderer-performance-tests-";
 
+/// Store root installed by [`IsolatedTestStore`]; `None` otherwise.
+#[cfg(test)]
+static TEST_STORE_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Serialises tests that hold an [`IsolatedTestStore`] so one test's override
+/// cannot redirect another test's writes.
+#[cfg(test)]
+static TEST_STORE_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+fn test_store_override() -> Option<PathBuf> {
+    TEST_STORE_OVERRIDE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// A performance-store root owned by one test.
+///
+/// While the value is alive, [`default_store_path`] returns its directory. The
+/// directory is removed when the value drops, which covers success, early
+/// return, and panic unwinding (a failing assertion). Create it before any
+/// store is opened and keep it alive until the last store use.
+#[cfg(test)]
+pub(crate) struct IsolatedTestStore {
+    _serial: std::sync::MutexGuard<'static, ()>,
+    directory: tempfile::TempDir,
+}
+
+#[cfg(test)]
+impl IsolatedTestStore {
+    pub(crate) fn new() -> Self {
+        let serial = TEST_STORE_SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let directory = tempfile::Builder::new()
+            .prefix("sono-renderer-isolated-store-")
+            .tempdir()
+            .expect("create isolated performance store directory");
+        *TEST_STORE_OVERRIDE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some(directory.path().to_path_buf());
+        Self {
+            _serial: serial,
+            directory,
+        }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.directory.path()
+    }
+}
+
+#[cfg(test)]
+impl Drop for IsolatedTestStore {
+    fn drop(&mut self) {
+        // Clear the override first. Afterwards the fields drop in declaration
+        // order: the serial guard is released, then `TempDir` removes the
+        // directory.
+        *TEST_STORE_OVERRIDE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+}
+
 /// Removes test performance-store directories whose owning test process has
 /// exited. Only the exact `sono-renderer-performance-tests-<pid>` name with a
 /// non-running pid is removed; the current process is never touched.
@@ -1274,5 +1344,78 @@ mod store_sweep_tests {
         );
         assert!(plain.is_file(), "non-directory entries must stay");
         assert_eq!(sweep_abandoned_test_stores(base.path()), 0);
+    }
+}
+
+#[cfg(test)]
+mod isolated_store_tests {
+    use super::*;
+
+    fn write_record(store: &PerformanceStore) {
+        std::fs::write(store.root().join("record.json"), b"{}").expect("write record");
+    }
+
+    #[test]
+    fn isolated_store_directory_is_removed_on_success() {
+        let path;
+        {
+            let isolated = IsolatedTestStore::new();
+            path = isolated.path().to_path_buf();
+            assert_eq!(
+                default_store_path(),
+                path,
+                "override must redirect the store"
+            );
+            let store = PerformanceStore::open_default().expect("open isolated store");
+            write_record(&store);
+            assert!(path.join("record.json").is_file());
+        }
+        assert!(!path.exists(), "success must remove the isolated store");
+        assert_ne!(
+            default_store_path(),
+            path,
+            "override must be cleared after the guard drops"
+        );
+    }
+
+    #[test]
+    fn isolated_store_directory_is_removed_when_a_test_fails() {
+        // Simulates a failing assertion: the panic unwinds through the guard.
+        let mut recorded = None;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let isolated = IsolatedTestStore::new();
+            recorded = Some(isolated.path().to_path_buf());
+            let store = PerformanceStore::open_default().expect("open isolated store");
+            write_record(&store);
+            panic!("simulated test failure after writing a record");
+        }));
+        assert!(outcome.is_err(), "the simulated failure must propagate");
+        let path = recorded.expect("store path recorded before the failure");
+        assert!(
+            !path.exists(),
+            "a failed test must still remove its isolated store: {}",
+            path.display()
+        );
+        assert_ne!(
+            default_store_path(),
+            path,
+            "override must be cleared after a failure"
+        );
+    }
+
+    #[test]
+    fn isolated_store_directory_is_removed_on_early_exit() {
+        // Covers an early return, the non-panic analogue of a cancelled test.
+        fn cancelled(recorded: &mut Option<PathBuf>) -> Result<()> {
+            let isolated = IsolatedTestStore::new();
+            *recorded = Some(isolated.path().to_path_buf());
+            let store = PerformanceStore::open_default()?;
+            write_record(&store);
+            bail!("cancelled before completion")
+        }
+        let mut recorded = None;
+        assert!(cancelled(&mut recorded).is_err());
+        let path = recorded.expect("store path recorded before cancellation");
+        assert!(!path.exists(), "early exit must remove the isolated store");
     }
 }

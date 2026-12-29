@@ -89,14 +89,6 @@ def _is_link(path: Path) -> bool:
     return bool(attributes & _WINDOWS_REPARSE_POINT)
 
 
-
-    try:
-        os.chmod(failed_path, stat.S_IWRITE)
-        function(failed_path)
-    except OSError:
-        pass
-
-
 def _delete(path: Path) -> None:
     if _is_link(path):
         # Unlink the link itself; never descend into its target.

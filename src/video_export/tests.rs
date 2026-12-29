@@ -626,6 +626,9 @@ fn single_watch_export_audio_pipeline_offsets_and_failure_cleanup() {
     let Some(tools) = crate::export_mv::tests::tools() else {
         return;
     };
+    // Jobs and benchmarks in this test save performance records. Keep the
+    // store in a test-owned directory that is removed on every exit path.
+    let _performance_store = crate::performance::IsolatedTestStore::new();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     let engine_path = repo.join("TestingSuite/Next RUSH/engine/Next RUSH.zip");
     let resources = repo.join("TestingSuite/Next Sekai Engine/skin/ProSeka Faithful 0.8.3.scp");
@@ -3447,4 +3450,123 @@ fn publish_accepts_output_paths_longer_than_max_path() {
     std::io::Write::write_all(&mut staged, b"long-path-render").unwrap();
     publish_validated_export(staged, &output).unwrap();
     assert_eq!(std::fs::read(&output).unwrap(), b"long-path-render");
+}
+
+/// A config whose engine, level and resources exist, so only the case under test varies.
+/// Background music is disabled unless a test enables it.
+fn input_phase_config(dir: &Path) -> RenderConfig {
+    let engine = dir.join("engine.zip");
+    let level = dir.join("level.sus");
+    let resources = dir.join("resources.scp");
+    fs::write(&engine, b"engine").unwrap();
+    fs::write(&level, b"level").unwrap();
+    fs::write(&resources, b"resources").unwrap();
+    let mut config = RenderConfig::default();
+    config.engine = engine;
+    config.level = level;
+    config.resources = resources;
+    config.output = Some(dir.join("out.mp4"));
+    config.layers.bgm = false;
+    config
+}
+
+/// Runs the config export with a tool resolver that must never be reached: an
+/// input failure has to stop before tools, archives or rendering are touched.
+fn export_failure_for(config: &RenderConfig) -> anyhow::Error {
+    export_config_with_tools_controlled(
+        config,
+        Box::new(|_| {}),
+        || panic!("tools must not be resolved for an input failure"),
+        crate::export_control::ExportControl::default(),
+    )
+    .expect_err("an input failure must fail the export")
+}
+
+#[test]
+fn missing_resource_archive_reports_input_validation_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = input_phase_config(dir.path());
+    fs::remove_file(&config.resources).unwrap();
+
+    let error = export_failure_for(&config);
+
+    assert_eq!(
+        crate::render_diagnostics::failure_phase_label(&error, None).as_deref(),
+        Some("input validation"),
+        "a missing resource file must not report an unknown phase: {error:#}"
+    );
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("resources input is missing or not a file"),
+        "{text}"
+    );
+    assert!(!text.contains("os error"), "{text}");
+}
+
+#[test]
+fn missing_engine_level_and_music_report_input_validation_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut missing_engine = input_phase_config(dir.path());
+    missing_engine.engine = dir.path().join("absent-engine.zip");
+    let mut missing_level = input_phase_config(dir.path());
+    missing_level.level = dir.path().join("absent-level.sus");
+    let mut missing_music = input_phase_config(dir.path());
+    missing_music.layers.bgm = true;
+    missing_music.music = Some(dir.path().join("absent-music.mp3"));
+
+    for (case, config, expected) in [
+        (
+            "engine",
+            &missing_engine,
+            "engine input is missing or not a file",
+        ),
+        (
+            "level",
+            &missing_level,
+            "level input is missing or not a file",
+        ),
+        (
+            "music",
+            &missing_music,
+            "music input is missing or not a file",
+        ),
+    ] {
+        let error = export_failure_for(config);
+        assert_eq!(
+            crate::render_diagnostics::failure_phase_label(&error, None).as_deref(),
+            Some("input validation"),
+            "{case} input failure must name input validation"
+        );
+        assert!(format!("{error:#}").contains(expected), "{case}: {error:#}");
+    }
+}
+
+#[test]
+fn unreadable_resource_file_reports_input_validation_phase() {
+    // A file that exists but cannot be opened for reading. Windows-only: an
+    // exclusive open with no share mode blocks the reader's `File::open`.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let config = input_phase_config(dir.path());
+        fs::write(&config.resources, b"locked").unwrap();
+        let _exclusive = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&config.resources)
+            .unwrap();
+
+        let error = export_failure_for(&config);
+
+        assert_eq!(
+            crate::render_diagnostics::failure_phase_label(&error, None).as_deref(),
+            Some("input validation"),
+            "an unreadable resource file must name input validation: {error:#}"
+        );
+        assert!(
+            format!("{error:#}").contains("resources input is not readable"),
+            "{error:#}"
+        );
+    }
 }

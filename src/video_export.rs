@@ -494,6 +494,12 @@ fn choose_resource_name(
 /// Loads the named resources the Watch session needs for `config`, using the same
 /// names, sources and loaders as the export pipeline. Nothing is rendered.
 pub fn preflight_selected_resources(config: &RenderConfig) -> Result<()> {
+    config.check_resource_inputs()?;
+    preflight_selected_resources_untagged(config)
+        .map_err(|error| tag_failure(FailurePhase::InputValidation, error))
+}
+
+fn preflight_selected_resources_untagged(config: &RenderConfig) -> Result<()> {
     let mut headless = config.clone();
     for notice in crate::resource_selection::finalize_headless(&mut headless)? {
         eprintln!("warning: {notice}");
@@ -543,12 +549,18 @@ fn export_config_with_tools_controlled(
     control: crate::export_control::ExportControl,
 ) -> Result<ExportReport> {
     let mut headless = config.clone();
-    for notice in crate::resource_selection::finalize_headless(&mut headless)? {
+    // Cancellation is honoured before any input is read.
+    config.validate()?;
+    control.check()?;
+    // Input files are checked before any archive is read, so a missing or
+    // unreadable file is reported as input validation.
+    config.check_input_files()?;
+    let notices = crate::resource_selection::finalize_headless(&mut headless)
+        .map_err(|error| tag_failure(FailurePhase::InputValidation, error))?;
+    for notice in notices {
         eprintln!("warning: {notice}");
     }
     let config = &headless;
-    config.validate()?;
-    control.check()?;
     let output = config
         .output
         .as_deref()
@@ -1146,17 +1158,23 @@ fn export_using_tools_controlled_once(
         ("level data", request.level),
     ] {
         if !path.is_file() {
-            bail!(
-                "{label} input is not an accessible file: {}",
-                path.display()
-            );
+            return Err(tag_failure(
+                FailurePhase::InputValidation,
+                anyhow::anyhow!(
+                    "{label} input is not an accessible file: {}",
+                    path.display()
+                ),
+            ));
         }
     }
     if request.bgm_enabled && !request.music.is_file() {
-        bail!(
-            "BGM input is not an accessible file: {}",
-            request.music.display()
-        );
+        return Err(tag_failure(
+            FailurePhase::InputValidation,
+            anyhow::anyhow!(
+                "BGM input is not an accessible file: {}",
+                request.music.display()
+            ),
+        ));
     }
     if request.width % 2 != 0 || request.height % 2 != 0 {
         return Err(tag_failure(
