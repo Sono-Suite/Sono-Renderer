@@ -287,6 +287,7 @@ Production: **not changed**. Differential tests were kept, but their agreement i
 - `RandomInteger` empty ranges: production wraps like RefVm now does.
 - Time/beat not-found: RefVm now follows the 1.1.5 default paths. Production behaviour for `TimeToTimeScale`, `BeatToBPM` before the first change was not re-checked in this step.
 - Denied `Set` writes: production and RefVm both silently skip (RefVm corrected in the 2026-12-27 review; §13.2).
+- Later owner decision (2026-12-28): RefVm `BeatToBPM` before the first change, and never-writable blocks with no stage, now follow production (see `REFERENCE_VM.md`); neither is independent verification.
 
 ### 12.6 Still open
 

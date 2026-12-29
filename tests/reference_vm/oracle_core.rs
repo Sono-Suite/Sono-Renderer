@@ -16,6 +16,11 @@ pub(crate) enum RefStage {
     Terminate,
 }
 
+/// Blocks that no callback may write.
+fn never_writable(block: i64) -> bool {
+    matches!(block, 1001 | 2002 | 3000 | 4003 | 4103)
+}
+
 pub(crate) fn ref_block_write_allowed(block: i64, stage: RefStage) -> Option<bool> {
     use RefStage::*;
     match block {
@@ -203,12 +208,13 @@ impl<'a> RefVm<'a> {
                 "Temporary Memory slot {slot} out of bounds (capacity {TEMP_SLOTS})"
             ));
         }
-        if let Some(stage) = self.lifecycle_stage {
-            if ref_block_write_allowed(block, stage) == Some(false) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let denied = match self.lifecycle_stage {
+            Some(stage) => ref_block_write_allowed(block, stage) == Some(false),
+            // OWNER DECISION (2026-12-28), matching the renderer: the blocks that
+            // no callback may write stay read-only when no stage is set.
+            None => never_writable(block),
+        };
+        Ok(!denied)
     }
 
     pub(crate) fn set_mem(&mut self, block: i64, slot: usize, value: f64) {
@@ -236,6 +242,21 @@ impl<'a> RefVm<'a> {
             self.set_mem(block, slot, value);
         }
         Ok(())
+    }
+
+    /// Write by a memory instruction. With no lifecycle stage only the never
+    /// writable blocks are refused; other writes are stored unchecked.
+    fn set_mem_from_instruction(
+        &mut self,
+        block: i64,
+        slot: usize,
+        value: f64,
+    ) -> Result<(), String> {
+        if self.lifecycle_stage.is_none() && !never_writable(block) {
+            self.set_mem(block, slot, value);
+            return Ok(());
+        }
+        self.set_mem_checked(block, slot, value)
     }
 
     pub(crate) fn stack_slot(&self, logical_index: i64) -> Result<usize, String> {
@@ -833,11 +854,7 @@ impl<'a> RefVm<'a> {
                 let rhs = self.eval_arg(index, 2)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
                 if let Some(s) = slot {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(block, s, result)?;
-                    } else {
-                        self.set_mem(block, s, result);
-                    }
+                    self.set_mem_from_instruction(block, s, result)?;
                 }
                 result
             }
@@ -860,11 +877,7 @@ impl<'a> RefVm<'a> {
                 let rhs = self.eval_arg(index, 4)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
                 if let Some(s) = slot {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(block, s, result)?;
-                    } else {
-                        self.set_mem(block, s, result);
-                    }
+                    self.set_mem_from_instruction(block, s, result)?;
                 }
                 result
             }
@@ -886,11 +899,7 @@ impl<'a> RefVm<'a> {
                 let rhs = self.eval_arg(index, 3)?;
                 let result = Self::apply_compound_op(func, old, rhs)?;
                 if let Some((b, s)) = addr {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(b, s, result)?;
-                    } else {
-                        self.set_mem(b, s, result);
-                    }
+                    self.set_mem_from_instruction(b, s, result)?;
                 }
                 result
             }
@@ -925,11 +934,7 @@ impl<'a> RefVm<'a> {
                 };
                 let new = f32_boundary(old + delta);
                 if let Some((b, s)) = addr {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(b, s, new)?;
-                    } else {
-                        self.set_mem(b, s, new);
-                    }
+                    self.set_mem_from_instruction(b, s, new)?;
                 }
                 // Official Sonolus convention: Pre returns old, Post returns new.
                 if func.contains("Pre") {
@@ -959,11 +964,7 @@ impl<'a> RefVm<'a> {
                 };
                 let new = f32_boundary(old + delta);
                 if let Some(s) = slot {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(block, s, new)?;
-                    } else {
-                        self.set_mem(block, s, new);
-                    }
+                    self.set_mem_from_instruction(block, s, new)?;
                 }
                 if func.contains("Pre") {
                     old
@@ -1017,11 +1018,7 @@ impl<'a> RefVm<'a> {
                     snapshot.push(self.read_mem(src_block, src_idx + offset)?);
                 }
                 for (offset, value) in snapshot.into_iter().enumerate() {
-                    if self.lifecycle_stage.is_some() {
-                        self.set_mem_checked(dst_block, dst_idx + offset, value)?;
-                    } else {
-                        self.set_mem(dst_block, dst_idx + offset, value);
-                    }
+                    self.set_mem_from_instruction(dst_block, dst_idx + offset, value)?;
                 }
                 0.0
             }

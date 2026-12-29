@@ -151,11 +151,13 @@ Resolved on evidence, with the sources in the matrix:
   the engine random source during state initialisation, so the old fixed
   seed is a test fixture only.
 - **Time/beat not-found paths:** RefVm returns zero BPM and scale 1.0 when no
-  change is found. Compatibility research supports zero BPM for the `BeatToBPM`
-  lookup. It is still open whether 1.1.5 can receive a change list that starts
-  after beat 0, and the time-scale defaults and the other beat functions are not
-  independently confirmed. Production `BeatToBPM` returns the first BPM instead;
-  this is left unchanged until the open point is settled.
+  change is found, except `BeatToBPM` below. It is still open whether 1.1.5 can
+  receive a change list that starts after beat 0, and the time-scale defaults and
+  the other beat functions are not independently confirmed.
+- **Owner decision (2026-12-28): `BeatToBPM` before the first change** returns the
+  first change's BPM, and is an error with no BPM changes, as production does.
+  Compatibility research supports zero BPM for the lookup itself, so this is an
+  owner choice and not independently verified behaviour.
 
 ## How to Run
 
@@ -193,10 +195,10 @@ contending with another build's target directory, pass
   discriminant holds on the fallback route (`backend_runs.rs`).
 - **B6-RC cases not written:** RC-B6-01, 05, 06, 08, 11 and 12, for the reasons in
   `tests/reference_vm/b6_regression_cases.rs`. RC-B6-02, 03, 04, 07, 09 and 10 are written.
-- **Read-only block writes with no lifecycle stage (finding B4-DV6):** RefVm allows
-  writes when no stage is enforced. The interpreter denies writes to read-only blocks
-  in the same case. Whether an official callback can run with no stage is not
-  established, so RefVm is not changed here. This needs review before any change.
+- **Read-only block writes with no lifecycle stage (finding B4-DV6):** by owner
+  decision (2026-12-28) RefVm skips writes to 1001, 2002, 3000, 4003 and 4103 when
+  no stage is set, as the interpreter does. Whether an official callback can run
+  with no stage is not established.
 - **Watch block permissions (documentation-supported, not independently verified):** all
   29 documented blocks follow the official write table (accessed 2026-12-27) in every
   stage; `tests/reference_vm/block_write_permissions.rs` holds the literal table. Changes

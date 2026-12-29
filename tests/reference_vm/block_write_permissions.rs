@@ -136,3 +136,23 @@ fn every_reading_instruction_goes_through_the_read_gate() {
         assert!(error.contains("unresolved"), "{name}: {error}");
     }
 }
+
+/// OWNER DECISION (2026-12-28), matching the renderer: with no lifecycle stage,
+/// the blocks that no callback may write still skip the write.
+#[test]
+fn never_writable_blocks_skip_writes_when_no_stage_is_set() {
+    for (block, mask) in WRITE_TABLE {
+        let mut g = Graph::new();
+        let blk = g.val(block as f64);
+        let idx = g.val(0.0);
+        let value = g.val(5.0);
+        let entry = g.call("Set", &[blk, idx, value]);
+        let mut vm = RefVm::new(&g.nodes);
+        assert_eq!(vm.execute(entry), Ok(5.0), "Set return, {block}");
+        assert_eq!(
+            vm.memory.get(&(block, 0)).copied(),
+            (mask != NEVER).then_some(5.0),
+            "block {block} with no stage"
+        );
+    }
+}

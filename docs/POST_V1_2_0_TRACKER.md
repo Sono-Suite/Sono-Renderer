@@ -103,7 +103,7 @@ publishing needs separate approval.
 
 ## VM open investigations (2026-12-28)
 
-- `BeatToBPM` before the first BPM change: production returns the first BPM, the Testing VM returns 0 (also differs for an empty map). Next step: further compatibility research on how 1.1.5 builds the change list, then correct production if it can start after beat 0.
+- `BeatToBPM` before the first BPM change: decided by the owner (2026-12-28). The Testing VM now matches production (first BPM; error with no BPM changes). Not independently verified: compatibility research leans to 0, and whether 1.1.5 can receive such a change list is open.
 - `BeatToStartingBeat`, `BeatToTime`, `BeatToStartingTime` before the first change, and the time-scale not-found defaults: not independently confirmed; same next step.
 - Easing: interior values for In, Out and InOut (Sine to Circ) are now tested. OutIn, Back, Elastic, NaN, infinity and out-of-range inputs stay unconfirmed.
 

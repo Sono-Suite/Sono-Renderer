@@ -20,7 +20,7 @@ A route is not execution evidence unless a test or runner case executed it.
 - WASM JIT routes: direct 76; host bridge 76; absent 39
 - WASM JIT runner: 39 cases, 0 known divergences, covering 28 operations
 - WASM JIT findings module (VM-DISP-02): 19 cases, 0 known divergences, covering 17 operations
-- Operations with a registered known discrepancy: 20
+- Operations with a registered known discrepancy: 19
 - Mode contracts (VM-TEST-09): 9 tests keeping Strict, Additive and FullExperimental separate
 
 Compiled-graph and Sono-GCC finding-case execution (VM-DISP-02) is in
@@ -39,7 +39,7 @@ native callback.
 | Arcsin | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Arctan | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
 | Arctan2 | executed | partly-assumed | direct | direct | direct | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | none listed |
-| BeatToBPM | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent |
+| BeatToBPM | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | BeatToStartingBeat | executed | partly-assumed | direct | generic-fallback | fallback | absent | not run | not run | interpreter/compiled-graph arity: no-configured-map | Testing VM executed; expectation partly assumed | sono_gcc absent; WASM JIT absent |
 | BeatToStartingTime | executed | partly-assumed | direct | generic-fallback | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
 | BeatToTime | executed | partly-assumed | direct | direct | fallback | host-bridge | not run | not run | none registered | Testing VM executed; expectation partly assumed | sono_gcc absent |
@@ -233,7 +233,6 @@ tests; WASM JIT entries come from the parity runner.
 
 | Backend | Subject | Kind | Reason |
 | --- | --- | --- | --- |
-| interpreter / compiled-graph | BeatToBPM | arity/value disagreement with RefVm | no-configured-map |
 | interpreter / compiled-graph | BeatToStartingBeat | arity/value disagreement with RefVm | no-configured-map |
 | interpreter / compiled-graph | TimeToScaledTime | arity/value disagreement with RefVm | no-configured-map |
 | interpreter / compiled-graph | TimeToStartingScaledTime | arity/value disagreement with RefVm | no-configured-map |
