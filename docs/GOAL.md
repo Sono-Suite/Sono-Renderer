@@ -53,6 +53,11 @@ extensively before v1.3.0 is offered: regressions are fixed in v1.3.x patches.
 Nothing for v1.4.0 or later is implemented until v1.3.0 has been heavily tested
 in production.
 
+**Owner amendment 2026-12-28 (FIX-16 and watchdog gaps):** FIX-16 (Sono-GCC
+compile time; Sono-GCC is not enabled by default) and the remaining gaps in
+WD-03, WD-04 and WD-05 move to v1.3.x patch releases. What the watchdogs already
+do ships in v1.3.0. The moved work stays open, not waived or passed.
+
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
 Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
 
