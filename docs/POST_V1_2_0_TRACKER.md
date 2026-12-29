@@ -6,8 +6,8 @@ progress since 2026-12-28; its baseline is not recorded yet. Canonical
 requirements: [POST_V1_2_0_SPECIFICATION.md](POST_V1_2_0_SPECIFICATION.md).
 
 **Release split (owner, 2026-12-27, amended the same day):** v1.2.1 (hardware
-acceleration), v1.3.0 (VM verification and stabilisation), v1.4.0, v1.5.0, v1.6.0 and
-v1.7.0, then maintenance. See the specification's amendment of the same date; it decides which
+acceleration), v1.3.0 (VM verification and stabilisation), v1.4.0, v1.5.0, v1.6.0, v1.7.0
+and v1.8.0, then maintenance. See the specification's amendment of the same date; it decides which
 release each row belongs to.
 
 **Scope (owner, 2026-12-28):** v1.3.0 contains fixes, verification and testing only.
@@ -41,6 +41,10 @@ experimental features, moves to v1.4.0 or later and stays open. See [GOAL.md](GO
 | FIX-24 | A resource archive loses custom art whose particle start values are below 0 or above 1; Sonolus accepts them (owner report, web) | v1.3.0 | Done: only non-finite values are rejected (desktop and browser-core tests; rebuilt WASM; preview with the owner's archive renders without warnings). Not compared against the official app |
 | FIX-25 | Web: an export with any custom resource archive never finishes. The page posted its reactive choices object to the export worker, which cannot be copied, and the manager stayed running. On dev since the resource picker; not in a release | v1.3.0 | Done: a plain copy is posted and a failed post ends the job with an error (tests; headless browser export with the owner's archive completes) |
 | FIX-26 | `BeatToBPM` and `BeatToStartingBeat` returned the first BPM change before it, or an error with none; Sonolus 1.1.5 returns 0 | v1.3.1 | Done: production and the Testing VM agree (tests); not observed in the running application |
+| FIX-27 | `ASSET_LICENSES.md` and both copies of `PROSEKA_FAITHFUL_ASSET_TERMS.md` call the bundled default presentation pack ProSeka Faithful, which it is not (owner, 2026-12-29). ProSeka Faithful requires credit; that requirement does not apply to the default pack. The notice's website terms are a holdover. Correct the notices, confirm what permission covers the default pack, and update the archive and manifest hashes that include the notice | v1.3.x | Planned |
+| FIX-28 | Web preview: resuming after a pause takes very long, because every Watch frame is evaluated again from frame 0 (owner report, 2026-12-29). From reading the code, not timed: `renderer.worker.ts` `advance` calls `reset()` when the target is not after the last frame (Play draws the current frame again), which also discards the seek checkpoints; a frame cancelled by Pause clears `lastFrame`, with the same result. The renderer core already saves seek checkpoints, but the browser never gets to use them on these paths: use them (owner, 2026-12-29). The fix must still queue the sound effects scheduled by earlier frames | v1.3.x | Planned |
+| FIX-29 | Web: the custom (moving) watermark offers less than desktop and does not use the same settings (owner report, 2026-12-29). The browser page has on/off and the text; desktop also has text size, image height, opacity, scale, rotation, anchor, movement and profile loading with images | v1.3.x | Planned |
+| FIX-30 | Native desktop: file selection treats `.zip` and `.nsld` files as invalid LevelData (owner report, 2026-12-29). `.zip` reproduced with the command-line loader: gzip-compressed LevelData named `.zip` fails with `package is not a valid ZIP archive`, because `formats::load_level` picks the format from the file name. Decide from the file's first bytes instead. `.nsld` (written by Next Sekai Editor): no sample tried. From reading the code, gzip or plain JSON under that name loads; the Egui level dialogs and the browser file picker did not list the extension. Added to all of them (compile and web checks pass; the dialogs were not opened and no `.nsld` file was tried). The `.zip` detection is still to be fixed. The browser loader already goes by content | v1.3.x | Planned |
 | FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Verified from the command line against a local stand-in server, and by a unit test; the desktop window was not run |
 | FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Verified: a level URL with a base path downloaded level data, music, cover and info.json (one `chart acquire` run against the public server on 2026-12-28 (binary built that day)) |
 | FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Verified for the engine: the same run reported that the engine is not downloaded and may differ (one `chart acquire` run against the public server on 2026-12-28 (binary built that day)). Background warning not observed |
@@ -50,14 +54,15 @@ experimental features, moves to v1.4.0 or later and stays open. See [GOAL.md](GO
 | FIX-08 | Chart acquisition: start `curl` without a console window on Windows (use the system `curl` path) | v1.3.0 | Implemented; checked by reading the code only. The absence of a console window was not observed. `curl` is found on PATH |
 | FIX-09 | Chart acquisition: add the command-line path the specification describes, or correct the specification | v1.3.0 | Verified: the command-line path works (one `chart acquire` run against the public server on 2026-12-28 (binary built that day)) |
 | FIX-10 | Document chart acquisition in the README or user guide, and update the README's out-of-date maintenance line (disclosure and acknowledgements unchanged) | v1.3.0 | Done |
-| NF-01 | Browser drag-and-drop file input | v1.4.0 | Planned |
-| NF-02 | Optional loudness normalisation of exported audio, off by default | v1.6.0 | Planned |
-| NF-04 | Optional PJSK stage background generated from the cover jacket (downloaded with the chart, or a manually chosen image); opt-in. See the specification | v1.6.0 (proposed) | Planned |
-| NF-05 | One opt-in setting to disable the official Project SEKAI assets and use ProSeka Faithful ones instead. See the specification | v1.4.0 (proposed) | Planned |
-| NF-03 | Flash-risk report for renders | v1.7.0 | Planned |
+| NF-01 | Browser drag-and-drop file input | v1.5.0 | Planned |
+| NF-02 | Optional loudness normalisation of exported audio, off by default | v1.7.0 | Planned |
+| NF-04 | Optional PJSK stage background generated from the cover jacket (downloaded with the chart, or a manually chosen image); opt-in. See the specification | v1.7.0 (proposed) | Planned |
+| NF-05 | One opt-in setting to disable the official Project SEKAI assets and use ProSeka Faithful ones instead. See the specification. When enabled, show the credit ProSeka Faithful requires (Nexint, Club_Q, Kyle); the default watermark does not cover it. The renderer itself requires no credit (owner, 2026-12-29) | v1.5.0 (proposed) | Planned |
+| NF-07 | Offer "custom watermark only" in the graphical watermark menus (web, Egui, Svelte). The command line, profiles and headless API already support it. The default mode stays unchanged (owner, 2026-12-29: people can already turn the watermark off) | v1.4.0 | Planned |
+| NF-03 | Flash-risk report for renders | v1.8.0 | Planned |
 | RM-01 | Remove the unused Intel/AMD D3D12 video encoder (checked 2026-12-28: only `pub mod` in `src/lib.rs` and its own tests refer to it. Note (2026-12-28): it never encoded a frame, so there are no benchmarks. D3D12 encoding itself is viable (Chrome uses it for Intel and NVIDIA, not AMD); if it is wanted later, try FFmpeg's D3D12 encoders first, and only after measuring where AMD or Intel exports spend time) | v1.3.0 | Done |
 | RM-03 | Remove Chart Studio editing tools; keep reused parts | v1.4.0 | Approved |
-| UI-01 | Svelte desktop interface to parity, then default | v1.7.0 (proposed) | Planned |
+| UI-01 | Svelte desktop interface to parity, then default | v1.8.0 (proposed) | Planned |
 
 FIX-02 to FIX-09 come from reading the code on 2026-12-27 and have not been
 reproduced. Reproduce each before fixing it.

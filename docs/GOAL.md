@@ -23,8 +23,12 @@ resource support.
 
 **Release split (owner, 2026-12-27, amended the same day):** v1.2.1 is the
 hardware-acceleration release. The rest of the post-v1.2.0 work ships as v1.3.0 (VM verification and
-stabilisation), v1.4.0, v1.5.0, v1.6.0 and v1.7.0, then maintenance. Contents:
+stabilisation), v1.4.0, v1.5.0, v1.6.0, v1.7.0 and v1.8.0, then maintenance. Contents:
 [specification](POST_V1_2_0_SPECIFICATION.md).
+
+**Owner amendment 2026-12-29:** the former v1.4.0 is split into v1.4.0 (foundation)
+and v1.5.0 (reliable rendering). The former v1.5.0, v1.6.0 and v1.7.0 are now v1.6.0,
+v1.7.0 and v1.8.0.
 
 **Owner amendment 2026-12-28:** v1.3.0 is the stabilization release and includes the
 watchdog requirements (WD rows). Nothing for v1.4.0 or later is implemented until v1.3.0
@@ -59,7 +63,7 @@ WD-03, WD-04 and WD-05 move to v1.3.x patch releases. What the watchdogs already
 do ships in v1.3.0. The moved work stays open, not waived or passed.
 
 The earlier maintenance-only scope that began after v1.0.3 is superseded.
-Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.7.0).
+Maintenance mode resumes only after the post-v1.2.0 roadmap (v1.3.0 to v1.8.0).
 
 **Owner amendment 2026-12-27 (current session goal):** finish and publish v1.2.0
 only. Verification does not activate v1.2.1 automatically: record it as
@@ -111,9 +115,9 @@ the documentation-policy correction of history, tags and release descriptions.
 
 ## Requires owner approval
 
-- Publishing v1.3.0 or any later release, or any tag other than v1.2.0 and v1.2.1 (except the v1.3.x to v1.7.x patch releases authorized below).
+- Publishing v1.3.0 or any later release, or any tag other than v1.2.0 and v1.2.1 (except the v1.3.x to v1.8.x patch releases authorized below).
 - Patch releases after v1.2.1 are allowed without limit, but v1.2.2 and later numbers are only for fixes the owner asks for after their own regression testing of v1.2.0 and v1.2.1. No patch work starts without a new owner instruction. This limit applies to the v1.2.x line only (amended 2026-12-28, next item).
-- Owner amendment 2026-12-28: each release line from v1.3.x to v1.7.x may have any number of patch releases, because bug fixing, optimization and similar work may need many. Publishing these patch releases is authorized in advance (owner, 2026-12-28): publish each once it passes the release validation, then verify the published assets. The first release of each line (v1.4.0 and so on) still needs owner authorization; v1.3.0 is authorized (see the amendment above).
+- Owner amendment 2026-12-28: each release line from v1.3.x to v1.8.x may have any number of patch releases, because bug fixing, optimization and similar work may need many. Publishing these patch releases is authorized in advance (owner, 2026-12-28): publish each once it passes the release validation, then verify the published assets. The first release of each line (v1.4.0 and so on) still needs owner authorization; v1.3.0 is authorized (see the amendment above).
 - Changing protected (`independent`) Testing VM behavior.
 - New VM instructions, removing instructions, or redesigning execution modes.
 - Scope reductions, new waivers or exclusions, or changing the release target.

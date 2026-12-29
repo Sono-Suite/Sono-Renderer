@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Sono-Renderer is approaching feature completion.**
 >
-> As this project matures fully, Sono-Renderer will undergo a final release cycle (v1.3.0 --> v1.7.x), with as many patch releases within each minor version as bug fixes and optimization need, and then enter maintenance mode.
+> As this project matures fully, Sono-Renderer will undergo a final release cycle (v1.3.0 --> v1.8.x), with as many patch releases within each minor version as bug fixes and optimization need, and then enter maintenance mode.
 >
 > I do intend to keep up with Sonolus updates, but for the most part, this program is effectively complete. Please do not ask for additional features outside the scope of this project.
 >

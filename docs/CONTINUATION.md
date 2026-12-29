@@ -20,7 +20,7 @@ and stop. If only owner approval or an unavailable outside service remains,
 report it and stop.
 
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
-v1.7.0, then maintenance. Maintenance starts after v1.7.0. VM work is in v1.3.0. None starts without a new owner instruction.
+v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
 ## v1.2.2 published (2026-12-28) — read this first
 
@@ -36,7 +36,7 @@ job never got a runner, which the release gate accepts. Known: the Linux `.sha25
 `target/distribution/...`, so `sha256sum -c` fails beside the download (the hash is correct).
 
 **Current work: v1.3.x patches and the deferred rows.**
-v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
+v1.3.x to v1.8.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
 **v1.3.1 published and verified (2026-12-29):** source `2196de1c`, release run `52448901578`. It makes
 `BeatToBPM` and `BeatToStartingBeat` return 0 before the first BPM change (FIX-26). Certification

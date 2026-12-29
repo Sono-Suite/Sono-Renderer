@@ -139,16 +139,21 @@ acceptance criteria. It does not authorize a standalone SDK product beyond them.
 This replaces the single v1.2.1 feature release. All fourteen feature groups and
 acceptance criteria are unchanged.
 
+*Amended by the owner, 2026-12-29: the former v1.4.0 is split into v1.4.0 (foundation)
+and v1.5.0 (reliable rendering), and the releases after it move up by one. The table and
+the release numbers below follow the new numbering.*
+
 | Release | Theme | Contents |
 | --- | --- | --- |
 | v1.2.1 | Hardware acceleration | Restore hardware MV decoding, hardware encoding by default, experimental AMD and Intel hardware paths on by default, faster rendering, GPU test policy |
 | v1.3.0 | Stabilise | VM verification, known issues, browser visual comparison, unused code, FIX-01 to FIX-10, RM-01, carried-forward v1.2.0 work |
-| v1.4.0 | Reliable rendering | Legacy subsystem audit, shared job configuration, 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
-| v1.4.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |
-| v1.5.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
-| v1.6.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
-| v1.6.0 (proposed) | Generated background | NF-04: opt-in PJSK stage background generated from the cover jacket (see "Generated PJSK background") |
-| v1.7.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
+| v1.4.0 | Foundation | Legacy subsystem audit and approved removals, shared job configuration, AUTO-PLAY badge option (NF-06), custom-only watermark choice (NF-07) |
+| v1.5.0 | Reliable rendering | 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
+| v1.5.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |
+| v1.6.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
+| v1.7.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
+| v1.7.0 (proposed) | Generated background | NF-04: opt-in PJSK stage background generated from the cover jacket (see "Generated PJSK background") |
+| v1.8.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
 
 Added features:
 
@@ -159,7 +164,7 @@ Added features:
 - **Flash-risk report:** warn about rapid luminance flashes in a render.
 
 - **Generated PJSK background** (owner request, 2026-12-28; release proposed as
-  v1.6.0): build a Project SEKAI style stage background from the chart's cover
+  v1.7.0): build a Project SEKAI style stage background from the chart's cover
   jacket. Details below.
 
 ### Generated PJSK background
@@ -187,7 +192,7 @@ Added features:
 
 ### Disabling the official Project SEKAI assets
 
-Owner request, 2026-12-28; release proposed as v1.4.0.
+Owner request, 2026-12-28; release proposed as v1.5.0.
 
 - One setting, in both desktop and browser, replaces the official assets with
   ProSeka Faithful ones. Off by default.
@@ -201,8 +206,8 @@ Owner request, 2026-12-28; release proposed as v1.4.0.
   release without the official assets at all.
 
 Optional, only if convenient and never holding up a release: reduced motion in
-the browser (v1.4.0), video chapter list (v1.6.0), command-line shell completions
-and a translation review round-trip (v1.7.0). The browser Levels page is for the
+the browser (v1.5.0), video chapter list (v1.7.0), command-line shell completions
+and a translation review round-trip (v1.8.0). The browser Levels page is for the
 owner's own charts: do not change it for any of this.
 
 Removals approved by the owner (the v1.4.0 audit; confirm no remaining
@@ -216,7 +221,7 @@ The Svelte desktop interface is **kept**. The owner intends it to become the
 default desktop interface eventually, for easier configuration and web
 development shared between browser and desktop. Share new interface work between
 them where practical from v1.4.0, and switch the default only after feature parity
-is verified (proposed for v1.7.0; no release is fixed).
+is verified (proposed for v1.8.0; no release is fixed).
 
 Deferred items: make the intro and AP ending, and 4:3 rendering, fully supported
 after the owner's visual check; accept replay touch display after one look at a
