@@ -13069,7 +13069,7 @@ impl Desktop {
                     ui,
                     "Level",
                     &mut self.config.level,
-                    &["gz", "data", "json", "zip"],
+                    &["gz", "data", "json", "zip", "nsld"],
                     false,
                     self.parent.as_deref(),
                 );
@@ -17774,7 +17774,7 @@ impl Desktop {
     fn choose_chart_level(&mut self) {
         let mut dialog = rfd::FileDialog::new()
             .set_title("Open Sonolus LevelData")
-            .add_filter("LevelData", &["json", "gz", "zip"])
+            .add_filter("LevelData", &["json", "gz", "zip", "nsld"])
             .add_filter("All files", &["*"]);
         if let Some(parent) = self.parent.as_deref() {
             dialog = dialog.set_parent(parent);

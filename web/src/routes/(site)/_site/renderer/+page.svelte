@@ -371,7 +371,7 @@
   function deriveDownloadFilename(ext: string): string {
     const raw = levelFile?.name ?? '';
     const stripped = raw
-      .replace(/\.(leveldata\.json|json\.gz|json|gz|zip)$/i, '')
+      .replace(/\.(leveldata\.json|json\.gz|json|gz|zip|nsld)$/i, '')
       .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_')
       .replace(/\s+/g, ' ')
       .trim()
@@ -1984,7 +1984,7 @@
           <div class="mt-4 grid gap-4">
       <label class="grid gap-2 font-semibold">
         <span>Level</span>
-        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
+        <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept=".json,.gz,.zip,.nsld,application/json,application/zip" onchange={(event) => chooseFile(event, 'level')} disabled={busy} />
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{levelFile?.name ?? 'LevelData JSON, gzip JSON, or a level ZIP'}</small>
       </label>
       <label class="grid gap-2 font-semibold">
