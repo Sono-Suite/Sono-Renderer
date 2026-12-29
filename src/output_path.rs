@@ -50,6 +50,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    // Backslash-separated paths split into components only on Windows.
+    #[cfg(windows)]
     #[test]
     fn matches_reserved_names_in_any_component_case_insensitively() {
         for path in [
