@@ -362,3 +362,46 @@ Note on the classification: the D class is not purely documentation. VM-10-13 an
 **Defects seen, not fixed (no code changed):** none in product code. CI on `dev`: run `52409001753` (`df1e6fe5`) failed because the `macos-build` job was cancelled; the same job was cancelled with no runner in earlier runs (`CA-2-04`). Not investigated to a cause (read-only scope). Run `52405618449` (`3cf2b946`) also `failure`; its jobs were not read.
 
 **Checks run (2026-12-28, after the edits above):** `python scripts/check_doc_links.py .` (45 files, no broken links); `python scripts/check_reference_direction.py` (0 findings); `python scripts/check_vm_matrix.py` (191 official, 91 experimental, 0 findings); `python scripts/generate_vm_test_report.py --check` (up to date). Read-only `gh run list` and `gh run view` only. No build, test run, keyboard, mouse or foreground input.
+
+## CLI and review pass, 2026-12-28 (v1.3.0 carried rows; repo `dev` `3eec8547`)
+
+Scope: the easiest carried rows, under the owner's carried-rows amendment in `GOAL.md`. Rules as before: `VERIFIED` only when the whole criterion is evidenced; otherwise `PARTIALLY_VERIFIED` with the gap stated. No GUI, hardware, benchmark, keyboard, mouse or foreground input. No source, web, script or release change; no commit or push.
+
+**Binary provenance.** `target/release/renderer.exe` (reports `Sono-Renderer 1.2.2`) has mtime 2026-12-28 18:14 (local). It was not rebuilt: other `cargo` processes were running when this pass started. Its source is between `3cf2b946` (18:09) and `ba64fd58` (18:15), so it predates `2d83b979` (skip denied entity memory writes) and `a4fa4998` (export speed, watermark modes, Next SEKAI fallback). Every CLI result below is therefore for that binary, not for `dev` `HEAD`. A rebuild and re-run at the final commit is still needed before the release report.
+
+**Commands (isolated; TEMP and LOCALAPPDATA set per run, ffmpeg copied from the owner's store as `scripts/ca4-export-matrix.sh` does, all run roots removed):**
+
+- `TEMP=<run dir> FFMPEG_SRC="$LOCALAPPDATA/Sono-Renderer/dependencies/ffmpeg/8.1" bash scripts/ca4-export-matrix.sh --seed 1 --random 0` (boundary and failure matrix, 28 cases): **28 pass, 0 fail, 0 unexpected success.** Odd size `321x181` and `1x1` exit 1 with `H.264 yuv420p output requires even frame dimensions`; `0` width exits 1 with `render dimensions must be in 1..=8192`.
+- `renderer.exe render-video <NSE zip> <ProSeka Faithful 0.8.3.scp> <DISPLAYHOLIC level> <DISPLAYHOLIC AUDIO.mp3> <out> --width 320 --height 180 --fps 12 --duration 1 --video-crf 30 --video-preset ultrafast --backend cpu`, run three times, then once with `--backend wgpu`, then once more with `cpu`:
+  - the three `cpu` runs and the run after the `wgpu` run each produced 53282 bytes with the same decoded video MD5 `362baa820a79ef685580fb1efe4d98da`; the `wgpu` run produced a different MD5 (`c9f6b79d…`), which the GPU policy allows;
+  - TEMP held 0 entries after every run.
+- The same command with `--mv "TestingSuite/La Piece Background.mp4" --mv-background 100`: exit 0, `wrote MP4`, `MV decoder: cuda (NVDEC, automatic download)`, 12 frames at 320x180 (`h264`) and one `aac` audio stream, TEMP empty.
+- `renderer.exe nse-status`: Engine `2.20.2 (bundled)`, Skin `coconut-next-sekai-1 v4 (bundled)`, defaults `effects@v5, particles@v3, backgrounds@v2`.
+- Output-directory cases (under a regular file, and the reserved name `CON`), and a missing parent directory: see the defects and observations below.
+
+**Defects found (open; no code changed):**
+
+- **DEF-CLI-01 (misleading failure summary).** For every failed render tested the structured `summary` reads `Render ended as Failed during an unknown phase.`, although the cause is known and printed in plain text: `H.264 yuv420p output requires even frame dimensions` (odd size), `render dimensions must be in 1..=8192` (width 0), `creating output directory <path>/blocker: Cannot create a file when that file already exists. (os error 183)` (output path under a regular file). Reproduce: `renderer.exe render-video ... <out> --width 321 --height 181` and look at the JSON `summary` versus the plain-text line. Tracker rows `CA-3-83` and `CA-3-78` stay partial because of it.
+- **DEF-CLI-02 (reserved Windows device name accepted).** With `--out "<dir>/CON/x.mp4"` the run exits 0 and writes `x.mp4` inside a directory named `CON`. The cause (the Win32 path layer or the code creating the directory) was not investigated. Reproduce as above with that output path.
+
+**Observations (not defects until the owner decides):**
+
+- A missing parent output directory is created silently and the export succeeds (exit 0). `f-output-dir-missing` in the matrix records this as `any`. Decide whether this is the intended behaviour.
+- Odd frame sizes are rejected at export time with a clear message rather than rounded. The matrix row `b-odd-res` is `any` and was written before this was checked. Decide whether the UI should round or prevent odd sizes.
+
+**Tracker rows closed or partially evidenced in this pass (status set in `CAMPAIGN_TRACKER.md`):**
+
+- `VERIFIED`: `CA-2-02`..`CA-2-14` review rows (except `CA-2-11`, already verified), `CA-6-15`, `FP-6-08`.
+- `PARTIALLY_VERIFIED` with evidence: `CA-2-15`, `CA-2-16`, `CA-2-18`, `CA-3-45`, `CA-3-58`, `CA-3-59`, `CA-3-75`, `CA-3-78`, `CA-3-83`, `CA-4-02`, `CA-4-03`, `CA-4-05`, `CA-4-07`, `CA-10-07`, `CA-10-12`, `NC-09`.
+
+**CA-2 workflow adequacy:** verdicts and line citations are in `docs/CI_ADEQUACY_REVIEW.md`. Gaps carried to `CA-2-15`: `ci.yml` runs no full `cargo test` on push (only `release.yml`); no clippy in `ci.yml`; no GPU execution; Windows packaging only in `release.yml`; `macos-build` is a compile check; `svelte-ui` compile-only on Linux and macOS.
+
+**CA-6-15:** `docs/compatibility-matrix.json` now has a `targetRecords` array with the six per-target records from the Markdown table (the eight fields of each row, copied by script; 6 records, no empty field). The GPU vendor and platform rows are unchanged. CI currency for `CA-6-08`..`CA-6-14` is still open (see the CA-6 notes).
+
+**CA-10-07 and CA-10-12 (record of current identities, not final):** `dev` `3eec8547`; `main` `a5992e09` (`docs(release): add release-notes/v1.2.0.md`). Recent `dev` push runs (`gh run list --branch dev --limit 6`, read-only): `52412516170` in progress on `a4fa4998`; `52409001753` failure on `df1e6fe5`; `52408495521` success on `ba64fd58`; `52405618449` failure on `3cf2b946`; `52402834365` success on `a3579c5d`; `52400168336` success on `a9b584c9`. The two failures are the ones already recorded under `CA-2-04` and the carried-row pass above; they were not read to a cause.
+
+**Deferred (open, not waived):** `CA-10-01..03` (consolidated report sections), `CA-10-06` and all `VM-10-13..32` rows (benchmark or quiet-host evidence), `NC-01..08` (per-instruction matrix; baseline only), `DOC-DISC-01` (implied-meaning review of prose and release assets), `CA-4-06`, `CA-4-09`, `CA-4-11` (GUI or long-running sessions), `CA-3-62`, `CA-3-63`, `CA-3-68`, `CA-3-80`, `CA-3-81` (GUI actions).
+
+**Checks run for this section:** `python scripts/check_doc_links.py .`, `python scripts/check_reference_direction.py`, `python scripts/check_vm_matrix.py`, `python scripts/generate_vm_test_report.py --check` (results appended below after the run).
+
+Results: `check_doc_links.py` 46 files, no broken links; `check_reference_direction.py` 0 findings; `check_vm_matrix.py` 191 official, 91 experimental, 0 findings; `generate_vm_test_report.py --check` up to date.

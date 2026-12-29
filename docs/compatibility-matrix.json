@@ -115,5 +115,74 @@
     "Unsupported hardware acceleration falls back cleanly to software encoding/decoding without blocking ordinary rendering or exporting.",
     "NVIDIA Direct NVENC on Windows D3D12 is unaffected by cross-vendor safety rules.",
     "Mobile browser compatibility is preserved through the standalone Svelte/WASM web renderer."
-  ]
+  ],
+  "targetRecords": [
+    {
+      "target": "AMD Radeon (`0x1002`)",
+      "implemented": "D3D12/Vulkan WGPU, safe RGBA readback, D3D11VA/VA-API MV decode probe, AMF (`h264_amf`) encode probe (experimental, on by default)",
+      "compileOrCiEvidence": "Builds and unit tests in Windows and Linux CI; source audit (`src/video_export.rs`, `src/export_mv.rs`, `src/gpu_render.rs`)",
+      "softwareFallback": "FFmpeg software encode and RGBA readback",
+      "hardwareVerificationMissing": "Any runtime run on an AMD GPU, including encoder selection and frame output",
+      "whyNotCompletableNow": "No AMD hardware available; owner waiver for v1.2.0 (tracker row 137)",
+      "stepsForFutureHardware": "Install an AMD GPU or driver host; run an MV export with hardware decode and encode enabled; confirm the probe chooses AMF or D3D11VA; check frame count, size and that output is not blank or corrupt (catastrophic-fault check only, per the GPU policy)",
+      "knownIncompatibilities": "None recorded",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    },
+    {
+      "target": "Intel Arc / iGPU (`0x8086`)",
+      "implemented": "D3D12/Vulkan WGPU, safe RGBA readback, D3D11VA/VA-API MV decode probe, QSV (`h264_qsv`) encode probe (experimental, on by default)",
+      "compileOrCiEvidence": "Builds and unit tests in Windows and Linux CI; source audit as above",
+      "softwareFallback": "FFmpeg software encode and RGBA readback",
+      "hardwareVerificationMissing": "Any runtime run on an Intel GPU",
+      "whyNotCompletableNow": "No Intel hardware available; owner waiver for v1.2.0 (tracker row 137)",
+      "stepsForFutureHardware": "Install an Intel GPU host; repeat the AMD steps with QSV",
+      "knownIncompatibilities": "None recorded",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    },
+    {
+      "target": "Linux desktop GPU",
+      "implemented": "WGPU `vulkan` and `gles` backends",
+      "compileOrCiEvidence": "`linux-x86_64` CI on `ubuntu-24.04` (build, `svelte-ui` and headless protocol checks); no GPU execution on the runner",
+      "softwareFallback": "System `ffmpeg` on `PATH` and software encode",
+      "hardwareVerificationMissing": "GPU rendering and export on a Linux desktop",
+      "whyNotCompletableNow": "No Linux desktop GPU in CI; owner waiver for v1.2.0 (tracker row 136)",
+      "stepsForFutureHardware": "Run the packaged Linux build on a desktop with a GPU; compare a CPU and WGPU MV export for catastrophic faults",
+      "knownIncompatibilities": "None recorded",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    },
+    {
+      "target": "macOS Metal (Apple Silicon / Intel)",
+      "implemented": "WGPU `metal` feature enabled in `Cargo.toml`",
+      "compileOrCiEvidence": "`macos-build` CI (`cargo check --locked`, `svelte-ui`, `chart_presentation::` smoke test) passed on run `52036146197` (dev `c78beb23`, an older commit); the `macos-build` job was cancelled in release run `52268204309`",
+      "softwareFallback": "System `ffmpeg` expected",
+      "hardwareVerificationMissing": "Any Metal runtime execution",
+      "whyNotCompletableNow": "No macOS hardware in CI; owner waiver for v1.2.0 (tracker row 135)",
+      "stepsForFutureHardware": "Run the build on a Mac; execute one CPU and one WGPU export and compare for catastrophic faults only",
+      "knownIncompatibilities": "None recorded",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    },
+    {
+      "target": "Linux VA-API (decode and encode)",
+      "implemented": "Decode probe (`src/export_mv.rs`, experimental, on by default); encode is not implemented",
+      "compileOrCiEvidence": "Build and source audit only",
+      "softwareFallback": "FFmpeg software encode; software decode",
+      "hardwareVerificationMissing": "Any VA-API decode run on hardware",
+      "whyNotCompletableNow": "No VA-API hardware in CI",
+      "stepsForFutureHardware": "Run the decode probe on a VA-API host and confirm it falls back cleanly when unavailable",
+      "knownIncompatibilities": "Encode unsupported (no `h264_vaapi` path)",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    },
+    {
+      "target": "NVIDIA NVENC / NVDEC (Windows)",
+      "implemented": "Direct NVENC and CUDA/NVDEC MV decode",
+      "compileOrCiEvidence": "Windows CI and live export recorded in the table above",
+      "softwareFallback": "FFmpeg software encode and RGBA readback",
+      "hardwareVerificationMissing": "None for the verified Windows path; Linux NVIDIA is not verified",
+      "whyNotCompletableNow": "Linux NVIDIA hardware is not available",
+      "stepsForFutureHardware": "Run the same export steps on a Linux NVIDIA host",
+      "knownIncompatibilities": "None recorded",
+      "sourceTable": "docs/COMPATIBILITY_MATRIX.md, 'Per-target records for unavailable validation targets'"
+    }
+  ],
+  "targetRecordsNote": "Mirrors the per-target Markdown table field for field (CA-6-15, 2026-12-28). Values are copied from the Markdown, not re-derived; the Markdown remains the human source."
 }
