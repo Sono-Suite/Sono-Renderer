@@ -12940,6 +12940,7 @@ impl Desktop {
 
     fn chart_acquisition_ui(&mut self, ui: &mut egui::Ui) {
         let busy = self.chart_acquire_in_flight.is_some();
+        ui.small("Only fetch and render charts that are yours or that you have permission to use.");
         ui.horizontal_wrapped(|ui| {
             ui.label("Fetch Chart (ID / URL)");
             ui.add_enabled(

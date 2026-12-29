@@ -525,6 +525,8 @@ enum Command {
         action: MediaAction,
     },
     /// Acquire Sonolus charts (prefixed IDs or level URLs) into local files.
+    ///
+    /// Only fetch and render charts that are yours or that you have permission to use.
     Chart {
         #[command(subcommand)]
         action: ChartAction,

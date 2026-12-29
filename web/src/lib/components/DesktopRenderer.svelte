@@ -612,6 +612,7 @@
 
   <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700">
     <h2 class="font-medium">Chart</h2>
+    <p class="text-sm text-slate-600 dark:text-slate-400">Only fetch and render charts that are yours or that you have permission to use.</p>
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={pickLevel} disabled={!connected}>Choose level…</button>
       <span class="text-sm">{level?.label ?? 'No level selected'}</span>

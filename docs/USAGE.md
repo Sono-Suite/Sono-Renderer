@@ -9,6 +9,8 @@ supported. There is no required default engine ecosystem.
 
 ## Fetch a chart by ID or URL
 
+**Please don't use other people's charts without their permission.** Only fetch and render charts that are yours or that you have permission to use.
+
 The desktop application can download a Sonolus chart straight from its server
 instead of importing local files. In the desktop window, enter a chart ID
 (for example `sekai-best-123`, `chcy-abc`, `ptlv-42`, `UnCh-xyz`,

@@ -38,7 +38,7 @@ However, I'll ask you to credit regardless, as crediting is a good faith move in
 
 - [Installation and platform requirements](docs/INSTALLATION.md)
 - [User guide](docs/USAGE.md)
-- [Fetching a chart by ID or URL](docs/USAGE.md#fetch-a-chart-by-id-or-url) (desktop and `chart acquire`)
+- [Fetching a chart by ID or URL](docs/USAGE.md#fetch-a-chart-by-id-or-url) (desktop and `chart acquire`). Please don't use other people's charts without their permission.
 - [Developer and architecture documentation](docs/DEVELOPMENT.md)
 - [Compatibility and conformance evidence](docs/CONFORMANCE.md)
 - [Operations and release procedures](docs/OPERATIONS.md)
