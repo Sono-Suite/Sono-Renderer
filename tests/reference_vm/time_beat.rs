@@ -19,12 +19,10 @@
 //!
 //! Evidence revision (2026-12-27), 1.1.5 compatibility research (maintained in the local TestingSuite workspace):
 //! - BPM lookup: when no change is found the return path
-//!   yields a zero-filled `BPMChange`, so `BeatToStartingBeat`
-//!   returns `0.0` before the first change (previously an error here).
-//! - OWNER DECISION (2026-12-28), not independent evidence: `BeatToBPM` before
-//!   the first change returns the first change's BPM, and is an error with no
-//!   BPM changes, matching the renderer. Whether 1.1.5 can receive such a
-//!   change list is still open.
+//!   yields a zero-filled `BPMChange`, so `BeatToBPM` and `BeatToStartingBeat`
+//!   return `0.0` before the first change (previously an error here).
+//!   Compatibility research (2026-12-29) shows that no change is added before a
+//!   chart's first one, so such charts do reach this case.
 //! - Time-scale lookup: the not-found path returns
 //!   `StartingTime = 0`, `TimeScale = 0x3F800000` (1.0f), `StartingScaledTime = 0`,
 //!   so `TimeTo*` functions use scale 1 and anchor 0 before the first change.
@@ -51,20 +49,7 @@ fn active_bpm_index(changes: &[(f64, f64)], beat: f64) -> Result<usize, String> 
         .ok_or_else(|| format!("beat {beat} precedes the first BPM change (unspecified)"))
 }
 
-/// `BeatToBPM` lookup: the active change, or the first one before it (owner
-/// decision 2026-12-28; see the module header).
-fn bpm_at(changes: &[(f64, f64)], beat: f64) -> Result<f64, String> {
-    match active_bpm_index(changes, beat) {
-        Ok(i) => Ok(changes[i].1),
-        Err(e) => changes
-            .first()
-            .filter(|_| beat.is_finite())
-            .map(|c| c.1)
-            .ok_or(e),
-    }
-}
-
-/// `BeatToStartingBeat` lookup. Before the first change the 1.1.5
+/// `BeatToBPM` / `BeatToStartingBeat` lookup. Before the first change the 1.1.5
 /// not-found path returns a zero-filled `BPMChange`, so the result is `0.0`.
 fn bpm_field_or_zero(
     changes: &[(f64, f64)],
@@ -145,7 +130,7 @@ pub(super) fn eval(vm: &mut RefVm<'_>, index: usize, func: &str) -> Result<f64, 
             let i = active_bpm_index(&bpm, x)?;
             time_at_beat(&bpm, bpm[i].0)
         }
-        "BeatToBPM" => bpm_at(&bpm, x),
+        "BeatToBPM" => bpm_field_or_zero(&bpm, x, |c| c.1),
         "BeatToStartingBeat" => bpm_field_or_zero(&bpm, x, |c| c.0),
         "TimeToScaledTime" => {
             let times = timescale_changes_in_time(&bpm, &vm.timescale_changes)?;
@@ -248,10 +233,9 @@ mod tests {
         );
         // ASSUMPTION (boundary convention): beat 4 belongs to the 60 BPM segment.
         assert_eq!(ref_unary("BeatToBPM", 4.0).unwrap(), 60.0);
-        // Before the first change: BPM is the first change's (owner decision),
-        // starting beat falls back to 0.0 (1.1.5 not-found path) and BeatToTime
-        // stays unspecified and is rejected.
-        assert_eq!(ref_unary("BeatToBPM", -1.0).unwrap(), 120.0);
+        // Before the first change: BPM and starting beat fall back to 0.0 (1.1.5
+        // not-found path); BeatToTime stays unspecified and is rejected.
+        assert_eq!(ref_unary("BeatToBPM", -1.0).unwrap(), 0.0);
         assert_eq!(ref_unary("BeatToStartingBeat", -1.0).unwrap(), 0.0);
         assert!(ref_unary("BeatToTime", -1.0).is_err());
     }
@@ -334,10 +318,12 @@ mod tests {
     }
 
     #[test]
-    fn differential_bpm_before_the_first_change_matches_watchvm() {
-        let r = ref_unary("BeatToBPM", -1.0).unwrap();
-        let p = prod_unary("BeatToBPM", -1.0).unwrap();
-        assert_f64_same_value(p, r, "BeatToBPM(-1)");
+    fn differential_bpm_and_starting_beat_before_the_first_change_match_watchvm() {
+        for func in ["BeatToBPM", "BeatToStartingBeat"] {
+            let r = ref_unary(func, -1.0).unwrap();
+            let p = prod_unary(func, -1.0).unwrap();
+            assert_f64_same_value(p, r, &format!("{func}(-1)"));
+        }
     }
 
     #[test]

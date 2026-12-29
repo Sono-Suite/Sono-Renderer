@@ -40,6 +40,7 @@ experimental features, moves to v1.4.0 or later and stays open. See [GOAL.md](GO
 | FIX-23 | Windows: an output path through a reserved device name (such as `CON\x.mp4`) exits 0 and creates a folder with that name | v1.3.0 | Done: rejected before rendering, no folder created (run on the built binary; tests). GUI and job queue use the same check, not run |
 | FIX-24 | A resource archive loses custom art whose particle start values are below 0 or above 1; Sonolus accepts them (owner report, web) | v1.3.0 | Done: only non-finite values are rejected (desktop and browser-core tests; rebuilt WASM; preview with the owner's archive renders without warnings). Not compared against the official app |
 | FIX-25 | Web: an export with any custom resource archive never finishes. The page posted its reactive choices object to the export worker, which cannot be copied, and the manager stayed running. On dev since the resource picker; not in a release | v1.3.0 | Done: a plain copy is posted and a failed post ends the job with an error (tests; headless browser export with the owner's archive completes) |
+| FIX-26 | `BeatToBPM` and `BeatToStartingBeat` returned the first BPM change before it, or an error with none; Sonolus 1.1.5 returns 0 | v1.3.1 | Done: production and the Testing VM agree (tests); not observed in the running application |
 | FIX-02 | Chart acquisition: a new chart must not keep the previous chart's music, cover or song details | v1.3.0 | Verified from the command line against a local stand-in server, and by a unit test; the desktop window was not run |
 | FIX-03 | Chart acquisition: accept level URLs on servers with a base path (such as `coconut.sonolus.com/next-sekai/levels/...`) | v1.3.0 | Verified: a level URL with a base path downloaded level data, music, cover and info.json (one `chart acquire` run against the public server on 2026-12-28 (binary built that day)) |
 | FIX-04 | Chart acquisition: the chart's engine and background are not downloaded; fetch them, or report a possible mismatch | v1.3.0 | Verified for the engine: the same run reported that the engine is not downloaded and may differ (one `chart acquire` run against the public server on 2026-12-28 (binary built that day)). Background warning not observed |
@@ -103,8 +104,8 @@ publishing needs separate approval.
 
 ## VM open investigations (2026-12-28)
 
-- `BeatToBPM` before the first BPM change: decided by the owner (2026-12-28). The Testing VM now matches production (first BPM; error with no BPM changes). Not independently verified: compatibility research leans to 0, and whether 1.1.5 can receive such a change list is open.
-- `BeatToStartingBeat`, `BeatToTime`, `BeatToStartingTime` before the first change, and the time-scale not-found defaults: not independently confirmed; same next step.
+- `BeatToBPM` and `BeatToStartingBeat` before the first BPM change: resolved (2026-12-29). Compatibility research shows they return 0; production and the Testing VM do (FIX-26).
+- `BeatToTime` and `BeatToStartingTime` before the first change, and the time-scale not-found defaults: not independently confirmed; same next step.
 - Easing: interior values for In, Out and InOut (Sine to Circ) are now tested. OutIn, Back, Elastic, NaN, infinity and out-of-range inputs stay unconfirmed.
 
 ## Owner amendment 2026-12-27: designated v1.2.1

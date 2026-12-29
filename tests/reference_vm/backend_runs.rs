@@ -282,7 +282,6 @@ fn backend_matrix_literal_tables_on_every_reachable_backend() {
 /// - `instance-id-origin`: RefVm starts instance ids at 1 (matrix assumption);
 ///   production returns 0 for the first instance.
 const KNOWN_ARITY_DISCREPANCIES: &[(&str, &str)] = &[
-    ("BeatToStartingBeat", "no-configured-map"),
     ("TimeToScaledTime", "no-configured-map"),
     ("TimeToStartingScaledTime", "no-configured-map"),
     ("DestroyParticleEffect", "non-integer-id"),

@@ -169,23 +169,21 @@ impl VmContext {
             .context("beat conversion requires a configured BPM map")?;
         self.beat_to_time(starting_beat)
     }
-    pub(super) fn beat_to_starting_beat(&self, beat: f64) -> Result<f64> {
+    /// The BPM change at or before `beat`. Before the first change, or with none,
+    /// Sonolus 1.1.5 yields a zeroed change, so both queries below return 0.
+    fn bpm_change_at(&self, beat: f64) -> (f64, f64) {
         self.bpm_map
             .iter()
             .rev()
             .find(|(at, _)| *at <= beat)
-            .or_else(|| self.bpm_map.first())
-            .map(|(at, _)| *at)
-            .context("BPM query requires a configured BPM map")
+            .copied()
+            .unwrap_or((0.0, 0.0))
+    }
+    pub(super) fn beat_to_starting_beat(&self, beat: f64) -> Result<f64> {
+        Ok(self.bpm_change_at(beat).0)
     }
     pub(super) fn bpm_at_beat(&self, beat: f64) -> Result<f64> {
-        self.bpm_map
-            .iter()
-            .rev()
-            .find(|(b, _)| *b <= beat)
-            .map(|(_, v)| *v)
-            .or_else(|| self.bpm_map.first().map(|(_, v)| *v))
-            .context("BPM query requires a configured BPM map")
+        Ok(self.bpm_change_at(beat).1)
     }
 }
 

@@ -702,7 +702,7 @@ mod watch_beat_time_conversion_tests {
     #[test]
     fn beat_queries_select_the_active_bpm_segment_and_its_anchor() {
         for (beat, expected) in [
-            (-2.0, 120.0),
+            (-2.0, 0.0),
             (0.0, 120.0),
             (3.999, 120.0),
             (4.0, 60.0),
@@ -790,13 +790,23 @@ mod watch_beat_time_conversion_tests {
     }
 
     #[test]
+    fn bpm_and_starting_beat_are_zero_before_the_first_change_or_without_one() {
+        for map in [vec![], vec![(4.0, 90.0)]] {
+            for name in ["BeatToBPM", "BeatToStartingBeat"] {
+                let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+                    {"value": 2.0}, {"func": name, "args": [0]}
+                ]))
+                .unwrap();
+                let mut vm = WatchVm::new(&nodes);
+                vm.context.bpm_map = map.clone();
+                assert_eq!(vm.execute(1).unwrap(), 0.0, "{name} with {map:?}");
+            }
+        }
+    }
+
+    #[test]
     fn beat_conversion_functions_report_a_missing_bpm_map() {
-        for name in [
-            "BeatToTime",
-            "BeatToStartingTime",
-            "BeatToStartingBeat",
-            "BeatToBPM",
-        ] {
+        for name in ["BeatToTime", "BeatToStartingTime"] {
             let nodes: Vec<EngineNode> = serde_json::from_value(json!([
                 {"value": 1.0}, {"func": name, "args": [0]}
             ]))

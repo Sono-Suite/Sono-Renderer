@@ -21,9 +21,9 @@
     "wasm_jit_findings_cases_total": 19,
     "wasm_jit_findings_known_divergences": 0,
     "operations_with_wasm_jit_findings_case": 17,
-    "operations_with_known_discrepancy": 19,
+    "operations_with_known_discrepancy": 18,
     "vm_test_09_mode_tests": 9,
-    "registry_entries": 19
+    "registry_entries": 18
   },
   "operations": [
     {
@@ -194,7 +194,7 @@
       ],
       "evidence_assumptions": [
         "boundary predicate partly decoded",
-        "before-first-change returns the first BPM, and errors with no BPM changes: owner decision 2026-12-28 to match production, not independent evidence"
+        "compatibility research 2026-12-29: no change is added before the first one, so charts reach the before-first-change result 0.0"
       ]
     },
     {
@@ -211,9 +211,7 @@
         "wasm_jit_runner_cases": [],
         "wasm_jit_findings_cases": []
       },
-      "known_discrepancies": [
-        "interpreter/compiled-graph arity: no-configured-map"
-      ],
+      "known_discrepancies": [],
       "coverage_gaps": [
         "sono_gcc absent",
         "WASM JIT absent"
@@ -4270,12 +4268,6 @@
     }
   ],
   "registry": [
-    {
-      "backend": "interpreter / compiled-graph",
-      "subject": "BeatToStartingBeat",
-      "kind": "arity/value disagreement with RefVm",
-      "reason": "no-configured-map"
-    },
     {
       "backend": "interpreter / compiled-graph",
       "subject": "TimeToScaledTime",

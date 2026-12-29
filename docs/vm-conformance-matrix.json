@@ -658,7 +658,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: one beat argument; BPM of the change at that beat",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change BeatToBPM follows an owner decision, other pre-first-change queries unspecified",
+      "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; before-first-change BeatToBPM and BeatToStartingBeat are 0.0 from compatibility research and compared",
       "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
       "coverage_gap": [
         "sono_gcc absent"
@@ -670,13 +670,14 @@
       ],
       "evidence_assumptions": [
         "boundary predicate partly decoded",
-        "before-first-change returns the first BPM, and errors with no BPM changes: owner decision 2026-12-28 to match production, not independent evidence"
+        "compatibility research 2026-12-29: no change is added before the first one, so charts reach the before-first-change result 0.0"
       ],
       "evidence_batch": "newest-22 (2026-12-27 review)",
-      "testing_vm_accepted_arities": [],
+      "testing_vm_accepted_arities": [
+        1
+      ],
       "testing_vm_rejected_arities": [
         0,
-        1,
         2,
         3,
         4,
@@ -731,7 +732,7 @@
       "spec_version": "Sonolus 1.1.5 (owner-designated target; compatibility research (maintainer research record, not published))",
       "expected_semantics": "documented: one beat argument; starting beat of the change",
       "v114_to_v115": "no change recorded",
-      "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; pre-first-change queries unspecified (not compared)",
+      "testing_vm_expected_values_independent": "partial: piecewise integration and active-segment expectations derived by hand from the documented contract and 60/BPM; time-0 anchor, scale-1 default before first change and boundary inclusion are ASSUMPTIONS; before-first-change BeatToBPM and BeatToStartingBeat are 0.0 from compatibility research and compared",
       "notes": "RefVm implemented (VM-1 P3) with explicit host maps (RefVm.bpm_changes, timescale_changes). Differential vs WatchVm via context.bpm_map/time_map/timescale_map. Applicability to 1.1.5 not established.",
       "coverage_gap": [
         "sono_gcc absent",

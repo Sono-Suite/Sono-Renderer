@@ -151,13 +151,11 @@ Resolved on evidence, with the sources in the matrix:
   the engine random source during state initialisation, so the old fixed
   seed is a test fixture only.
 - **Time/beat not-found paths:** RefVm returns zero BPM and scale 1.0 when no
-  change is found, except `BeatToBPM` below. It is still open whether 1.1.5 can
-  receive a change list that starts after beat 0, and the time-scale defaults and
-  the other beat functions are not independently confirmed.
-- **Owner decision (2026-12-28): `BeatToBPM` before the first change** returns the
-  first change's BPM, and is an error with no BPM changes, as production does.
-  Compatibility research supports zero BPM for the lookup itself, so this is an
-  owner choice and not independently verified behaviour.
+  change is found. Compatibility research (2026-12-29) shows that no change is
+  added before a chart's first one, so a chart whose first BPM change is after
+  beat 0 (or has none) gets 0 from `BeatToBPM` and `BeatToStartingBeat`, and
+  production now does the same. The time-scale defaults, `BeatToTime` and
+  `BeatToStartingTime` before the first change are not independently confirmed.
 
 ## How to Run
 
