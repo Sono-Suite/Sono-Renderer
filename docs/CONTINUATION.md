@@ -35,15 +35,19 @@ every asset, manifests record `dbca6302`, and the published Windows build render
 job never got a runner, which the release gate accepts. Known: the Linux `.sha256` file names
 `target/distribution/...`, so `sha256sum -c` fails beside the download (the hash is correct).
 
-**Current work (owner, 2026-12-28): v1.3.0**, to a verified, unpublished release candidate.
+**Current work (owner, 2026-12-28): v1.3.0.**
 v1.3.x to v1.7.x patch releases are authorized in advance ([GOAL.md](GOAL.md)).
 
-State at `411fb57e` (2026-12-28):
+**Publication (owner, 2026-12-28):** v1.3.0 may be published once release validation passes,
+and v1.3.x patches are authorized in advance. This replaces "stop at an unpublished candidate".
 
-- Done: known-issue fixes; native and browser watchdogs; per-stream MV textures; faster Sono-GCC compile; VM oracle split, easing tests and a shared-expectation audit; CI fixes (embedded web files run native tests, JIT parity on `dev` and `main`); web preview/export layout; browser decode check stabilised; v1.2.2 performance comparison (short WGPU exports inconclusive, see [PERFORMANCE_LEDGER.md](PERFORMANCE_LEDGER.md)).
-- In progress: recount of the genuinely remaining carried work.
-- Next: the code items from that recount, then the release candidate (version 1.3.0, release notes, certification, merge to `main`; stop before tag and publication).
-- Open: VM questions in the [POST tracker](POST_V1_2_0_TRACKER.md); browser comparison beyond Horizon in Edge; about 3 in 80 browser export check runs fail to fetch a file from the test server.
+State on 2026-12-28:
+
+- Version is 1.3.0; notes: `release-notes/v1.3.0.md`.
+- Done: known-issue fixes (FIX rows in the [POST tracker](POST_V1_2_0_TRACKER.md)), custom resource archive lists and fallbacks, watchdogs, CI gaps.
+- Next: merge `dev` to `main`, release certification on Windows and Linux (WSL Ubuntu-24.04) on the exact commit (the v1.2.0 waiver does not cover v1.3.0), dispatch `release.yml`, verify the published assets.
+- Deferred to v1.3.x (open): FIX-16, WD-03 to WD-05 and the slow carried rows ([V1_3_0_CARRIED_WORK.md](V1_3_0_CARRIED_WORK.md)). Open defects: FIX-18, FIX-21.
+- Waiting on the owner: AMD laptop check (FIX-15), real replay testing, Android retest of custom archives, desktop-window checks of the new lists and prompts.
 
 ## v1.2.1 published (2026-12-28)
 
