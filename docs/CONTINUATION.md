@@ -22,6 +22,17 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.2 published and verified (2026-12-30)
+
+Tag `v1.3.2` at `9965905d` (release run 52696608160): resource fallbacks without
+automatic "None" (FIX-31), the optional generated background (NF-09), web image
+download, typed slider values and accidental-change protection (NF-08, NF-10,
+FIX-33), button states (FIX-32, partly) and `.nsld` in the file pickers.
+Windows and Linux certification passed 10/10 each (reports in the ignored
+`artifacts/certification-v1.3.2/`). Published checksums, attestations and manifest
+commit match; the portable Windows build rendered with NVENC and a generated
+background. Not checked: the new desktop controls on screen, a physical phone.
+
 ## v1.2.2 published (2026-12-28) — read this first
 
 The owner authorized publishing **v1.2.2** ("Push it as v1.2.2"). Scope: recovery
