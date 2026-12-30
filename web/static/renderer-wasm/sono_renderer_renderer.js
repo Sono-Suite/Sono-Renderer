@@ -304,13 +304,17 @@ export class RendererSession {
         }
     }
     /**
-     * Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+     * Keep the bundled Next SEKAI defaults archive, and the bundled Next SEKAI engine (`engine_bytes`)
+     * whose default names it uses, for categories chosen as "Next SEKAI default".
      * @param {Uint8Array} bytes
+     * @param {Uint8Array} engine_bytes
      */
-    load_next_sekai_defaults(bytes) {
+    load_next_sekai_defaults(bytes, engine_bytes) {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.renderersession_load_next_sekai_defaults(this.__wbg_ptr, ptr0, len0);
+        const ptr1 = passArray8ToWasm0(engine_bytes, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_load_next_sekai_defaults(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
@@ -537,6 +541,31 @@ export class RendererSession {
         const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.renderersession_set_mv_frame_rgba(this.__wbg_ptr, width, height, ptr0, len0, brightness_percent);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Generate the opt-in jacket background from the four bundled PNG assets and a
+     * square PNG or JPEG jacket, then use it as the background image.
+     * @param {Uint8Array} base
+     * @param {Uint8Array} side_mask
+     * @param {Uint8Array} mask
+     * @param {Uint8Array} frame
+     * @param {Uint8Array} jacket
+     */
+    set_pjsekai_background(base, side_mask, mask, frame, jacket) {
+        const ptr0 = passArray8ToWasm0(base, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(side_mask, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray8ToWasm0(mask, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray8ToWasm0(frame, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArray8ToWasm0(jacket, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_set_pjsekai_background(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }

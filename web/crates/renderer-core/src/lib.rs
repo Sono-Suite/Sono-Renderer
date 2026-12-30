@@ -24,6 +24,8 @@ pub mod watch_diagnostics;
 pub mod watch_runtime;
 #[path = "../../../../src/watermark.rs"]
 pub mod watermark;
+#[path = "../../../../src/background_gen.rs"]
+pub mod background_gen;
 
 #[path = "../../../../src/watch_block_policy.rs"]
 pub(crate) mod watch_block_policy;

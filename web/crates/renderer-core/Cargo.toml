@@ -5,8 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["browser-core"]
+default = ["browser-core", "pjsekai-background"]
 browser-core = []
+# Opt-in generated background (assets served from web/static/pjsekai-background/).
+pjsekai-background = ["image/jpeg"]
 
 [dependencies]
 anyhow = "1"

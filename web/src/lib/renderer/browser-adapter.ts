@@ -30,7 +30,7 @@ import {
 } from './api-contract.ts';
 import type { ChartPresentationConfig } from './chart-presentation.ts';
 import { defaultChartPresentationConfig } from './chart-presentation.ts';
-import type { RenderedPixels } from './client.ts';
+import type { BundledNextSekai, RenderedPixels } from './client.ts';
 import type { ResourceSelection } from './resource-archive.ts';
 import type { HudRenderMode } from './export-types.ts';
 import { browserDefaultSettingValue } from './settings-schema.ts';
@@ -49,7 +49,8 @@ export interface BrowserWorkerClientLike {
   backend: 'auto' | 'cpu' | 'webgpu';
   loadEngine(file: File): Promise<void>;
   loadLevel(file: File): Promise<void>;
-  loadResources(file: File, skinName?: string, selection?: ResourceSelection): Promise<void>;
+  loadNextSekaiSkin?(file: File): Promise<void>;
+  loadResources(file: File, skinName?: string, selection?: ResourceSelection, bundled?: BundledNextSekai): Promise<void>;
   loadMv(source: File | string): Promise<void>;
   clearMv(): Promise<void>;
   setMvOptions(
@@ -236,9 +237,21 @@ export function createBrowserRendererAdapter(
       const levelFile = requireBrowserFile(bundle.level, 'level');
       const mvFile = bundle.mv ? requireBrowserFile(bundle.mv, 'mv') : null;
 
+      const nextSekai = bundle.nextSekai
+        ? {
+            skin: requireBrowserFile(bundle.nextSekai.skin, 'Next SEKAI skin'),
+            defaults: requireBrowserFile(bundle.nextSekai.defaults, 'Next SEKAI defaults'),
+            engine: requireBrowserFile(bundle.nextSekai.engine, 'Next SEKAI engine')
+          }
+        : null;
+
       await client.ready;
+      if (nextSekai) {
+        if (!client.loadNextSekaiSkin) throw createApiError('unsupported_capability', 'This renderer cannot load the bundled Next SEKAI skin', false);
+        await client.loadNextSekaiSkin(nextSekai.skin);
+      }
       await client.loadEngine(engineFile);
-      await client.loadResources(resourcesFile, bundle.skinName ?? '', bundle.resourceSelection);
+      await client.loadResources(resourcesFile, bundle.skinName ?? '', bundle.resourceSelection, nextSekai ? { defaults: nextSekai.defaults, engine: nextSekai.engine } : undefined);
       await client.loadLevel(levelFile);
       if (mvFile) {
         await client.loadMv(mvFile);

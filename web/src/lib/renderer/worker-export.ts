@@ -100,7 +100,9 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     if (files.nextSekaiSkin) await client.loadNextSekaiSkin(files.nextSekaiSkin);
     const activeResources = files.resources ?? files.nextSekaiDefaults;
     if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
-    await client.loadEngine(files.engine); await client.loadLevel(files.level); await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, files.nextSekaiDefaults ?? undefined);
+    await client.loadEngine(files.engine); await client.loadLevel(files.level); const bundledNextSekai = files.nextSekaiDefaults && files.nextSekaiEngine ? { defaults: files.nextSekaiDefaults, engine: files.nextSekaiEngine } : undefined;
+    await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, bundledNextSekai);
+    if (files.pjsekaiBackground) await client.setPjsekaiBackground(files.pjsekaiBackground);
     await client.setEngineOptionOverrides(settings.options);
     const watermarkEnabled = settings.watermark ?? true;
     if (watermarkEnabled) {

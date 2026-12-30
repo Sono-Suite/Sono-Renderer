@@ -40,8 +40,9 @@ test('rebuilt WASM exposes all 41 frontend RendererSession methods including MV 
     ...interfaceBlock.matchAll(/^\s*([a-zA-Z_$][\w$]*)\s*\([^\n]*\):\s*[^;]+;/gm)
   ].map((match) => match[1]);
   // 41 = 38 + load_resources_with_selection, engine_resource_defaults_json (custom resource choices),
-  // and load_next_sekai_defaults (the bundled Next SEKAI defaults that "Next SEKAI default" choices load from).
-  assert.equal(frontendMethods.length, 41, `expected 41 frontend methods, got ${frontendMethods.length}`);
+  // and load_next_sekai_defaults (the bundled Next SEKAI defaults that "Next SEKAI default" choices load from),
+  // and set_pjsekai_background (the opt-in generated background from a jacket image).
+  assert.equal(frontendMethods.length, 42, `expected 42 frontend methods, got ${frontendMethods.length}`);
 
   const wasmPath = path.join(artifactDir, 'sono_renderer_renderer_bg.wasm');
   const wasmBytes = readFileSync(wasmPath);

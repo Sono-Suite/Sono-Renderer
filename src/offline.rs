@@ -794,11 +794,22 @@ impl<'a> EventSession<'a> {
             bail!("engine declares particle effects but no particle resource was selected");
         }
         if let Some(name) = background_name {
-            let quad = formats::load_background_runtime_quad(
-                sources.background.as_deref().unwrap_or(resources_path),
-                name,
-                f64::from(width) / f64::from(height),
-            )
+            let background_source = sources.background.as_deref().unwrap_or(resources_path);
+            let screen_aspect = f64::from(width) / f64::from(height);
+            let quad = match sources.pjsekai_jacket.as_deref() {
+                None => {
+                    formats::load_background_runtime_quad(background_source, name, screen_aspect)
+                }
+                Some(jacket) => {
+                    crate::background_jacket::preflight(jacket)?;
+                    formats::load_background_runtime_quad_replaced(
+                        background_source,
+                        name,
+                        screen_aspect,
+                        crate::background_jacket::GENERATED_ASPECT_RATIO,
+                    )
+                }
+            }
             .with_context(|| format!("resolving selected background resource {name:?}"))?;
             runtime.set_runtime_background_quad(quad)?;
         }
@@ -1286,6 +1297,11 @@ impl<'a> FrameSession<'a> {
                 .with_context(|| format!("resolving selected background resource {name:?}"))
             })
             .transpose()?;
+        // Generated once per session: the chosen image replaces the background image.
+        let background = crate::background_jacket::background_for_session(
+            background,
+            sources.pjsekai_jacket.as_deref(),
+        )?;
         let background_reference_quad = background
             .as_ref()
             .map(|assets| {

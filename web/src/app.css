@@ -35,3 +35,33 @@
 .customCSS:hover {
     box-shadow: 0 0 10px #000000;
 }
+
+/* Immediate press and keyboard-focus feedback for every control, and sliders that
+   do not take a vertical touch swipe away from page scrolling. */
+button:not(:disabled),
+[role='button'],
+a[href] {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+}
+
+button:not(:disabled):active {
+    transform: translateY(1px);
+    filter: brightness(0.92);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid #0e7490;
+    outline-offset: 2px;
+}
+
+input[type='range'] {
+    touch-action: pan-y;
+}

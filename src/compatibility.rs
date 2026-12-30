@@ -13,7 +13,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
 };
 use zip::ZipArchive;
 
@@ -245,7 +245,36 @@ pub fn analyze_with_skin_source(
     level_path: &Path,
     dynamic: bool,
 ) -> Result<CompatibilityReport> {
+    let choices = crate::resource_selection::automatic_choices(engine, resource_path, skin_source);
+    analyze_with_choices(
+        engine,
+        resource_path,
+        skin_source,
+        &choices,
+        level_path,
+        dynamic,
+    )
+}
+
+/// Like `analyze_with_skin_source`, with the picker's `choices` applied: the names checked are the
+/// names the render loads (a Next SEKAI default is the bundled name, None checks nothing).
+pub fn analyze_with_choices(
+    engine: &Path,
+    resource_path: &Path,
+    skin_source: Option<&Path>,
+    choices: &crate::resource_selection::ResourceChoices,
+    level_path: &Path,
+    dynamic: bool,
+) -> Result<CompatibilityReport> {
     let (pkg, engine_report) = report(engine)?;
+    let bundle = crate::resource_selection::NextSekaiBundle::active();
+    let names = crate::resource_selection::names_in_use_with(
+        pkg.metadata.resource_defaults().into_iter().collect(),
+        choices,
+        &bundle,
+    )?;
+    // Next SEKAI defaults load from the bundled archives, not from the selected resource path.
+    let bundle_archives = crate::resource_selection::next_sekai_archives_with(choices, &bundle);
     let level = formats::load_level(level_path)?;
     let skin_path = skin_source.unwrap_or(resource_path);
     let (mut resources, resource_parse_error) = match formats::inspect_scp(resource_path) {
@@ -266,6 +295,17 @@ pub fn analyze_with_skin_source(
                     .resources
                     .into_iter()
                     .filter(|r| r.category == "skins"),
+            );
+        }
+    }
+    for (folder, archive) in &bundle_archives {
+        resources.resources.retain(|r| r.category != *folder);
+        if let Ok(index) = formats::inspect_scp(archive) {
+            resources.resources.extend(
+                index
+                    .resources
+                    .into_iter()
+                    .filter(|r| r.category == *folder),
             );
         }
     }
@@ -297,16 +337,21 @@ pub fn analyze_with_skin_source(
         })
         .collect::<Vec<_>>();
 
+    // Engine order (skins first), so the report keeps its existing row order.
     let required_resource_status = pkg
         .metadata
         .resource_defaults()
         .into_iter()
+        .filter_map(|(category, _)| names.get(&category).map(|name| (category, name.clone())))
         .map(|(category, name)| {
             let resolved = resources
                 .resources
                 .iter()
                 .any(|r| r.category == category && r.name == name);
-            let source = if category == "skins" { skin_path } else { resource_path };
+            let source = bundle_archives
+                .get(&category)
+                .map(PathBuf::as_path)
+                .unwrap_or(if category == "skins" { skin_path } else { resource_path });
             let (integrity, detail) = if !resolved {
                 match selected_manifest_exists(source, &category, &name) {
                     Ok(true) => (ResourceIntegrity::Malformed, Some("a manifest exists at the selected resource path but it did not form a matching valid SCP index entry".into())),
@@ -348,7 +393,8 @@ pub fn analyze_with_skin_source(
     }
     let operations = operations_by_name.into_values().collect::<Vec<_>>();
     let structural_findings = inspect_structure(&pkg.watch, &level);
-    let dynamic_validation = dynamic.then(|| run_bounded_dynamic(&pkg, resource_path, &level));
+    let dynamic_validation =
+        dynamic.then(|| run_bounded_dynamic(&pkg, resource_path, &names, &bundle_archives, &level));
     let assessments = build_assessments(
         &pkg,
         &level,
@@ -563,9 +609,23 @@ fn inspect_structure(
     findings
 }
 
+/// The archive a category loads from: its Next SEKAI bundled archive, or the given fallback.
+fn archive_for<'a>(
+    archives: &'a BTreeMap<String, PathBuf>,
+    folder: &str,
+    fallback: &'a Path,
+) -> &'a Path {
+    archives
+        .get(folder)
+        .map(PathBuf::as_path)
+        .unwrap_or(fallback)
+}
+
 fn run_bounded_dynamic(
     pkg: &formats::EnginePackage,
     resource_path: &Path,
+    names: &BTreeMap<String, String>,
+    archives: &BTreeMap<String, PathBuf>,
     level: &formats::LevelData,
 ) -> DynamicValidation {
     let watch_data = &pkg.watch;
@@ -619,20 +679,32 @@ fn run_bounded_dynamic(
         runtime.bind_engine_rom(&pkg.rom)?;
         runtime.bind_engine_option_defaults(&pkg.configuration)?;
         runtime.bind_engine_ui_configuration(&pkg.configuration)?;
-        let defaults: BTreeMap<_, _> = pkg.metadata.resource_defaults().into_iter().collect();
+        let defaults = names;
         let skin_names = defaults
             .get("skins")
-            .map(|name| formats::load_skin_sprite_names(resource_path, name))
+            .map(|name| {
+                formats::load_skin_sprite_names(archive_for(archives, "skins", resource_path), name)
+            })
             .transpose()?
             .unwrap_or_default();
         let effect_names = defaults
             .get("effects")
-            .map(|name| formats::load_effect_clip_names(resource_path, name))
+            .map(|name| {
+                formats::load_effect_clip_names(
+                    archive_for(archives, "effects", resource_path),
+                    name,
+                )
+            })
             .transpose()?
             .unwrap_or_default();
         let particle_names = defaults
             .get("particles")
-            .map(|name| formats::load_particle_effect_names(resource_path, name))
+            .map(|name| {
+                formats::load_particle_effect_names(
+                    archive_for(archives, "particles", resource_path),
+                    name,
+                )
+            })
             .transpose()?
             .unwrap_or_default();
         runtime.bind_skin_sprite_names(&skin_names)?;
@@ -1172,6 +1244,8 @@ mod tests {
         let skipped = run_bounded_dynamic(
             &oversized_package,
             &temp.path().join("unused.scp"),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
             &formats::LevelData {
                 bgm_offset: None,
                 entities: vec![],
@@ -1215,6 +1289,19 @@ mod tests {
         );
     }
 
+    /// Analysis with no picker choices: the archive alone decides, as it did before automatic choices.
+    fn analyze_archive_only(engine: &Path, resources: &Path, level: &Path) -> CompatibilityReport {
+        analyze_with_choices(
+            engine,
+            resources,
+            None,
+            &crate::resource_selection::ResourceChoices::default(),
+            level,
+            false,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn required_missing_and_malformed_resource_manifests_are_distinguished() {
         let missing_dir = tempfile::tempdir().unwrap();
@@ -1223,7 +1310,7 @@ mod tests {
             "Add",
             r#"{"version":1,"skin":{"name":"missing-skin"}}"#,
         );
-        let missing = analyze(&engine, &resources, &level).unwrap();
+        let missing = analyze_archive_only(&engine, &resources, &level);
         assert_eq!(
             missing.required_resource_status[0].integrity,
             ResourceIntegrity::Missing
@@ -1241,7 +1328,7 @@ mod tests {
             .unwrap();
         zip.write_all(b"not-json").unwrap();
         zip.finish().unwrap();
-        let malformed = analyze(&engine, &resources, &level).unwrap();
+        let malformed = analyze_archive_only(&engine, &resources, &level);
         assert_eq!(
             malformed.required_resource_status[0].integrity,
             ResourceIntegrity::Malformed
@@ -1322,14 +1409,21 @@ mod tests {
         zip.write_all(b"not-json").unwrap();
         zip.finish().unwrap();
 
-        let without = analyze(&engine, &resources, &level).unwrap();
+        let without = analyze_archive_only(&engine, &resources, &level);
         assert_eq!(
             without.required_resource_status[0].integrity,
             ResourceIntegrity::Missing,
             "the custom archive has no skin"
         );
-        let with =
-            analyze_with_skin_source(&engine, &resources, Some(&skin), &level, false).unwrap();
+        let with = analyze_with_choices(
+            &engine,
+            &resources,
+            Some(&skin),
+            &crate::resource_selection::ResourceChoices::default(),
+            &level,
+            false,
+        )
+        .unwrap();
         assert_ne!(
             with.required_resource_status[0].integrity,
             ResourceIntegrity::Missing,

@@ -40,9 +40,10 @@ impl RendererSession {
         self.renderer.load_next_sekai_skin(bytes).map_err(js_error)
     }
 
-    /// Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
-    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
-        self.renderer.load_next_sekai_defaults(bytes).map_err(js_error)
+    /// Keep the bundled Next SEKAI defaults archive, and the bundled Next SEKAI engine (`engine_bytes`)
+    /// whose default names it uses, for categories chosen as "Next SEKAI default".
+    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8], engine_bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.load_next_sekai_defaults(bytes, engine_bytes).map_err(js_error)
     }
 
     pub fn load_level(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
@@ -395,4 +396,29 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 
 fn js_error_chain(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&format!("{error:#}"))
+}
+
+#[cfg(feature = "pjsekai-background")]
+#[wasm_bindgen]
+impl RendererSession {
+    /// Generate the opt-in jacket background from the four bundled PNG assets and a
+    /// square PNG or JPEG jacket, then use it as the background image.
+    pub fn set_pjsekai_background(
+        &mut self,
+        base: &[u8],
+        side_mask: &[u8],
+        mask: &[u8],
+        frame: &[u8],
+        jacket: &[u8],
+    ) -> Result<(), JsValue> {
+        let assets = renderer_core::background_gen::BackgroundAssetBytes {
+            base,
+            side_mask,
+            mask,
+            frame,
+        };
+        self.renderer
+            .set_pjsekai_background(assets, jacket)
+            .map_err(js_error)
+    }
 }

@@ -65,6 +65,13 @@ pub struct ProjectFileInputs {
     pub effects_resources: Option<PathBuf>,
     #[serde(with = "portable_optional_path")]
     pub background_resources: Option<PathBuf>,
+    /// Square image for the opt-in generated background. Absent in older projects.
+    #[serde(
+        with = "portable_optional_path",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pjsekai_background_image: Option<PathBuf>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -174,6 +181,7 @@ impl RenderProject {
                     config.resource_overrides.background_name.as_deref(),
                     config.resource_overrides.background.as_ref(),
                 ),
+                pjsekai_background_image: config.resource_overrides.pjsekai_jacket.clone(),
                 ..ProjectFileInputs::default()
             },
             profile,
@@ -285,6 +293,7 @@ impl RenderProject {
             self.inputs.particle_resources.as_ref(),
             self.inputs.effects_resources.as_ref(),
             self.inputs.background_resources.as_ref(),
+            self.inputs.pjsekai_background_image.as_ref(),
             self.overrides.output.as_ref(),
         ]
         .into_iter()
@@ -339,6 +348,8 @@ impl RenderProject {
         config.resource_overrides.effects = self.inputs.effects_resources.as_deref().map(resolve);
         config.resource_overrides.background =
             self.inputs.background_resources.as_deref().map(resolve);
+        config.resource_overrides.pjsekai_jacket =
+            self.inputs.pjsekai_background_image.as_deref().map(resolve);
         if let Some(choices) = &self.overrides.resource_choices {
             crate::resource_selection::write_choices(&mut config, choices);
         }
@@ -414,6 +425,10 @@ impl RenderProject {
                 "background resources",
                 resolved.background_resources.as_ref(),
             ),
+            (
+                "generated background image",
+                resolved.pjsekai_background_image.as_ref(),
+            ),
         ] {
             if let Some(path) = path {
                 if is_foreign_absolute(path) {
@@ -426,6 +441,14 @@ impl RenderProject {
                     && fs::metadata(path).is_ok_and(|metadata| metadata.len() == 0)
                 {
                     errors.push(format!("{role} input is empty: {}", path.display()));
+                }
+            }
+        }
+        // A saved generated background needs this build's feature, and a readable square image.
+        if let Some(path) = resolved.pjsekai_background_image.as_ref() {
+            if path.is_file() || !crate::background_jacket::available() {
+                if let Err(error) = crate::background_jacket::preflight(path) {
+                    errors.push(format!("{error:#}"));
                 }
             }
         }
@@ -536,6 +559,7 @@ impl RenderProject {
             particle_resources: resolve(&self.inputs.particle_resources),
             effects_resources: resolve(&self.inputs.effects_resources),
             background_resources: resolve(&self.inputs.background_resources),
+            pjsekai_background_image: resolve(&self.inputs.pjsekai_background_image),
             extra: self.inputs.extra.clone(),
         }
     }
@@ -551,6 +575,7 @@ impl RenderProject {
             &mut self.inputs.particle_resources,
             &mut self.inputs.effects_resources,
             &mut self.inputs.background_resources,
+            &mut self.inputs.pjsekai_background_image,
             &mut self.overrides.output,
         ]
         .into_iter()
@@ -606,6 +631,7 @@ impl RenderProject {
             self.inputs.particle_resources.as_ref(),
             self.inputs.effects_resources.as_ref(),
             self.inputs.background_resources.as_ref(),
+            self.inputs.pjsekai_background_image.as_ref(),
             self.overrides.output.as_ref(),
         ]
         .into_iter()
@@ -1573,5 +1599,28 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("escapes the project directory"));
+    }
+
+    #[test]
+    fn generated_background_image_round_trips_and_old_projects_load() {
+        let directory = tempfile::tempdir().unwrap();
+        let jacket = directory.path().join("jacket.png");
+        fs::write(&jacket, b"placeholder").unwrap();
+        let project_path = directory.path().join("chart.sonoproject");
+
+        // A project without the field serializes without it, so older readers see no change.
+        let mut plain = RenderProject::default();
+        let plain_json = serde_json::to_string(&plain).unwrap();
+        assert!(!plain_json.contains("pjsekai_background_image"));
+        plain.save(&project_path).unwrap();
+        let reloaded = RenderProject::load(&project_path).unwrap();
+        assert_eq!(reloaded.inputs.pjsekai_background_image, None);
+
+        let mut project = RenderProject::default();
+        project.inputs.pjsekai_background_image = Some(jacket.clone());
+        project.save(&project_path).unwrap();
+        let loaded = RenderProject::load(&project_path).unwrap();
+        let resolved = loaded.resolved_inputs(directory.path());
+        assert_eq!(resolved.pjsekai_background_image, Some(jacket));
     }
 }

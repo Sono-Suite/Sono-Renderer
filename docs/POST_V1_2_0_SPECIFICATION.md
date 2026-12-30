@@ -153,7 +153,7 @@ the release numbers below follow the new numbering.*
 | v1.6.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |
 | v1.7.0 | Output options | 3.9, 3.2, 3.8, 3.10, loudness normalisation |
 | v1.7.0 (proposed) | Generated background | NF-04: opt-in PJSK stage background generated from the cover jacket (see "Generated PJSK background") |
-| v1.8.0 | Tooling and integration | 3.13, external renderer API, flash-risk report |
+| v1.8.0 | Tooling and integration | 3.13, external renderer API, flash-risk report, Svelte desktop to parity and default |
 
 Added features:
 
@@ -221,7 +221,7 @@ The Svelte desktop interface is **kept**. The owner intends it to become the
 default desktop interface eventually, for easier configuration and web
 development shared between browser and desktop. Share new interface work between
 them where practical from v1.4.0, and switch the default only after feature parity
-is verified (proposed for v1.8.0; no release is fixed).
+is verified (v1.8.0, owner, 2026-12-29).
 
 Deferred items: make the intro and AP ending, and 4:3 rendering, fully supported
 after the owner's visual check; accept replay touch display after one look at a

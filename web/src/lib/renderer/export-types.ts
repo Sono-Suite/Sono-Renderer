@@ -38,7 +38,7 @@ export type ExportSettings = {
   bgmVolume: number; sfxVolume: number; crf: number;
   backend: 'auto' | 'cpu' | 'webgpu'; options: Array<[number, number]>;
 };
-export type ExportFiles = { engine: File; level: File; resources: File; skinName?: string; /** Per-category choices for a custom archive; absent keeps the engine defaults (bundled resources). */ resourceSelection?: ResourceSelection | null; nextSekaiSkin?: File | null; nextSekaiDefaults?: File | null; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string; replayTouches?: File | null };
+export type ExportFiles = { engine: File; level: File; resources: File; skinName?: string; /** Per-category choices for a custom archive; absent keeps the engine defaults (bundled resources). */ resourceSelection?: ResourceSelection | null; nextSekaiSkin?: File | null; nextSekaiDefaults?: File | null; nextSekaiEngine?: File | null; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string; replayTouches?: File | null; /** Opt-in generated background jacket; absent keeps the selected background. */ pjsekaiBackground?: File | null };
 export type ExportPhase = 'preparation' | 'rendering' | 'encoder-flush' | 'video-encoding' | 'audio-encoding' | 'muxing' | 'finalization' | 'file-delivery' | 'completed' | 'failed' | 'cancelled';
 export type FFmpegInitializationEvent = { stage: string; elapsedMs: number; url?: string; workerUrl?: string; status?: number; contentType?: string; error?: string; detail?: string };
 export type ExportDiagnostics = {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { base } from '$app/paths';
+  import { previewImageFileName, rgb24ToRgba, rgbIsBlank } from '$lib/renderer/preview-image';
   import { onMount, untrack } from 'svelte';
   import { RendererWorkerClient, type RendererSummary, type RenderedPixels } from '$lib/renderer/client';
   import {
@@ -38,12 +39,14 @@
   import { watermarkMasterEnabled, watermarkModeFromSwitches, watermarkModeLabel, type WatermarkModeId, watermarkRuntimeConfigJson, watermarkSwitchesFromSavedPrefs, watermarkFontSizeFromSavedPrefs, WATERMARK_SIZE_REVISION, watermarkRuntimeError, watermarkRuntimeIsDefault, type WatermarkRuntimeSettings } from '$lib/renderer/components/watermark-runtime';
   import { defaultExportContainer, savedExportContainer } from '$lib/renderer/export-defaults';
   import QuickRenderPanel from '$lib/renderer/components/QuickRenderPanel.svelte';
+  import RangeField from '$lib/components/RangeField.svelte';
   import {
-    OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_BUILTIN, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NEXT_SEKAI_DEFAULT, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
+    OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NEXT_SEKAI_DEFAULT, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
     resourceFallbackNotices, resourceSelectionKey, resourceSelectionProblems, type EngineResourceDefaults, type ResourceCatalog, type ResourceCategory, type ResourceSelection
   } from '$lib/renderer/resource-archive';
+  import { PJSEKAI_JACKET_ACCEPT, pjsekaiBackgroundAllowed, pjsekaiBackgroundKey } from '$lib/renderer/pjsekai-background';
 
-  type LoadedFiles = { engine: File; level: File; resources: File; resourceKey: string };
+  type LoadedFiles = { engine: File; level: File; resources: File; resourceKey: string; pjsekai: string };
   type EngineOption = {
     type?: string;
     name?: string;
@@ -98,7 +101,8 @@
   let resourceCatalogError = $state('');
   let resourceSelection = $state<ResourceSelection>({ skins: null, backgrounds: null, effects: null, particles: null });
   /** Notices for every automatic resource fallback in the current selection; empty when the user chose everything. */
-  const resourceNotices = $derived(resourcesFile && resourceCatalog ? resourceFallbackNotices(resourceCatalog, resourceEngineDefaults, resourceSelection) : []);
+  // Notices are hidden only for the normal case: the bundled engine with no custom archive (its defaults are not a fallback).
+  const resourceNotices = $derived(resourceCatalog && (resourcesFile || engineFile !== bundledEngineFile) ? resourceFallbackNotices(resourceCatalog, resourceEngineDefaults, resourceSelection) : []);
   let resourceCatalogGeneration = 0;
   let presentationFile = $state<File | null>(null);
   let mvFile = $state<File | null>(null);
@@ -106,6 +110,25 @@
   let mvEnabled = $state(false);
   let mvBrightness = $state(100);
   let mvFollowRuntimeBackground = $state(false);
+  /** Opt-in generated background: off by default, and only with the Next SEKAI default background. */
+  let pjsekaiSupported = $state(false);
+  let pjsekaiBackgroundEnabled = $state(false);
+  let pjsekaiJacketFile = $state<File | null>(null);
+  /** Settings that differ from their defaults, listed near Export so an accidental change is visible before rendering. */
+  const changedFromDefault = $derived.by(() => {
+    const items: string[] = [];
+    if (Number(mvBrightness) !== 100) items.push(`MV brightness ${mvBrightness}%`);
+    if (Number(watermarkFontSize) !== defaultSettingValue<number>('watermarkFontSize')) items.push(`attribution font size ${watermarkFontSize}`);
+    if (Number(watermarkOpacity) !== defaultSettingValue<number>('watermarkOpacity')) items.push(`attribution opacity ${Math.round(Number(watermarkOpacity) * 100)}%`);
+    if (Number(bgmVolume) !== defaultSettingValue<number>('bgmVolume')) items.push(`background music volume ${Math.round(Number(bgmVolume) * 100)}%`);
+    if (Number(sfxVolume) !== defaultSettingValue<number>('sfxVolume')) items.push(`Watch SFX volume ${Math.round(Number(sfxVolume) * 100)}%`);
+    engineOptions.forEach((option, index) => {
+      if (option.type !== 'slider' || optionValues[index] === undefined) return;
+      if (Number(optionValues[index]) !== Number(option.def)) items.push(`${localizeOptionText(option.title ?? option.name ?? 'option')} ${optionValues[index]}`);
+    });
+    return items;
+  });
+  const activePjsekaiJacket = $derived(pjsekaiSupported && pjsekaiBackgroundEnabled && pjsekaiBackgroundAllowed(resourceSelection.backgrounds) ? pjsekaiJacketFile : null);
   let configuredMvFile: File | null = null;
   let configuredMvUrl = '';
   let configuredMv = false;
@@ -197,6 +220,9 @@
   let warning = $state('');
   let engineLoadError = $state('');
   let busy = $state(false);
+  /** True once a frame (gameplay, stage or direct WebGPU) has been shown for the loaded files. */
+  let previewFrameShown = $state(false);
+  let imageSaving = $state(false);
   let playing = $state(false);
   let exporting = $state(false);
   let exportSeconds = $state(10);
@@ -497,6 +523,7 @@
     mediaRecorderSupported = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
     client = new RendererWorkerClient(base);
     void client.watermarkConfigSupported().then((supported) => { watermarkRuntimeSupported = supported; }, () => { watermarkRuntimeSupported = false; });
+    void client.pjsekaiBackgroundSupported().then((supported) => { pjsekaiSupported = supported; }, () => { pjsekaiSupported = false; });
     void loadBundledNse(engineSelectionGeneration);
     client.onProgress = ({ frameIndex, target }) => { status = `Replaying Watch: frame ${frameIndex} of ${target}…`; };
     client.ready
@@ -545,9 +572,10 @@
     if (kind === 'level') levelFile = file;
     if (kind === 'resources') {
       resourcesFile = file;
-      void readArchiveChoices(file);
+      void readArchiveChoices();
     }
     loadedFiles = null;
+    previewFrameShown = false;
     error = '';
     warning = '';
     summary = null;
@@ -558,9 +586,14 @@
     return engineFile && engineFile === bundledEngineFile ? bundledPresentationFile : null;
   }
 
+  /** The archive whose items the choices use: the custom archive, else the bundled Next SEKAI defaults for any engine. */
   function effectiveResourcesFile(): File | null {
-    if (resourcesFile) return resourcesFile;
-    return engineFile && engineFile === bundledEngineFile ? bundledDefaultsFile : null;
+    return resourcesFile ?? bundledDefaultsFile;
+  }
+
+  /** Bundled Next SEKAI defaults and engine, for categories chosen as "Next SEKAI default". Undefined when not loaded. */
+  function bundledNextSekai(): { defaults: File; engine: File } | undefined {
+    return bundledDefaultsFile && bundledEngineFile ? { defaults: bundledDefaultsFile, engine: bundledEngineFile } : undefined;
   }
 
   async function loadBundledNse(selectionGeneration: number) {
@@ -575,6 +608,7 @@
       bundledSkinVersion = assets.skinVersion;
       bundledDefaultsVersions = assets.defaultsVersions;
       bundledSkinSource = assets.skinSource;
+      void readArchiveChoices();
       if (selectionGeneration === engineSelectionGeneration && !engineFile) {
         engineFile = assets.engineFile;
         await loadSelectedEngineOptions(assets.engineFile, selectionGeneration);
@@ -620,6 +654,8 @@
       }
     } finally {
       if (selectionGeneration === engineSelectionGeneration) engineOptionsLoading = false;
+      // The engine's default names change the resolved choices, so re-resolve them for the loaded engine.
+      if (resourceCatalog && selectionGeneration === engineSelectionGeneration) void refreshResourceSelection();
     }
   }
 
@@ -837,9 +873,10 @@
     resourceCatalogGeneration += 1;
   }
 
-  /** Read the item list of a chosen archive (its directory only), then preselect the choices. */
-  async function readArchiveChoices(file: File | null) {
+  /** Read the item list of the active archive (its directory only), then preselect the choices. */
+  async function readArchiveChoices() {
     resetResourceChoices();
+    const file = effectiveResourcesFile();
     if (!file) return;
     const generation = resourceCatalogGeneration;
     try {
@@ -864,22 +901,35 @@
         defaults = {};
       }
     }
-    const bundledEngine = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
-    resourceCatalog = { ...resourceCatalog, builtinSkin: bundledEngine, bundledDefaults: bundledEngine };
+    // The bundled skin and the bundled defaults are offered whenever they are loaded, with any engine.
+    resourceCatalog = { ...resourceCatalog, bundledSkin: Boolean(bundledSkinFile), bundledDefaults: Boolean(bundledDefaultsFile && bundledEngineFile) };
     resourceEngineDefaults = defaults;
     resourceSelection = resolveResourceSelection(resourceCatalog, defaults, resourceSelection);
   }
 
-  /** Why a custom archive cannot render yet. Empty for bundled resources or a complete selection. */
+  /** Why the selection cannot render yet. Empty when every category has a valid choice. */
   function resourceChoiceProblems(): string[] {
-    if (!resourcesFile) return [];
+    if (!effectiveResourcesFile()) return ['Choose a resource archive, or load the bundled Next SEKAI defaults.'];
     if (resourceCatalogError) return [resourceCatalogError];
     if (!resourceCatalog) return ['Reading the resource archive…'];
     return resourceSelectionProblems(resourceCatalog, resourceSelection);
   }
 
+  /** A plain copy of the current choices, safe to send to the worker. */
+  function resourceSelectionSnapshot(): ResourceSelection {
+    return { skins: resourceSelection.skins, backgrounds: resourceSelection.backgrounds, effects: resourceSelection.effects, particles: resourceSelection.particles };
+  }
+
+  // The generated image replaces the Next SEKAI default background, so turning it on selects that.
+  function onPjsekaiToggle() {
+    if (pjsekaiBackgroundEnabled && !pjsekaiBackgroundAllowed(resourceSelection.backgrounds)) {
+      chooseResourceItem('backgrounds', RESOURCE_NEXT_SEKAI_DEFAULT);
+    }
+  }
+
   function chooseResourceItem(category: ResourceCategory, value: string) {
     resourceSelection = { ...resourceSelection, [category]: value || null };
+    if (category === 'backgrounds' && !pjsekaiBackgroundAllowed(value)) pjsekaiBackgroundEnabled = false;
     summary = null;
     error = '';
   }
@@ -887,7 +937,7 @@
   function clearResourceOverrides() {
     resourcesFile = null;
     if (resourcesInput) resourcesInput.value = '';
-    resetResourceChoices();
+    void readArchiveChoices();
     loadedFiles = null;
     summary = null;
     error = '';
@@ -1030,11 +1080,11 @@
     if (!client || !engineFile || !levelFile || !activeResources) {
       throw new Error('Choose an engine package, LevelData file, and SCP resource archive first.');
     }
-    const customArchive = resourcesFile !== null;
-    const resourceKey = customArchive ? resourceSelectionKey(resourceSelection) : '';
+    const resourceKey = resourceSelectionKey(resourceSelection);
+    const pjsekaiKey = pjsekaiBackgroundKey(activePjsekaiJacket);
     const engineChanged = loadedFiles?.engine !== engineFile;
     const levelChanged = engineChanged || loadedFiles?.level !== levelFile;
-    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.resourceKey !== resourceKey;
+    const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.resourceKey !== resourceKey || loadedFiles?.pjsekai !== pjsekaiKey;
 
     if (engineChanged || levelChanged || resourcesChanged) {
       status = 'Loading selected files into the local renderer...';
@@ -1055,12 +1105,11 @@
         }
       }
       if (resourcesChanged) {
-        if (customArchive) {
-          await refreshResourceSelection();
-          const problems = resourceChoiceProblems();
-          if (problems.length > 0) throw new Error(problems.join(' '));
-        }
-        await client.loadResources(activeResources, '', customArchive ? resourceSelection : undefined, bundledDefaultsFile ?? undefined);
+        await refreshResourceSelection();
+        const problems = resourceChoiceProblems();
+        if (problems.length > 0) throw new Error(problems.join(' '));
+        await client.loadResources(activeResources, '', resourceSelectionSnapshot(), bundledNextSekai());
+        if (activePjsekaiJacket) await client.setPjsekaiBackground(activePjsekaiJacket);
       }
       if (engineChanged) {
         await saveOptionValues();
@@ -1068,7 +1117,7 @@
       if (levelChanged) {
         bgmOffset = await client.bgmOffsetSeconds();
       }
-      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, resourceKey: customArchive ? resourceSelectionKey(resourceSelection) : '' };
+      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, resourceKey: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
     }
     let activePresentation = presentationFile;
     if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
@@ -1165,6 +1214,7 @@
     }
     frameIndex = frame.summary.frame_index + (composeStages ? stageIntroFrames : 0);
     summary = frame.summary;
+    previewFrameShown = true;
     presentationState = frame.presentationState;
     frameTimings = frame.timings ? { ...frame.timings, presentationMs: performance.now() - presentationStarted } : undefined;
     backendDiagnostic = frame.backendReason ?? (frame.backend === 'webgpu' ? `WebGPU adapter: ${frame.adapterInfo}` : 'CPU renderer selected.');
@@ -1200,6 +1250,78 @@
     frameTimings = undefined;
     backendDiagnostic = 'Chart stage preview (composed from the renderer worker, not gameplay).';
     status = `Previewing the ${stage} stage: frame ${localFrame + 1} of ${totalFrames}.`;
+    previewFrameShown = true;
+  }
+
+  /** PNG of the frame on screen. The 2D canvas is read as shown; the WebGPU canvas cannot be read back, so that frame is re-rendered on the CPU path. */
+  async function capturePreviewPng(shownFrame: number): Promise<Blob> {
+    if (!client) throw new Error('Renderer worker is not ready.');
+    const w = Number(width);
+    const h = Number(height);
+    const output = document.createElement('canvas');
+    if (usingDirectPreview) {
+      const frame = await client.renderFrame(shownFrame, fps, w, h, undefined, true);
+      output.width = frame.width;
+      output.height = frame.height;
+      const context = output.getContext('2d');
+      if (!context) throw new Error('This browser could not create a 2D canvas context.');
+      if (frame.bitmap) {
+        try {
+          context.drawImage(frame.bitmap, 0, 0);
+        } finally {
+          frame.bitmap.close();
+        }
+      } else if (frame.rgb) {
+        const rgb = new Uint8Array(frame.rgb);
+        if (rgbIsBlank(rgb)) throw new Error('the captured frame is blank, so nothing was saved');
+        context.putImageData(new ImageData(rgb24ToRgba(rgb, frame.width, frame.height), frame.width, frame.height), 0, 0);
+      } else {
+        throw new Error('Renderer returned neither an ImageBitmap nor RGB pixels.');
+      }
+    } else {
+      if (!canvas || canvas.width === 0 || canvas.height === 0) throw new Error('no frame is on the preview canvas yet');
+      output.width = canvas.width;
+      output.height = canvas.height;
+      const context = output.getContext('2d');
+      if (!context) throw new Error('This browser could not create a 2D canvas context.');
+      context.drawImage(canvas, 0, 0);
+    }
+    const pixels = output.getContext('2d')?.getImageData(0, 0, output.width, output.height).data;
+    if (!pixels) throw new Error('the captured frame could not be read');
+    let blank = true;
+    for (let index = 0; index < pixels.length && blank; index += 4) {
+      if (pixels[index] !== 0 || pixels[index + 1] !== 0 || pixels[index + 2] !== 0) blank = false;
+    }
+    if (blank) throw new Error('the captured frame is blank, so nothing was saved');
+    return await new Promise<Blob>((resolve, reject) => {
+      output.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('the browser could not encode the PNG'))), 'image/png');
+    });
+  }
+
+  /** Saves the frame currently previewed as a PNG at preview resolution. Playback state and position are not changed. */
+  async function downloadPreviewImage() {
+    if (!previewFrameShown || engineOptionsLoading || (busy && !playing) || imageSaving) return;
+    imageSaving = true;
+    error = '';
+    try {
+      const shownFrame = summary?.frame_index ?? frameIndex;
+      const blob = await capturePreviewPng(shownFrame);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = previewImageFileName(levelFile?.name, shownFrame);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      status = `Saved the previewed frame as ${link.download}.`;
+    } catch (reason) {
+      const message = `Could not save the preview image: ${messageOf(reason)}`;
+      error = message;
+      status = message;
+    } finally {
+      imageSaving = false;
+    }
   }
 
   async function presentDirectPreview(
@@ -1222,6 +1344,7 @@
       return false;
     }
     usingDirectPreview = true;
+    previewFrameShown = true;
     frameIndex = result.summary.frame_index;
     summary = result.summary;
     presentationState = result.presentationState ?? null;
@@ -1494,7 +1617,8 @@
     if (exportMode === 'recording') return recordVideo();
     const activeResources = effectiveResourcesFile();
     if (busy || !engineFile || !levelFile || !activeResources) return;
-    if (resourcesFile && resourceChoiceProblems().length > 0) {
+    await refreshResourceSelection();
+    if (resourceChoiceProblems().length > 0) {
       error = resourceChoiceProblems().join(' ');
       return;
     }
@@ -1517,8 +1641,7 @@
       if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
         activePresentation = await loadBundledPresentation();
       }
-      const usingBundledNse = Boolean(bundledEngineFile && engineFile === bundledEngineFile);
-      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: '', resourceSelection: resourcesFile ? $state.snapshot(resourceSelection) : null, nextSekaiSkin: usingBundledNse ? bundledSkinFile : null, nextSekaiDefaults: usingBundledNse ? bundledDefaultsFile : null, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
+      const exportFiles = { engine: engineFile, level: levelFile, resources: activeResources, skinName: '', resourceSelection: resourceSelectionSnapshot(), nextSekaiSkin: bundledSkinFile, nextSekaiDefaults: bundledDefaultsFile, nextSekaiEngine: bundledEngineFile, pjsekaiBackground: activePjsekaiJacket, bgm: audioFile, presentation: activePresentation, mv: mvFile, mvUrl: mvFile ? undefined : mvUrl.trim() || undefined, replayTouches: replayTouchOverlayActive ? replayTouchFile : null };
       const exportSettings: ExportSettings & { watermarkConfig?: WatermarkRuntimeSettings } = {
         width, height, fps, container: exportContainer, videoCodec: exportCodec, pipeline: exportPipeline,
         start: Number(exportStart), end: Number(exportEnd), bitrate: Number(exportBitrate), audioBitrate: Number(exportAudioBitrate),
@@ -1878,12 +2001,15 @@
           <canvas class="max-h-full max-w-full object-contain" class:block={usingDirectPreview} class:hidden={!usingDirectPreview} bind:this={previewCanvas} width="960" height="540" aria-label="Direct WebGPU preview frame"></canvas>
           <canvas class="max-h-full max-w-full object-contain" class:block={!usingDirectPreview} class:hidden={usingDirectPreview} bind:this={canvas} width="960" height="540" aria-label="Rendered chart frame"></canvas>
         </div>
-        <input class="w-full accent-cyan-800" type="range" min="0" max={seekMax} step="1" bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
+        <RangeField class="w-full" min={0} max={seekMax} step={1} bind:value={frameIndex} oninput={() => (summary = null)} onchange={seekToFrame} aria-label="Seek to frame" disabled={busy} />
         <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={restartFromBeginning} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Restart from frame 0">Restart</button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-3 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={() => stepFrame(-1)} disabled={engineOptionsLoading || busy || !engineFile || !levelFile || !effectiveResourcesFile()} aria-label="Step backward one frame">−1</button>
           <button class="min-h-11 rounded-lg bg-cyan-900 px-4 py-1.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {busy && !playing ? 'Rendering…' : 'Render frame'}
+          </button>
+          <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={downloadPreviewImage} disabled={!previewFrameShown || engineOptionsLoading || (busy && !playing) || imageSaving} data-download-image>
+            {imageSaving ? 'Saving image…' : 'Download image'}
           </button>
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {playing ? 'Pause' : 'Play'}
@@ -1927,6 +2053,9 @@
         </section>
         <section class="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-800/30 bg-emerald-50/40 p-3 dark:border-emerald-300/20 dark:bg-emerald-950/20" aria-label="Export" data-export-section>
           <h2 class="m-0 w-full text-xs font-bold uppercase tracking-wider text-emerald-900 dark:text-emerald-200">Export</h2>
+          {#if changedFromDefault.length > 0}
+            <p class="m-0 w-full text-sm text-slate-700 dark:text-slate-200" data-changed-settings>Changed from default: {changedFromDefault.join(', ')}. Reset a control with its Reset button.</p>
+          {/if}
           <button class="min-h-11 rounded-lg bg-emerald-800 px-5 py-2 text-sm font-bold text-white disabled:opacity-50" onclick={exportVideo} disabled={busy || !renderReady}>
             {exporting ? 'Exporting…' : exportMode === 'offline' ? `Export offline ${exportContainer === 'webm' ? 'WebM' : 'MP4'}` : 'Record real-time WebM'}
           </button>
@@ -2013,7 +2142,7 @@
         <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={mvEnabled} onchange={refreshMvPreview} disabled={busy} />Use MV as the background layer</label>
         <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[10rem_1fr_4rem] sm:items-center">
           <span>MV brightness</span>
-          <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="200" step="1" bind:value={mvBrightness} onchange={refreshMvPreview} aria-label="MV brightness" disabled={busy || !mvEnabled} />
+          <RangeField min={0} max={200} step={1} defaultValue={100} unit="%" bind:value={mvBrightness} onchange={refreshMvPreview} aria-label="MV brightness" disabled={busy || !mvEnabled} />
           <output>{Number(mvBrightness)}%</output>
         </label>
         <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={mvFollowRuntimeBackground} onchange={refreshMvPreview} disabled={busy || !mvEnabled} />Follow Watch Runtime Background rotation</label>
@@ -2157,12 +2286,12 @@
             <legend class="px-1 text-sm font-semibold">Attribution line</legend>
             <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_4rem] sm:items-center">
               <span>Font size (px)</span>
-              <input class="min-h-8 w-full accent-cyan-800" type="range" min="6" max="96" step="1" bind:value={watermarkFontSize} onchange={refreshWatermarkPreview} aria-label="Attribution font size" disabled={busy || watermarkRuntimeSupported === false} />
+              <RangeField min={6} max={96} step={1} defaultValue={defaultSettingValue<number>('watermarkFontSize')} bind:value={watermarkFontSize} onchange={refreshWatermarkPreview} aria-label="Attribution font size" disabled={busy || watermarkRuntimeSupported === false} />
               <output>{Number(watermarkFontSize)}</output>
             </label>
             <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_4rem] sm:items-center">
               <span>Opacity</span>
-              <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={watermarkOpacity} onchange={refreshWatermarkPreview} aria-label="Attribution opacity" disabled={busy || watermarkRuntimeSupported === false} />
+              <RangeField min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('watermarkOpacity')} bind:value={watermarkOpacity} onchange={refreshWatermarkPreview} aria-label="Attribution opacity" disabled={busy || watermarkRuntimeSupported === false} />
               <output>{Math.round(Number(watermarkOpacity) * 100)}%</output>
             </label>
             <p class="m-0 text-xs text-slate-600 dark:text-slate-300">The attribution wording is fixed and uses Noto Sans JP ExtraBold 800.</p>
@@ -2182,12 +2311,12 @@
           <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={animateScore} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
           <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
             <span>Music volume</span>
-            <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={bgmVolume} oninput={updateLiveBgmVolume} onchange={persistRenderSettings} aria-label="Background music volume" disabled={busy && !playing} />
+            <RangeField min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('bgmVolume')} bind:value={bgmVolume} oninput={updateLiveBgmVolume} onchange={persistRenderSettings} aria-label="Background music volume" disabled={busy && !playing} />
             <output>{Math.round(bgmVolume * 100)}%</output>
           </label>
           <label class="grid max-w-xl gap-2 text-sm font-semibold sm:grid-cols-[8rem_1fr_3rem] sm:items-center">
             <span>Watch SFX volume</span>
-            <input class="min-h-8 w-full accent-cyan-800" type="range" min="0" max="1" step="0.01" bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
+            <RangeField min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('sfxVolume')} bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
             <output>{Math.round(sfxVolume * 100)}%</output>
           </label>
           </div>
@@ -2239,8 +2368,7 @@
               <span class="font-semibold">Note Speed (engine)</span>
               <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Controls chart note travel speed. Playback speed only changes preview timing and audio.</small>
               <span class="flex items-center gap-3">
-                <input class="min-w-0 flex-1 accent-cyan-800" type="range" min={noteSpeedOption.min ?? 0} max={noteSpeedOption.max ?? 1} step={noteSpeedOption.step ?? 0.01} bind:value={optionValues[noteSpeedIndex]} onchange={saveOptionValues} disabled={busy} />
-                <output>{optionValues[noteSpeedIndex]}</output>
+                <RangeField min={noteSpeedOption.min ?? 0} max={noteSpeedOption.max ?? 1} step={noteSpeedOption.step ?? 0.01} defaultValue={noteSpeedOption.def} bind:value={optionValues[noteSpeedIndex]} onchange={saveOptionValues} disabled={busy} aria-label={localizeOptionText(noteSpeedOption.title ?? noteSpeedOption.name ?? 'Note speed')} />
               </span>
               {#if noteSpeedOption.description}<small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(noteSpeedOption.description)}</small>{/if}
             </label>
@@ -2263,8 +2391,7 @@
                       </select>
                     {:else if option.type === 'slider'}
                       <span class="flex items-center gap-3">
-                        <input class="min-w-0 flex-1 accent-cyan-800" type="range" min={option.min ?? 0} max={option.max ?? 1} step={option.step ?? 0.01} bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy} />
-                        <output>{optionValues[index]}</output>
+                        <RangeField min={option.min ?? 0} max={option.max ?? 1} step={option.step ?? 0.01} defaultValue={option.def} bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy} aria-label={localizeOptionText(option.title ?? option.name ?? 'Option')} />
                       </span>
                     {:else}
                       <input class="rounded-lg border border-slate-400 p-2 dark:bg-slate-950" type="number" min={option.min} max={option.max} step={option.step ?? 1} bind:value={optionValues[index]} onchange={saveOptionValues} disabled={busy} />
@@ -2303,8 +2430,7 @@
         <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile?.name ?? (bundledDefaultsFile && engineFile === bundledEngineFile ? 'Using pre-bundled Next SEKAI SFX, particles, and background (choose an SCP to override)' : 'SCP archive with the selected engine skin and optional resources')}</small>
       </label>
       {#if resourcesFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2 text-sm" onclick={clearResourceOverrides} disabled={busy}>Use bundled / engine defaults</button>{/if}
-      {#if resourcesFile}
-        <div class="grid gap-3" data-resource-choices>
+      <div class="grid gap-3" data-resource-choices>
           {#if resourceCatalogError}
             <p class="m-0 break-words text-sm text-red-700 dark:text-red-300" role="alert">{resourceCatalogError}</p>
           {:else if !resourceCatalog}
@@ -2317,15 +2443,25 @@
                 <select class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" value={resourceSelection[category] ?? ''} onchange={(event) => chooseResourceItem(category, event.currentTarget.value)} disabled={busy} data-resource-select={category}>
                   {#if resourceSelection[category] === null}<option value="" disabled>Choose one</option>{/if}
                   {#if OPTIONAL_RESOURCE_CATEGORIES.includes(category)}<option value={RESOURCE_NONE}>None</option>{/if}
-                  {#if category === 'skins' && resourceCatalog.builtinSkin}<option value={RESOURCE_BUILTIN}>Next SEKAI default</option>{/if}
-                  {#if OPTIONAL_RESOURCE_CATEGORIES.includes(category) && resourceCatalog.bundledDefaults}<option value={RESOURCE_NEXT_SEKAI_DEFAULT}>Next SEKAI default</option>{/if}
+                  {#if category === 'skins' ? resourceCatalog.bundledSkin : resourceCatalog.bundledDefaults}<option value={RESOURCE_NEXT_SEKAI_DEFAULT}>Next SEKAI default</option>{/if}
                   {#each items as item (item)}<option value={item}>{item}</option>{/each}
                 </select>
                 {#if items.length === 0}
-                  <small class="text-sm font-normal text-slate-600 dark:text-slate-300">{OPTIONAL_RESOURCE_CATEGORIES.includes(category) ? `This file has no ${RESOURCE_LABELS[category].toLowerCase()}.` : (resourceCatalog.builtinSkin ? 'This file has no skins, so the built-in one is used.' : 'This file has no skins, so it cannot render.')}</small>
+                  <small class="text-sm font-normal text-slate-600 dark:text-slate-300">{resourcesFile ? 'This archive' : 'The bundled Next SEKAI defaults'} has no {RESOURCE_LABELS[category].toLowerCase()} items.</small>
                 {/if}
               </label>
             {/each}
+          {/if}
+      </div>
+      {#if pjsekaiSupported}
+        <div class="grid gap-2 rounded-lg border border-slate-300 p-3 dark:border-slate-600" data-pjsekai-background>
+          <label class="flex min-h-11 items-center gap-3 font-semibold">
+            <input type="checkbox" bind:checked={pjsekaiBackgroundEnabled} onchange={onPjsekaiToggle} disabled={busy || !bundledDefaultsFile} data-pjsekai-toggle />
+            Generate background from a square image
+          </label>
+          <small class="text-sm text-slate-600 dark:text-slate-300">Off by default. Works with the Next SEKAI default background only; choosing None or another background turns it off. The generated image replaces that background in preview, export and reload.</small>
+          {#if pjsekaiBackgroundEnabled}
+            <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept={PJSEKAI_JACKET_ACCEPT} aria-label="Square jacket image for the generated background" onchange={(event) => { pjsekaiJacketFile = event.currentTarget.files?.[0] ?? null; summary = null; error = ''; }} disabled={busy} data-pjsekai-jacket />
           {/if}
         </div>
       {/if}

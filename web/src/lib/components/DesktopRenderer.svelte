@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RangeField from './RangeField.svelte';
   /**
    * Experimental desktop renderer panel. Mounted only inside the native Wry
    * shell (`window.ipc` present). Every render, preview frame, and export runs
@@ -652,7 +653,7 @@
     {#if previewAudioNote}
       <p class="text-sm text-amber-700 dark:text-amber-400" role="status">{previewAudioNote}</p>
     {/if}
-    <input type="range" class="w-full" min="0" max={durationSeconds} step="0.01" value={timeSeconds} disabled={!previewReady || playing} aria-label="Seek" oninput={(event) => seek(Number((event.currentTarget as HTMLInputElement).value))} />
+    <RangeField class="w-full" min={0} max={durationSeconds} step={0.01} value={timeSeconds} disabled={!previewReady || playing} aria-label="Seek" oninput={(event) => seek(Number((event.currentTarget as HTMLInputElement).value))} />
   </section>
 
   <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700">

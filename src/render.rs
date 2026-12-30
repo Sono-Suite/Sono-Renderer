@@ -233,6 +233,10 @@ pub struct ResourceOverrides {
     pub particle_name: Option<String>,
     pub effect_name: Option<String>,
     pub background_name: Option<String>,
+    /// Square PNG or JPEG the generated background is made from (`pjsekai-background`). It
+    /// replaces the image of the selected background. Absent (the default) leaves it unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pjsekai_jacket: Option<PathBuf>,
 }
 
 pub(crate) fn validate_mv_background(value: f64) -> Result<()> {
@@ -563,7 +567,16 @@ impl RenderConfig {
         tag_input_failure(check_readable_inputs(&[
             ("engine", self.engine.as_path()),
             ("resources", self.resources.as_path()),
-        ]))
+        ]))?;
+        self.check_jacket_input()
+    }
+
+    /// The generated-background image, when one is chosen, must pass preflight.
+    fn check_jacket_input(&self) -> Result<()> {
+        match self.resource_overrides.pjsekai_jacket.as_deref() {
+            Some(path) => tag_input_failure(crate::background_jacket::preflight(path)),
+            None => Ok(()),
+        }
     }
 
     /// Confirms that every export input exists and can be opened: engine,
@@ -580,6 +593,7 @@ impl RenderConfig {
             ("resources", self.resources.as_path()),
             ("level", self.level.as_path()),
         ])?;
+        self.check_jacket_input()?;
         if self.layers.bgm {
             let music = self
                 .music
@@ -619,6 +633,7 @@ impl RenderConfig {
         if self.layers.bgm && self.music.as_ref().is_none_or(|path| !path.is_file()) {
             bail!("BGM is enabled: select an accessible music file or disable BGM");
         }
+        self.check_jacket_input()?;
         if self
             .output
             .as_ref()

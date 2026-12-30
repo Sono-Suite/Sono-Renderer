@@ -17,7 +17,8 @@ test('replay overlay forces the CPU RGB render path and rejects direct WebGPU pr
   const renderEnd = src.indexOf('setReplayTouchTrack(', renderStart);
   const renderBody = src.slice(renderStart, renderEnd);
   assert.match(renderBody, /overlayActive\s*=\s*this\.replayTouchOverlay !== null && this\.replayTouchConfig\.enabled/);
-  assert.match(renderBody, /backend: overlayActive \? 'cpu' : this\.backend/);
+  assert.match(renderBody, /backend: cpu \? 'cpu' : this\.backend/);
+  assert.match(renderBody, /const cpu = overlayActive \|\| forceCpu;/);
 
   const presentStart = src.indexOf('async presentPreviewFrame(');
   const presentBody = src.slice(presentStart, src.indexOf('loadPresentation(', presentStart));

@@ -1524,6 +1524,33 @@ pub fn load_background_runtime_quad_optional(
     name: &str,
     screen_aspect_ratio: f64,
 ) -> Result<Option<[[f64; 2]; 4]>> {
+    background_runtime_quad_inner(path, name, screen_aspect_ratio, None)
+}
+
+/// Runtime Background quad for a background whose image is replaced by a generated image of
+/// the given aspect ratio. The data's own image aspect ratio no longer applies, as in
+/// `background_jacket::replace_background_image`.
+pub fn load_background_runtime_quad_replaced(
+    path: &Path,
+    name: &str,
+    screen_aspect_ratio: f64,
+    replacement_aspect_ratio: f64,
+) -> Result<[[f64; 2]; 4]> {
+    background_runtime_quad_inner(
+        path,
+        name,
+        screen_aspect_ratio,
+        Some(replacement_aspect_ratio),
+    )?
+    .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+}
+
+fn background_runtime_quad_inner(
+    path: &Path,
+    name: &str,
+    screen_aspect_ratio: f64,
+    replacement_aspect_ratio: Option<f64>,
+) -> Result<Option<[[f64; 2]; 4]>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
     let manifest_path = format!("sonolus/backgrounds/{name}");
@@ -1541,7 +1568,7 @@ pub fn load_background_runtime_quad_optional(
     let data = read_background_blob(&mut zip, item, "data")?;
     let image = read_background_blob(&mut zip, item, "image")?;
     let configuration = read_background_blob(&mut zip, item, "configuration")?;
-    let data: BackgroundData =
+    let mut data: BackgroundData =
         serde_json::from_slice(&decode_payload(data)?).context("decoding BackgroundData JSON")?;
     let configuration: BackgroundConfiguration =
         serde_json::from_slice(&decode_payload(configuration)?)
@@ -1552,7 +1579,18 @@ pub fn load_background_runtime_quad_optional(
     let (width, height) = png_dimensions(&image)?;
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
-    data.runtime_quad(screen_aspect_ratio, f64::from(width) / f64::from(height))
+    let natural_aspect = match replacement_aspect_ratio {
+        Some(aspect) => {
+            // Same layout as `background_jacket::replace_background_image`.
+            data.aspect_ratio = None;
+            data.fit = "cover".to_owned();
+            data.scale_x = None;
+            data.scale_y = None;
+            aspect
+        }
+        None => f64::from(width) / f64::from(height),
+    };
+    data.runtime_quad(screen_aspect_ratio, natural_aspect)
         .map(Some)
 }
 

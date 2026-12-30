@@ -258,13 +258,66 @@ pub(crate) fn validate_bundled_defaults(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Like `load_resources_selected`, and able to take categories from `bundled_defaults` (the Next SEKAI defaults archive).
+/// The bundled Next SEKAI defaults: the archive, and the item names the bundled Next SEKAI engine declares.
+/// Names come from the bundled engine, never from whichever engine is selected.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BundledDefaults<'a> {
+    pub(crate) archive: &'a [u8],
+    pub(crate) engine_names: &'a [(String, String)],
+}
+
+/// Item names of one category in a resource archive, from `sonolus/<category>/<name>` entries.
+fn archive_item_names<R: Read + Seek>(archive: &ZipArchive<R>, category: &str) -> Vec<String> {
+    let prefix = format!("sonolus/{category}/");
+    let mut names: Vec<String> = archive
+        .file_names()
+        .filter_map(|entry| entry.strip_prefix(&prefix))
+        .filter(|item| !item.is_empty() && !item.contains('/') && *item != "list" && *item != "info")
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The item a "Next SEKAI default" choice loads from the bundled defaults archive: the bundled Next SEKAI
+/// engine's default when the archive has it, otherwise the archive's only item of that category.
+fn bundled_item_name<R: Read + Seek>(
+    defaults: &BundledDefaults<'_>,
+    archive: &ZipArchive<R>,
+    category: &str,
+) -> Result<String> {
+    let items = archive_item_names(archive, category);
+    let engine_default = defaults
+        .engine_names
+        .iter()
+        .find(|(name_category, _)| name_category == category)
+        .map(|(_, name)| name.as_str());
+    if let Some(name) = engine_default {
+        if items.iter().any(|item| item == name) {
+            return Ok(name.to_owned());
+        }
+    }
+    match items.as_slice() {
+        [only] => Ok(only.clone()),
+        _ => match engine_default {
+            Some(name) => bail!(
+                "the Next SEKAI default {category} {name:?} is missing from the Next SEKAI defaults archive"
+            ),
+            None => bail!(
+                "the Next SEKAI defaults archive has no single {category} item to use as the Next SEKAI default"
+            ),
+        },
+    }
+}
+
+/// Like `load_resources_selected`, and able to take categories from the bundled Next SEKAI defaults.
 pub(crate) fn load_resources_selected_with_defaults(
     engine: &EnginePackage,
     bytes: &[u8],
     selection: ResourceSelection<'_>,
     bundled_nse_skin: Option<&Arc<SkinAssets>>,
-    bundled_defaults: Option<&[u8]>,
+    bundled: Option<BundledDefaults<'_>>,
 ) -> Result<BrowserAssets> {
     check_input_size(bytes, "resource archive")?;
     let defaults = engine.metadata.resource_defaults();
@@ -274,47 +327,57 @@ pub(crate) fn load_resources_selected_with_defaults(
             .find(|(name_category, _)| name_category == category)
             .map(|(_, name)| name.clone())
     };
-    let skin_name = match selection.skin {
-        ResourceChoice::EngineDefault => selected_skin_name(engine, None)?,
-        ResourceChoice::Named(name) => name.to_owned(),
-        ResourceChoice::Nothing => {
-            bail!("a skin resource is required; choose a skin from the resource archive")
-        }
-        ResourceChoice::Bundled => {
-            bail!("the skin cannot be taken from the Next SEKAI defaults; use the built-in skin instead")
-        }
-    };
 
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .context("resource input is not a valid SCP ZIP archive")?;
     check_archive_count(&archive, "resource archive")?;
-    let use_bundled_nse_skin = engine.metadata.is_next_sekai()
-        && selection.skin == ResourceChoice::EngineDefault
-        && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
-    let skin = if use_bundled_nse_skin {
-        Arc::clone(
+
+    let skin = match selection.skin {
+        ResourceChoice::Bundled => Arc::clone(
             bundled_nse_skin
                 .context("the pinned official Next SEKAI skin was not loaded or verified")?,
-        )
-    } else {
-        Arc::new(load_skin(&mut archive, &skin_name)?)
+        ),
+        ResourceChoice::Nothing => {
+            bail!("a skin resource is required; choose a skin from the resource archive")
+        }
+        choice => {
+            let skin_name = match choice {
+                ResourceChoice::EngineDefault => selected_skin_name(engine, None)?,
+                ResourceChoice::Named(name) => name.to_owned(),
+                _ => unreachable!("handled above"),
+            };
+            let use_bundled_nse_skin = engine.metadata.is_next_sekai()
+                && choice == ResourceChoice::EngineDefault
+                && skin_name == formats::NEXT_SEKAI_SKIN_NAME;
+            if use_bundled_nse_skin {
+                Arc::clone(
+                    bundled_nse_skin
+                        .context("the pinned official Next SEKAI skin was not loaded or verified")?,
+                )
+            } else {
+                Arc::new(load_skin(&mut archive, &skin_name)?)
+            }
+        }
     };
-    let mut defaults_archive = match bundled_defaults {
-        Some(defaults) => {
-            validate_bundled_defaults(defaults)?;
-            Some(ZipArchive::new(Cursor::new(defaults)).context("Next SEKAI defaults is not a valid ZIP archive")?)
+
+    let mut defaults_archive = match bundled {
+        Some(bundled) => {
+            validate_bundled_defaults(bundled.archive)?;
+            Some((
+                ZipArchive::new(Cursor::new(bundled.archive))
+                    .context("Next SEKAI defaults is not a valid ZIP archive")?,
+                bundled,
+            ))
         }
         None => None,
     };
-    // Engine default name for a category, read from the bundled defaults when the choice asks for them.
-    let bundled_name = |category: &str| {
-        default_for(category).with_context(|| format!("the Next SEKAI defaults declare no {category} default"))
-    };
     let background = match selection.background {
         ResourceChoice::Bundled => {
-            let name = bundled_name("backgrounds")?;
-            let defaults = defaults_archive.as_mut().context("the Next SEKAI defaults archive is not loaded")?;
-            Some(load_background(defaults, &name)?)
+            let (defaults_zip, bundled) = defaults_archive
+                .as_mut()
+                .context("the Next SEKAI defaults archive is not loaded")?;
+            let name = bundled_item_name(bundled, defaults_zip, "backgrounds")?;
+            Some(load_background(defaults_zip, &name)?)
         }
         choice => optional_resource_name(choice, default_for("backgrounds"))
             .map(|name| load_background(&mut archive, &name))
@@ -322,9 +385,11 @@ pub(crate) fn load_resources_selected_with_defaults(
     };
     let effects = match selection.effect {
         ResourceChoice::Bundled => {
-            let name = bundled_name("effects")?;
-            let defaults = defaults_archive.as_mut().context("the Next SEKAI defaults archive is not loaded")?;
-            let loaded = load_effects(defaults, &name)?;
+            let (defaults_zip, bundled) = defaults_archive
+                .as_mut()
+                .context("the Next SEKAI defaults archive is not loaded")?;
+            let name = bundled_item_name(bundled, defaults_zip, "effects")?;
+            let loaded = load_effects(defaults_zip, &name)?;
             if loaded.is_none() {
                 bail!("effects resource {name:?} is missing from the Next SEKAI defaults");
             }
@@ -343,9 +408,11 @@ pub(crate) fn load_resources_selected_with_defaults(
     };
     let particles = match selection.particle {
         ResourceChoice::Bundled => {
-            let name = bundled_name("particles")?;
-            let defaults = defaults_archive.as_mut().context("the Next SEKAI defaults archive is not loaded")?;
-            Some(load_particles(defaults, &name)?)
+            let (defaults_zip, bundled) = defaults_archive
+                .as_mut()
+                .context("the Next SEKAI defaults archive is not loaded")?;
+            let name = bundled_item_name(bundled, defaults_zip, "particles")?;
+            Some(load_particles(defaults_zip, &name)?)
         }
         choice => optional_resource_name(choice, default_for("particles"))
             .map(|name| load_particles(&mut archive, &name))
@@ -1209,5 +1276,110 @@ mod package_compatibility_tests {
         .unwrap()
         .to_string();
         assert!(error.contains("absent-fx"), "{error}");
+    }
+
+    fn bundled_names(effect: &str) -> Vec<(String, String)> {
+        vec![("effects".to_owned(), effect.to_owned())]
+    }
+
+    #[test]
+    fn bundled_choice_takes_its_name_from_the_bundled_engine_not_the_selected_engine() {
+        // The selected engine declares "wrong-fx", which the bundled defaults do not contain.
+        let engine = engine_with_defaults(None, None, Some("wrong-fx"), None);
+        let defaults = archive_with_skin_and_effect("bundled-skin", "bundled-fx");
+        let names = bundled_names("bundled-fx");
+        let archive = resource_archive_with_skin("custom-skin");
+        let loaded = load_resources_selected_with_defaults(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", BUNDLED_CHOICE, "none"),
+            None,
+            Some(BundledDefaults { archive: &defaults, engine_names: &names }),
+        )
+        .unwrap();
+        assert!(loaded.effects.is_some());
+    }
+
+    #[test]
+    fn bundled_choice_uses_the_only_item_when_the_bundled_engine_name_is_absent() {
+        let engine = engine_with_defaults(None, None, Some("wrong-fx"), None);
+        let defaults = archive_with_skin_and_effect("bundled-skin", "only-fx");
+        let archive = resource_archive_with_skin("custom-skin");
+        let loaded = load_resources_selected_with_defaults(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", BUNDLED_CHOICE, "none"),
+            None,
+            Some(BundledDefaults { archive: &defaults, engine_names: &[] }),
+        )
+        .unwrap();
+        assert!(loaded.effects.is_some());
+    }
+
+    #[test]
+    fn bundled_choice_with_no_matching_or_single_item_is_an_error_not_none() {
+        let engine = engine_with_defaults(None, None, None, None);
+        // The bundled archive has no effects at all, and the bundled engine's name is missing from it.
+        let defaults = resource_archive_with_skin("bundled-skin");
+        let archive = resource_archive_with_skin("custom-skin");
+        let error = load_resources_selected_with_defaults(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire("custom-skin", "none", BUNDLED_CHOICE, "none"),
+            None,
+            Some(BundledDefaults { archive: &defaults, engine_names: &bundled_names("fx-missing") }),
+        )
+        .err()
+        .expect("a missing bundled name must be an error");
+        let text = format!("{error:#}");
+        assert!(text.contains("fx-missing"), "{text}");
+    }
+
+    #[test]
+    fn bundled_choice_without_loaded_defaults_names_the_missing_archive_for_every_category() {
+        let engine = engine_with_defaults(None, None, None, None);
+        let archive = resource_archive_with_skin("custom-skin");
+        for selection in [
+            ResourceSelection::from_wire("custom-skin", BUNDLED_CHOICE, "none", "none"),
+            ResourceSelection::from_wire("custom-skin", "none", BUNDLED_CHOICE, "none"),
+            ResourceSelection::from_wire("custom-skin", "none", "none", BUNDLED_CHOICE),
+        ] {
+            let error = load_resources_selected(&engine, &archive, selection, None).err().expect("must fail");
+            assert!(format!("{error:#}").contains("Next SEKAI defaults archive is not loaded"), "{error:#}");
+        }
+    }
+
+    #[test]
+    fn bundled_skin_choice_uses_the_bundled_skin_with_a_custom_engine() {
+        let engine = engine_with_defaults(Some("engine-skin"), None, None, None);
+        let bundled = load_skin_archive(
+            &resource_archive_with_skin(formats::NEXT_SEKAI_SKIN_NAME),
+            formats::NEXT_SEKAI_SKIN_NAME,
+        )
+        .unwrap();
+        let archive = resource_archive_with_skin("custom-skin");
+        let loaded = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire(BUNDLED_CHOICE, "none", "none", "none"),
+            Some(&bundled),
+        )
+        .unwrap();
+        assert!(Arc::ptr_eq(&loaded.skin, &bundled));
+    }
+
+    #[test]
+    fn bundled_skin_choice_without_a_loaded_bundled_skin_is_an_error() {
+        let engine = engine_with_defaults(None, None, None, None);
+        let archive = resource_archive_with_skin("custom-skin");
+        let error = load_resources_selected(
+            &engine,
+            &archive,
+            ResourceSelection::from_wire(BUNDLED_CHOICE, "none", "none", "none"),
+            None,
+        )
+        .err()
+        .expect("must fail");
+        assert!(format!("{error:#}").contains("Next SEKAI skin was not loaded"), "{error:#}");
     }
 }

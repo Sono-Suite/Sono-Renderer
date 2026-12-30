@@ -25,6 +25,9 @@ pub mod tempo_analysis;
 pub mod timeline_playback;
 pub use content_hash::sha256_file;
 pub mod app_log;
+/// Opt-in generated background (see `assets/pjsekai-background/README.md`).
+pub mod background_gen;
+pub mod background_jacket;
 pub mod export_end;
 pub mod export_media;
 mod export_mv;

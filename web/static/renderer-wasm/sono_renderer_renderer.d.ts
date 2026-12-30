@@ -27,9 +27,10 @@ export class RendererSession {
     load_engine(bytes: Uint8Array): void;
     load_level(bytes: Uint8Array): void;
     /**
-     * Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
+     * Keep the bundled Next SEKAI defaults archive, and the bundled Next SEKAI engine (`engine_bytes`)
+     * whose default names it uses, for categories chosen as "Next SEKAI default".
      */
-    load_next_sekai_defaults(bytes: Uint8Array): void;
+    load_next_sekai_defaults(bytes: Uint8Array, engine_bytes: Uint8Array): void;
     load_next_sekai_skin(bytes: Uint8Array): void;
     load_presentation(bytes: Uint8Array): void;
     load_resources(bytes: Uint8Array): void;
@@ -58,6 +59,11 @@ export class RendererSession {
     set_mv_follow_runtime_background(enabled: boolean): void;
     set_mv_frame_metadata(width: number, height: number): void;
     set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightness_percent: number): void;
+    /**
+     * Generate the opt-in jacket background from the four bundled PNG assets and a
+     * square PNG or JPEG jacket, then use it as the background image.
+     */
+    set_pjsekai_background(base: Uint8Array, side_mask: Uint8Array, mask: Uint8Array, frame: Uint8Array, jacket: Uint8Array): void;
     set_presentation_options(enabled: boolean, animate_score: boolean, duration: number): void;
     set_watermark_config_json(json: string): void;
     set_watermark_enabled(enabled: boolean): void;
@@ -93,7 +99,7 @@ export interface InitOutput {
     readonly renderersession_gpu_instance_data_ptr: (a: number) => number;
     readonly renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_level: (a: number, b: number, c: number) => [number, number];
-    readonly renderersession_load_next_sekai_defaults: (a: number, b: number, c: number) => [number, number];
+    readonly renderersession_load_next_sekai_defaults: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_resources: (a: number, b: number, c: number) => [number, number];
@@ -112,6 +118,7 @@ export interface InitOutput {
     readonly renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];
     readonly renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly renderersession_set_pjsekai_background: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
     readonly renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_watermark_enabled: (a: number, b: number) => void;

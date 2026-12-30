@@ -103,8 +103,10 @@ export interface ChartResourceBundle {
   resources: ResourceHandle;
   level: ResourceHandle;
   skinName?: string;
-  /** Per-category choices for a custom archive; absent keeps the engine defaults. */
+  /** Per-category choices; absent keeps the engine defaults. Items may come from the bundled Next SEKAI defaults. */
   resourceSelection?: ResourceSelection;
+  /** Bundled Next SEKAI files, required when a choice is "Next SEKAI default" (skin: `skin`; others: `defaults` and `engine`). */
+  nextSekai?: { skin: ResourceHandle; defaults: ResourceHandle; engine: ResourceHandle };
   music?: ResourceHandle;
   mv?: ResourceHandle;
   background?: ResourceHandle;

@@ -1,12 +1,15 @@
 import { WebGpuRenderer, type GpuFrame, type MvGpuUpload, type RenderPath } from './webgpu';
 import { RecoverableGpuErrorBudget } from './webgpu-lifecycle';
 import { MvFrameSource } from './mv-frame-source';
+import { PJSEKAI_BACKGROUND_ASSETS, pjsekaiBackgroundAssetUrl } from './pjsekai-background';
 
 type RendererWorkerRequest = {
   id: number;
   type: string;
   basePath?: string;
   bytes?: ArrayBuffer;
+  /** Bundled Next SEKAI engine bytes, read for its default item names (load_next_sekai_defaults only). */
+  engineBytes?: ArrayBuffer;
   json?: string;
   frameIndex?: number;
   timeSeconds?: number;
@@ -39,11 +42,12 @@ type RendererSession = {
   chart_end_evidence_json(width: number, height: number): string;
   load_engine(bytes: Uint8Array): void;
   load_next_sekai_skin(bytes: Uint8Array): void;
-  load_next_sekai_defaults(bytes: Uint8Array): void;
+  load_next_sekai_defaults(bytes: Uint8Array, engineBytes: Uint8Array): void;
   load_level(bytes: Uint8Array): void;
   load_resources(bytes: Uint8Array): void;
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
   load_resources_with_selection(bytes: Uint8Array, skin: string, background: string, effect: string, particle: string): void;
+  set_pjsekai_background(base: Uint8Array, sideMask: Uint8Array, mask: Uint8Array, frame: Uint8Array, jacket: Uint8Array): void;
   engine_resource_defaults_json(): string;
   render_frame(frameIndex: number, fps: number, width: number, height: number): Uint8Array;
   evaluate_frame(frameIndex: number, fps: number, width: number, height: number): void;
@@ -156,7 +160,8 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         gpu?.clearTextures();
         break;
       case 'load_next_sekai_defaults':
-        requireSession().load_next_sekai_defaults(new Uint8Array(requireBytes(request)));
+        if (!request.engineBytes) throw new Error('No bundled Next SEKAI engine bytes were received');
+        requireSession().load_next_sekai_defaults(new Uint8Array(requireBytes(request)), new Uint8Array(request.engineBytes));
         result = true;
         break;
       case 'load_next_sekai_skin':
@@ -182,6 +187,20 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         lastFrame = undefined;
         gpu?.clearTextures();
         break;
+      case 'pjsekai_background_supported':
+        result = typeof requireSession().set_pjsekai_background === 'function';
+        break;
+      case 'set_pjsekai_background': {
+        const session = requireSession();
+        if (typeof session.set_pjsekai_background !== 'function') throw new Error('This renderer build does not include the generated background. Rebuild the renderer WASM.');
+        const [base, sideMask, mask, frame] = await Promise.all(PJSEKAI_BACKGROUND_ASSETS.map((name) => fetchPjsekaiAsset(request.basePath ?? '', name)));
+        session.set_pjsekai_background(base, sideMask, mask, frame, new Uint8Array(requireBytes(request)));
+        result = true;
+        gpuTextureSnapshotCache.clear();
+        lastFrame = undefined;
+        gpu?.clearTextures();
+        break;
+      }
       case 'engine_resource_defaults':
         result = requireSession().engine_resource_defaults_json();
         break;
@@ -779,6 +798,12 @@ function compareRgb(expected: Uint8Array, actual: Uint8Array) {
   let maxErr = 0, sumErr = 0, gt1 = 0, gt2 = 0;
   for (let i = 0; i < actual.length; i++) { const error = Math.abs(actual[i] - expected[i]); maxErr = Math.max(maxErr, error); sumErr += error; if (error > 1) gt1++; if (error > 2) gt2++; }
   return { maxErr, mae: sumErr / actual.length, gt1, gt2 };
+}
+
+async function fetchPjsekaiAsset(basePath: string, name: (typeof PJSEKAI_BACKGROUND_ASSETS)[number]): Promise<Uint8Array> {
+  const response = await fetch(pjsekaiBackgroundAssetUrl(basePath, name));
+  if (!response.ok) throw new Error(`The generated background asset ${name} could not be loaded (HTTP ${response.status}).`);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 function requireBytes(request: RendererWorkerRequest): ArrayBuffer {

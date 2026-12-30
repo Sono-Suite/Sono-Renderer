@@ -73,6 +73,8 @@ entries['package.json'] = new TextEncoder().encode(`${JSON.stringify({
 entries['LICENSE'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE')));
 entries['LICENSE-EXCEPTIONS.md'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'LICENSE-EXCEPTIONS.md')));
 entries['ASSET_LICENSES.md'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'ASSET_LICENSES.md')));
+// Licence of the opt-in background images served from build/pjsekai-background/.
+entries['THIRD_PARTY_LICENSES/pjsekai-background-GPL-3.0.txt'] = new Uint8Array(await readFile(resolve(repositoryRoot, 'third_party_licenses/pjsekai-background-GPL-3.0.txt')));
 
 const packageLock = JSON.parse(await readFile(resolve(webRoot, 'package-lock.json'), 'utf8'));
 const licenseLines = [

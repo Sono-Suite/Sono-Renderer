@@ -129,6 +129,7 @@ foreach ($destination in @($installedStage, $portableStage)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE-EXCEPTIONS.md') -Destination $destination
     Copy-Item -LiteralPath (Join-Path $repoRoot 'ASSET_LICENSES.md') -Destination $destination
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party_licenses') -Destination $destination -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs') `
         -Destination (Join-Path $destination 'docs') -Recurse
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\LINUX_DEPENDENCIES.txt') `

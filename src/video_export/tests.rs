@@ -3266,6 +3266,169 @@ fn next_sekai_default_choice_resolves_to_the_engine_default_name() {
     assert_eq!(selected.particle, defaults.particle);
 }
 
+/// Writes a ZIP with the given entry names and empty bodies.
+fn write_entries_zip(path: &Path, names: &[&str]) {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for name in names {
+        writer
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"{}").unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+/// Bundled Next SEKAI files for export tests: an engine that declares `bundled-*` defaults, a skin
+/// archive and a defaults archive that hold them.
+fn export_bundle(dir: &Path) -> crate::resource_selection::NextSekaiBundle {
+    use std::io::Write;
+    let engine = dir.join("nse-engine.zip");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&engine).unwrap());
+    writer
+        .start_file("engine.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer
+        .write_all(
+            br#"{"skin_name":"bundled-skin","background_name":"bundled-bg","effect_name":"bundled-fx","particle_name":"bundled-p"}"#,
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    let skin = dir.join("nse-skin.scp");
+    write_entries_zip(&skin, &["sonolus/skins/bundled-skin"]);
+    let defaults = dir.join("nse-defaults.scp");
+    write_entries_zip(
+        &defaults,
+        &[
+            "sonolus/backgrounds/bundled-bg",
+            "sonolus/effects/bundled-fx",
+            "sonolus/particles/bundled-p",
+        ],
+    );
+    crate::resource_selection::NextSekaiBundle {
+        engine: Some(engine),
+        skin: Some(skin),
+        defaults: Some(defaults),
+    }
+}
+
+/// A custom engine whose own defaults differ from the bundled Next SEKAI names.
+fn custom_engine_metadata() -> crate::formats::EngineMetadata {
+    serde_json::from_value(serde_json::json!({
+        "skin_name": "custom-skin",
+        "background_name": "custom-bg",
+        "effect_name": "custom-fx",
+        "particle_name": "custom-p",
+    }))
+    .unwrap()
+}
+
+#[test]
+fn next_sekai_default_names_come_from_the_bundled_engine_for_a_custom_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = export_bundle(dir.path());
+    let overrides = crate::render::ResourceOverrides {
+        background_name: Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into()),
+        effect_name: Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into()),
+        particle_name: Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME.into()),
+        ..Default::default()
+    };
+    let selected = select_resource_names_with(
+        &custom_engine_metadata(),
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME),
+        &overrides,
+        &bundle,
+    )
+    .unwrap();
+    assert_eq!(selected.skin, "bundled-skin");
+    assert_eq!(selected.background.as_deref(), Some("bundled-bg"));
+    assert_eq!(selected.effect.as_deref(), Some("bundled-fx"));
+    assert_eq!(selected.particle.as_deref(), Some("bundled-p"));
+}
+
+#[test]
+fn explicit_none_is_honoured_for_a_custom_engine_and_absent_names_keep_engine_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = export_bundle(dir.path());
+    let overrides = crate::render::ResourceOverrides {
+        effect_name: Some(crate::resource_selection::NONE_NAME.into()),
+        ..Default::default()
+    };
+    let selected = select_resource_names_with(
+        &custom_engine_metadata(),
+        Some("chosen-skin"),
+        &overrides,
+        &bundle,
+    )
+    .unwrap();
+    assert_eq!(selected.effect, None, "None loads nothing");
+    assert_eq!(
+        selected.background.as_deref(),
+        Some("custom-bg"),
+        "an absent name still uses the selected engine's default"
+    );
+}
+
+#[test]
+fn non_bundled_engine_with_scp_lacking_skin_gets_the_bundled_next_sekai_skin() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = export_bundle(dir.path());
+    let selected = select_resource_names_with(
+        &custom_engine_metadata(),
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME),
+        &crate::render::ResourceOverrides::default(),
+        &bundle,
+    )
+    .unwrap();
+    assert_eq!(
+        selected.skin, "bundled-skin",
+        "the selected engine's own skin name would not be in the bundled skin"
+    );
+}
+
+#[test]
+fn bundled_default_selection_is_unchanged_by_the_next_sekai_rules() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/nse/next-sekai-engine.zip");
+    let package = crate::formats::load_engine(&engine).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = export_bundle(dir.path());
+    let selected = select_resource_names_with(
+        &package.metadata,
+        None,
+        &crate::render::ResourceOverrides::default(),
+        &bundle,
+    )
+    .unwrap();
+    let engine_defaults: std::collections::BTreeMap<_, _> =
+        package.metadata.resource_defaults().into_iter().collect();
+    assert_eq!(
+        Some(selected.skin.as_str()),
+        engine_defaults.get("skins").map(String::as_str),
+        "an absent skin still uses the engine default, as before"
+    );
+    assert_eq!(
+        selected.background.as_deref(),
+        engine_defaults.get("backgrounds").map(String::as_str)
+    );
+}
+
+#[test]
+fn missing_bundled_file_is_an_error_for_the_next_sekai_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bundle = export_bundle(dir.path());
+    bundle.skin = None;
+    let error = select_resource_names_with(
+        &custom_engine_metadata(),
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME),
+        &crate::render::ResourceOverrides::default(),
+        &bundle,
+    )
+    .err()
+    .expect("a missing bundled file must fail");
+    let message = format!("{error:#}");
+    assert!(message.contains("missing or unreadable"), "{message}");
+}
+
 #[test]
 fn intro_presentation_frames_are_emitted_in_order_at_full_frame_size() {
     let config = crate::chart_presentation::ChartPresentationConfig::default();

@@ -81,13 +81,20 @@ pub struct RenderedFrame {
     pub unsupported: Vec<UnsupportedFeature>,
 }
 
+/// The bundled Next SEKAI defaults archive plus the bundled engine's default item names.
+struct BundledDefaultsState {
+    archive: Vec<u8>,
+    engine_names: Vec<(String, String)>,
+}
+
 pub struct BrowserRenderer {
     engine: Option<EnginePackage>,
     level: Option<LevelData>,
     assets: Option<BrowserAssets>,
     bundled_nse_skin: Option<std::sync::Arc<SkinAssets>>,
-    /// The Next SEKAI defaults archive, kept so a category can be loaded from it by choice.
-    bundled_defaults: Option<Vec<u8>>,
+    /// The Next SEKAI defaults archive and the item names the bundled Next SEKAI engine declares,
+    /// kept so a category can be loaded from them by a "Next SEKAI default" choice.
+    bundled_defaults: Option<BundledDefaultsState>,
     runtime: Option<WatchRuntime<'static>>,
     runtime_fps: Option<u32>,
     runtime_aspect_ratio: Option<f64>,
@@ -385,10 +392,19 @@ impl BrowserRenderer {
         Ok(())
     }
 
-    /// Retain the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default".
-    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8]) -> Result<()> {
+    /// Retain the bundled Next SEKAI defaults archive and the item names of the bundled Next SEKAI engine
+    /// (`engine_bytes`), for categories chosen as "Next SEKAI default". Names never come from the selected engine.
+    pub fn load_next_sekai_defaults(&mut self, bytes: &[u8], engine_bytes: &[u8]) -> Result<()> {
         browser_formats::validate_bundled_defaults(bytes)?;
-        self.bundled_defaults = Some(bytes.to_vec());
+        let engine = browser_formats::load_engine(engine_bytes)
+            .context("the bundled Next SEKAI engine could not be read for its default names")?;
+        if !engine.metadata.is_next_sekai() {
+            anyhow::bail!("the bundled engine is not the Next SEKAI engine, so its default names are unknown");
+        }
+        self.bundled_defaults = Some(BundledDefaultsState {
+            archive: bytes.to_vec(),
+            engine_names: engine.metadata.resource_defaults(),
+        });
         Ok(())
     }
 
@@ -444,14 +460,44 @@ impl BrowserRenderer {
             .context("load an engine before its resources")?;
         let selection =
             browser_formats::ResourceSelection::from_wire(skin, background, effect, particle);
+        let bundled = self.bundled_defaults.as_ref().map(|state| browser_formats::BundledDefaults {
+            archive: &state.archive,
+            engine_names: &state.engine_names,
+        });
         let assets = browser_formats::load_resources_selected_with_defaults(
             engine,
             bytes,
             selection,
             self.bundled_nse_skin.as_ref(),
-            self.bundled_defaults.as_deref(),
+            bundled,
         )?;
         self.install_resource_assets(assets);
+        Ok(())
+    }
+
+    /// Generate the opt-in jacket background from a square PNG or JPEG and use it as
+    /// the background image of the loaded resources. The asset bytes are the four
+    /// bundled PNGs (base, side mask, blend mask, frame). The caller re-applies it after
+    /// each resource load; a reload without it restores the selected background.
+    #[cfg(feature = "pjsekai-background")]
+    pub fn set_pjsekai_background(
+        &mut self,
+        assets: crate::background_gen::BackgroundAssetBytes<'_>,
+        jacket: &[u8],
+    ) -> Result<()> {
+        let generated = crate::background_gen::generate(&assets, jacket)?;
+        if let Some(loaded) = self.assets.as_mut() {
+            apply_generated_background(&mut loaded.background, &generated);
+        }
+        if self.diagnostics_enabled {
+            self.background_rgba_sha1 = self
+                .assets
+                .as_ref()
+                .and_then(|loaded| loaded.background.as_ref())
+                .map(|background| sha1_hex(&background.rgba));
+        }
+        self.reset_runtime();
+        self.last_summary = None;
         Ok(())
     }
 
@@ -2043,4 +2089,24 @@ mod mv_browser_tests {
             .unwrap()
             .is_some());
     }
+}
+
+/// Replace a background image with the generated one. The selected background's
+/// configuration is kept, but its aspect ratio comes from the generated image.
+fn apply_generated_background(
+    background: &mut Option<BackgroundAssets>,
+    generated: &crate::background_gen::GeneratedBackground,
+) {
+    let Some(background) = background.as_mut() else {
+        return;
+    };
+    background.width = generated.width;
+    background.height = generated.height;
+    background.rgba = generated.rgba.clone();
+    // The selected background's scale and fit are meant for its own image; the
+    // generated image is wide already and covers the screen unstretched.
+    background.data.aspect_ratio = None;
+    background.data.fit = "cover".to_owned();
+    background.data.scale_x = None;
+    background.data.scale_y = None;
 }

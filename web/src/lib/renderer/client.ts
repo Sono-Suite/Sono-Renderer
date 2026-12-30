@@ -2,11 +2,15 @@ import type { RenderPath } from './webgpu-lifecycle';
 import { PRESENTATION_FONT_URL } from './chart-presentation';
 import type { RendererBackendAdapter } from './api-contract';
 import {
+  RESOURCE_NEXT_SEKAI_DEFAULT,
   resourceSelectionWire,
   selectionUsesBundledDefaults,
   type EngineResourceDefaults,
   type ResourceSelection
 } from './resource-archive.ts';
+
+/** The bundled Next SEKAI defaults archive and the bundled Next SEKAI engine whose default names it uses. */
+export type BundledNextSekai = { defaults: File; engine: File };
 import { createBrowserRendererAdapter, type BrowserAdapterOptions } from './browser-adapter';
 import {
   createReplayTouchOverlay,
@@ -143,6 +147,8 @@ type PendingRequest = {
 /** Owns the worker that runs the renderer and its synchronous WASM calls. */
 export class RendererWorkerClient {
   private chartFontSent = false;
+  private nextSekaiSkinLoaded = false;
+  private nextSekaiDefaultsLoaded: BundledNextSekai | null = null;
   private readonly worker: Worker;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
@@ -155,7 +161,11 @@ export class RendererWorkerClient {
   private replayTouchOverlay: ReplayTouchOverlayHandle | null = null;
   private replayTouchConfig: ReplayTouchOverlayConfig = defaultReplayTouchOverlayConfig();
 
+  /** Base path for same-origin assets fetched by the worker (e.g. the generated background). */
+  readonly assetBasePath: string;
+
   constructor(basePath: string) {
+    this.assetBasePath = basePath;
     this.worker = new Worker(new URL('./renderer.worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (event: MessageEvent<WorkerReply>) => {
       if (event.data.progress) { this.onProgress?.(event.data.progress); return; }
@@ -176,12 +186,19 @@ export class RendererWorkerClient {
   }
 
   async loadNextSekaiSkin(file: File): Promise<void> {
-    return this.loadFile('load_next_sekai_skin', file);
+    await this.loadFile('load_next_sekai_skin', file);
+    this.nextSekaiSkinLoaded = true;
   }
 
-  /** Keep the bundled Next SEKAI defaults archive for categories chosen as "Next SEKAI default". */
-  async loadNextSekaiDefaults(file: File): Promise<void> {
-    return this.loadFile('load_next_sekai_defaults', file);
+  /**
+   * Keep the bundled Next SEKAI defaults archive, and the item names of the bundled Next SEKAI engine
+   * (`engine`), for categories chosen as "Next SEKAI default". Names never come from the selected engine.
+   */
+  async loadNextSekaiDefaults(defaults: File, engine: File): Promise<void> {
+    await this.ready;
+    const [defaultsBytes, engineBytes] = await Promise.all([defaults.arrayBuffer(), engine.arrayBuffer()]);
+    await this.send('load_next_sekai_defaults', { bytes: defaultsBytes, engineBytes }, [defaultsBytes, engineBytes]);
+    this.nextSekaiDefaultsLoaded = { defaults, engine };
   }
 
   async loadLevel(file: File): Promise<void> {
@@ -193,15 +210,37 @@ export class RendererWorkerClient {
    * category (bundled resources). With `selection`, each category is loaded exactly
    * as chosen: an item name, or `RESOURCE_NONE` to load nothing.
    */
-  async loadResources(file: File, skinName = '', selection?: ResourceSelection, bundledDefaults?: File): Promise<void> {
+  async loadResources(file: File, skinName = '', selection?: ResourceSelection, bundled?: BundledNextSekai): Promise<void> {
     if (selection) {
+      if (selection.skins === RESOURCE_NEXT_SEKAI_DEFAULT && !this.nextSekaiSkinLoaded) {
+        throw new Error('The Next SEKAI default skin is not loaded. Reload the page, or choose a skin from the resource archive.');
+      }
       if (selectionUsesBundledDefaults(selection)) {
-        if (!bundledDefaults) throw new Error('The Next SEKAI default needs the bundled Next SEKAI defaults archive, which is not loaded.');
-        await this.loadNextSekaiDefaults(bundledDefaults);
+        if (!bundled) throw new Error('The Next SEKAI default needs the bundled Next SEKAI defaults, which are not loaded. Choose a resource archive that has the items, or reload the page.');
+        const loaded = this.nextSekaiDefaultsLoaded;
+        if (!loaded || loaded.defaults !== bundled.defaults || loaded.engine !== bundled.engine) {
+          await this.loadNextSekaiDefaults(bundled.defaults, bundled.engine);
+        }
       }
       return this.loadFile('load_resources', file, { resourceSelection: resourceSelectionWire(selection) });
     }
     return this.loadFile('load_resources', file, { skinName });
+  }
+
+  /** Whether this renderer build includes the opt-in generated background. */
+  async pjsekaiBackgroundSupported(): Promise<boolean> {
+    await this.ready;
+    return (await this.send('pjsekai_background_supported', {})) === true;
+  }
+
+  /**
+   * Generate the opt-in background from a square PNG or JPEG jacket and use it as the
+   * background image. The bundled assets are fetched only here. Reload resources to restore the selected background.
+   */
+  async setPjsekaiBackground(jacket: File): Promise<void> {
+    await this.ready;
+    const bytes = await jacket.arrayBuffer();
+    await this.send('set_pjsekai_background', { bytes, basePath: this.assetBasePath }, [bytes]);
   }
 
   /** Engine metadata default resource names for the engine loaded in the worker. */
@@ -214,11 +253,13 @@ export class RendererWorkerClient {
    * Renders one frame. Without `watchTimeSeconds` the frame is `frameIndex / fps` (the normal grid). With it,
    * the runtime is evaluated at that exact watch time, which variable-speed export needs; `frameIndex` is then informational.
    */
-  async renderFrame(frameIndex: number, fps: number, width: number, height: number, watchTimeSeconds?: number): Promise<RenderedPixels> {
+  /** `forceCpu` renders this one frame on the CPU raster path (used to capture a frame shown by the WebGPU path). */
+  async renderFrame(frameIndex: number, fps: number, width: number, height: number, watchTimeSeconds?: number, forceCpu = false): Promise<RenderedPixels> {
     await this.ready;
     // The replay touch overlay composites onto RGB frames only, so it forces the CPU raster path.
     const overlayActive = this.replayTouchOverlay !== null && this.replayTouchConfig.enabled;
-    const result = (await this.send('render_frame', { frameIndex, fps, width, height, timeSeconds: watchTimeSeconds, backend: overlayActive ? 'cpu' : this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
+    const cpu = overlayActive || forceCpu;
+    const result = (await this.send('render_frame', { frameIndex, fps, width, height, timeSeconds: watchTimeSeconds, backend: cpu ? 'cpu' : this.backend, diagnostics: this.diagnostics })) as RenderedPixels;
     if (this.replayTouchOverlay && this.replayTouchConfig.enabled && result.rgb) {
       const rgb = new Uint8Array(result.rgb);
       const timeSeconds = watchTimeSeconds ?? frameIndex / Math.max(1, fps);

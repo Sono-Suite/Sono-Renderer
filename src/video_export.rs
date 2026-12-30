@@ -432,44 +432,77 @@ pub(crate) struct SelectedResourceNames {
 
 /// Selects skin, effect, particle and background names exactly as the export
 /// pipeline does: explicit overrides win, then the engine's resource defaults.
+/// `NEXT_SEKAI_DEFAULT_NAME` resolves to the bundled Next SEKAI default, read from the bundled files.
 pub(crate) fn select_resource_names(
     package: &crate::formats::EnginePackage,
     skin_override: Option<&str>,
     overrides: &crate::render::ResourceOverrides,
 ) -> Result<SelectedResourceNames> {
+    select_resource_names_with(
+        &package.metadata,
+        skin_override,
+        overrides,
+        &crate::resource_selection::NextSekaiBundle::active(),
+    )
+}
+
+/// `select_resource_names` with an explicit bundle, so the bundled Next SEKAI files are injectable.
+pub(crate) fn select_resource_names_with(
+    metadata: &crate::formats::EngineMetadata,
+    skin_override: Option<&str>,
+    overrides: &crate::render::ResourceOverrides,
+    bundle: &crate::resource_selection::NextSekaiBundle,
+) -> Result<SelectedResourceNames> {
+    use crate::resource_selection::{next_sekai_name_in, ResourceCategory};
     let resource_defaults: std::collections::BTreeMap<_, _> =
-        package.metadata.resource_defaults().into_iter().collect();
-    // The Next SEKAI default skin is the engine default name, as for an absent skin.
+        metadata.resource_defaults().into_iter().collect();
+    // The Next SEKAI default names the bundled engine's item, never the selected engine's.
+    let next_sekai = |category: ResourceCategory| next_sekai_name_in(bundle, category);
     let default_skin = || {
         resource_defaults
             .get("skins")
             .cloned()
-            .or_else(|| package.metadata.skin_name.clone())
+            .or_else(|| metadata.skin_name.clone())
     };
     let skin = match skin_override {
-        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) | None => default_skin(),
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) => {
+            Some(next_sekai(ResourceCategory::Skin)?)
+        }
+        None => default_skin(),
         Some(name) => Some(name.to_owned()),
     }
     .context("engine has no default skin name")?;
     // `NONE_NAME` loads nothing for that category and never falls back to a default.
-    let effect = choose_resource_name(overrides.effect_name.as_deref(), || {
-        resource_defaults
-            .get("effects")
-            .cloned()
-            .or_else(|| package.metadata.effect_name.clone())
-    });
-    let particle = choose_resource_name(overrides.particle_name.as_deref(), || {
-        resource_defaults
-            .get("particles")
-            .cloned()
-            .or_else(|| package.metadata.particle_name.clone())
-    });
-    let background = choose_resource_name(overrides.background_name.as_deref(), || {
-        resource_defaults
-            .get("backgrounds")
-            .cloned()
-            .or_else(|| package.metadata.background_name.clone())
-    });
+    let effect = choose_resource_name(
+        overrides.effect_name.as_deref(),
+        || {
+            resource_defaults
+                .get("effects")
+                .cloned()
+                .or_else(|| metadata.effect_name.clone())
+        },
+        || next_sekai(ResourceCategory::Effect),
+    )?;
+    let particle = choose_resource_name(
+        overrides.particle_name.as_deref(),
+        || {
+            resource_defaults
+                .get("particles")
+                .cloned()
+                .or_else(|| metadata.particle_name.clone())
+        },
+        || next_sekai(ResourceCategory::Particle),
+    )?;
+    let background = choose_resource_name(
+        overrides.background_name.as_deref(),
+        || {
+            resource_defaults
+                .get("backgrounds")
+                .cloned()
+                .or_else(|| metadata.background_name.clone())
+        },
+        || next_sekai(ResourceCategory::Background),
+    )?;
     Ok(SelectedResourceNames {
         skin,
         effect,
@@ -478,17 +511,19 @@ pub(crate) fn select_resource_names(
     })
 }
 
-/// An explicit name wins, `NONE_NAME` means "load nothing", and an absent name uses `fallback`.
+/// An explicit name wins, `NONE_NAME` means "load nothing", `NEXT_SEKAI_DEFAULT_NAME` uses the
+/// bundled default, and an absent name uses `fallback`.
 fn choose_resource_name(
     explicit: Option<&str>,
     fallback: impl FnOnce() -> Option<String>,
-) -> Option<String> {
-    match explicit {
+    next_sekai: impl FnOnce() -> Result<String>,
+) -> Result<Option<String>> {
+    Ok(match explicit {
         Some(crate::resource_selection::NONE_NAME) => None,
-        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) => fallback(),
+        Some(crate::resource_selection::NEXT_SEKAI_DEFAULT_NAME) => Some(next_sekai()?),
         Some(name) => Some(name.to_owned()),
         None => fallback(),
-    }
+    })
 }
 
 /// Loads the named resources the Watch session needs for `config`, using the same

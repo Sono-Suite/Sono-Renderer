@@ -2883,16 +2883,7 @@ fn path_row(
         .button(if save { "Save as..." } else { "Browse..." })
         .clicked()
     {
-        let mut dialog = rfd::FileDialog::new()
-            .set_title(label)
-            .add_filter(label, extensions)
-            .add_filter("All files", &["*"]);
-        if let Some(parent) = parent {
-            dialog = dialog.set_parent(parent);
-        }
-        if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
-            dialog = dialog.set_directory(parent);
-        }
+        let dialog = file_dialog(label, extensions, path, parent);
         let selected = if save {
             dialog
                 .set_file_name(if path.as_os_str().is_empty() {
@@ -2909,6 +2900,28 @@ fn path_row(
         apply_selection(path, selected);
     }
     ui.end_row();
+}
+
+/// The app's file dialog, shared by the path rows and the generated-background picker. It is
+/// titled `title`, filtered to `extensions` (plus all files), kept over the main window and
+/// opened in the folder of `current` when that folder exists.
+fn file_dialog(
+    title: &str,
+    extensions: &[&str],
+    current: &Path,
+    parent: Option<&winit::window::Window>,
+) -> rfd::FileDialog {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter(title, extensions)
+        .add_filter("All files", &["*"]);
+    if let Some(parent) = parent {
+        dialog = dialog.set_parent(parent);
+    }
+    if let Some(folder) = current.parent().filter(|p| p.is_dir()) {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog
 }
 fn optional_path_row(
     ui: &mut egui::Ui,
@@ -13193,26 +13206,6 @@ impl Desktop {
                             self.parent.as_deref(),
                         );
                     });
-                if crate::resource_selection::is_custom_archive(&self.config.resources) {
-                    // A custom archive lists the items it holds instead of free-text names.
-                    self.resource_picker.ui(ui, &mut self.config);
-                } else {
-                    for (label, value) in [
-                        ("Skin resource name", &mut self.config.skin),
-                        (
-                            "Particle resource name",
-                            &mut self.config.resource_overrides.particle_name,
-                        ),
-                    ] {
-                        ui.horizontal(|ui| {
-                            ui.label(label);
-                            let mut text = value.clone().unwrap_or_default();
-                            if ui.text_edit_singleline(&mut text).changed() {
-                                *value = (!text.is_empty()).then_some(text);
-                            }
-                        });
-                    }
-                }
                 if has_custom_overrides
                     && ui.button("Clear overrides (use built-in NSE & Skin)").clicked()
                 {
@@ -13223,10 +13216,16 @@ impl Desktop {
                     self.config.resource_overrides.background = None;
                     self.config.skin = None;
                     self.config.resource_overrides.particle_name = None;
+                    self.config.resource_overrides.effect_name = None;
+                    self.config.resource_overrides.background_name = None;
                     self.quick_validation_config = None;
                     self.quick_validation_result = None;
                 }
             });
+        // The four category dropdowns are always shown: items come from the custom archive or
+        // from the bundled resources, and the Next SEKAI default and None are offered as well.
+        self.resource_picker
+            .ui(ui, &mut self.config, self.parent.as_deref());
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Render range");
@@ -13790,10 +13789,11 @@ impl Desktop {
             .button("Analyze current engine, resources, and level")
             .clicked()
         {
-            match crate::compatibility::analyze_with_skin_source(
+            match crate::compatibility::analyze_with_choices(
                 &self.config.engine,
                 &self.config.resources,
                 crate::resource_selection::skin_override(&self.config),
+                &crate::resource_selection::choices_of(&self.config),
                 &self.config.level,
                 self.compatibility_dynamic,
             ) {
@@ -17002,10 +17002,11 @@ impl Desktop {
                             "Could not inspect FFmpeg yet: {error:#}. Export will report a detailed error if the tools cannot be resolved."
                         ),
                     };
-                    let report = crate::compatibility::analyze_with_skin_source(
+                    let report = crate::compatibility::analyze_with_choices(
                         &worker_config.engine,
                         &worker_config.resources,
                         crate::resource_selection::skin_override(&worker_config),
+                        &crate::resource_selection::choices_of(&worker_config),
                         &worker_config.level,
                         false,
                     )
@@ -19457,6 +19458,10 @@ impl Desktop {
         );
         let source_config = self.config.clone();
         let mut worker_config = self.config.clone();
+        if let Err(error) = crate::resource_selection::expand_next_sekai_names(&mut worker_config) {
+            self.preview_error = Some(format!("{error:#}"));
+            return false;
+        }
         worker_config.width = preview_width;
         worker_config.height = preview_height;
         let resolution = self.preview_resolution;

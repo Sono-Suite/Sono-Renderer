@@ -13,9 +13,6 @@ export type ResourceCategory = (typeof RESOURCE_CATEGORIES)[number];
 /** Choice meaning "load nothing for this category". Only optional categories accept it. */
 export const RESOURCE_NONE = 'none';
 
-/** Skin choice meaning "use the built-in Next SEKAI skin instead of one from the archive". */
-export const RESOURCE_BUILTIN = 'builtin';
-
 /**
  * Choice meaning "load this category's engine default from the bundled Next SEKAI defaults archive".
  * The NUL prefix cannot occur in an archive item name, so it never collides with an item. Matches
@@ -27,9 +24,9 @@ export const RESOURCE_NEXT_SEKAI_DEFAULT = '\u0000next-sekai-default';
 export const OPTIONAL_RESOURCE_CATEGORIES: readonly ResourceCategory[] = ['backgrounds', 'effects', 'particles'];
 
 export type ResourceCatalog = Record<ResourceCategory, string[]> & {
-  /** True when the loaded engine has a built-in skin, so the archive need not supply one. */
-  builtinSkin?: boolean;
-  /** True when the bundled engine is loaded, so categories may be taken from the bundled Next SEKAI defaults. */
+  /** True when the bundled Next SEKAI skin is loaded, so the skin may be taken from it. */
+  bundledSkin?: boolean;
+  /** True when the bundled Next SEKAI defaults archive and the bundled engine's names are loaded. */
   bundledDefaults?: boolean;
 };
 /** One item name, or `RESOURCE_NONE`; `null` means the user still has to choose. */
@@ -141,17 +138,21 @@ export async function readResourceCatalog(file: Blob): Promise<ResourceCatalog> 
 }
 
 function isValidChoice(category: ResourceCategory, value: string, catalog: ResourceCatalog): boolean {
-  if (category === 'skins' && value === RESOURCE_BUILTIN) return catalog.builtinSkin === true;
+  if (value === RESOURCE_NEXT_SEKAI_DEFAULT) return bundledAvailable(category, catalog);
   if (value === RESOURCE_NONE) return OPTIONAL_RESOURCE_CATEGORIES.includes(category);
-  if (value === RESOURCE_NEXT_SEKAI_DEFAULT) return category !== 'skins' && catalog.bundledDefaults === true;
   return catalog[category].includes(value);
 }
 
+/** The Next SEKAI default is available for a category when its bundled file is loaded (the skin needs only the skin). */
+function bundledAvailable(category: ResourceCategory, catalog: ResourceCatalog): boolean {
+  return category === 'skins' ? catalog.bundledSkin === true : catalog.bundledDefaults === true;
+}
+
 /**
- * Choose a value for each category. A previous valid choice is kept. Otherwise the
- * engine default is preselected when the archive has it, then the only item when
- * there is exactly one. A category with no items is "None" for optional categories
- * and unset for the skin. Anything else stays `null` (the user must choose).
+ * Choose a value for each category, in this order: a previous valid choice is kept; the engine default is
+ * preselected when the archive has it; the only item is preselected when there is exactly one; an empty
+ * category takes the Next SEKAI default. A category with several items and no engine default stays `null`
+ * (the user must choose). `null` is never replaced by None.
  */
 export function resolveResourceSelection(
   catalog: ResourceCatalog,
@@ -169,11 +170,8 @@ export function resolveResourceSelection(
       selection[category] = engineDefault;
     } else if (items.length === 1) {
       selection[category] = items[0];
-    } else if (items.length === 0 && category === 'skins' && catalog.builtinSkin) {
-      selection[category] = RESOURCE_BUILTIN;
-    } else if (items.length === 0 && OPTIONAL_RESOURCE_CATEGORIES.includes(category)) {
-      // With the bundled engine the Next SEKAI default stands in for an empty category; otherwise it is None.
-      selection[category] = catalog.bundledDefaults ? RESOURCE_NEXT_SEKAI_DEFAULT : RESOURCE_NONE;
+    } else if (items.length === 0 && bundledAvailable(category, catalog)) {
+      selection[category] = RESOURCE_NEXT_SEKAI_DEFAULT;
     } else {
       selection[category] = null;
     }
@@ -187,12 +185,17 @@ export function resourceSelectionProblems(catalog: ResourceCatalog, selection: R
   for (const category of RESOURCE_CATEGORIES) {
     const value = selection[category];
     if (value !== null && isValidChoice(category, value, catalog)) continue;
-    if (category === 'skins' && catalog.skins.length === 0) {
-      problems.push('The resource archive has no skins. Choose a different archive.');
+    const label = LOCAL_CATEGORY_LABELS[category];
+    if (catalog[category].length === 0 && !bundledAvailable(category, catalog)) {
+      problems.push(
+        category === 'skins'
+          ? 'The resource archive has no skins, and the bundled Next SEKAI skin is not loaded. Choose a different archive or reload the page.'
+          : `The resource archive has no ${label} items, and the bundled Next SEKAI defaults are not loaded. Choose a different archive or reload the page.`
+      );
     } else if (category === 'skins') {
-      problems.push('Choose a skin from the resource archive.');
+      problems.push('Choose a skin from the resource archive, or the Next SEKAI default.');
     } else {
-      problems.push(`Choose a ${LOCAL_CATEGORY_LABELS[category]} from the resource archive, or None.`);
+      problems.push(`Choose a ${label} from the resource archive, None, or the Next SEKAI default.`);
     }
   }
   return problems;
@@ -203,29 +206,28 @@ export function resourceSelectionKey(selection: ResourceSelection): string {
   return RESOURCE_CATEGORIES.map((category) => `${category}=${selection[category] ?? ''}`).join('|');
 }
 
-/** Wire values for the renderer. Throws when a choice is still missing so the engine default is never used by accident. */
+/** Wire values for the renderer. Throws when a choice is still missing, so nothing loads by accident. */
 export function resourceSelectionWire(selection: ResourceSelection): ResourceSelectionWire {
   const missing = RESOURCE_CATEGORIES.filter((category) => selection[category] === null);
   if (missing.length > 0) throw new Error(`Choose a ${missing.map((category) => LOCAL_CATEGORY_LABELS[category]).join(', ')} from the resource archive.`);
   return {
-    // The empty name asks the renderer for the engine default, which is the built-in skin.
-    skin: selection.skins === RESOURCE_BUILTIN ? '' : (selection.skins ?? ''),
+    skin: selection.skins ?? '',
     background: selection.backgrounds ?? '',
     effect: selection.effects ?? '',
     particle: selection.particles ?? ''
   };
 }
 
-/** True when any category is taken from the bundled Next SEKAI defaults archive. */
+/** True when a background, effects or particles category is taken from the bundled Next SEKAI defaults archive. The skin uses the bundled skin instead. */
 export function selectionUsesBundledDefaults(selection: ResourceSelection): boolean {
-  return RESOURCE_CATEGORIES.some((category) => selection[category] === RESOURCE_NEXT_SEKAI_DEFAULT);
+  return OPTIONAL_RESOURCE_CATEGORIES.some((category) => selection[category] === RESOURCE_NEXT_SEKAI_DEFAULT);
 }
 
 /**
- * Plain-language notices for every automatic fallback in the selection: a category filled from the Next SEKAI
- * defaults or None because the archive has no items, or the archive's only item because the engine default is
- * missing. A choice the user makes among several items is not a fallback. Derived from the selection, so a
- * kept or edited choice is reported exactly as it is used.
+ * Plain-language notices for every automatic fallback in the selection: the Next SEKAI default used because the
+ * archive has no items of that category, or the archive's only item because the engine default is missing.
+ * A choice the user makes among several items is not a fallback. Derived from the selection, so a kept or
+ * edited choice is reported exactly as it is used. The caller decides whether the notices apply at all.
  */
 export function resourceFallbackNotices(catalog: ResourceCatalog, defaults: EngineResourceDefaults, selection: ResourceSelection): string[] {
   const notices: string[] = [];
@@ -235,12 +237,12 @@ export function resourceFallbackNotices(catalog: ResourceCatalog, defaults: Engi
     const label = LOCAL_CATEGORY_LABELS[category];
     const title = RESOURCE_LABELS[category];
     if (value === null) continue;
-    if (category === 'skins' && value === RESOURCE_BUILTIN && items.length === 0) {
-      notices.push(`${title}: the archive has no skins, so the Next SEKAI default skin is used.`);
-    } else if (value === RESOURCE_NEXT_SEKAI_DEFAULT && items.length === 0) {
-      notices.push(`${title}: the archive has no ${label} items, so the Next SEKAI default is used.`);
-    } else if (value === RESOURCE_NONE && items.length === 0) {
-      notices.push(`${title}: the archive has no ${label} items, so None is used.`);
+    if (value === RESOURCE_NEXT_SEKAI_DEFAULT && items.length === 0) {
+      notices.push(
+        category === 'skins'
+          ? `${title}: the archive has no skins, so the Next SEKAI default skin is used.`
+          : `${title}: the archive has no ${label} items, so the Next SEKAI default is used.`
+      );
     } else if (items.length === 1 && value === items[0] && !(defaults[category] && items.includes(defaults[category]))) {
       notices.push(`${title}: the archive's only ${label} item, "${value}", is used because the engine default is missing.`);
     }

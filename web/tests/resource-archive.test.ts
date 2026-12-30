@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
 import {
   OPTIONAL_RESOURCE_CATEGORIES,
-  RESOURCE_BUILTIN,
+  RESOURCE_NEXT_SEKAI_DEFAULT,
   RESOURCE_NONE,
   readResourceCatalog,
   resolveResourceSelection,
@@ -67,7 +67,9 @@ const catalog: ResourceCatalog = {
   skins: ['custom-skin'],
   backgrounds: ['custom-bg', 'other-bg'],
   effects: [],
-  particles: ['custom-pt']
+  particles: ['custom-pt'],
+  bundledSkin: true,
+  bundledDefaults: true
 };
 
 test('engine default is preselected when the archive has it', () => {
@@ -85,16 +87,28 @@ test('an ambiguous category stays unselected and is reported by name', () => {
   const selection = resolveResourceSelection(catalog, {}, null);
   assert.equal(selection.backgrounds, null);
   assert.deepEqual(resourceSelectionProblems(catalog, selection), [
-    'Choose a background from the resource archive, or None.'
+    'Choose a background from the resource archive, None, or the Next SEKAI default.'
   ]);
 });
 
-test('an empty optional category is None, and an empty skin category cannot render', () => {
+test('an empty category takes the Next SEKAI default, never None, and an empty skin category takes the bundled skin', () => {
   const selection = resolveResourceSelection(catalog, {}, null);
-  assert.equal(selection.effects, RESOURCE_NONE);
-  const noSkins = resolveResourceSelection({ ...catalog, skins: [] }, {}, null);
+  assert.equal(selection.effects, RESOURCE_NEXT_SEKAI_DEFAULT);
+  const noSkinsCatalog: ResourceCatalog = { ...catalog, skins: [], backgrounds: ['custom-bg'] };
+  const noSkins = resolveResourceSelection(noSkinsCatalog, {}, null);
+  assert.equal(noSkins.skins, RESOURCE_NEXT_SEKAI_DEFAULT);
+  assert.deepEqual(resourceSelectionProblems(noSkinsCatalog, noSkins), []);
+});
+
+test('an empty category with no bundled defaults stays unselected and blocks with a clear message, never None', () => {
+  const unbundled = { ...catalog, bundledDefaults: false, bundledSkin: false, effects: [] };
+  const selection = resolveResourceSelection(unbundled, {}, null);
+  assert.equal(selection.effects, null);
+  assert.notEqual(selection.effects, RESOURCE_NONE);
+  assert.match(resourceSelectionProblems(unbundled, selection).join(' '), /Next SEKAI defaults are not loaded/);
+  const noSkins = resolveResourceSelection({ ...unbundled, skins: [] }, {}, null);
   assert.equal(noSkins.skins, null);
-  assert.equal(resourceSelectionProblems({ ...catalog, skins: [] }, noSkins)[0], 'The resource archive has no skins. Choose a different archive.');
+  assert.match(resourceSelectionProblems({ ...unbundled, skins: [] }, noSkins)[0], /Next SEKAI skin is not loaded/);
 });
 
 test('a previous valid choice is kept, and an invalid one is dropped', () => {
@@ -102,9 +116,18 @@ test('a previous valid choice is kept, and an invalid one is dropped', () => {
   assert.equal(kept.backgrounds, 'other-bg');
   const dropped = resolveResourceSelection(catalog, { backgrounds: 'custom-bg' }, { backgrounds: 'gone-bg' } as Partial<ResourceSelection>);
   assert.equal(dropped.backgrounds, 'custom-bg');
-  // "None" is only valid for optional categories.
   const skinNone = resolveResourceSelection(catalog, {}, { skins: RESOURCE_NONE } as Partial<ResourceSelection>);
-  assert.equal(skinNone.skins, 'custom-skin');
+  assert.equal(skinNone.skins, 'custom-skin', 'the skin never accepts None');
+});
+
+test('the Next SEKAI default is a valid choice for all four categories when bundled, and is dropped otherwise', () => {
+  const kept = resolveResourceSelection(catalog, {}, { skins: RESOURCE_NEXT_SEKAI_DEFAULT, backgrounds: RESOURCE_NEXT_SEKAI_DEFAULT, effects: RESOURCE_NEXT_SEKAI_DEFAULT, particles: RESOURCE_NEXT_SEKAI_DEFAULT } as Partial<ResourceSelection>);
+  assert.equal(kept.skins, RESOURCE_NEXT_SEKAI_DEFAULT);
+  assert.equal(kept.backgrounds, RESOURCE_NEXT_SEKAI_DEFAULT);
+  assert.deepEqual(resourceSelectionProblems(catalog, kept), []);
+  const unbundled = { ...catalog, bundledDefaults: false, bundledSkin: false };
+  const dropped = resolveResourceSelection(unbundled, {}, { backgrounds: RESOURCE_NEXT_SEKAI_DEFAULT } as Partial<ResourceSelection>);
+  assert.notEqual(dropped.backgrounds, RESOURCE_NEXT_SEKAI_DEFAULT);
 });
 
 test('a complete selection maps to wire values, and an incomplete one refuses to load', () => {
@@ -114,10 +137,16 @@ test('a complete selection maps to wire values, and an incomplete one refuses to
   assert.throws(() => resourceSelectionWire({ ...selection, skins: null }), /skin/);
 });
 
+test('the Next SEKAI default skin passes through as its own wire value', () => {
+  const selection = resolveResourceSelection({ ...catalog, skins: [], backgrounds: ['custom-bg'] }, {}, null);
+  assert.deepEqual(resourceSelectionWire(selection).skin, RESOURCE_NEXT_SEKAI_DEFAULT);
+});
+
 test('the selection key changes whenever a choice changes, so resources reload', () => {
   const base: ResourceSelection = { skins: 'custom-skin', backgrounds: 'custom-bg', effects: RESOURCE_NONE, particles: RESOURCE_NONE };
   assert.notEqual(resourceSelectionKey(base), resourceSelectionKey({ ...base, backgrounds: 'other-bg' }));
   assert.notEqual(resourceSelectionKey(base), resourceSelectionKey({ ...base, effects: 'custom-fx' }));
+  assert.notEqual(resourceSelectionKey(base), resourceSelectionKey({ ...base, effects: RESOURCE_NEXT_SEKAI_DEFAULT }));
   assert.equal(resourceSelectionKey(base), resourceSelectionKey({ ...base }));
 });
 
@@ -125,14 +154,11 @@ test('only background, effects and particles accept None', () => {
   assert.deepEqual([...OPTIONAL_RESOURCE_CATEGORIES], ['backgrounds', 'effects', 'particles']);
 });
 
-test('an archive without skins falls back to the built-in skin only when the engine has one', () => {
-  const names = ['sonolus/backgrounds/mine'];
-  const without = resourceCatalogFromEntryNames(names);
+test('an archive without skins uses the bundled skin for the skin category, and only when it is loaded', () => {
+  const without = resourceCatalogFromEntryNames(['sonolus/backgrounds/mine']);
   assert.equal(resolveResourceSelection(without, {}).skins, null);
-
-  const withBuiltin = { ...without, builtinSkin: true };
-  const selection = resolveResourceSelection(withBuiltin, {});
-  assert.equal(selection.skins, RESOURCE_BUILTIN);
-  assert.deepEqual(resourceSelectionProblems(withBuiltin, selection), []);
-  assert.equal(resourceSelectionWire(selection).skin, '');
+  const withBundled = { ...without, bundledSkin: true, bundledDefaults: true };
+  const selection = resolveResourceSelection(withBundled, {});
+  assert.equal(selection.skins, RESOURCE_NEXT_SEKAI_DEFAULT);
+  assert.deepEqual(resourceSelectionProblems(withBundled, selection), []);
 });

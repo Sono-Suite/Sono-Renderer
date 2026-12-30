@@ -820,6 +820,11 @@ enum Command {
         /// Select a background resource by name instead of the engine metadata default.
         #[arg(long)]
         background_name: Option<String>,
+        /// Generate the background from this square PNG or JPEG (needs the pjsekai-background
+        /// feature). It replaces the background image; without --background-name the Next SEKAI
+        /// default background supplies the data.
+        #[arg(long, value_name = "PATH")]
+        background_from_image: Option<PathBuf>,
         #[arg(long)]
         start_time: Option<f64>,
         #[arg(long, conflicts_with = "whole_chart")]
@@ -2332,6 +2337,19 @@ fn run_cli(cli: Cli) -> Result<()> {
         } => {
             let package = formats::load_engine(&engine)?;
             let level = formats::load_level(&level)?;
+            // The Next SEKAI default names the bundled engine's item, not the selected engine's.
+            let skin_name = renderer::resource_selection::expand_next_sekai_name_choice(
+                skin_name,
+                renderer::resource_selection::ResourceCategory::Skin,
+            )?;
+            let effect_name = renderer::resource_selection::expand_next_sekai_name_choice(
+                effect_name,
+                renderer::resource_selection::ResourceCategory::Effect,
+            )?;
+            let background_name = renderer::resource_selection::expand_next_sekai_name_choice(
+                background_name,
+                renderer::resource_selection::ResourceCategory::Background,
+            )?;
             let defaults: std::collections::BTreeMap<_, _> =
                 package.metadata.resource_defaults().into_iter().collect();
             let resource_path = resources.as_deref();
@@ -3067,6 +3085,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             skin_name,
             effect_name,
             background_name,
+            background_from_image,
             start_time,
             duration,
             whole_chart,
@@ -3183,6 +3202,16 @@ fn run_cli(cli: Cli) -> Result<()> {
             print_notification_diagnostics(&notifications);
             let playback_speed =
                 renderer::export_timeline::validate_playback_speed(playback_speed)?;
+            let background_name = match background_from_image.as_ref() {
+                Some(path) => {
+                    renderer::background_jacket::preflight(path)?;
+                    background_name.or(renderer::resource_selection::expand_next_sekai_name_choice(
+                        Some(renderer::resource_selection::NEXT_SEKAI_DEFAULT_NAME.to_owned()),
+                        renderer::resource_selection::ResourceCategory::Background,
+                    )?)
+                }
+                None => background_name,
+            };
             let mut config = renderer::render::RenderConfig {
                 engine,
                 resources,
@@ -3198,6 +3227,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                     particle_name,
                     effect_name,
                     background_name,
+                    pjsekai_jacket: background_from_image,
                     ..Default::default()
                 },
                 output: Some(output.clone()),

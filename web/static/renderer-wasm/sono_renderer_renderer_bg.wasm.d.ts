@@ -21,7 +21,7 @@ export const renderersession_gpu_instance_data_len: (a: number) => number;
 export const renderersession_gpu_instance_data_ptr: (a: number) => number;
 export const renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_level: (a: number, b: number, c: number) => [number, number];
-export const renderersession_load_next_sekai_defaults: (a: number, b: number, c: number) => [number, number];
+export const renderersession_load_next_sekai_defaults: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const renderersession_load_next_sekai_skin: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_presentation: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_resources: (a: number, b: number, c: number) => [number, number];
@@ -40,6 +40,7 @@ export const renderersession_set_engine_option_overrides_json: (a: number, b: nu
 export const renderersession_set_mv_follow_runtime_background: (a: number, b: number) => [number, number];
 export const renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const renderersession_set_pjsekai_background: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
 export const renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
 export const renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_watermark_enabled: (a: number, b: number) => void;
