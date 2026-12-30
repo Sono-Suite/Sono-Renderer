@@ -237,6 +237,22 @@ pub struct ResourceOverrides {
     /// replaces the image of the selected background. Absent (the default) leaves it unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pjsekai_jacket: Option<PathBuf>,
+    /// Look of the generated background: v3 (new UI, the default) or v1 (old UI). Whenever a
+    /// jacket is set, saves write it. When it is absent, a set jacket means v1, because files
+    /// saved before v3 existed were made with v1; with no jacket it does not matter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pjsekai_background_style: Option<crate::background_gen::BackgroundStyle>,
+}
+
+impl ResourceOverrides {
+    /// The look the generated background uses, following the rules on the field.
+    pub fn effective_background_style(&self) -> crate::background_gen::BackgroundStyle {
+        match (self.pjsekai_background_style, self.pjsekai_jacket.is_some()) {
+            (Some(style), _) => style,
+            (None, true) => crate::background_gen::BackgroundStyle::V1,
+            (None, false) => crate::background_gen::BackgroundStyle::default(),
+        }
+    }
 }
 
 pub(crate) fn validate_mv_background(value: f64) -> Result<()> {

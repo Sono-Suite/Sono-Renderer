@@ -1,5 +1,6 @@
 import type { RenderPath } from './webgpu-lifecycle';
 import { PRESENTATION_FONT_URL } from './chart-presentation';
+import { PJSEKAI_BACKGROUND_DEFAULT_VERSION, type PjsekaiBackgroundVersion } from './pjsekai-background.ts';
 import type { RendererBackendAdapter } from './api-contract';
 import {
   RESOURCE_NEXT_SEKAI_DEFAULT,
@@ -235,12 +236,13 @@ export class RendererWorkerClient {
 
   /**
    * Generate the opt-in background from a square PNG or JPEG jacket and use it as the
-   * background image. The bundled assets are fetched only here. Reload resources to restore the selected background.
+   * background image. `version` picks the look: `'v3'` (new UI, the default) or `'v1'` (old UI).
+   * The bundled assets are fetched only here. Reload resources to restore the selected background.
    */
-  async setPjsekaiBackground(jacket: File): Promise<void> {
+  async setPjsekaiBackground(jacket: File, version: PjsekaiBackgroundVersion = PJSEKAI_BACKGROUND_DEFAULT_VERSION): Promise<void> {
     await this.ready;
     const bytes = await jacket.arrayBuffer();
-    await this.send('set_pjsekai_background', { bytes, basePath: this.assetBasePath }, [bytes]);
+    await this.send('set_pjsekai_background', { bytes, basePath: this.assetBasePath, version }, [bytes]);
   }
 
   /** Engine metadata default resource names for the engine loaded in the worker. */
@@ -340,15 +342,22 @@ export class RendererWorkerClient {
   /** Forwards the intro/results chart presentation config as JSON. Gameplay output is unchanged; stages render only on request. */
   async setChartPresentationJson(json: string): Promise<void> {
     await this.ready;
-    if (!this.chartFontSent) {
-      // Native builds embed the font; wasm32 builds need it before any intro or results stage renders.
-      const response = await fetch(PRESENTATION_FONT_URL);
-      if (!response.ok) throw new Error('Chart presentation font could not be loaded: HTTP ' + response.status);
-      const bytes = await response.arrayBuffer();
-      await this.send('set_chart_font', { bytes }, [bytes]).then(() => undefined);
-      this.chartFontSent = true;
-    }
+    await this.ensureChartFont();
     await this.send('set_chart_presentation_json', { json });
+  }
+
+  /**
+   * Installs the bundled Noto Sans JP font in the wasm renderer once. Native builds embed it, so the
+   * call is only needed before intro/results stages and the default moving text render on wasm32.
+   */
+  async ensureChartFont(): Promise<void> {
+    await this.ready;
+    if (this.chartFontSent) return;
+    const response = await fetch(PRESENTATION_FONT_URL);
+    if (!response.ok) throw new Error('Chart font could not be loaded: HTTP ' + response.status);
+    const bytes = await response.arrayBuffer();
+    await this.send('set_chart_font', { bytes }, [bytes]).then(() => undefined);
+    this.chartFontSent = true;
   }
 
   async setWatermarkEnabled(enabled: boolean): Promise<void> {
@@ -366,6 +375,30 @@ export class RendererWorkerClient {
   async setWatermarkConfigJson(json: string): Promise<void> {
     await this.ready;
     await this.send('set_watermark_config', { json });
+  }
+
+  /** Store a watermark PNG under `id` (the file name). Replaces an earlier image with the same id. */
+  async insertWatermarkAsset(id: string, bytes: ArrayBuffer): Promise<void> {
+    await this.ready;
+    await this.send('insert_watermark_asset', { assetId: id, bytes }, [bytes]);
+  }
+
+  /** Drop a watermark image; the renderer refuses while the moving watermark draws it. */
+  async removeWatermarkAsset(id: string): Promise<void> {
+    await this.ready;
+    await this.send('remove_watermark_asset', { assetId: id });
+  }
+
+  /** Profile document (desktop format) for a `WatermarkConfig` JSON document. */
+  async watermarkProfileJson(configJson: string): Promise<string> {
+    await this.ready;
+    return String(await this.send('watermark_profile_json', { json: configJson }));
+  }
+
+  /** `WatermarkConfig` JSON for a profile document; the renderer validates the format and schema. */
+  async watermarkConfigJsonFromProfile(bytes: ArrayBuffer): Promise<string> {
+    await this.ready;
+    return String(await this.send('watermark_config_from_profile', { bytes }, [bytes]));
   }
 
   async evaluateFrame(frameIndex: number, fps: number, width: number, height: number): Promise<FrameAudioEvents[]> {

@@ -1528,28 +1528,23 @@ pub fn load_background_runtime_quad_optional(
 }
 
 /// Runtime Background quad for a background whose image is replaced by a generated image of
-/// the given aspect ratio. The data's own image aspect ratio no longer applies, as in
+/// `style`. The layout and the image shape come from the style, as in
 /// `background_jacket::replace_background_image`.
 pub fn load_background_runtime_quad_replaced(
     path: &Path,
     name: &str,
     screen_aspect_ratio: f64,
-    replacement_aspect_ratio: f64,
+    style: crate::background_gen::BackgroundStyle,
 ) -> Result<[[f64; 2]; 4]> {
-    background_runtime_quad_inner(
-        path,
-        name,
-        screen_aspect_ratio,
-        Some(replacement_aspect_ratio),
-    )?
-    .with_context(|| format!("background {name:?} is not present in {}", path.display()))
+    background_runtime_quad_inner(path, name, screen_aspect_ratio, Some(style))?
+        .with_context(|| format!("background {name:?} is not present in {}", path.display()))
 }
 
 fn background_runtime_quad_inner(
     path: &Path,
     name: &str,
     screen_aspect_ratio: f64,
-    replacement_aspect_ratio: Option<f64>,
+    replacement_style: Option<crate::background_gen::BackgroundStyle>,
 ) -> Result<Option<[[f64; 2]; 4]>> {
     let file = fs::File::open(path).with_context(|| format!("opening SCP {}", path.display()))?;
     let mut zip = ZipArchive::new(file).context("SCP is not a valid ZIP archive")?;
@@ -1579,14 +1574,16 @@ fn background_runtime_quad_inner(
     let (width, height) = png_dimensions(&image)?;
     parse_background_color(&data.color, false)?;
     parse_background_color(&configuration.mask, true)?;
-    let natural_aspect = match replacement_aspect_ratio {
-        Some(aspect) => {
+    let natural_aspect = match replacement_style {
+        Some(style) => {
             // Same layout as `background_jacket::replace_background_image`.
-            data.aspect_ratio = None;
-            data.fit = "cover".to_owned();
-            data.scale_x = None;
-            data.scale_y = None;
-            aspect
+            let layout = style.layout();
+            data.aspect_ratio = layout.aspect_ratio;
+            data.fit = layout.fit.to_owned();
+            data.scale_x = layout.scale_x;
+            data.scale_y = layout.scale_y;
+            let (generated_width, generated_height) = style.output_size();
+            f64::from(generated_width) / f64::from(generated_height)
         }
         None => f64::from(width) / f64::from(height),
     };

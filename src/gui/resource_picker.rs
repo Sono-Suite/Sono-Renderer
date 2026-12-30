@@ -9,6 +9,7 @@
 //! * Bundled resources: the dropdowns list the bundled items. Nothing is written into the config
 //!   until the user picks a value, and no notices are shown.
 
+use crate::background_gen::BackgroundStyle;
 use crate::render::RenderConfig;
 use crate::resource_selection::{
     self as selection, ChoiceContext, NextSekaiBundle, ResourceCategory, NEXT_SEKAI_DEFAULT_NAME,
@@ -55,6 +56,18 @@ pub(super) struct ResourcePicker {
     write_error: Option<String>,
     /// Problem found when choosing the generated background's image.
     jacket_error: Option<String>,
+}
+
+/// Help for the generated background's look selector.
+const STYLE_HELP: &str =
+    "v3 (new UI) is the default: square, laid out with the Next SEKAI background data. v1 (old UI) is the look used before v3 existed.";
+
+/// Name of a generated-background look in the picker.
+fn style_label(style: BackgroundStyle) -> &'static str {
+    match style {
+        BackgroundStyle::V1 => "v1 (old UI)",
+        BackgroundStyle::V3 => "v3 (new UI)",
+    }
 }
 
 const GENERATE_HELP: &str = "Choose a square PNG or JPEG. Its generated background replaces the background image; the Next SEKAI default background supplies the data. Choosing None or another background turns it off.";
@@ -254,6 +267,32 @@ impl ResourcePicker {
                             )
                             .pick_file();
                         }
+                        if category == ResourceCategory::Background
+                            && crate::background_jacket::available()
+                        {
+                            // The look of the generated background; v1 is the default.
+                            let effective = config.resource_overrides.effective_background_style();
+                            let mut style = effective;
+                            egui::ComboBox::from_id_salt("pjsekai_background_style")
+                                .selected_text(style_label(style))
+                                .show_ui(ui, |ui| {
+                                    for option in [BackgroundStyle::V1, BackgroundStyle::V3] {
+                                        ui.selectable_value(
+                                            &mut style,
+                                            option,
+                                            style_label(option),
+                                        );
+                                    }
+                                })
+                                .response
+                                .on_hover_text(STYLE_HELP);
+                            // Saved whenever a jacket is set, so the file records its look.
+                            if style != effective
+                                || config.resource_overrides.pjsekai_jacket.is_some()
+                            {
+                                config.resource_overrides.pjsekai_background_style = Some(style);
+                            }
+                        }
                     });
                     if value != current {
                         choices.set(category, value);
@@ -276,6 +315,8 @@ impl ResourcePicker {
                         .contains_key(&ResourceCategory::Background)
                     {
                         // The generated image takes the Next SEKAI default background's data.
+                        config.resource_overrides.pjsekai_background_style =
+                            Some(config.resource_overrides.effective_background_style());
                         config.resource_overrides.pjsekai_jacket = Some(path);
                         choices.set(
                             ResourceCategory::Background,

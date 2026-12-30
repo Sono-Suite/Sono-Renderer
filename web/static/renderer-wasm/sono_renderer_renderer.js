@@ -282,6 +282,21 @@ export class RendererSession {
         return ret >>> 0;
     }
     /**
+     * Store a PNG watermark image (1..=4096 px, at most 8 MiB) under `id`; replaces any earlier image with that id.
+     * @param {string} id
+     * @param {Uint8Array} bytes
+     */
+    insert_watermark_asset(id, bytes) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_insert_watermark_asset(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @param {Uint8Array} bytes
      */
     load_engine(bytes) {
@@ -431,6 +446,18 @@ export class RendererSession {
         return v1;
     }
     /**
+     * Drop a watermark image. Refused while the moving watermark draws it.
+     * @param {string} id
+     */
+    remove_watermark_asset(id) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_remove_watermark_asset(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Render an intro or results stage frame; `stage` is `intro` or `results`.
      * @param {string} stage
      * @param {number} width
@@ -571,6 +598,41 @@ export class RendererSession {
         }
     }
     /**
+     * Generate the v3 (new UI) jacket background from the seven bundled v3 PNG layers
+     * (base, side cover, side mask, centre cover, centre mask, windows, bottom) and a
+     * square PNG or JPEG jacket, then use it as the background image.
+     * @param {Uint8Array} base
+     * @param {Uint8Array} side_cover
+     * @param {Uint8Array} side_mask
+     * @param {Uint8Array} center_cover
+     * @param {Uint8Array} center_mask
+     * @param {Uint8Array} windows
+     * @param {Uint8Array} bottom
+     * @param {Uint8Array} jacket
+     */
+    set_pjsekai_background_v3(base, side_cover, side_mask, center_cover, center_mask, windows, bottom, jacket) {
+        const ptr0 = passArray8ToWasm0(base, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(side_cover, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray8ToWasm0(side_mask, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray8ToWasm0(center_cover, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArray8ToWasm0(center_mask, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ptr5 = passArray8ToWasm0(windows, wasm.__wbindgen_malloc);
+        const len5 = WASM_VECTOR_LEN;
+        const ptr6 = passArray8ToWasm0(bottom, wasm.__wbindgen_malloc);
+        const len6 = WASM_VECTOR_LEN;
+        const ptr7 = passArray8ToWasm0(jacket, wasm.__wbindgen_malloc);
+        const len7 = WASM_VECTOR_LEN;
+        const ret = wasm.renderersession_set_pjsekai_background_v3(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @param {boolean} enabled
      * @param {boolean} animate_score
      * @param {number} duration
@@ -596,7 +658,10 @@ export class RendererSession {
      * @param {boolean} enabled
      */
     set_watermark_enabled(enabled) {
-        wasm.renderersession_set_watermark_enabled(this.__wbg_ptr, enabled);
+        const ret = wasm.renderersession_set_watermark_enabled(this.__wbg_ptr, enabled);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
     }
     /**
      * Select `default`, `custom_with_default`, `custom_only`, or `none`.
@@ -642,6 +707,56 @@ export class RendererSession {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * `WatermarkConfig` JSON for a profile document; validates format and schema. Stateless.
+     * @param {Uint8Array} bytes
+     * @returns {string}
+     */
+    watermark_config_json_from_profile(bytes) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.renderersession_watermark_config_json_from_profile(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * Profile document (desktop format, schema 1) for a `WatermarkConfig` JSON document. Stateless.
+     * @param {string} config_json
+     * @returns {string}
+     */
+    watermark_profile_json(config_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(config_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.renderersession_watermark_profile_json(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
 }

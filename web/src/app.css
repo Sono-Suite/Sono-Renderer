@@ -65,3 +65,41 @@ textarea:focus-visible {
 input[type='range'] {
     touch-action: pan-y;
 }
+
+/* Spinner for slow actions (see LoadingStatus.svelte). Rotates with transform only, so it stays smooth
+   while the main thread is busy with compositor-friendly animation. */
+.sono-spinner {
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 9999px;
+  animation: sono-spin 0.8s linear infinite;
+}
+
+@keyframes sono-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sono-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Let settings grids shrink below their longest option, so narrow screens do not clip. */
+@layer base {
+  [data-settings-section] :is(div, label, fieldset, details) {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-settings-section] select {
+    min-width: 0;
+    max-width: 100%;
+  }
+}

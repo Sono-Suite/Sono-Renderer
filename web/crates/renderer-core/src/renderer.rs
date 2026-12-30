@@ -120,6 +120,10 @@ pub struct BrowserRenderer {
     has_explicit_background_override: bool,
     diagnostics_enabled: bool,
     watermark: crate::watermark::WatermarkConfig,
+    /// Browser-inserted watermark images (`insert_watermark_asset`), keyed by asset id.
+    watermark_assets: BTreeMap<String, std::sync::Arc<crate::render_ui::UiBitmap>>,
+    /// Bumped whenever watermark textures change, so the GPU re-uploads them.
+    watermark_revision: u32,
     skin_rgba_sha1: Option<String>,
     background_rgba_sha1: Option<String>,
     particle_rgba_sha1: Option<String>,
@@ -235,6 +239,8 @@ impl BrowserRenderer {
             has_explicit_background_override: false,
             diagnostics_enabled: false,
             watermark: crate::watermark::WatermarkConfig::default(),
+            watermark_assets: BTreeMap::new(),
+            watermark_revision: 0,
             skin_rgba_sha1: None,
             background_rgba_sha1: None,
             particle_rgba_sha1: None,
@@ -486,8 +492,33 @@ impl BrowserRenderer {
         jacket: &[u8],
     ) -> Result<()> {
         let generated = crate::background_gen::generate(&assets, jacket)?;
+        self.install_generated_background(crate::background_gen::BackgroundStyle::V1, &generated);
+        Ok(())
+    }
+
+    /// Generate the v3 (new UI) jacket background from the seven bundled v3 PNG layers and a
+    /// square PNG or JPEG jacket, then use it as the background image. Same caller contract
+    /// as [`Self::set_pjsekai_background`].
+    #[cfg(feature = "pjsekai-background")]
+    pub fn set_pjsekai_background_v3(
+        &mut self,
+        assets: crate::background_gen::BackgroundV3AssetBytes<'_>,
+        jacket: &[u8],
+    ) -> Result<()> {
+        let generated = crate::background_gen::generate_v3(&assets, jacket)?;
+        self.install_generated_background(crate::background_gen::BackgroundStyle::V3, &generated);
+        Ok(())
+    }
+
+    /// Put a generated image in place of the loaded background, then reset the runtime.
+    #[cfg(feature = "pjsekai-background")]
+    fn install_generated_background(
+        &mut self,
+        style: crate::background_gen::BackgroundStyle,
+        generated: &crate::background_gen::GeneratedBackground,
+    ) {
         if let Some(loaded) = self.assets.as_mut() {
-            apply_generated_background(&mut loaded.background, &generated);
+            apply_generated_background(&mut loaded.background, style, generated);
         }
         if self.diagnostics_enabled {
             self.background_rgba_sha1 = self
@@ -498,7 +529,6 @@ impl BrowserRenderer {
         }
         self.reset_runtime();
         self.last_summary = None;
-        Ok(())
     }
 
     /// Engine metadata default names per category, as a JSON object. Absent
@@ -561,17 +591,89 @@ impl BrowserRenderer {
         }
     }
 
-    pub fn set_watermark_enabled(&mut self, enabled: bool) {
-        self.watermark.enabled = enabled;
+    pub fn set_watermark_enabled(&mut self, enabled: bool) -> Result<()> {
+        let mut next = self.watermark.clone();
+        next.enabled = enabled;
+        self.install_watermark(next)
     }
 
     pub fn set_watermark_config(
         &mut self,
         config: crate::watermark::WatermarkConfig,
     ) -> Result<()> {
-        config.validate()?;
-        self.watermark = config;
+        self.install_watermark(config)
+    }
+
+    /// Store a PNG watermark image under `id` (1..=4096 px, at most 8 MiB). Replacing an id
+    /// drops the previous bitmap; the GPU picks up the new one through the texture revision.
+    pub fn insert_watermark_asset(&mut self, id: &str, bytes: &[u8]) -> Result<()> {
+        let bitmap = crate::watermark::decode_watermark_asset(id, bytes)?;
+        let mut next = self.watermark.clone();
+        next.assets.insert(id.to_owned(), std::path::PathBuf::from(id));
+        self.watermark_assets
+            .insert(id.to_owned(), std::sync::Arc::new(bitmap));
+        self.watermark = next;
+        self.sync_watermark_assets();
         Ok(())
+    }
+
+    /// Drop a watermark image. Refused while the moving watermark draws it.
+    pub fn remove_watermark_asset(&mut self, id: &str) -> Result<()> {
+        if let crate::watermark::WatermarkContent::Image { asset, .. } = &self.watermark.moving.content {
+            anyhow::ensure!(
+                !(self.watermark.moving.enabled && asset == id),
+                "watermark image {id:?} is used by the moving watermark; choose another image or text first"
+            );
+        }
+        self.watermark_assets.remove(id);
+        self.watermark.assets.remove(id);
+        self.sync_watermark_assets();
+        Ok(())
+    }
+
+    /// Validate `next`, then make it the active configuration. Browser-held images are carried
+    /// over, because a `WatermarkConfig` JSON document never contains their bitmaps.
+    fn install_watermark(&mut self, mut next: crate::watermark::WatermarkConfig) -> Result<()> {
+        for id in self.watermark_assets.keys() {
+            next.assets
+                .entry(id.clone())
+                .or_insert_with(|| std::path::PathBuf::from(id));
+        }
+        next.validate()?;
+        if next.effective_moving_enabled() {
+            if let crate::watermark::WatermarkContent::Image { asset, .. } = &next.moving.content {
+                anyhow::ensure!(
+                    self.watermark_assets.contains_key(asset),
+                    "watermark image {asset:?} is not loaded; choose the image file first"
+                );
+            }
+        }
+        self.watermark = next;
+        self.sync_watermark_assets();
+        Ok(())
+    }
+
+    /// Rebuild the watermark bitmap table: browser images plus the Noto moving-text bitmap
+    /// when that text is drawn. Every change bumps the texture revision.
+    fn sync_watermark_assets(&mut self) {
+        self.watermark_revision = self.watermark_revision.wrapping_add(1);
+        let mut loaded: BTreeMap<String, std::sync::Arc<crate::render_ui::UiBitmap>> = self
+            .watermark_assets
+            .iter()
+            .map(|(id, bitmap)| (id.clone(), std::sync::Arc::clone(bitmap)))
+            .collect();
+        if self.watermark.effective_moving_enabled()
+            && self.watermark.moving.font.is_none()
+            && crate::watermark::noto_moving_text_available()
+        {
+            if let crate::watermark::WatermarkContent::Text { text } = &self.watermark.moving.content {
+                let size = self.watermark.moving.font_size;
+                if let Some(bitmap) = crate::watermark::default_watermark_text_bitmap(text, size) {
+                    loaded.insert(crate::watermark::moving_text_asset_key(text, size), bitmap);
+                }
+            }
+        }
+        self.watermark.loaded_assets = loaded;
     }
 
     /// Select one of the four shared watermark modes (`default`, `custom_with_default`,
@@ -579,8 +681,9 @@ impl BrowserRenderer {
     pub fn set_watermark_mode(&mut self, mode: &str) -> Result<()> {
         let mode = crate::watermark::WatermarkMode::parse(mode)
             .with_context(|| format!("unknown watermark mode {mode:?}"))?;
-        self.watermark.set_mode(mode);
-        Ok(())
+        let mut next = self.watermark.clone();
+        next.set_mode(mode);
+        self.install_watermark(next)
     }
 
     pub fn set_watermark_config_json(&mut self, json: &str) -> Result<()> {
@@ -1504,7 +1607,7 @@ impl BrowserRenderer {
                     id: WATERMARK_TEXTURE_ID + 1 + i as u32,
                     width: bitmap.width,
                     height: bitmap.height,
-                    revision: 0,
+                    revision: u64::from(self.watermark_revision),
                 });
             }
         }
@@ -1833,7 +1936,7 @@ mod mv_browser_tests {
             "expected attribution watermark badge pixels to be drawn by default"
         );
 
-        renderer.set_watermark_enabled(false);
+        renderer.set_watermark_enabled(false).unwrap();
         let mut without_watermark = vec![0u8; (width * height * 3) as usize];
         renderer
             .composite_presentation(&packet, width, height, &mut without_watermark)
@@ -1917,7 +2020,7 @@ mod mv_browser_tests {
 
         // 2. Verify disabling master switch suppresses ALL watermarks while
         // preserving custom watermark settings.
-        renderer.set_watermark_enabled(false);
+        renderer.set_watermark_enabled(false).unwrap();
         assert!(renderer.watermark_config().moving.enabled);
         let gpu_off = renderer.prepare_gpu(&packet, 640, 360).unwrap();
         assert!(gpu_off.after_background_ui.is_none());
@@ -1929,7 +2032,7 @@ mod mv_browser_tests {
         assert!(rgb_off.iter().all(|&v| v == 0));
 
         // 3. Re-enabling master switch restores both attribution & preserved custom mark.
-        renderer.set_watermark_enabled(true);
+        renderer.set_watermark_enabled(true).unwrap();
         let gpu_re = renderer.prepare_gpu(&packet, 640, 360).unwrap();
         assert!(gpu_re.after_background_ui.is_some());
         assert!(gpu_re.ui.is_some());
@@ -2095,6 +2198,7 @@ mod mv_browser_tests {
 /// configuration is kept, but its aspect ratio comes from the generated image.
 fn apply_generated_background(
     background: &mut Option<BackgroundAssets>,
+    style: crate::background_gen::BackgroundStyle,
     generated: &crate::background_gen::GeneratedBackground,
 ) {
     let Some(background) = background.as_mut() else {
@@ -2103,10 +2207,11 @@ fn apply_generated_background(
     background.width = generated.width;
     background.height = generated.height;
     background.rgba = generated.rgba.clone();
-    // The selected background's scale and fit are meant for its own image; the
-    // generated image is wide already and covers the screen unstretched.
-    background.data.aspect_ratio = None;
-    background.data.fit = "cover".to_owned();
-    background.data.scale_x = None;
-    background.data.scale_y = None;
+    // The layout comes from the style, as in the desktop `background_jacket` module: v1
+    // covers the screen unscaled, v3 uses the Next SEKAI layout.
+    let layout = style.layout();
+    background.data.aspect_ratio = layout.aspect_ratio;
+    background.data.fit = layout.fit.to_owned();
+    background.data.scale_x = layout.scale_x;
+    background.data.scale_y = layout.scale_y;
 }

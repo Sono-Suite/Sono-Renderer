@@ -81,7 +81,7 @@ The configuration schema is Sono-Renderer's standard shared `RenderConfig` JSON,
 | `custom_only` | Custom moving watermark only | `true` / `false` / `true` |
 | `none` | No watermark | `false` / (unchanged) / (unchanged) |
 
-- `custom_only` is available to the backend, CLI, JSON, and WASM configuration without privilege checks. The official graphical applications offer only `default`, `custom_with_default`, and `none`; a loaded `custom_only` configuration is preserved until one of those three is chosen.
+- `custom_only` is available to the backend, CLI, JSON, and WASM configuration without privilege checks. From v1.3.3 the official graphical applications (desktop egui, the Svelte desktop panel and the browser) also offer it as a choice, so users are not forced to show the Sono-Renderer attribution. It is never the default: the default mode is unchanged, and a configuration keeps `custom_only` only until another mode is chosen.
 - Selecting a mode changes only the three switches; custom text, size, layout, and assets are kept.
 - Saved configurations are unchanged: `attribution.enabled` defaults to `true` when absent, so existing files keep their previous output.
 - Pre-v1.2.0 shell identifiers `stationary_bottom_left` (= `default`) and `moving_background` (= `custom_with_default`) are accepted as aliases.

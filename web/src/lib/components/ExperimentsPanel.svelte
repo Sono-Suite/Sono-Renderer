@@ -1,6 +1,8 @@
 <script lang="ts">
   import { AUTO_SCALING_WARNING, type AspectMode } from '$lib/renderer/aspect-mode';
   import { defaultSettingValue } from '$lib/renderer/settings-schema';
+  import LoadingStatus from './LoadingStatus.svelte';
+  import type { LoadingEntry } from './loading-tasks';
 
   interface Props {
     aspectMode?: AspectMode;
@@ -14,6 +16,8 @@
     replayTouchFileName?: string | null;
     replayTouchError?: string;
     onReplayTouchFile?: (file: File | null) => void;
+    /** Spinner state for reading the replay file. */
+    replayTask?: LoadingEntry;
     onResetDefaults?: () => void;
   }
 
@@ -27,6 +31,7 @@
     replayTouchFileName = null,
     replayTouchError = '',
     onReplayTouchFile,
+    replayTask = undefined,
     onResetDefaults
   }: Props = $props();
 
@@ -161,6 +166,7 @@
         <p class="experiment-desc">
           {replayTouchFileName ? `Selected: ${replayTouchFileName}` : 'No replay file selected; no touches are drawn.'}
         </p>
+        <LoadingStatus task={replayTask} />
         {#if replayTouchFileName}
           <button type="button" class="reset-btn" onclick={removeReplayFile}>Remove replay file</button>
         {/if}

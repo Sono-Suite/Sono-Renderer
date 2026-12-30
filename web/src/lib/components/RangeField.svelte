@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { formatRangeValue, parseRangeDraft, snapRangeValue, type RangeBounds } from '$lib/renderer/range-field';
+  import { snapRangeValue, type RangeBounds } from '$lib/renderer/range-field';
+  import { displayText, parseDisplayText } from './range-scale';
 
   type Props = {
     value: number;
@@ -8,9 +9,14 @@
     step: number;
     disabled?: boolean;
     'aria-label': string;
+    /** Visible label on the left of the top row. */
+    label?: string;
     /** Shown with the reset button; the reset button appears only when the value differs. */
     defaultValue?: number;
+    /** Unit printed directly after the number box, such as "%" or "px". */
     unit?: string;
+    /** Multiplies the stored value for display and typing: 100 shows 0.72 as 72. */
+    displayScale?: number;
     class?: string;
     oninput?: (event: Event) => void;
     onchange?: (event: Event) => void;
@@ -23,8 +29,10 @@
     step,
     disabled = false,
     'aria-label': ariaLabel,
+    label = '',
     defaultValue,
     unit = '',
+    displayScale = 1,
     class: className = '',
     oninput,
     onchange
@@ -37,7 +45,7 @@
 
   // Follow external changes (dragging, playback, reload) unless the user is typing.
   $effect.pre(() => {
-    const text = formatRangeValue(value, bounds);
+    const text = displayText(Number(value), bounds, displayScale);
     if (!editing) draft = text;
   });
 
@@ -49,7 +57,7 @@
     value = next;
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
-    draft = formatRangeValue(next, bounds);
+    draft = displayText(next, bounds, displayScale);
   }
 
   // A swipe that scrolls the page still moves a range input to the touch point first.
@@ -74,13 +82,13 @@
   }
 
   function commit() {
-    const parsed = parseRangeDraft(draft, bounds);
+    const parsed = parseDisplayText(draft, bounds, displayScale);
     if (parsed === null || disabled) {
-      draft = formatRangeValue(value, bounds);
+      draft = displayText(Number(value), bounds, displayScale);
       return;
     }
-    if (parsed !== value) apply(parsed);
-    else draft = formatRangeValue(parsed, bounds);
+    if (parsed !== Number(value)) apply(parsed);
+    else draft = displayText(parsed, bounds, displayScale);
   }
 
   function onNumberKey(event: KeyboardEvent) {
@@ -88,7 +96,7 @@
       event.preventDefault();
       commit();
     } else if (event.key === 'Escape') {
-      draft = formatRangeValue(value, bounds);
+      draft = displayText(Number(value), bounds, displayScale);
       (event.currentTarget as HTMLInputElement).blur();
     }
   }
@@ -96,11 +104,42 @@
   const isDefault = $derived(defaultValue === undefined || Number(value) === snapRangeValue(defaultValue, bounds));
 </script>
 
-<span class="flex min-w-0 flex-wrap items-center gap-2 {className}">
+<div class="grid min-w-0 gap-1.5 {className}">
+  <div class="flex min-w-0 items-center justify-between gap-2">
+    <span class="min-w-0 text-sm font-semibold leading-tight">{label}</span>
+    <span class="flex flex-none items-center gap-1.5">
+      <input
+        class="w-20 rounded border border-slate-400 bg-white px-2 py-1 text-right text-sm font-normal tabular-nums dark:bg-slate-900"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        aria-label="{ariaLabel} value"
+        {disabled}
+        bind:value={draft}
+        onfocus={() => (editing = true)}
+        onblur={() => {
+          editing = false;
+          commit();
+        }}
+        onkeydown={onNumberKey}
+      />
+      {#if unit}<span class="text-sm font-normal" aria-hidden="true">{unit}</span>{/if}
+      <!-- Keeps its space while hidden, so the row never shifts when the value changes. -->
+      {#if defaultValue !== undefined}
+        <button
+          type="button"
+          class="{isDefault ? 'invisible' : ''} min-h-8 rounded border border-slate-400 px-2 text-xs font-normal active:bg-slate-200 disabled:opacity-50 dark:active:bg-slate-700"
+          {disabled}
+          aria-label="Reset {ariaLabel} to default"
+          onclick={() => apply(snapRangeValue(defaultValue, bounds))}
+        >Reset</button>
+      {/if}
+    </span>
+  </div>
   <input
     bind:this={rangeInput}
     bind:value
-    class="min-h-8 min-w-32 flex-1 accent-cyan-800"
+    class="min-h-8 w-full accent-cyan-800"
     style="touch-action: pan-y;"
     type="range"
     {min}
@@ -114,30 +153,4 @@
     onpointerup={onTouchUp}
     onpointercancel={() => endTouch(true)}
   />
-  <input
-    class="w-20 rounded border border-slate-400 bg-white px-2 py-1 text-right font-normal tabular-nums dark:bg-slate-900"
-    type="text"
-    inputmode="decimal"
-    autocomplete="off"
-    aria-label="{ariaLabel} value"
-    {disabled}
-    bind:value={draft}
-    onfocus={() => (editing = true)}
-    onblur={() => {
-      editing = false;
-      commit();
-    }}
-    onkeydown={onNumberKey}
-  />
-  {#if unit}<output class="w-8 text-sm font-normal" aria-hidden="true">{unit}</output>{/if}
-  <!-- Keeps its space while hidden, so the slider never changes width during a drag. -->
-  {#if defaultValue !== undefined}
-    <button
-      type="button"
-      class="{isDefault ? 'invisible' : ''} min-h-8 rounded border border-slate-400 px-2 text-xs font-normal active:bg-slate-200 disabled:opacity-50 dark:active:bg-slate-700"
-      {disabled}
-      aria-label="Reset {ariaLabel} to default"
-      onclick={() => apply(snapRangeValue(defaultValue, bounds))}
-    >Reset</button>
-  {/if}
-</span>
+</div>

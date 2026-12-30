@@ -1,6 +1,7 @@
 import type { ExportStageRecord } from './export-stage-record';
 import type { WatchdogRecord } from './export-watchdog';
 import type { ResourceSelection } from './resource-archive.ts';
+import type { PjsekaiBackgroundVersion } from './pjsekai-background.ts';
 
 export const MIN_PLAYBACK_SPEED = 1 / 128;
 export const MAX_PLAYBACK_SPEED = 128;
@@ -38,7 +39,7 @@ export type ExportSettings = {
   bgmVolume: number; sfxVolume: number; crf: number;
   backend: 'auto' | 'cpu' | 'webgpu'; options: Array<[number, number]>;
 };
-export type ExportFiles = { engine: File; level: File; resources: File; skinName?: string; /** Per-category choices for a custom archive; absent keeps the engine defaults (bundled resources). */ resourceSelection?: ResourceSelection | null; nextSekaiSkin?: File | null; nextSekaiDefaults?: File | null; nextSekaiEngine?: File | null; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string; replayTouches?: File | null; /** Opt-in generated background jacket; absent keeps the selected background. */ pjsekaiBackground?: File | null };
+export type ExportFiles = { engine: File; level: File; resources: File; skinName?: string; /** Per-category choices for a custom archive; absent keeps the engine defaults (bundled resources). */ resourceSelection?: ResourceSelection | null; nextSekaiSkin?: File | null; nextSekaiDefaults?: File | null; nextSekaiEngine?: File | null; presentation?: File | null; bgm?: File | null; mv?: File | null; mvUrl?: string; replayTouches?: File | null; /** Opt-in generated background jacket; absent keeps the selected background. */ pjsekaiBackground?: File | null; /** Look of the generated background; absent means `'v3'`. */ pjsekaiBackgroundVersion?: PjsekaiBackgroundVersion };
 export type ExportPhase = 'preparation' | 'rendering' | 'encoder-flush' | 'video-encoding' | 'audio-encoding' | 'muxing' | 'finalization' | 'file-delivery' | 'completed' | 'failed' | 'cancelled';
 export type FFmpegInitializationEvent = { stage: string; elapsedMs: number; url?: string; workerUrl?: string; status?: number; contentType?: string; error?: string; detail?: string };
 export type ExportDiagnostics = {

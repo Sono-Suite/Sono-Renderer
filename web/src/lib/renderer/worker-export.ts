@@ -6,6 +6,7 @@ import { WebMMuxer, StreamingWebMMuxer } from './webm';
 import { PcmSpool } from './pcm-spool';
 import type { AudioSpeedMode, ExportFiles, ExportPhase, ExportResult, ExportSettings, ExportStageUpdate, ExportTelemetry } from './export-types';
 import { resolveHardwareAccelerationPreference } from './export-types.ts';
+import { PJSEKAI_BACKGROUND_DEFAULT_VERSION } from './pjsekai-background.ts';
 import { defaultReplayTouchOverlayConfig } from './replay-touch';
 import { frameRenderEtaSeconds, watchdogDiagnostic, workflowStepCount } from './export-progress';
 import { DEFAULT_FFMPEG_INPUT_LIMIT_MIB, checkFfmpegInputBudget } from './ffmpeg-input-budget';
@@ -102,7 +103,7 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     if (!activeResources) throw new Error('No resource archive or bundled Next SEKAI defaults file was provided.');
     await client.loadEngine(files.engine); await client.loadLevel(files.level); const bundledNextSekai = files.nextSekaiDefaults && files.nextSekaiEngine ? { defaults: files.nextSekaiDefaults, engine: files.nextSekaiEngine } : undefined;
     await client.loadResources(activeResources, files.skinName ?? '', files.resourceSelection ?? undefined, bundledNextSekai);
-    if (files.pjsekaiBackground) await client.setPjsekaiBackground(files.pjsekaiBackground);
+    if (files.pjsekaiBackground) await client.setPjsekaiBackground(files.pjsekaiBackground, files.pjsekaiBackgroundVersion ?? PJSEKAI_BACKGROUND_DEFAULT_VERSION);
     await client.setEngineOptionOverrides(settings.options);
     const watermarkEnabled = settings.watermark ?? true;
     if (watermarkEnabled) {
@@ -112,6 +113,12 @@ export async function runWorkerExport(files: ExportFiles, settings: WorkerExport
     if (settings.watermarkConfig) {
       const watermarkConfig = { ...settings.watermarkConfig, enabled: watermarkEnabled };
       if (await client.watermarkConfigSupported()) {
+        const moving = watermarkConfig.moving;
+        // Moving text needs the Noto Sans JP font on wasm; an image layer needs its PNG in the renderer.
+        if (watermarkEnabled && watermarkConfig.movingEnabled && moving?.contentKind !== 'image') await client.ensureChartFont();
+        if (watermarkEnabled && watermarkConfig.movingEnabled && moving?.contentKind === 'image' && moving.imageLoaded && moving.imageAssetId && moving.imageBytes) {
+          await client.insertWatermarkAsset(moving.imageAssetId, moving.imageBytes);
+        }
         await client.setWatermarkConfigJson(watermarkRuntimeConfigJson(watermarkConfig));
       } else if (!watermarkRuntimeIsDefault(watermarkConfig)) {
         warnings.push('Watermark text and size settings were not applied: this renderer build predates them. Rebuild the renderer WASM, then export again.');

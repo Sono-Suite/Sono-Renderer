@@ -112,19 +112,21 @@ test('export runtime reads the watermark, presentation and HUD settings it is se
   assert.match(exportRuntime, /setMvOptions\(settings\.mvEnabled, settings\.mvBrightness, settings\.mvEnabled && settings\.mvFollowRuntimeBackground, bgmOffset\)/);
 });
 
-test('the watermark is offered as exactly three modes, with no independent attribution or moving toggle', () => {
+test('the watermark is offered as four modes, including custom-only, with no independent attribution or moving toggle', () => {
   assert.match(page, /data-watermark-mode/);
-  for (const mode of ['default', 'custom_with_default', 'none']) {
+  for (const mode of ['default', 'custom_with_default', 'custom_only', 'none']) {
     assert.ok(page.includes(`<option value="${mode}"`), `watermark mode option ${mode} is missing`);
   }
   assert.doesNotMatch(page, /bind:checked=\{watermarkEnabled\}/, 'the attribution checkbox must not allow custom-only');
   assert.doesNotMatch(page, /bind:checked=\{watermarkMovingEnabled\}/, 'the moving checkbox must not be an independent toggle');
-  assert.match(page, /<option value="custom_only" disabled>/, 'a loaded custom-only state must be shown but not selectable');
+  assert.match(page, /<option value="custom_only">/, 'custom-only must be selectable so the project attribution can be hidden');
+  assert.doesNotMatch(page, /<option value="custom_only" disabled>/);
 });
 
 test('the moving watermark text limit matches the native 1024-character limit', () => {
-  assert.match(page, /maxlength="1024"/);
-  assert.match(read('src/lib/renderer/components/watermark-runtime.ts'), /WATERMARK_MOVING_TEXT_MAX_LENGTH = 1024;/);
+  assert.match(read('src/lib/components/MovingWatermarkControls.svelte'), /maxlength="1024"/);
+  assert.match(read('src/lib/renderer/components/moving-watermark.ts'), /text\.length > 1024/);
+  assert.match(read('src/lib/renderer/components/watermark-runtime.ts'), /movingWatermarkError/);
 });
 
 test('export posts a plain copy of the resource choices, not the reactive object', () => {

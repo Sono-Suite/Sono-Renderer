@@ -4,6 +4,8 @@
  * own, so the document only states the values this UI controls.
  */
 
+import { DEFAULT_MOVING_SETTINGS, movingWatermarkError, movingWatermarkJson, movingWatermarkReady, type MovingWatermarkSettings } from './moving-watermark.ts';
+
 export interface WatermarkRuntimeSettings {
   enabled: boolean;
   /** Fixed Sono-Renderer attribution switch; absent means on (renderer serde default). */
@@ -12,6 +14,8 @@ export interface WatermarkRuntimeSettings {
   attributionOpacity: number;
   movingEnabled: boolean;
   movingText: string;
+  /** Every moving-watermark control; absent keeps the plain text layer the settings above describe. */
+  moving?: MovingWatermarkSettings;
 }
 
 /**
@@ -110,6 +114,9 @@ export function watermarkRuntimeError(settings: WatermarkRuntimeSettings): strin
   if (!Number.isFinite(settings.attributionOpacity) || settings.attributionOpacity < 0 || settings.attributionOpacity > 1) {
     return 'Attribution opacity must be between 0 and 1.';
   }
+  if (settings.movingEnabled && settings.moving) {
+    return movingWatermarkError(settings.moving);
+  }
   if (settings.movingEnabled) {
     const text = settings.movingText.trim();
     if (text.length === 0) return 'The moving watermark needs text. Enter the text or turn the moving watermark off.';
@@ -120,7 +127,20 @@ export function watermarkRuntimeError(settings: WatermarkRuntimeSettings): strin
 }
 
 /** Serialize the watermark controls as the renderer's `WatermarkConfig` JSON. */
-export function watermarkRuntimeConfigJson(settings: WatermarkRuntimeSettings): string {
+export function watermarkRuntimeConfigJson(settings: WatermarkRuntimeSettings, options: { profile?: boolean } = {}): string {
+  const moving = settings.moving;
+  // A profile records what the user chose, including an image that is not loaded in this session.
+  // A render sends an image layer only once its PNG is in the renderer; otherwise it is left off or sent as text.
+  const movingReady = !moving || options.profile === true || movingWatermarkReady(moving);
+  const movingOn = settings.movingEnabled && movingReady;
+  const movingJson = moving
+    // An unused layer with blank text would still fail the renderer's validation, so it gets the default.
+    ? movingWatermarkJson(
+        movingReady ? (movingOn || moving.text.trim() ? moving : { ...moving, text: DEFAULT_MOVING_SETTINGS.text }) : { ...moving, contentKind: 'text', text: moving.text.trim() || DEFAULT_MOVING_SETTINGS.text },
+        movingOn
+      )
+    : { enabled: movingOn, content: { kind: 'text', text: settings.movingText.trim() || (movingOn ? '' : DEFAULT_WATERMARK_RUNTIME_SETTINGS.movingText) } };
+  const imageId = moving && movingReady && moving.contentKind === 'image' && (options.profile === true || movingOn) ? moving.imageAssetId : null;
   return JSON.stringify({
     enabled: settings.enabled,
     attribution: {
@@ -130,10 +150,9 @@ export function watermarkRuntimeConfigJson(settings: WatermarkRuntimeSettings): 
       opacity: settings.attributionOpacity,
       margin: ATTRIBUTION_MARGIN
     },
-    moving: {
-      enabled: settings.movingEnabled,
-      content: { kind: 'text', text: settings.movingText.trim() }
-    }
+    moving: movingJson,
+    // Renderer assets the config refers to; the PNG bytes are sent separately (insert_watermark_asset).
+    assets: imageId ? { [imageId]: imageId } : {}
   });
 }
 

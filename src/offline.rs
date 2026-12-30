@@ -806,7 +806,7 @@ impl<'a> EventSession<'a> {
                         background_source,
                         name,
                         screen_aspect,
-                        crate::background_jacket::GENERATED_ASPECT_RATIO,
+                        sources.effective_background_style(),
                     )
                 }
             }
@@ -1301,6 +1301,7 @@ impl<'a> FrameSession<'a> {
         let background = crate::background_jacket::background_for_session(
             background,
             sources.pjsekai_jacket.as_deref(),
+            sources.effective_background_style(),
         )?;
         let background_reference_quad = background
             .as_ref()

@@ -120,6 +120,10 @@ pub struct ProjectOverrides {
     /// Per-project override for applying Watch Runtime Background geometry
     /// to a selected MV source.
     pub apply_engine_background_rotation: Option<bool>,
+    /// Look of the generated background (`v3` only; `v1` is the default and is not saved).
+    /// Absent in older projects, which keep v1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pjsekai_background_style: Option<crate::background_gen::BackgroundStyle>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -188,6 +192,11 @@ impl RenderProject {
             overrides: ProjectOverrides {
                 output: config.output.clone(),
                 apply_engine_background_rotation: Some(config.apply_engine_background_rotation),
+                pjsekai_background_style: config
+                    .resource_overrides
+                    .pjsekai_jacket
+                    .as_ref()
+                    .map(|_| config.resource_overrides.effective_background_style()),
                 resource_choices: Some(crate::resource_selection::choices_of(config))
                     .filter(|choices| *choices != Default::default()),
                 ..ProjectOverrides::default()
@@ -379,6 +388,13 @@ impl RenderProject {
         }
         if let Some(value) = self.overrides.apply_engine_background_rotation {
             config.apply_engine_background_rotation = value;
+        }
+        if let Some(value) = self.overrides.pjsekai_background_style {
+            config.resource_overrides.pjsekai_background_style = Some(value);
+        } else if self.inputs.pjsekai_background_image.is_some() {
+            // Saved before the style was stored: the generated background was v1 then.
+            config.resource_overrides.pjsekai_background_style =
+                Some(crate::background_gen::BackgroundStyle::V1);
         }
         config.ui.migrate_legacy_empty_default();
         config
@@ -1599,6 +1615,63 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("escapes the project directory"));
+    }
+
+    #[test]
+    fn generated_background_style_defaults_to_v3_and_old_projects_stay_v1() {
+        use crate::background_gen::BackgroundStyle;
+        let directory = tempfile::tempdir().unwrap();
+        let jacket = directory.path().join("jacket.png");
+        fs::write(&jacket, b"placeholder").unwrap();
+        let project_path = directory.path().join("chart.sonoproject");
+        let base = crate::render::RenderConfig::default();
+
+        // No jacket: the default look is v3 and the style is not written.
+        assert_eq!(
+            base.resource_overrides.effective_background_style(),
+            BackgroundStyle::V3
+        );
+        let plain = RenderProject::from_config(&base, None);
+        assert_eq!(plain.overrides.pjsekai_background_style, None);
+        assert!(!serde_json::to_string(&plain)
+            .unwrap()
+            .contains("pjsekai_background_style"));
+
+        // A jacket: the style is always written. The CLI and the picker set the v3 default
+        // explicitly; a jacket with no style is a v1 configuration, as in older files.
+        let mut with_jacket = base.clone();
+        with_jacket.resource_overrides.pjsekai_jacket = Some(jacket.clone());
+        with_jacket.resource_overrides.pjsekai_background_style = Some(BackgroundStyle::V3);
+        let mut project = RenderProject::from_config(&with_jacket, None);
+        assert_eq!(
+            project.overrides.pjsekai_background_style,
+            Some(BackgroundStyle::V3)
+        );
+        project.save(&project_path).unwrap();
+        let (resolved, _) = RenderProject::load(&project_path)
+            .unwrap()
+            .resolve_config(&project_path, &base, None, None)
+            .unwrap();
+        assert_eq!(
+            resolved.resource_overrides.pjsekai_background_style,
+            Some(BackgroundStyle::V3)
+        );
+
+        // An older project: a jacket but no style field. It loads as v1.
+        let mut value = serde_json::to_value(&project).unwrap();
+        value["overrides"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pjsekai_background_style");
+        fs::write(&project_path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let (old, _) = RenderProject::load(&project_path)
+            .unwrap()
+            .resolve_config(&project_path, &base, None, None)
+            .unwrap();
+        assert_eq!(
+            old.resource_overrides.effective_background_style(),
+            BackgroundStyle::V1
+        );
     }
 
     #[test]

@@ -825,6 +825,10 @@ enum Command {
         /// default background supplies the data.
         #[arg(long, value_name = "PATH")]
         background_from_image: Option<PathBuf>,
+        /// Look of the generated background: `v1` (old UI, the default) or `v3` (new UI).
+        /// Needs --background-from-image.
+        #[arg(long, value_name = "STYLE", value_parser = parse_background_style, requires = "background_from_image")]
+        background_style: Option<renderer::background_gen::BackgroundStyle>,
         #[arg(long)]
         start_time: Option<f64>,
         #[arg(long, conflicts_with = "whole_chart")]
@@ -1447,6 +1451,13 @@ fn watch_timeline_target_frame(time_seconds: f64, fps: u32) -> Result<u32> {
         "timeline time {time_seconds} does not fall on a {fps} FPS frame boundary"
     );
     Ok(rounded as u32)
+}
+
+fn parse_background_style(
+    value: &str,
+) -> std::result::Result<renderer::background_gen::BackgroundStyle, String> {
+    renderer::background_gen::BackgroundStyle::parse(value)
+        .ok_or_else(|| format!("background style must be v1 or v3, found {value:?}"))
 }
 
 fn parse_mv_background(value: &str) -> std::result::Result<f64, String> {
@@ -3086,6 +3097,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             effect_name,
             background_name,
             background_from_image,
+            background_style,
             start_time,
             duration,
             whole_chart,
@@ -3227,6 +3239,9 @@ fn run_cli(cli: Cli) -> Result<()> {
                     particle_name,
                     effect_name,
                     background_name,
+                    pjsekai_background_style: background_from_image
+                        .as_ref()
+                        .map(|_| background_style.unwrap_or_default()),
                     pjsekai_jacket: background_from_image,
                     ..Default::default()
                 },

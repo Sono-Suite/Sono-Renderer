@@ -1,5 +1,7 @@
 <script lang="ts">
   import RangeField from './RangeField.svelte';
+  import LoadingStatus from './LoadingStatus.svelte';
+  import { createLoadingTasks } from './loading-tasks';
   /**
    * Experimental desktop renderer panel. Mounted only inside the native Wry
    * shell (`window.ipc` present). Every render, preview frame, and export runs
@@ -82,6 +84,8 @@
   let status = $state('Connecting to the native renderer…');
   let nativeRendererVersion = $state<string | null>(null);
   let error = $state('');
+  // Slow actions report here; the spinner sits next to the section that started them.
+  const loading = createLoadingTasks();
   let level = $state<DesktopPathHandle | null>(null);
   let engine = $state<DesktopPathHandle | null>(null);
   let resources = $state<DesktopPathHandle | null>(null);
@@ -188,21 +192,24 @@
 
   function renderAt(seconds: number): Promise<void> {
     const generation = ++renderGeneration;
-    return enqueue(async () => {
-      const api = requireAdapter();
-      await api.previewSeek(seconds);
-      const frame = await api.captureFrame();
-      if (generation === renderGeneration) {
-        drawFrame(frame);
-        timeSeconds = frame.timeSeconds;
-      }
-    });
+    return enqueue(() =>
+      // Playback calls this every frame; the spinner's delay keeps quick frames from flickering.
+      loading.run('seek', 'Rendering preview…', async () => {
+        const api = requireAdapter();
+        await api.previewSeek(seconds);
+        const frame = await api.captureFrame();
+        if (generation === renderGeneration) {
+          drawFrame(frame);
+          timeSeconds = frame.timeSeconds;
+        }
+      })
+    );
   }
 
   async function pick(purpose: DesktopPickPurpose): Promise<DesktopPathHandle | null> {
     error = '';
     try {
-      const picked = await requireAdapter().pickPath(purpose);
+      const picked = await loading.run('pick', 'Opening file picker…', () => requireAdapter().pickPath(purpose));
       return picked.cancelled ? null : picked.handle;
     } catch (reason) {
       error = messageOf(reason);
@@ -229,7 +236,7 @@
     error = '';
     status = 'Acquiring chart in the native renderer…';
     try {
-      const acquired = await requireAdapter().acquireChart({ chartId: id, fetch: true });
+      const acquired = await loading.run('chart', 'Downloading chart…', () => requireAdapter().acquireChart({ chartId: id, fetch: true }));
       if (!acquired.paths) {
         status = `Chart ${acquired.chartId} resolved; nothing was downloaded.`;
         return;
@@ -322,7 +329,7 @@
     await saveReplay({ enabled: false, replayPath: null });
   }
 
-  async function setWatermark(mode: 'default' | 'custom_with_default' | 'none') {
+  async function setWatermark(mode: 'default' | 'custom_with_default' | 'custom_only' | 'none') {
     error = '';
     try {
       await requireAdapter().setWatermark({ enabled: mode !== 'none', mode });
@@ -416,11 +423,12 @@
     try {
       const api = requireAdapter();
       playing = false;
-      chart = await api.loadChartResources({
-        level,
+      const chartLevel = level;
+      chart = await loading.run('chart', 'Loading chart…', () => api.loadChartResources({
+        level: chartLevel,
         engine: engine ?? undefined,
         resources: resources ?? undefined
-      });
+      }));
       if (chart.durationSeconds > 0) durationSeconds = chart.durationSeconds;
       await api.setSettings(playbackConfig());
       await api.previewInit({ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, stage: 'gameplay', initialTimeSeconds: 0 });
@@ -492,6 +500,7 @@
   async function startExport() {
     if (!output || !chart) return;
     error = '';
+    const endStart = loading.begin('export', 'Starting export…');
     try {
       const api = requireAdapter();
       const config = playbackConfig();
@@ -512,6 +521,8 @@
       };
     } catch (reason) {
       error = messageOf(reason);
+    } finally {
+      endStart();
     }
   }
 
@@ -624,6 +635,7 @@
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickResources} disabled={!connected}>Resources (optional)…</button>
       <span class="text-sm text-slate-600 dark:text-slate-400">{resources?.label ?? 'default resources'}</span>
       <button type="button" class="rounded bg-emerald-700 px-3 py-1 text-white disabled:opacity-50" onclick={loadChart} disabled={!level || !connected}>Load chart</button>
+      <LoadingStatus class="basis-full" task={$loading.chart ?? $loading.pick} />
     </div>
     {#if chart}
       <p class="text-sm">Loaded: {chart.title ?? chart.chartId}</p>
@@ -644,7 +656,6 @@
         Duration (s)
         <input type="number" min="0.1" step="0.5" class="w-24 rounded border px-2 py-1 text-slate-900" bind:value={durationSeconds} disabled={playing} />
       </label>
-      <span class="text-sm tabular-nums">{timeSeconds.toFixed(2)} s</span>
       <label class="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={previewAudioEnabled} disabled={!connected} onchange={(event) => setPreviewAudioEnabled((event.currentTarget as HTMLInputElement).checked)} />
         Preview audio (background music)
@@ -653,7 +664,8 @@
     {#if previewAudioNote}
       <p class="text-sm text-amber-700 dark:text-amber-400" role="status">{previewAudioNote}</p>
     {/if}
-    <RangeField class="w-full" min={0} max={durationSeconds} step={0.01} value={timeSeconds} disabled={!previewReady || playing} aria-label="Seek" oninput={(event) => seek(Number((event.currentTarget as HTMLInputElement).value))} />
+    <LoadingStatus task={$loading.seek} />
+    <RangeField class="w-full" label="Seek" unit="s" min={0} max={durationSeconds} step={0.01} value={timeSeconds} disabled={!previewReady || playing} aria-label="Seek" oninput={(event) => seek(Number((event.currentTarget as HTMLInputElement).value))} />
   </section>
 
   <section class="flex flex-col gap-2 rounded border border-slate-300 p-3 dark:border-slate-700">
@@ -661,6 +673,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={pickOutput} disabled={!connected}>Output file…</button>
       <span class="text-sm">{output?.label ?? 'No output chosen (each export needs a new choice)'}</span>
+      <LoadingStatus class="basis-full" task={$loading.export ?? $loading.pick} />
       <button type="button" class="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" onclick={startExport} disabled={!output || !chart || !connected || exportJob?.state === 'running'} title="Fixed settings for this shell; the label is derived from the exact configuration submitted">{exportButtonLabel()}</button>
       <button type="button" class="rounded border px-3 py-1 text-sm disabled:opacity-50" onclick={cancelExport} disabled={exportJob?.state !== 'running'}>Cancel</button>
     </div>
@@ -723,18 +736,13 @@
     </div>
     <label class="flex items-center gap-2 text-sm">
       <span>Watermark</span>
-      <select value={watermarkMode} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLSelectElement).value as 'default' | 'custom_with_default' | 'none')}>
+      <select value={watermarkMode} disabled={!connected} onchange={(event) => setWatermark((event.currentTarget as HTMLSelectElement).value as 'default' | 'custom_with_default' | 'custom_only' | 'none')}>
         <option value="default">Default Sono-Renderer watermark</option>
         <option value="custom_with_default">Custom watermark alongside the Sono-Renderer watermark</option>
+        <option value="custom_only">Custom watermark only (hide the Sono-Renderer watermark)</option>
         <option value="none">No watermark</option>
-        {#if watermarkMode === 'custom_only'}
-          <option value="custom_only" disabled>Custom watermark only (loaded configuration)</option>
-        {/if}
       </select>
     </label>
-    {#if watermarkMode === 'custom_only'}
-      <p class="pl-6 text-sm text-amber-800 dark:text-amber-300" role="status">Loaded configuration: custom watermark only. Choose one of the modes above to replace it.</p>
-    {/if}
     {#if watermarkMode === 'custom_with_default' || watermarkMode === 'custom_only'}
       <label class="flex flex-wrap items-center gap-2 pl-6 text-sm">
         <span>Custom watermark text</span>

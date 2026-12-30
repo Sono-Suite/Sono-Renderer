@@ -24,6 +24,10 @@ export class RendererSession {
     gpu_frame_json(): string;
     gpu_instance_data_len(): number;
     gpu_instance_data_ptr(): number;
+    /**
+     * Store a PNG watermark image (1..=4096 px, at most 8 MiB) under `id`; replaces any earlier image with that id.
+     */
+    insert_watermark_asset(id: string, bytes: Uint8Array): void;
     load_engine(bytes: Uint8Array): void;
     load_level(bytes: Uint8Array): void;
     /**
@@ -43,6 +47,10 @@ export class RendererSession {
     constructor();
     presentation_state_json(): string;
     rasterize_last_frame(): Uint8Array;
+    /**
+     * Drop a watermark image. Refused while the moving watermark draws it.
+     */
+    remove_watermark_asset(id: string): void;
     /**
      * Render an intro or results stage frame; `stage` is `intro` or `results`.
      */
@@ -64,6 +72,12 @@ export class RendererSession {
      * square PNG or JPEG jacket, then use it as the background image.
      */
     set_pjsekai_background(base: Uint8Array, side_mask: Uint8Array, mask: Uint8Array, frame: Uint8Array, jacket: Uint8Array): void;
+    /**
+     * Generate the v3 (new UI) jacket background from the seven bundled v3 PNG layers
+     * (base, side cover, side mask, centre cover, centre mask, windows, bottom) and a
+     * square PNG or JPEG jacket, then use it as the background image.
+     */
+    set_pjsekai_background_v3(base: Uint8Array, side_cover: Uint8Array, side_mask: Uint8Array, center_cover: Uint8Array, center_mask: Uint8Array, windows: Uint8Array, bottom: Uint8Array, jacket: Uint8Array): void;
     set_presentation_options(enabled: boolean, animate_score: boolean, duration: number): void;
     set_watermark_config_json(json: string): void;
     set_watermark_enabled(enabled: boolean): void;
@@ -73,6 +87,14 @@ export class RendererSession {
     set_watermark_mode(mode: string): void;
     texture_bytes(id: number): Uint8Array;
     texture_info_json(): string;
+    /**
+     * `WatermarkConfig` JSON for a profile document; validates format and schema. Stateless.
+     */
+    watermark_config_json_from_profile(bytes: Uint8Array): string;
+    /**
+     * Profile document (desktop format, schema 1) for a `WatermarkConfig` JSON document. Stateless.
+     */
+    watermark_profile_json(config_json: string): string;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -97,6 +119,7 @@ export interface InitOutput {
     readonly renderersession_gpu_frame_json: (a: number) => [number, number, number, number];
     readonly renderersession_gpu_instance_data_len: (a: number) => number;
     readonly renderersession_gpu_instance_data_ptr: (a: number) => number;
+    readonly renderersession_insert_watermark_asset: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_level: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_load_next_sekai_defaults: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -108,6 +131,7 @@ export interface InitOutput {
     readonly renderersession_new: () => number;
     readonly renderersession_presentation_state_json: (a: number) => [number, number, number, number];
     readonly renderersession_rasterize_last_frame: (a: number) => [number, number, number, number];
+    readonly renderersession_remove_watermark_asset: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_render_chart_stage_rgb: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly renderersession_reset: (a: number) => void;
@@ -119,12 +143,15 @@ export interface InitOutput {
     readonly renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly renderersession_set_pjsekai_background: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
+    readonly renderersession_set_pjsekai_background_v3: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => [number, number];
     readonly renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
     readonly renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
-    readonly renderersession_set_watermark_enabled: (a: number, b: number) => void;
+    readonly renderersession_set_watermark_enabled: (a: number, b: number) => [number, number];
     readonly renderersession_set_watermark_mode: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_texture_bytes: (a: number, b: number) => [number, number, number, number];
     readonly renderersession_texture_info_json: (a: number) => [number, number, number, number];
+    readonly renderersession_watermark_config_json_from_profile: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly renderersession_watermark_profile_json: (a: number, b: number, c: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

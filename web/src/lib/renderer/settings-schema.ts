@@ -306,7 +306,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   {
     id: 'watermarkEnabled',
     label: 'Show attribution watermark',
-    description: 'Toggles the Noto Sans JP ExtraBold 800 watermark layer.',
+    description: 'Shows the fixed Sono-Renderer attribution badge. It is an embedded image, not live text.',
     category: 'Watermark',
     scope: 'Project',
     stability: 'stable',
@@ -370,7 +370,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   {
     id: 'watermarkFontWeight',
     label: 'Watermark font weight',
-    description: 'Font weight of the attribution line. Locked to ExtraBold 800 in this renderer.',
+    description: 'Not applicable: the attribution is an embedded image badge with no font weight. The moving text watermark uses Noto Sans JP ExtraBold 800.',
     category: 'Watermark',
     scope: 'Project',
     stability: 'stable',
@@ -381,7 +381,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     integer: true,
     defaultValue: WATERMARK_FONT_WEIGHT,
     browserStatus: 'unsupported',
-    browserNote: 'The runtime has no weight parameter; attribution text is locked to Noto Sans JP ExtraBold 800.'
+    browserNote: 'The attribution is an embedded image badge; it has no font weight setting. Only the moving text watermark uses Noto Sans JP.'
   },
 
   // Experiments

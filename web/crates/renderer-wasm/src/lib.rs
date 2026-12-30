@@ -58,8 +58,28 @@ impl RendererSession {
         self.renderer.set_diagnostics_enabled(enabled);
     }
 
-    pub fn set_watermark_enabled(&mut self, enabled: bool) {
-        self.renderer.set_watermark_enabled(enabled);
+    pub fn set_watermark_enabled(&mut self, enabled: bool) -> Result<(), JsValue> {
+        self.renderer.set_watermark_enabled(enabled).map_err(js_error)
+    }
+
+    /// Store a PNG watermark image (1..=4096 px, at most 8 MiB) under `id`; replaces any earlier image with that id.
+    pub fn insert_watermark_asset(&mut self, id: &str, bytes: &[u8]) -> Result<(), JsValue> {
+        self.renderer.insert_watermark_asset(id, bytes).map_err(js_error)
+    }
+
+    /// Drop a watermark image. Refused while the moving watermark draws it.
+    pub fn remove_watermark_asset(&mut self, id: &str) -> Result<(), JsValue> {
+        self.renderer.remove_watermark_asset(id).map_err(js_error)
+    }
+
+    /// Profile document (desktop format, schema 1) for a `WatermarkConfig` JSON document. Stateless.
+    pub fn watermark_profile_json(&self, config_json: &str) -> Result<String, JsValue> {
+        renderer_core::watermark::profile_json_from_config_json(config_json).map_err(js_error)
+    }
+
+    /// `WatermarkConfig` JSON for a profile document; validates format and schema. Stateless.
+    pub fn watermark_config_json_from_profile(&self, bytes: &[u8]) -> Result<String, JsValue> {
+        renderer_core::watermark::config_json_from_profile_json(bytes).map_err(js_error)
     }
 
     /// Select `default`, `custom_with_default`, `custom_only`, or `none`.
@@ -419,6 +439,34 @@ impl RendererSession {
         };
         self.renderer
             .set_pjsekai_background(assets, jacket)
+            .map_err(js_error)
+    }
+
+    /// Generate the v3 (new UI) jacket background from the seven bundled v3 PNG layers
+    /// (base, side cover, side mask, centre cover, centre mask, windows, bottom) and a
+    /// square PNG or JPEG jacket, then use it as the background image.
+    pub fn set_pjsekai_background_v3(
+        &mut self,
+        base: &[u8],
+        side_cover: &[u8],
+        side_mask: &[u8],
+        center_cover: &[u8],
+        center_mask: &[u8],
+        windows: &[u8],
+        bottom: &[u8],
+        jacket: &[u8],
+    ) -> Result<(), JsValue> {
+        let assets = renderer_core::background_gen::BackgroundV3AssetBytes {
+            base,
+            side_cover,
+            side_mask,
+            center_cover,
+            center_mask,
+            windows,
+            bottom,
+        };
+        self.renderer
+            .set_pjsekai_background_v3(assets, jacket)
             .map_err(js_error)
     }
 }

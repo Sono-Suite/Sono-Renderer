@@ -147,7 +147,8 @@ the release numbers below follow the new numbering.*
 | --- | --- | --- |
 | v1.2.1 | Hardware acceleration | Restore hardware MV decoding, hardware encoding by default, experimental AMD and Intel hardware paths on by default, faster rendering, GPU test policy |
 | v1.3.0 | Stabilise | VM verification, known issues, browser visual comparison, unused code, FIX-01 to FIX-10, RM-01, carried-forward v1.2.0 work |
-| v1.4.0 | Foundation | Legacy subsystem audit and approved removals, shared job configuration, AUTO-PLAY badge option (NF-06), custom-only watermark choice (NF-07) |
+| v1.3.3 | Patch | Custom-only watermark choice (NF-07; moved from v1.4.0 by the owner, 2026-12-30), browser watermark parity (NF-12), v3 generated background (NF-11), loading indicators and slider layout (FIX-34, FIX-35) |
+| v1.4.0 | Foundation | Legacy subsystem audit and approved removals, shared job configuration, AUTO-PLAY badge option (NF-06) |
 | v1.5.0 | Reliable rendering | 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
 | v1.5.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |
 | v1.6.0 | Unattended rendering | 3.1, 3.6, 3.3, 3.7 |

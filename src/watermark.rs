@@ -5,7 +5,7 @@
 //! function of configuration, seed, output dimensions, and renderer time.
 
 use crate::render_ui::{UiBitmap, UiBitmapFont};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -660,10 +660,15 @@ impl WatermarkMode {
         Self::None,
     ];
 
-    /// The only modes the official graphical applications offer as choices.
-    /// Custom-only is deliberately absent; it remains available to the backend,
-    /// CLI, JSON, and WASM configuration.
-    pub const GUI_CHOICES: [Self; 3] = [Self::Default, Self::CustomWithDefault, Self::None];
+    /// The modes the official graphical applications offer as choices (desktop
+    /// egui, Svelte desktop panel and browser). Custom-only is offered so users
+    /// are not forced to show the project attribution; it is never the default.
+    pub const GUI_CHOICES: [Self; 4] = [
+        Self::Default,
+        Self::CustomWithDefault,
+        Self::CustomOnly,
+        Self::None,
+    ];
 
     /// Stable identifier used by CLI flags, capabilities, and the JSON/IPC protocols.
     pub const fn id(self) -> &'static str {
@@ -711,6 +716,166 @@ impl std::str::FromStr for WatermarkMode {
             )
         })
     }
+}
+
+/// Largest accepted watermark PNG, in bytes, for in-memory (browser) insertion.
+pub const MAX_WATERMARK_ASSET_BYTES: usize = 8 * 1024 * 1024;
+/// Largest accepted watermark image side, in pixels (same rule as `load_external_data`).
+pub const MAX_WATERMARK_ASSET_DIMENSION: u32 = 4096;
+
+/// Reject ids that cannot name a watermark image file or profile entry.
+pub fn validate_watermark_asset_id(id: &str) -> Result<()> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed != id {
+        bail!("watermark asset id must be non-empty and have no surrounding spaces");
+    }
+    if id.len() > 128 || id.chars().any(|c| c.is_control() || c == '/' || c == '\\') {
+        bail!("watermark asset id {id:?} must be at most 128 bytes with no control characters or path separators");
+    }
+    Ok(())
+}
+
+/// Decode one watermark PNG from memory. Applies the same dimension rule as
+/// `WatermarkConfig::load_external_data` and the [`MAX_WATERMARK_ASSET_BYTES`] cap.
+pub fn decode_watermark_asset(id: &str, bytes: &[u8]) -> Result<UiBitmap> {
+    validate_watermark_asset_id(id)?;
+    ensure!(
+        bytes.len() <= MAX_WATERMARK_ASSET_BYTES,
+        "watermark image {id:?} is {} bytes; the limit is {MAX_WATERMARK_ASSET_BYTES}",
+        bytes.len()
+    );
+    let image = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .with_context(|| format!("identifying watermark image {id:?}"))?
+        .decode()
+        .with_context(|| format!("decoding watermark image {id:?}"))?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    if width == 0 || height == 0 || width.max(height) > MAX_WATERMARK_ASSET_DIMENSION {
+        bail!("watermark image {id:?} has invalid dimensions {width}x{height}");
+    }
+    Ok(UiBitmap {
+        width,
+        height,
+        rgba: Arc::new(image.into_raw()),
+    })
+}
+
+/// Profile markers: both `format` and `schema_version` must match, or both be absent (legacy).
+fn check_watermark_profile_markers(document: &mut serde_json::Value) -> Result<()> {
+    let object = document
+        .as_object_mut()
+        .context("watermark profile must be a JSON object")?;
+    match (object.remove("format"), object.remove("schema_version")) {
+        (None, None) => Ok(()),
+        (Some(format), Some(version)) => {
+            ensure!(
+                format.as_str() == Some(WATERMARK_PROFILE_FORMAT),
+                "watermark profile format must be {WATERMARK_PROFILE_FORMAT:?}"
+            );
+            ensure!(
+                version.as_u64() == Some(u64::from(WATERMARK_PROFILE_SCHEMA_VERSION)),
+                "unsupported watermark profile schema_version {version}; this build reads {WATERMARK_PROFILE_SCHEMA_VERSION}"
+            );
+            Ok(())
+        }
+        _ => bail!("watermark profile must state both format and schema_version, or neither"),
+    }
+}
+
+impl WatermarkConfig {
+    /// Parse a profile document from memory (browser import). Image files are not read here:
+    /// each asset id the profile names must be supplied by the user before it can be drawn.
+    pub fn from_profile_json(data: &[u8]) -> Result<Self> {
+        let mut document: serde_json::Value =
+            serde_json::from_slice(data).context("parsing watermark profile JSON")?;
+        check_watermark_profile_markers(&mut document)?;
+        let config: Self = serde_json::from_value(document).context("parsing watermark profile")?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Serialize as a profile document with the same format and schema markers the desktop reads.
+    pub fn to_profile_json(&self) -> Result<String> {
+        let mut value = serde_json::to_value(self).context("serializing watermark profile")?;
+        let object = value
+            .as_object_mut()
+            .context("watermark profile must serialize as an object")?;
+        object.insert(
+            "format".into(),
+            serde_json::Value::String(WATERMARK_PROFILE_FORMAT.into()),
+        );
+        object.insert(
+            "schema_version".into(),
+            serde_json::Value::from(WATERMARK_PROFILE_SCHEMA_VERSION),
+        );
+        serde_json::to_string_pretty(&value).context("writing watermark profile")
+    }
+
+    /// The bitmap for default-font moving text: the prepared copy when present, otherwise generated.
+    pub(crate) fn moving_text_bitmap(&self, text: &str, font_size: f64) -> Option<Arc<UiBitmap>> {
+        self.loaded_assets
+            .get(&moving_text_asset_key(text, font_size))
+            .cloned()
+            .or_else(|| default_watermark_text_bitmap(text, font_size))
+    }
+}
+
+/// Browser helper: a `WatermarkConfig` JSON document as a profile document (validated first).
+pub fn profile_json_from_config_json(json: &str) -> Result<String> {
+    let config: WatermarkConfig =
+        serde_json::from_str(json).context("parsing watermark config JSON")?;
+    config.validate()?;
+    config.to_profile_json()
+}
+
+/// Browser helper: a profile document as a `WatermarkConfig` JSON document. Image files named by
+/// the profile are listed in `assets` but not read; the user must supply each one.
+pub fn config_json_from_profile_json(data: &[u8]) -> Result<String> {
+    let config = WatermarkConfig::from_profile_json(data)?;
+    serde_json::to_string(&config).context("serializing watermark config")
+}
+
+/// Golden FNV-1a hash of the moving Japanese text fixture. The desktop crate and renderer-core
+/// compile this same source, so both must produce this value; see `moving_text_parity_hash`.
+#[cfg(test)]
+pub(crate) const MOVING_TEXT_PARITY_GOLDEN: u64 = 17_956_867_182_239_709_884;
+
+/// Render one fixed frame with Japanese moving text (Noto Sans JP path) and hash its pixels.
+#[cfg(test)]
+pub(crate) fn moving_text_parity_hash() -> u64 {
+    let mut config = WatermarkConfig::default();
+    config.attribution.enabled = false;
+    config.moving.enabled = true;
+    config.moving.font_size = 48.0;
+    config.moving.opacity = 1.0;
+    config.moving.rotation_degrees = 0.0;
+    config.moving.color = [255, 255, 255, 255];
+    config.moving.content = WatermarkContent::Text {
+        text: "Sono-Renderer 日本語テキスト※「透かし」".into(),
+    };
+    config.loaded_assets.insert(
+        moving_text_asset_key(
+            "Sono-Renderer 日本語テキスト※「透かし」",
+            config.moving.font_size,
+        ),
+        default_watermark_text_bitmap(
+            "Sono-Renderer 日本語テキスト※「透かし」",
+            config.moving.font_size,
+        )
+        .expect("Noto Sans JP is available for the parity fixture"),
+    );
+    let (width, height) = (640_u32, 360_u32);
+    let mut rgb = vec![0u8; (width * height * 3) as usize];
+    render_after_gameplay_ui(&mut rgb, width, height, &config, 0.0)
+        .expect("moving text renders in the parity fixture");
+    assert!(
+        rgb.iter().any(|&v| v != 0),
+        "the parity fixture drew no moving text"
+    );
+    rgb.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Draw a configured moving mark immediately after the background and mask,
@@ -906,9 +1071,8 @@ fn append_moving_gpu_plan(
     ];
     match &moving.content {
         WatermarkContent::Text { text } => {
-            #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
-            if moving.font.is_none() {
-                if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
+            if moving.font.is_none() && noto_moving_text_available() {
+                if let Some(bitmap) = config.moving_text_bitmap(text, moving.font_size) {
                     plan.append_watermark_image(
                         &bitmap,
                         [0, 0, bitmap.width, bitmap.height],
@@ -1020,15 +1184,25 @@ fn render_attribution(
     Ok(())
 }
 
-#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 const DEFAULT_WATERMARK_LINE_HEIGHT: f64 = 1.2;
 
-#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
 fn default_watermark_text_lines(text: &str) -> Vec<&str> {
     text.split('\n').take(16).collect()
 }
 
-#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+/// Default moving text is drawn with Noto Sans JP (ExtraBold) whenever that font is
+/// available: always on desktop, and on wasm once the browser has installed it.
+pub(crate) fn noto_moving_text_available() -> bool {
+    crate::chart_presentation::typography::font_available()
+}
+
+/// `loaded_assets` key of the generated default-font moving text bitmap. The text and size are
+/// part of the key, so a stale bitmap is never used after an edit.
+pub(crate) fn moving_text_asset_key(text: &str, font_size: f64) -> String {
+    let size_tenths = (font_size.max(0.1) * 10.0).round() as u32;
+    format!("\u{0}moving-text:{size_tenths}:{text}")
+}
+
 fn measure_default_watermark_text(text: &str, font_size: f64) -> [f64; 2] {
     use crate::chart_presentation::typography::{measure_text, FontWeight};
     let lines = default_watermark_text_lines(text);
@@ -1050,10 +1224,16 @@ fn measure_default_watermark_text(text: &str, font_size: f64) -> [f64; 2] {
     ]
 }
 
-#[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
-fn default_watermark_text_bitmap(text: &str, font_size: f64) -> Option<std::sync::Arc<UiBitmap>> {
+pub(crate) fn default_watermark_text_bitmap(
+    text: &str,
+    font_size: f64,
+) -> Option<std::sync::Arc<UiBitmap>> {
     use crate::chart_presentation::typography::{draw_text_centered, FontWeight};
     use std::sync::{Arc, Mutex, OnceLock};
+    // wasm builds have no Noto Sans JP until the browser installs it; the caller then uses the bitmap font.
+    if !crate::chart_presentation::typography::font_available() {
+        return None;
+    }
 
     const MAX_CACHE_ENTRIES: usize = 64;
     type CacheMap = std::collections::HashMap<(String, u32), Arc<UiBitmap>>;
@@ -1127,8 +1307,7 @@ fn measure_moving_watermark_text(
     fonts: &BTreeMap<String, UiBitmapFont>,
     assets: &BTreeMap<String, std::sync::Arc<UiBitmap>>,
 ) -> [f64; 2] {
-    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
-    if font_name.is_none() {
+    if font_name.is_none() && noto_moving_text_available() {
         return measure_default_watermark_text(text, font_size);
     }
     crate::render_ui::measure_watermark_text(text, font_size, font_name, fonts, assets)
@@ -1175,9 +1354,8 @@ fn render_moving(
     ];
     match &moving.content {
         WatermarkContent::Text { text } => {
-            #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
-            if moving.font.is_none() {
-                if let Some(bitmap) = default_watermark_text_bitmap(text, moving.font_size) {
+            if moving.font.is_none() && noto_moving_text_available() {
+                if let Some(bitmap) = config.moving_text_bitmap(text, moving.font_size) {
                     crate::render_ui::render_watermark_image(
                         rgb,
                         width,
@@ -2106,19 +2284,32 @@ mod tests {
 }
 
 #[cfg(test)]
+mod parity_tests {
+    use super::*;
+
+    #[test]
+    fn moving_japanese_text_pixels_match_the_golden_hash() {
+        // Desktop and browser-core compile this same source; renderer-core asserts the same golden.
+        assert_eq!(moving_text_parity_hash(), MOVING_TEXT_PARITY_GOLDEN);
+    }
+}
+
+#[cfg(test)]
 mod mode_tests {
     use super::*;
 
     #[test]
-    fn gui_choices_exclude_custom_only_and_each_choice_is_reachable() {
+    fn gui_choices_offer_custom_only_and_each_choice_is_reachable() {
         assert_eq!(
             WatermarkMode::GUI_CHOICES,
             [
                 WatermarkMode::Default,
                 WatermarkMode::CustomWithDefault,
+                WatermarkMode::CustomOnly,
                 WatermarkMode::None
             ]
         );
+        assert_ne!(WatermarkConfig::default().mode(), WatermarkMode::CustomOnly);
         for choice in WatermarkMode::GUI_CHOICES {
             // Starting from every mode, a GUI choice yields exactly that choice.
             for start in WatermarkMode::ALL {
@@ -2131,7 +2322,7 @@ mod mode_tests {
     }
 
     #[test]
-    fn loaded_custom_only_is_preserved_until_a_gui_choice_replaces_it() {
+    fn custom_only_is_kept_until_another_mode_is_chosen() {
         let mut config = WatermarkConfig::default();
         config.set_mode(WatermarkMode::CustomOnly);
         config.moving.content = WatermarkContent::Text {
@@ -2143,7 +2334,7 @@ mod mode_tests {
         let saved = serde_json::to_string(&config).unwrap();
         let reloaded: WatermarkConfig = serde_json::from_str(&saved).unwrap();
         assert_eq!(reloaded, loaded);
-        // Only an explicit GUI choice replaces it.
+        // Only an explicit mode choice replaces it.
         config.set_mode(WatermarkMode::CustomWithDefault);
         assert_eq!(config.mode(), WatermarkMode::CustomWithDefault);
         assert!(

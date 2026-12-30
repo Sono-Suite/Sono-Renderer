@@ -9,16 +9,19 @@
 //! never runs per frame.
 
 use crate::background_gen::{
-    self, BackgroundAssetBytes, GeneratedBackground, MAX_JACKET_BYTES, MAX_JACKET_SIDE,
-    MIN_JACKET_SIDE,
+    self, BackgroundAssetSet, BackgroundStyle, GeneratedBackground, MAX_JACKET_BYTES,
+    MAX_JACKET_SIDE, MIN_JACKET_SIDE,
 };
 use crate::formats::BackgroundAssets;
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
-/// Aspect ratio (width / height) of every generated background.
-pub const GENERATED_ASPECT_RATIO: f64 =
-    background_gen::OUTPUT_WIDTH as f64 / background_gen::OUTPUT_HEIGHT as f64;
+/// Aspect ratio (width / height) of the image a style generates. The v1 image is wide;
+/// the v3 image is square.
+pub fn generated_aspect_ratio(style: BackgroundStyle) -> f64 {
+    let (width, height) = style.output_size();
+    f64::from(width) / f64::from(height)
+}
 
 /// Message used everywhere the option is set in a build without the feature.
 pub const FEATURE_DISABLED_MESSAGE: &str =
@@ -91,27 +94,29 @@ pub fn preflight(path: &Path) -> Result<()> {
 }
 
 /// Replaces the background image with a generated one. The selected background's
-/// configuration is kept. Its aspect ratio comes from the generated image, as in the browser.
+/// configuration is kept. The layout comes from the style: v1 covers the screen unscaled;
+/// v3 uses the Next SEKAI layout (see [`BackgroundStyle::layout`]).
 pub fn replace_background_image(
     background: &mut BackgroundAssets,
+    style: BackgroundStyle,
     generated: &GeneratedBackground,
 ) {
     background.width = generated.width;
     background.height = generated.height;
     background.rgba = generated.rgba.clone();
-    // The selected background's scale and fit are meant for its own image; the
-    // generated image is wide already and covers the screen unstretched.
-    background.data.aspect_ratio = None;
-    background.data.fit = "cover".to_owned();
-    background.data.scale_x = None;
-    background.data.scale_y = None;
+    let layout = style.layout();
+    background.data.aspect_ratio = layout.aspect_ratio;
+    background.data.fit = layout.fit.to_owned();
+    background.data.scale_x = layout.scale_x;
+    background.data.scale_y = layout.scale_y;
 }
 
-/// Generates from `path` using the given asset bytes and replaces the background image.
+/// Generates the `style` image from `path` using the given assets and replaces the background image.
 #[cfg_attr(not(feature = "pjsekai-background"), allow(dead_code))]
 pub(crate) fn apply_with_assets(
     background: &mut BackgroundAssets,
-    assets: &BackgroundAssetBytes<'_>,
+    style: BackgroundStyle,
+    assets: &BackgroundAssetSet<'_>,
     path: &Path,
 ) -> Result<()> {
     preflight(path)?;
@@ -121,21 +126,30 @@ pub(crate) fn apply_with_assets(
             path.display()
         )
     })?;
-    let generated = background_gen::generate(assets, &jacket)
+    let generated = background_gen::generate_style(style, assets, &jacket)
         .with_context(|| format!("generating background from {}", path.display()))?;
-    replace_background_image(background, &generated);
+    replace_background_image(background, style, &generated);
     Ok(())
 }
 
 /// Replaces the background image with one generated from `path` and the bundled assets.
 #[cfg(feature = "pjsekai-background")]
-pub fn apply(background: &mut BackgroundAssets, path: &Path) -> Result<()> {
-    apply_with_assets(background, &background_gen::bundled_asset_bytes(), path)
+pub fn apply(background: &mut BackgroundAssets, style: BackgroundStyle, path: &Path) -> Result<()> {
+    apply_with_assets(
+        background,
+        style,
+        &background_gen::bundled_asset_set(),
+        path,
+    )
 }
 
 /// Without the feature there is nothing to generate; the caller reports the error.
 #[cfg(not(feature = "pjsekai-background"))]
-pub fn apply(_background: &mut BackgroundAssets, _path: &Path) -> Result<()> {
+pub fn apply(
+    _background: &mut BackgroundAssets,
+    _style: BackgroundStyle,
+    _path: &Path,
+) -> Result<()> {
     bail!("{FEATURE_DISABLED_MESSAGE}")
 }
 
@@ -144,6 +158,7 @@ pub fn apply(_background: &mut BackgroundAssets, _path: &Path) -> Result<()> {
 pub fn background_for_session(
     background: Option<BackgroundAssets>,
     jacket: Option<&Path>,
+    style: BackgroundStyle,
 ) -> Result<Option<BackgroundAssets>> {
     let Some(jacket) = jacket else {
         return Ok(background);
@@ -151,7 +166,7 @@ pub fn background_for_session(
     let Some(mut background) = background else {
         bail!("the generated background needs a background resource; choose the Next SEKAI default background");
     };
-    apply(&mut background, jacket)?;
+    apply(&mut background, style, jacket)?;
     Ok(Some(background))
 }
 
@@ -190,18 +205,60 @@ mod tests {
         bytes
     }
 
-    /// Stand-in assets with the sizes the generator requires. They are solid colours.
-    fn synthetic_assets() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
-        (
-            solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [40, 60, 90, 255]),
-            solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [255, 255, 255, 255]),
-            solid_png(
-                background_gen::OUTPUT_WIDTH,
-                background_gen::OUTPUT_HEIGHT,
-                [200, 200, 200, 255],
-            ),
-            solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [0, 0, 0, 0]),
-        )
+    /// Stand-in assets with the sizes the generators require. They are solid colours.
+    struct SyntheticAssets {
+        v1: [Vec<u8>; 4],
+        v3: [Vec<u8>; 7],
+    }
+
+    impl SyntheticAssets {
+        fn new() -> Self {
+            let v3_size = background_gen::V3_SIZE;
+            Self {
+                v1: [
+                    solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [40, 60, 90, 255]),
+                    solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [255, 255, 255, 255]),
+                    solid_png(
+                        background_gen::OUTPUT_WIDTH,
+                        background_gen::OUTPUT_HEIGHT,
+                        [200, 200, 200, 255],
+                    ),
+                    solid_png(BASE_TEST_WIDTH, BASE_TEST_HEIGHT, [0, 0, 0, 0]),
+                ],
+                v3: [
+                    solid_png(v3_size, v3_size, [40, 60, 90, 255]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 0]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 255]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 0]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 255]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 0]),
+                    solid_png(v3_size, v3_size, [0, 0, 0, 0]),
+                ],
+            }
+        }
+
+        fn set(&self) -> BackgroundAssetSet<'_> {
+            let [base, side_mask, mask, frame] = &self.v1;
+            let [v3_base, side_cover, side_mask3, center_cover, center_mask, windows, bottom] =
+                &self.v3;
+            BackgroundAssetSet {
+                v1: background_gen::BackgroundAssetBytes {
+                    base,
+                    side_mask,
+                    mask,
+                    frame,
+                },
+                v3: background_gen::BackgroundV3AssetBytes {
+                    base: v3_base,
+                    side_cover,
+                    side_mask: side_mask3,
+                    center_cover,
+                    center_mask,
+                    windows,
+                    bottom,
+                },
+            }
+        }
     }
 
     fn selected_background() -> BackgroundAssets {
@@ -275,18 +332,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let jacket = directory.path().join("jacket.png");
         std::fs::write(&jacket, jacket_png(64)).unwrap();
-        let (base, side_mask, mask, frame) = synthetic_assets();
-        let assets = BackgroundAssetBytes {
-            base: &base,
-            side_mask: &side_mask,
-            mask: &mask,
-            frame: &frame,
-        };
+        let synthetic = SyntheticAssets::new();
+        let assets = synthetic.set();
         let jacket_bytes = std::fs::read(&jacket).unwrap();
-        let expected = background_gen::generate(&assets, &jacket_bytes).unwrap();
+        let expected = background_gen::generate(&assets.v1, &jacket_bytes).unwrap();
 
         let mut background = selected_background();
-        apply_with_assets(&mut background, &assets, &jacket).unwrap();
+        apply_with_assets(&mut background, BackgroundStyle::V1, &assets, &jacket).unwrap();
 
         assert_eq!(background.width, background_gen::OUTPUT_WIDTH);
         assert_eq!(background.height, background_gen::OUTPUT_HEIGHT);
@@ -299,6 +351,36 @@ mod tests {
         );
         // The selected background's configuration is kept.
         assert_eq!(background.configuration.mask, "#0000");
+    }
+
+    #[test]
+    fn v3_background_uses_the_square_image_and_the_next_sekai_layout() {
+        let directory = tempfile::tempdir().unwrap();
+        let jacket = directory.path().join("jacket.png");
+        std::fs::write(&jacket, jacket_png(64)).unwrap();
+        let synthetic = SyntheticAssets::new();
+        let assets = synthetic.set();
+        let jacket_bytes = std::fs::read(&jacket).unwrap();
+        let expected =
+            background_gen::generate_style(BackgroundStyle::V3, &assets, &jacket_bytes).unwrap();
+
+        let mut background = selected_background();
+        apply_with_assets(&mut background, BackgroundStyle::V3, &assets, &jacket).unwrap();
+
+        assert_eq!(background.width, background_gen::V3_SIZE);
+        assert_eq!(background.height, background_gen::V3_SIZE);
+        assert_eq!(background.rgba, expected.rgba);
+        assert_eq!(background.data.aspect_ratio, Some(1.778));
+        assert_eq!(background.data.fit, "contain");
+        assert_eq!(background.data.scale_x, Some(1.282));
+        assert_eq!(background.data.scale_y, Some(2.279));
+        assert_eq!(background.configuration.mask, "#0000");
+    }
+
+    #[test]
+    fn generated_aspect_ratio_follows_the_style_output_size() {
+        assert!((generated_aspect_ratio(BackgroundStyle::V1) - 2048.0 / 970.0).abs() < 1e-12);
+        assert!((generated_aspect_ratio(BackgroundStyle::V3) - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -319,6 +401,31 @@ mod tests {
             serde_json::from_str(r#"{"particles":null,"effects":null,"background":null,"particle_name":null,"effect_name":null,"background_name":null}"#)
                 .unwrap();
         assert_eq!(old.pjsekai_jacket, None);
+    }
+
+    #[test]
+    fn generated_style_defaults_to_v3_and_a_jacket_without_a_style_is_v1() {
+        // No style set: the default look is v3 whatever the jacket is.
+        let mut config = ResourceOverrides::default();
+        assert_eq!(config.effective_background_style(), BackgroundStyle::V3);
+        config.pjsekai_jacket = Some(PathBuf::from("art/jacket.png"));
+        assert_eq!(config.effective_background_style(), BackgroundStyle::V1);
+
+        // A file saved before the style was stored: a jacket but no style field is v1.
+        let old: ResourceOverrides =
+            serde_json::from_str(r#"{"pjsekai_jacket":"art/jacket.png"}"#).unwrap();
+        assert_eq!(old.pjsekai_background_style, None);
+        assert_eq!(old.effective_background_style(), BackgroundStyle::V1);
+
+        // A stored style always wins, and a saved jacket writes its style.
+        let v3 = ResourceOverrides {
+            pjsekai_jacket: Some(PathBuf::from("art/jacket.png")),
+            pjsekai_background_style: Some(BackgroundStyle::V3),
+            ..ResourceOverrides::default()
+        };
+        let value = serde_json::to_value(&v3).unwrap();
+        assert_eq!(value["pjsekai_background_style"], "v3");
+        assert_eq!(v3.effective_background_style(), BackgroundStyle::V3);
     }
 
     #[test]
@@ -348,8 +455,11 @@ mod tests {
     #[test]
     fn session_background_is_untouched_without_a_generated_image() {
         let background = selected_background();
-        let kept = background_for_session(Some(background.clone()), None).unwrap();
+        let kept =
+            background_for_session(Some(background.clone()), None, BackgroundStyle::V1).unwrap();
         assert_eq!(kept.map(|kept| kept.rgba), Some(background.rgba));
-        assert!(background_for_session(None, None).unwrap().is_none());
+        assert!(background_for_session(None, None, BackgroundStyle::V3)
+            .unwrap()
+            .is_none());
     }
 }

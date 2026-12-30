@@ -19,6 +19,7 @@ export const renderersession_gpu_frame_binary_json: (a: number) => [number, numb
 export const renderersession_gpu_frame_json: (a: number) => [number, number, number, number];
 export const renderersession_gpu_instance_data_len: (a: number) => number;
 export const renderersession_gpu_instance_data_ptr: (a: number) => number;
+export const renderersession_insert_watermark_asset: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const renderersession_load_engine: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_level: (a: number, b: number, c: number) => [number, number];
 export const renderersession_load_next_sekai_defaults: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -30,6 +31,7 @@ export const renderersession_load_resources_with_skin_name: (a: number, b: numbe
 export const renderersession_new: () => number;
 export const renderersession_presentation_state_json: (a: number) => [number, number, number, number];
 export const renderersession_rasterize_last_frame: (a: number) => [number, number, number, number];
+export const renderersession_remove_watermark_asset: (a: number, b: number, c: number) => [number, number];
 export const renderersession_render_chart_stage_rgb: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
 export const renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const renderersession_reset: (a: number) => void;
@@ -41,12 +43,15 @@ export const renderersession_set_mv_follow_runtime_background: (a: number, b: nu
 export const renderersession_set_mv_frame_metadata: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_mv_frame_rgba: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const renderersession_set_pjsekai_background: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
+export const renderersession_set_pjsekai_background_v3: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => [number, number];
 export const renderersession_set_presentation_options: (a: number, b: number, c: number, d: number) => [number, number];
 export const renderersession_set_watermark_config_json: (a: number, b: number, c: number) => [number, number];
-export const renderersession_set_watermark_enabled: (a: number, b: number) => void;
+export const renderersession_set_watermark_enabled: (a: number, b: number) => [number, number];
 export const renderersession_set_watermark_mode: (a: number, b: number, c: number) => [number, number];
 export const renderersession_texture_bytes: (a: number, b: number) => [number, number, number, number];
 export const renderersession_texture_info_json: (a: number) => [number, number, number, number];
+export const renderersession_watermark_config_json_from_profile: (a: number, b: number, c: number) => [number, number, number, number];
+export const renderersession_watermark_profile_json: (a: number, b: number, c: number) => [number, number, number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __externref_table_dealloc: (a: number) => void;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;

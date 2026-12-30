@@ -2309,6 +2309,8 @@ struct Desktop {
     last_diagnostic: Option<crate::render_diagnostics::RenderDiagnosticRecord>,
     options: Vec<serde_json::Value>,
     engine_job: Option<EngineJob>,
+    /// At most one background file read; see `file_load`.
+    file_loads: file_load::FileLoads<file_load::FileLoadIntent, file_load::LoadedFile>,
     options_engine: PathBuf,
     options_engine_is_default: bool,
     loaded_watch: Option<(PathBuf, Arc<Vec<crate::watch::EngineNode>>)>,
@@ -2672,6 +2674,7 @@ impl Default for Desktop {
             last_diagnostic: None,
             options: Vec::new(),
             engine_job: None,
+            file_loads: Default::default(),
             options_engine: PathBuf::new(),
             options_engine_is_default: false,
             loaded_watch: None,
@@ -2994,6 +2997,11 @@ fn friendly_beginner_error(details: &str) -> String {
 }
 impl Desktop {
     fn start(&mut self, ctx: &egui::Context) {
+        if self.file_loads.is_pending() {
+            self.summary = "Wait for the file to finish loading before rendering.".into();
+            self.error = true;
+            return;
+        }
         if self.job.is_some() {
             return;
         }
@@ -3210,125 +3218,291 @@ impl Desktop {
         self.error = false;
     }
 
-    fn open_project(&mut self, path: PathBuf) {
-        let loaded = crate::project::RenderProject::load(&path);
-        match loaded {
-            Ok(project) => {
-                self.navigate_workflow(crate::workspace::WorkflowId::QuickRender);
-                self.input_discovery = None;
-                self.input_discovery_selection.clear();
-                match project.resolve_config(
-                    &path,
-                    &self.config,
-                    self.profile_manager.as_ref(),
-                    None,
-                ) {
-                    Ok((config, profile)) => {
-                        self.config = config;
-                        if let Some(profile) = profile {
-                            self.active_profile_id = Some(profile.id.clone());
-                            self.profile_name_input = profile.name;
-                        }
-                        self.project_error = None;
-                        self.error = false;
-                        self.summary = format!("Opened project: {}", path.display());
-                    }
-                    Err(error) => {
-                        // Keep the project open for inspection and repair even
-                        // when its required profile is unavailable.
-                        let base = path
-                            .parent()
-                            .filter(|p| !p.as_os_str().is_empty())
-                            .unwrap_or_else(|| std::path::Path::new("."));
-                        let paths = project.resolved_inputs(base);
-                        if let Some(choices) = &project.overrides.resource_choices {
-                            crate::resource_selection::write_choices(&mut self.config, choices);
-                        }
-                        self.config.engine = paths.engine.unwrap_or_default();
-                        self.config.level = paths.level.unwrap_or_default();
-                        self.config.resources = paths.resources.unwrap_or_default();
-                        self.config.music = paths.music;
-                        self.config.mv = paths.mv;
-                        self.config.resource_overrides.particles = paths.particle_resources;
-                        self.config.resource_overrides.effects = paths.effects_resources;
-                        self.config.resource_overrides.background = paths.background_resources;
-                        if let Some(output) = &project.overrides.output {
-                            self.config.output = Some(if output.is_absolute() {
-                                output.clone()
-                            } else {
-                                base.join(output)
-                            });
-                        }
-                        if let Some(value) = project.overrides.start_time {
-                            self.config.start_time = value;
-                        }
-                        if let Some(value) = project.overrides.duration {
-                            self.config.duration = value;
-                        }
-                        if let Some(value) = project.overrides.whole_chart {
-                            self.config.whole_chart = value;
-                        }
-                        if let Some(value) = project.overrides.fps {
-                            self.config.fps = value;
-                        }
-                        if let Some(value) = project.overrides.width {
-                            self.config.width = value;
-                        }
-                        if let Some(value) = project.overrides.height {
-                            self.config.height = value;
-                        }
-                        if let Some(value) = &project.overrides.layers {
-                            self.config.layers = value.clone();
-                        }
-                        if let Some(value) = project.overrides.apply_engine_background_rotation {
-                            self.config.apply_engine_background_rotation = value;
-                        }
-                        self.project_error =
-                            Some(format!("Project configuration needs attention: {error:#}"));
-                        self.error = true;
-                        self.summary =
-                            "Project opened, but its required configuration could not be resolved."
-                                .into();
-                    }
-                }
-                if let Some(snapshot) = project.extra.get(crate::chart_studio::PROJECT_LEVEL_KEY) {
-                    match crate::chart_studio::read_project_chart_snapshot(snapshot) {
-                        Ok(snapshot) => {
-                            let source = project
-                                .resolved_inputs(
-                                    path.parent().unwrap_or_else(|| std::path::Path::new(".")),
-                                )
-                                .level;
-                            let mut document = crate::chart_studio::ChartDocument::with_beat_grid(
-                                snapshot.level_data,
-                                snapshot.beat_grid,
-                            )
-                            .expect("validated project chart grid");
-                            document.mark_saved(source);
-                            if self.chart_studio.document.is_dirty() {
-                                self.chart_studio.pending_document = Some(document);
-                            } else {
-                                self.install_chart_document(document);
-                            }
-                        }
-                        Err(error) => {
-                            self.chart_studio.error = Some(format!(
-                                "Project chart snapshot could not be opened: {error}"
-                            ))
-                        }
-                    }
-                }
-                self.project = Some(project);
-                self.project_path = Some(path.clone());
-                self.project_recents.touch(&path);
-                let _ = self.project_recents.save(&self.project_recents_path);
+    fn poll_file_loads(&mut self, ctx: &egui::Context) {
+        if let Some((intent, result)) = self.file_loads.poll() {
+            self.apply_file_load(intent, result);
+            ctx.request_repaint();
+        } else if self.file_loads.is_pending() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    /// Applies a finished background load on the UI thread. Only the current load reaches here.
+    fn apply_file_load(
+        &mut self,
+        intent: file_load::FileLoadIntent,
+        result: Result<file_load::LoadedFile, String>,
+    ) {
+        use file_load::{FileLoadIntent as Intent, LoadedFile};
+        match (intent, result) {
+            (Intent::OpenProject, Ok(LoadedFile::Project { path, project })) => {
+                self.apply_opened_project(path, project)
             }
-            Err(error) => {
-                self.project_error = Some(format!("Could not open project: {error:#}"));
-                self.summary = "Project could not be opened.".into();
+            (Intent::OpenProject, Err(message)) => {
+                self.project_open_failed(format!("Could not open project: {message}"))
+            }
+            (Intent::DropProbe(_), Ok(LoadedFile::Project { path, project })) => {
+                self.apply_opened_project(path, project)
+            }
+            (Intent::DropProbe(files), _) => self.route_dropped_files(files),
+            (Intent::ChartLevel, Ok(LoadedFile::ChartLevel { document })) => {
+                if self.chart_studio.document.is_dirty() {
+                    self.chart_studio.pending_document = Some(document);
+                } else {
+                    self.install_chart_document(document);
+                }
+            }
+            (Intent::ChartLevel, Err(message)) => self.chart_studio.error = Some(message),
+            (Intent::UiProfile, Ok(LoadedFile::UiProfile { path, ui })) => {
+                self.apply_ui_profile(path, ui, None)
+            }
+            (Intent::UiProfile, Ok(LoadedFile::UiProfileRepair { path, ui, message })) => {
+                self.apply_ui_profile(path, ui, Some(message))
+            }
+            (Intent::UiProfile, Ok(LoadedFile::AssetPack { path })) => {
+                let import = rfd::MessageDialog::new()
+                    .set_title("Presentation asset pack selected")
+                    .set_description("This file is an asset pack, not a gameplay UI profile. Import it and create a profile from its assets?")
+                    .set_level(rfd::MessageLevel::Info)
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show() == rfd::MessageDialogResult::Yes;
+                if import {
+                    self.import_gameplay_ui_pack(&path, None);
+                }
+            }
+            (Intent::UiProfile, Err(message)) => {
+                self.summary = message;
+                self.error = true;
+            }
+            (Intent::LocateProject { missing }, Ok(LoadedFile::Project { path, project })) => {
+                self.apply_relocated_project(path, project, missing)
+            }
+            (Intent::LocateProject { .. }, Err(message)) => {
+                self.history_error = Some(format!("Could not load relocated project: {message}"))
+            }
+            _ => {}
+        }
+    }
+
+    fn start_ui_profile_load(&mut self, path: PathBuf) {
+        let job_path = path.clone();
+        self.file_loads.start(
+            "Loading gameplay UI profile",
+            file_load::FileLoadIntent::UiProfile,
+            move || file_load::read_ui_profile_selection(job_path),
+        );
+        self.summary = format!("Loading gameplay UI profile: {}", path.display());
+        self.error = false;
+    }
+
+    fn apply_ui_profile(
+        &mut self,
+        path: PathBuf,
+        ui: crate::render_ui::RendererUiConfig,
+        repair_message: Option<String>,
+    ) {
+        self.config.ui = ui;
+        self.gameplay_ui_asset_thumbnail_cache.clear();
+        self.gameplay_ui_asset_pack =
+            self.config.ui.resolved_asset_pack_path().and_then(|pack| {
+                crate::presentation_assets::PresentationAssetPack::load(pack).ok()
+            });
+        self.gameplay_ui_import_report = None;
+        self.gameplay_ui_selected_element = self
+            .config
+            .ui
+            .elements
+            .first()
+            .map(|element| element.id.clone());
+        match repair_message {
+            None => {
+                self.summary = format!("Loaded gameplay UI profile: {}", path.display());
+                self.error = false;
+            }
+            Some(message) => {
+                self.summary = format!("Profile layout loaded with missing external assets. {message} Choose Select / repair asset root to relink the pack without rebuilding the HUD.");
                 self.error = true;
             }
         }
+    }
+
+    fn start_relocated_project_load(
+        &mut self,
+        project_path: PathBuf,
+        pending_missing: Vec<(String, PathBuf)>,
+    ) {
+        let job_path = project_path.clone();
+        self.file_loads.start(
+            "Loading relocated project",
+            file_load::FileLoadIntent::LocateProject {
+                missing: pending_missing,
+            },
+            move || file_load::load_render_project(&job_path),
+        );
+    }
+
+    fn apply_relocated_project(
+        &mut self,
+        project_path: PathBuf,
+        project: crate::project::RenderProject,
+        pending_missing: Vec<(String, PathBuf)>,
+    ) {
+        let inputs =
+            project.resolved_inputs(project_path.parent().unwrap_or(std::path::Path::new(".")));
+        if let Some(config) = self.history_rerender_config.as_mut() {
+            for (role, old_path) in &pending_missing {
+                let candidate = match role.as_str() {
+                    "engine" => inputs.engine.as_ref(),
+                    "resources" => inputs.resources.as_ref(),
+                    "level" => inputs.level.as_ref(),
+                    "music" => inputs.music.as_ref(),
+                    "MV" => inputs.mv.as_ref(),
+                    "particle resources" => inputs.particle_resources.as_ref(),
+                    "effects resources" => inputs.effects_resources.as_ref(),
+                    "background resources" => inputs.background_resources.as_ref(),
+                    _ => None,
+                };
+                if let Some(candidate) = candidate.filter(|candidate| candidate.is_file()) {
+                    let _ = replace_history_input(config, role, candidate.clone());
+                } else {
+                    self.history_error = Some(format!(
+                        "The relocated project has no available {role} reference for {}",
+                        old_path.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Test helper: drives pending background loads to completion without a window.
+    #[cfg(test)]
+    fn finish_file_loads_for_test(&mut self) {
+        while self.file_loads.is_pending() {
+            match self.file_loads.poll() {
+                Some((intent, result)) => self.apply_file_load(intent, result),
+                None => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
+    fn open_project(&mut self, path: PathBuf) {
+        let job_path = path.clone();
+        self.file_loads.start(
+            "Loading project",
+            file_load::FileLoadIntent::OpenProject,
+            move || file_load::load_render_project(&job_path),
+        );
+        self.summary = format!("Loading project: {}", path.display());
+        self.error = false;
+    }
+
+    fn apply_opened_project(&mut self, path: PathBuf, project: crate::project::RenderProject) {
+        self.navigate_workflow(crate::workspace::WorkflowId::QuickRender);
+        self.input_discovery = None;
+        self.input_discovery_selection.clear();
+        match project.resolve_config(&path, &self.config, self.profile_manager.as_ref(), None) {
+            Ok((config, profile)) => {
+                self.config = config;
+                if let Some(profile) = profile {
+                    self.active_profile_id = Some(profile.id.clone());
+                    self.profile_name_input = profile.name;
+                }
+                self.project_error = None;
+                self.error = false;
+                self.summary = format!("Opened project: {}", path.display());
+            }
+            Err(error) => {
+                // Keep the project open for inspection and repair even
+                // when its required profile is unavailable.
+                let base = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| std::path::Path::new("."));
+                let paths = project.resolved_inputs(base);
+                if let Some(choices) = &project.overrides.resource_choices {
+                    crate::resource_selection::write_choices(&mut self.config, choices);
+                }
+                self.config.engine = paths.engine.unwrap_or_default();
+                self.config.level = paths.level.unwrap_or_default();
+                self.config.resources = paths.resources.unwrap_or_default();
+                self.config.music = paths.music;
+                self.config.mv = paths.mv;
+                self.config.resource_overrides.particles = paths.particle_resources;
+                self.config.resource_overrides.effects = paths.effects_resources;
+                self.config.resource_overrides.background = paths.background_resources;
+                if let Some(output) = &project.overrides.output {
+                    self.config.output = Some(if output.is_absolute() {
+                        output.clone()
+                    } else {
+                        base.join(output)
+                    });
+                }
+                if let Some(value) = project.overrides.start_time {
+                    self.config.start_time = value;
+                }
+                if let Some(value) = project.overrides.duration {
+                    self.config.duration = value;
+                }
+                if let Some(value) = project.overrides.whole_chart {
+                    self.config.whole_chart = value;
+                }
+                if let Some(value) = project.overrides.fps {
+                    self.config.fps = value;
+                }
+                if let Some(value) = project.overrides.width {
+                    self.config.width = value;
+                }
+                if let Some(value) = project.overrides.height {
+                    self.config.height = value;
+                }
+                if let Some(value) = &project.overrides.layers {
+                    self.config.layers = value.clone();
+                }
+                if let Some(value) = project.overrides.apply_engine_background_rotation {
+                    self.config.apply_engine_background_rotation = value;
+                }
+                self.project_error =
+                    Some(format!("Project configuration needs attention: {error:#}"));
+                self.error = true;
+                self.summary =
+                    "Project opened, but its required configuration could not be resolved.".into();
+            }
+        }
+        if let Some(snapshot) = project.extra.get(crate::chart_studio::PROJECT_LEVEL_KEY) {
+            match crate::chart_studio::read_project_chart_snapshot(snapshot) {
+                Ok(snapshot) => {
+                    let source = project
+                        .resolved_inputs(path.parent().unwrap_or_else(|| std::path::Path::new(".")))
+                        .level;
+                    let mut document = crate::chart_studio::ChartDocument::with_beat_grid(
+                        snapshot.level_data,
+                        snapshot.beat_grid,
+                    )
+                    .expect("validated project chart grid");
+                    document.mark_saved(source);
+                    if self.chart_studio.document.is_dirty() {
+                        self.chart_studio.pending_document = Some(document);
+                    } else {
+                        self.install_chart_document(document);
+                    }
+                }
+                Err(error) => {
+                    self.chart_studio.error = Some(format!(
+                        "Project chart snapshot could not be opened: {error}"
+                    ))
+                }
+            }
+        }
+        self.project = Some(project);
+        self.project_path = Some(path.clone());
+        self.project_recents.touch(&path);
+        let _ = self.project_recents.save(&self.project_recents_path);
+    }
+
+    fn project_open_failed(&mut self, message: String) {
+        self.project_error = Some(message);
+        self.summary = "Project could not be opened.".into();
+        self.error = true;
     }
 
     fn save_project_as(&mut self, path: PathBuf) {
@@ -3510,11 +3684,20 @@ impl Desktop {
             self.error = true;
             return;
         }
-        if files.len() == 1 && crate::project::RenderProject::load(&files[0]).is_ok() {
-            let path = files[0].clone();
-            self.open_project(path);
+        if files.len() == 1 {
+            // A single file may be a render project; it is read in the background before anything else is decided.
+            let probe = files[0].clone();
+            self.file_loads.start(
+                "Checking the dropped file",
+                file_load::FileLoadIntent::DropProbe(files),
+                move || file_load::load_render_project(&probe),
+            );
             return;
         }
+        self.route_dropped_files(files);
+    }
+
+    fn route_dropped_files(&mut self, files: Vec<PathBuf>) {
         if self.tab == 15 {
             self.presentation_import_dropped_files(&files);
             return;
@@ -4688,55 +4871,13 @@ impl Desktop {
                     }
                 }
             }
-            if ui.button("Load UI Profile...").clicked() {
+            if ui.add_enabled(!self.file_loads.is_pending(), egui::Button::new("Load UI Profile...")).clicked() {
                 let mut dialog = rfd::FileDialog::new()
                     .set_title("Load gameplay UI profile")
                     .add_filter("JSON profile or asset pack", &["json"]);
                 if let Some(parent) = self.parent.as_deref() { dialog = dialog.set_parent(parent); }
                 if let Some(path) = dialog.pick_file() {
-                    let is_pack = std::fs::read(&path).ok()
-                        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-                        .and_then(|json| json.get("format").and_then(serde_json::Value::as_str).map(str::to_owned))
-                        .is_some_and(|format| format == crate::presentation_assets::ASSET_PACK_FORMAT);
-                    if is_pack {
-                        let import = rfd::MessageDialog::new()
-                            .set_title("Presentation asset pack selected")
-                            .set_description("This file is an asset pack, not a gameplay UI profile. Import it and create a profile from its assets?")
-                            .set_level(rfd::MessageLevel::Info)
-                            .set_buttons(rfd::MessageButtons::YesNo)
-                            .show() == rfd::MessageDialogResult::Yes;
-                        if import { self.import_gameplay_ui_pack(&path, None); }
-                    } else {
-                        match self.config.set_ui_profile(&path).and_then(|()| self.config.ui.load_external_data()) {
-                            Ok(()) => {
-                                self.gameplay_ui_asset_thumbnail_cache.clear();
-                                self.gameplay_ui_asset_pack = self.config.ui.resolved_asset_pack_path()
-                                    .and_then(|pack| crate::presentation_assets::PresentationAssetPack::load(pack).ok());
-                                self.gameplay_ui_import_report = None;
-                                self.gameplay_ui_selected_element = self.config.ui.elements.first().map(|element| element.id.clone());
-                                self.summary = format!("Loaded gameplay UI profile: {}", path.display());
-                                self.error = false;
-                            }
-                            Err(error) => {
-                                let repairable = crate::render_ui::RendererUiConfig::load_profile_for_repair(&path)
-                                    .ok()
-                                    .filter(|ui| ui.asset_pack.is_some());
-                                if let Some(ui) = repairable {
-                                    self.config.ui = ui;
-                                    self.gameplay_ui_asset_thumbnail_cache.clear();
-                                    self.gameplay_ui_asset_pack = self.config.ui.resolved_asset_pack_path()
-                                        .and_then(|pack| crate::presentation_assets::PresentationAssetPack::load(pack).ok());
-                                    self.gameplay_ui_import_report = None;
-                                    self.gameplay_ui_selected_element = self.config.ui.elements.first().map(|element| element.id.clone());
-                                    self.summary = format!("Profile layout loaded with missing external assets. {error:#} Choose Select / repair asset root to relink the pack without rebuilding the HUD.");
-                                    self.error = true;
-                                } else {
-                                    self.summary = format!("Gameplay UI profile failed: {error:#}");
-                                    self.error = true;
-                                }
-                            }
-                        }
-                    }
+                    self.start_ui_profile_load(path);
                 }
             }
             if ui.button("Save UI Profile As...").clicked() {
@@ -8661,6 +8802,12 @@ impl Desktop {
     }
 
     fn start_presentation_preview(&mut self, ctx: &egui::Context) {
+        if self.file_loads.is_pending() {
+            self.summary =
+                "Wait for the file to finish loading before previewing or exporting.".into();
+            self.error = true;
+            return;
+        }
         if self.presentation_studio.audio_capture.is_some() {
             self.presentation_studio.error =
                 Some("Stop microphone capture before rendering a preview.".into());
@@ -8878,6 +9025,12 @@ impl Desktop {
     }
 
     fn start_presentation_export(&mut self, ctx: &egui::Context) {
+        if self.file_loads.is_pending() {
+            self.summary =
+                "Wait for the file to finish loading before previewing or exporting.".into();
+            self.error = true;
+            return;
+        }
         if self.presentation_studio.audio_capture.is_some() {
             self.presentation_studio.error =
                 Some("Stop microphone capture before exporting the composition.".into());
@@ -14942,7 +15095,12 @@ impl Desktop {
             }
             if !pending_missing.is_empty()
                 && ui
-                    .button("Locate moved project and resolve its relative inputs...")
+                    .add_enabled(
+                        !self.file_loads.is_pending(),
+                        egui::Button::new(
+                            "Locate moved project and resolve its relative inputs...",
+                        ),
+                    )
                     .clicked()
             {
                 let mut dialog = rfd::FileDialog::new()
@@ -14952,42 +15110,7 @@ impl Desktop {
                     dialog = dialog.set_parent(parent);
                 }
                 if let Some(project_path) = dialog.pick_file() {
-                    match crate::project::RenderProject::load(&project_path) {
-                        Ok(project) => {
-                            let inputs = project.resolved_inputs(
-                                project_path.parent().unwrap_or(std::path::Path::new(".")),
-                            );
-                            if let Some(config) = self.history_rerender_config.as_mut() {
-                                for (role, old_path) in &pending_missing {
-                                    let candidate = match role.as_str() {
-                                        "engine" => inputs.engine.as_ref(),
-                                        "resources" => inputs.resources.as_ref(),
-                                        "level" => inputs.level.as_ref(),
-                                        "music" => inputs.music.as_ref(),
-                                        "MV" => inputs.mv.as_ref(),
-                                        "particle resources" => inputs.particle_resources.as_ref(),
-                                        "effects resources" => inputs.effects_resources.as_ref(),
-                                        "background resources" => {
-                                            inputs.background_resources.as_ref()
-                                        }
-                                        _ => None,
-                                    };
-                                    if let Some(candidate) =
-                                        candidate.filter(|candidate| candidate.is_file())
-                                    {
-                                        let _ =
-                                            replace_history_input(config, role, candidate.clone());
-                                    } else {
-                                        self.history_error = Some(format!("The relocated project has no available {role} reference for {}", old_path.display()));
-                                    }
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            self.history_error =
-                                Some(format!("Could not load relocated project: {error:#}"))
-                        }
-                    }
+                    self.start_relocated_project_load(project_path, pending_missing.clone());
                 }
             }
             let missing = crate::render_history::missing_inputs(&config);
@@ -16334,6 +16457,12 @@ impl Desktop {
     }
 
     fn shared_status_ui(&mut self, ui: &mut egui::Ui) {
+        if let Some(label) = self.file_loads.label().map(|label| format!("{label}…")) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(label);
+            });
+        }
         if self.error && !self.summary.is_empty() {
             ui.colored_label(egui::Color32::LIGHT_RED, &self.summary);
         } else if self.job.is_some()
@@ -16404,6 +16533,7 @@ impl Desktop {
 
 impl eframe::App for Desktop {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_file_loads(ctx);
         // Recovery is application-scoped: changing tabs or showing Welcome
         // must not suspend a pending composition checkpoint.
         self.presentation_autosave(ctx);
@@ -17786,29 +17916,11 @@ impl Desktop {
     }
 
     fn load_chart_level_path(&mut self, path: PathBuf) {
-        match crate::formats::load_level_bounded(&path, crate::chart_studio::MAX_LEVELDATA_BYTES) {
-            Ok(mut level) => {
-                // Legacy package adapters attach item.json to this compatibility
-                // field; item metadata is not part of standalone LevelData.
-                if path.is_dir()
-                    || path.extension().is_some_and(|extension| {
-                        extension.to_string_lossy().eq_ignore_ascii_case("zip")
-                    })
-                {
-                    level.metadata = None;
-                }
-                let mut document = crate::chart_studio::ChartDocument::new(level);
-                document.mark_saved(Some(path));
-                if self.chart_studio.document.is_dirty() {
-                    self.chart_studio.pending_document = Some(document);
-                } else {
-                    self.install_chart_document(document);
-                }
-            }
-            Err(error) => {
-                self.chart_studio.error = Some(format!("Could not open LevelData: {error:#}"))
-            }
-        }
+        self.file_loads.start(
+            "Loading LevelData",
+            file_load::FileLoadIntent::ChartLevel,
+            move || file_load::load_chart_level(path),
+        );
     }
 
     fn install_chart_document(&mut self, document: crate::chart_studio::ChartDocument) {
@@ -21295,6 +21407,7 @@ mod tests {
         let mut app = Desktop::default();
 
         app.process_dropped_files(vec![path.clone()]);
+        app.finish_file_loads_for_test();
 
         assert!(app.welcome_visible);
         assert_eq!(
@@ -21309,6 +21422,49 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_project_reports_its_error_when_the_background_load_finishes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("broken.sonoproject");
+        std::fs::write(&path, b"{not json").unwrap();
+        let mut app = Desktop::default();
+
+        app.open_project(path);
+        assert!(
+            app.file_loads.is_pending(),
+            "the read runs in the background"
+        );
+        app.finish_file_loads_for_test();
+
+        assert!(!app.file_loads.is_pending());
+        assert!(app
+            .project_error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("Could not open project:")));
+        assert!(app.error);
+        assert!(app.project_path.is_none());
+    }
+
+    #[test]
+    fn a_newer_project_choice_supersedes_an_earlier_pending_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let broken = directory.path().join("broken.sonoproject");
+        std::fs::write(&broken, b"{not json").unwrap();
+        let good = directory.path().join("good.sonoproject");
+        crate::project::RenderProject::from_config(&RenderConfig::default(), None)
+            .save(&good)
+            .unwrap();
+        let mut app = Desktop::default();
+
+        app.open_project(broken);
+        app.open_project(good.clone());
+        app.finish_file_loads_for_test();
+
+        // The earlier (broken) result is never applied, so no error is shown for it.
+        assert!(app.project_error.is_none());
+        assert_eq!(app.project_path.as_deref(), Some(good.as_path()));
+    }
+
+    #[test]
     fn dropped_render_project_from_presentation_routes_to_render_inputs() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("render.sonoproject");
@@ -21319,6 +21475,7 @@ mod tests {
         app.tab = 15;
 
         app.process_dropped_files(vec![path.clone()]);
+        app.finish_file_loads_for_test();
 
         assert_eq!(app.tab, 0);
         assert_eq!(app.project_path.as_deref(), Some(path.as_path()));
@@ -21782,6 +21939,8 @@ mod tests {
 
 #[path = "gui/experiments_settings.rs"]
 mod experiments_settings;
+#[path = "gui/file_load.rs"]
+mod file_load;
 #[path = "gui/presentation_settings.rs"]
 mod presentation_settings;
 #[path = "gui/resource_picker.rs"]

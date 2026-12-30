@@ -5,10 +5,8 @@ impl Desktop {
         ui.heading("Renderer watermark");
         ui.small("Renderer by Nexint. Crediting Sono-Renderer is appreciated, but not strictly required (the watermark suffices as credit).");
         ui.label("Choose one watermark mode. The mode replaces the visibility switches; text, size, and layout are kept.");
-        // The graphical application offers exactly these three modes. Custom-only is a
-        // backend/CLI/API capability: a loaded custom-only configuration is shown below
-        // as its current state, is not written by display or saving, and is replaced
-        // only when one of these three choices is clicked.
+        // Custom-only is offered so the project attribution can be hidden. It is never
+        // the default: a configuration keeps its mode until a choice here is clicked.
         let current = self.config.watermark.mode();
         for choice in crate::watermark::WatermarkMode::GUI_CHOICES {
             let label = match choice {
@@ -16,17 +14,14 @@ impl Desktop {
                 crate::watermark::WatermarkMode::CustomWithDefault => {
                     "Custom watermark alongside the Sono-Renderer watermark"
                 }
+                crate::watermark::WatermarkMode::CustomOnly => {
+                    "Custom watermark only (hide the Sono-Renderer watermark)"
+                }
                 _ => "No watermark",
             };
             if ui.radio(current == choice, label).clicked() && current != choice {
                 self.config.watermark.set_mode(choice);
             }
-        }
-        if current == crate::watermark::WatermarkMode::CustomOnly {
-            ui.colored_label(
-                egui::Color32::from_rgb(200, 140, 40),
-                "Loaded configuration: custom watermark only. This mode is set by the configuration file, not by the graphical controls; choose one of the modes above to replace it.",
-            );
         }
         ui.horizontal(|ui| {
             if ui.button("Load watermark profile...").clicked() {

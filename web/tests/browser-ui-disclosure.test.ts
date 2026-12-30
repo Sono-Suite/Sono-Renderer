@@ -47,10 +47,12 @@ test('the experimental moving text watermark is disclosed, opens when enabled, a
   const block = page.slice(page.lastIndexOf('<details', start), page.indexOf('</details>', start) + '</details>'.length);
   assert.match(block, /<details[^>]*open=\{watermarkMovingEnabled\}/);
   assert.match(block, /<summary[^>]*>Experimental moving text watermark/);
-  assert.match(block, /data-moving-watermark-controls/);
-  assert.doesNotMatch(block, /bind:checked=\{watermarkMovingEnabled\}/, 'the moving checkbox is replaced by the three-mode select');
+  assert.match(block, /<MovingWatermarkControls[^>]*bind:settings=\{movingSettings\}/);
+  assert.doesNotMatch(block, /bind:checked=\{watermarkMovingEnabled\}/, 'the moving checkbox is replaced by the mode select');
   assert.match(page, /data-watermark-mode/);
-  assert.match(block, /bind:value=\{watermarkText\}/);
+  const controls = readFileSync(path.join(webRoot, 'src/lib/components/MovingWatermarkControls.svelte'), 'utf8');
+  assert.match(controls, /data-moving-watermark-controls/);
+  assert.match(controls, /bind:value=\{settings\.text\}/);
 });
 
 test('advanced disclosures keep their default open state', () => {

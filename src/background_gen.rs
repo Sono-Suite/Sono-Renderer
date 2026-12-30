@@ -1,9 +1,11 @@
 //! Deterministic generated background from a square jacket image.
 //!
-//! The jacket is warped into two side strips and a centre screen with a flipped
-//! reflection below it. The composition is then blended through a mask, cropped
-//! to the output height and topped with a frame overlay. The result is RGBA at
-//! [`OUTPUT_WIDTH`] x [`OUTPUT_HEIGHT`].
+//! Two looks are available ([`BackgroundStyle`]). v1 (old UI) warps the jacket into
+//! two side strips and a centre screen with a flipped reflection below it, blends the
+//! composition through a mask, crops it to the output height and topped with a frame
+//! overlay; the result is RGBA at [`OUTPUT_WIDTH`] x [`OUTPUT_HEIGHT`]. v3 (new UI)
+//! warps the jacket into four side quads and two centre quads with homographies and
+//! composites them over the base art; the result is square, [`V3_SIZE`] x [`V3_SIZE`].
 //!
 //! The pipeline is pure: it takes the asset bytes and the jacket bytes as input,
 //! with no file system, threads or clock. Every operation uses plain IEEE
@@ -397,6 +399,333 @@ fn alpha_composite(bottom: &RgbaImage, top: &RgbaImage) -> RgbaImage {
     out
 }
 
+/// Side length of the v3 ("new UI") art and of every v3 layer, in pixels. The v3 image
+/// is square; the selected background's layout (see [`BackgroundStyle::layout`]) fits it.
+pub const V3_SIZE: u32 = 2048;
+
+/// Canvas corners (top-left, top-right, bottom-left, bottom-right) of each v3 quad. The
+/// mirrored quads list their corners with the bottom ones first, which flips the image.
+const V3_LEFT_NORMAL: [(f64, f64); 4] = [
+    (565.0, 601.0),
+    (1184.0, 573.0),
+    (632.0, 1171.0),
+    (1227.0, 1122.0),
+];
+const V3_RIGHT_NORMAL: [(f64, f64); 4] = [
+    (966.0, 543.0),
+    (1414.0, 511.0),
+    (954.0, 965.0),
+    (1391.0, 964.0),
+];
+const V3_LEFT_MIRROR: [(f64, f64); 4] = [
+    (632.0, 1512.0),
+    (1257.0, 1486.0),
+    (597.0, 1012.0),
+    (1198.0, 1009.0),
+];
+const V3_RIGHT_MIRROR: [(f64, f64); 4] = [
+    (954.0, 1563.0),
+    (1394.0, 1608.0),
+    (942.0, 1143.0),
+    (1367.0, 1157.0),
+];
+const V3_CENTRE_NORMAL: [(f64, f64); 4] = [
+    (824.0, 666.0),
+    (1225.0, 666.0),
+    (833.0, 1048.0),
+    (1216.0, 1048.0),
+];
+const V3_CENTRE_MIRROR: [(f64, f64); 4] = [
+    (830.0, 1458.0),
+    (1215.0, 1458.0),
+    (833.0, 1116.0),
+    (1216.0, 1116.0),
+];
+
+/// The unit square's corners, in the same order as the quad corners above.
+const UNIT_CORNERS: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+
+/// Encoded PNG bytes for each layer of the v3 ("new UI") generator. All are
+/// [`V3_SIZE`] square.
+#[derive(Clone, Copy, Debug)]
+pub struct BackgroundV3AssetBytes<'a> {
+    /// Base art, opaque.
+    pub base: &'a [u8],
+    /// Side cover layer, composited over the side jackets and again above them.
+    pub side_cover: &'a [u8],
+    /// Side mask. Its alpha limits the side jacket layer.
+    pub side_mask: &'a [u8],
+    /// Centre cover layer, composited over the centre screens.
+    pub center_cover: &'a [u8],
+    /// Centre mask. Its alpha limits the centre layer.
+    pub center_mask: &'a [u8],
+    /// Window layer, above the sides and the cover.
+    pub windows: &'a [u8],
+    /// Bottom layer, the top of the composition.
+    pub bottom: &'a [u8],
+}
+
+/// The bundled asset bytes for both generator styles.
+#[derive(Clone, Copy, Debug)]
+pub struct BackgroundAssetSet<'a> {
+    pub v1: BackgroundAssetBytes<'a>,
+    pub v3: BackgroundV3AssetBytes<'a>,
+}
+
+/// Which generated look to use. v3 (new UI) is the default; v1 output never changes.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum BackgroundStyle {
+    /// v1 (old UI). Kept for saved files that predate the v3 default.
+    V1,
+    /// v3 (new UI). The default look for new generated backgrounds.
+    #[default]
+    V3,
+}
+
+/// How a generated image is laid out in the selected background's frame. The values
+/// mirror the fields of the background data they are written to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeneratedLayout {
+    pub aspect_ratio: Option<f64>,
+    pub fit: &'static str,
+    pub scale_x: Option<f64>,
+    pub scale_y: Option<f64>,
+}
+
+impl BackgroundStyle {
+    /// The name used on the command line and in the browser (`"v1"` or `"v3"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::V1 => "v1",
+            Self::V3 => "v3",
+        }
+    }
+
+    /// Parses `"v1"` or `"v3"`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "v1" => Some(Self::V1),
+            "v3" => Some(Self::V3),
+            _ => None,
+        }
+    }
+
+    /// Pixel size of the image this style generates.
+    pub const fn output_size(self) -> (u32, u32) {
+        match self {
+            Self::V1 => (OUTPUT_WIDTH, OUTPUT_HEIGHT),
+            Self::V3 => (V3_SIZE, V3_SIZE),
+        }
+    }
+
+    /// The layout the generated image takes in the selected background. v1 is wide and
+    /// covers the screen unscaled. v3 is square and uses the Next SEKAI background data
+    /// (16:9 contain with its scale), set explicitly so it works for any selected background.
+    pub fn layout(self) -> GeneratedLayout {
+        match self {
+            Self::V1 => GeneratedLayout {
+                aspect_ratio: None,
+                fit: "cover",
+                scale_x: None,
+                scale_y: None,
+            },
+            Self::V3 => GeneratedLayout {
+                aspect_ratio: Some(1.778),
+                fit: "contain",
+                scale_x: Some(1.282),
+                scale_y: Some(2.279),
+            },
+        }
+    }
+}
+
+/// Generates the image for `style` from the asset set.
+pub fn generate_style(
+    style: BackgroundStyle,
+    assets: &BackgroundAssetSet<'_>,
+    jacket: &[u8],
+) -> Result<GeneratedBackground> {
+    match style {
+        BackgroundStyle::V1 => generate(&assets.v1, jacket),
+        BackgroundStyle::V3 => generate_v3(&assets.v3, jacket),
+    }
+}
+
+/// The v3 layer PNGs bundled with the desktop build (`assets/pjsekai-background/v3/`).
+#[cfg(all(feature = "pjsekai-background", not(target_arch = "wasm32")))]
+pub fn bundled_v3_asset_bytes() -> BackgroundV3AssetBytes<'static> {
+    BackgroundV3AssetBytes {
+        base: include_bytes!("../assets/pjsekai-background/v3/base.png"),
+        side_cover: include_bytes!("../assets/pjsekai-background/v3/side_cover.png"),
+        side_mask: include_bytes!("../assets/pjsekai-background/v3/side_mask.png"),
+        center_cover: include_bytes!("../assets/pjsekai-background/v3/center_cover.png"),
+        center_mask: include_bytes!("../assets/pjsekai-background/v3/center_mask.png"),
+        windows: include_bytes!("../assets/pjsekai-background/v3/windows.png"),
+        bottom: include_bytes!("../assets/pjsekai-background/v3/bottom.png"),
+    }
+}
+
+/// Every bundled asset set (v1 and v3).
+#[cfg(all(feature = "pjsekai-background", not(target_arch = "wasm32")))]
+pub fn bundled_asset_set() -> BackgroundAssetSet<'static> {
+    BackgroundAssetSet {
+        v1: bundled_asset_bytes(),
+        v3: bundled_v3_asset_bytes(),
+    }
+}
+
+/// Generate the v3 ("new UI") background from a square jacket image. The jacket is
+/// warped into four side quads and two centre quads (the mirrored ones flip it), then
+/// composited in the reference order: side quads, side cover, the limited side layer,
+/// then the base with the side layers, windows, centre and bottom on top.
+///
+/// The jacket rules are those of [`generate`]. The output is [`V3_SIZE`] square and opaque.
+pub fn generate_v3(
+    assets: &BackgroundV3AssetBytes<'_>,
+    jacket: &[u8],
+) -> Result<GeneratedBackground> {
+    let size = V3_SIZE;
+    let base = decode_asset(assets.base, "v3 base art", size, size)?;
+    let side_cover = decode_asset(assets.side_cover, "v3 side cover", size, size)?;
+    let side_mask = decode_asset(assets.side_mask, "v3 side mask", size, size)?;
+    let center_cover = decode_asset(assets.center_cover, "v3 centre cover", size, size)?;
+    let center_mask = decode_asset(assets.center_mask, "v3 centre mask", size, size)?;
+    let windows = decode_asset(assets.windows, "v3 windows", size, size)?;
+    let bottom = decode_asset(assets.bottom, "v3 bottom", size, size)?;
+    let jacket = decode_jacket(jacket)?;
+    let jacket = image::imageops::resize(&jacket, WORKING_SIDE, WORKING_SIDE, FilterType::Lanczos3);
+
+    let mut sides = blank(size, size);
+    for quad in [
+        &V3_LEFT_NORMAL,
+        &V3_RIGHT_NORMAL,
+        &V3_LEFT_MIRROR,
+        &V3_RIGHT_MIRROR,
+    ] {
+        sides = alpha_composite(&sides, &quad_warp(&jacket, quad, size, size));
+    }
+    sides = alpha_composite(&sides, &side_cover);
+
+    let mut centre = blank(size, size);
+    centre = alpha_composite(&centre, &quad_warp(&jacket, &V3_CENTRE_NORMAL, size, size));
+    centre = alpha_composite(&centre, &quad_warp(&jacket, &V3_CENTRE_MIRROR, size, size));
+    centre = alpha_composite(&centre, &center_cover);
+
+    limit_alpha(&mut sides, &side_mask);
+    limit_alpha(&mut centre, &center_mask);
+
+    let mut out = base;
+    for layer in [&sides, &side_cover, &windows, &centre, &bottom] {
+        out = alpha_composite(&out, layer);
+    }
+    for pixel in out.pixels_mut() {
+        pixel[3] = 255;
+    }
+
+    Ok(GeneratedBackground {
+        width: size,
+        height: size,
+        rgba: out.into_raw(),
+    })
+}
+
+/// Warps `src` onto a `out_width` x `out_height` canvas so that its corners (top-left,
+/// top-right, bottom-left, bottom-right) land on `quad`, a homography with bilinear
+/// sampling. Pixels outside the quad stay transparent black. Only the quad's bounding
+/// box is visited, which gives the same result as visiting the whole canvas.
+fn quad_warp(
+    src: &RgbaImage,
+    quad: &[(f64, f64); 4],
+    out_width: u32,
+    out_height: u32,
+) -> RgbaImage {
+    let inverse = homography(quad, &UNIT_CORNERS);
+    let (sw, sh) = src.dimensions();
+    let mut out = blank(out_width, out_height);
+    let (min_x, max_x) = extent(quad.map(|corner| corner.0));
+    let (min_y, max_y) = extent(quad.map(|corner| corner.1));
+    let (x0, x1) = span(min_x, max_x, out_width);
+    let (y0, y1) = span(min_y, max_y, out_height);
+    for y in y0..y1 {
+        let py = f64::from(y) + 0.5;
+        for x in x0..x1 {
+            let px = f64::from(x) + 0.5;
+            let w = inverse[6] * px + inverse[7] * py + 1.0;
+            let u = (inverse[0] * px + inverse[1] * py + inverse[2]) / w;
+            let v = (inverse[3] * px + inverse[4] * py + inverse[5]) / w;
+            let sx = u * f64::from(sw);
+            let sy = v * f64::from(sh);
+            if !(0.0..f64::from(sw)).contains(&sx) || !(0.0..f64::from(sh)).contains(&sy) {
+                continue;
+            }
+            out.put_pixel(x, y, sample_bilinear(src, sx - 0.5, sy - 0.5));
+        }
+    }
+    out
+}
+
+fn extent(values: [f64; 4]) -> (f64, f64) {
+    values
+        .into_iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| {
+            (lo.min(value), hi.max(value))
+        })
+}
+
+/// Pixel index range `[start, end)` that covers the interval `[lo, hi]` within `limit`.
+fn span(lo: f64, hi: f64, limit: u32) -> (u32, u32) {
+    let start = lo.floor().clamp(0.0, f64::from(limit)) as u32;
+    let end = (hi.ceil() + 1.0).clamp(0.0, f64::from(limit)) as u32;
+    (start, end.max(start))
+}
+
+/// Homography `H` (with `H[8] = 1`) that maps each `from[i]` to `to[i]`, returned as the
+/// eight coefficients `[h0, ..., h7]` in row-major order. Solved by Gauss-Jordan
+/// elimination with partial pivoting in plain f64, so the result is deterministic.
+fn homography(from: &[(f64, f64); 4], to: &[(f64, f64); 4]) -> [f64; 8] {
+    let mut rows = [[0.0f64; 9]; 8];
+    for i in 0..4 {
+        let (x, y) = from[i];
+        let (cx, cy) = to[i];
+        rows[2 * i] = [x, y, 1.0, 0.0, 0.0, 0.0, -cx * x, -cx * y, cx];
+        rows[2 * i + 1] = [0.0, 0.0, 0.0, x, y, 1.0, -cy * x, -cy * y, cy];
+    }
+    for column in 0..8 {
+        let pivot = (column..8)
+            .max_by(|&a, &b| rows[a][column].abs().total_cmp(&rows[b][column].abs()))
+            .unwrap_or(column);
+        rows.swap(column, pivot);
+        let pivot_row = rows[column];
+        for row in 0..8 {
+            if row == column {
+                continue;
+            }
+            let factor = rows[row][column] / pivot_row[column];
+            if factor != 0.0 {
+                for (value, pivot_value) in rows[row].iter_mut().zip(pivot_row.iter()).skip(column)
+                {
+                    *value -= factor * pivot_value;
+                }
+            }
+        }
+    }
+    let mut solution = [0.0f64; 8];
+    for (index, value) in solution.iter_mut().enumerate() {
+        *value = rows[index][8] / rows[index][index];
+    }
+    solution
+}
+
+/// Sets each pixel's alpha to the smaller of its own and the mask's alpha, keeping colour.
+fn limit_alpha(image: &mut RgbaImage, mask: &RgbaImage) {
+    for (pixel, mask_pixel) in image.pixels_mut().zip(mask.pixels()) {
+        pixel[3] = pixel[3].min(mask_pixel[3]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,4 +920,216 @@ mod tests {
         let out = generate(&view(&assets), &jpeg).expect("jpeg generates");
         assert_eq!(out.rgba.len(), 2048 * 970 * 4);
     }
+}
+
+/// Golden hash of the v1 output with the bundled assets. It pins the existing look:
+/// the v1 path must keep producing these exact bytes.
+#[cfg(all(test, feature = "pjsekai-background", not(target_arch = "wasm32")))]
+mod bundled_v1_golden {
+    use super::*;
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+    use sha1::{Digest, Sha1};
+
+    fn gradient_jacket_png() -> Vec<u8> {
+        let side = 256u32;
+        let mut pixels = Vec::with_capacity((side * side * 4) as usize);
+        for y in 0..side {
+            for x in 0..side {
+                pixels.extend_from_slice(&[
+                    (x % 256) as u8,
+                    (y % 256) as u8,
+                    ((x ^ y) % 256) as u8,
+                    255,
+                ]);
+            }
+        }
+        let mut out = Vec::new();
+        PngEncoder::new(&mut out)
+            .write_image(&pixels, side, side, ExtendedColorType::Rgba8)
+            .expect("test PNG encodes");
+        out
+    }
+
+    #[test]
+    fn bundled_v1_output_hash_is_unchanged() {
+        let jacket = gradient_jacket_png();
+        let generated = generate(&bundled_asset_bytes(), &jacket).unwrap();
+        let hash = hex::encode(Sha1::digest(&generated.rgba));
+        eprintln!("V1_GOLDEN_SHA1={hash}");
+        assert_eq!(hash, V1_GOLDEN_SHA1);
+    }
+
+    const V1_GOLDEN_SHA1: &str = "5f803f7cdf80b4cc9f722446001ebc5adaff42dd";
+}
+
+#[cfg(test)]
+mod v3_tests {
+    use super::*;
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+    use sha1::{Digest, Sha1};
+
+    fn png(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        PngEncoder::new(&mut out)
+            .write_image(pixels, width, height, ExtendedColorType::Rgba8)
+            .expect("test PNG encodes");
+        out
+    }
+
+    fn solid_png(size: u32, color: [u8; 4]) -> Vec<u8> {
+        let pixels: Vec<u8> = (0..size * size).flat_map(|_| color).collect();
+        png(size, size, &pixels)
+    }
+
+    fn gradient_jacket(side: u32, seed: u8) -> Vec<u8> {
+        let mut pixels = Vec::with_capacity((side * side * 4) as usize);
+        for y in 0..side {
+            for x in 0..side {
+                pixels.extend_from_slice(&[
+                    (x * 255 / side) as u8,
+                    (y * 255 / side) as u8,
+                    seed,
+                    255,
+                ]);
+            }
+        }
+        png(side, side, &pixels)
+    }
+
+    /// Synthetic v3 layers with the bundled size. Solid colours; the masks are opaque so the
+    /// jacket shows through, and the covers and windows are transparent.
+    struct Synthetic {
+        layers: [Vec<u8>; 7],
+    }
+
+    impl Synthetic {
+        fn new() -> Self {
+            let size = V3_SIZE;
+            Self {
+                layers: [
+                    solid_png(size, [40, 60, 90, 255]),
+                    solid_png(size, [0, 0, 0, 0]),
+                    solid_png(size, [0, 0, 0, 255]),
+                    solid_png(size, [0, 0, 0, 0]),
+                    solid_png(size, [0, 0, 0, 255]),
+                    solid_png(size, [0, 0, 0, 0]),
+                    solid_png(size, [0, 0, 0, 0]),
+                ],
+            }
+        }
+
+        fn assets(&self) -> BackgroundV3AssetBytes<'_> {
+            let [base, side_cover, side_mask, center_cover, center_mask, windows, bottom] =
+                &self.layers;
+            BackgroundV3AssetBytes {
+                base,
+                side_cover,
+                side_mask,
+                center_cover,
+                center_mask,
+                windows,
+                bottom,
+            }
+        }
+    }
+
+    #[test]
+    fn v3_output_is_square_and_opaque() {
+        let synthetic = Synthetic::new();
+        let generated = generate_v3(&synthetic.assets(), &gradient_jacket(128, 9)).unwrap();
+        assert_eq!((generated.width, generated.height), (V3_SIZE, V3_SIZE));
+        assert_eq!(generated.rgba.len(), (V3_SIZE * V3_SIZE * 4) as usize);
+        assert!(generated.rgba.chunks_exact(4).all(|pixel| pixel[3] == 255));
+    }
+
+    #[test]
+    fn v3_output_is_deterministic() {
+        let synthetic = Synthetic::new();
+        let jacket = gradient_jacket(96, 33);
+        let first = generate_v3(&synthetic.assets(), &jacket).unwrap();
+        let second = generate_v3(&synthetic.assets(), &jacket).unwrap();
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn v3_output_changes_with_the_jacket() {
+        let synthetic = Synthetic::new();
+        let a = generate_v3(&synthetic.assets(), &gradient_jacket(96, 10)).unwrap();
+        let b = generate_v3(&synthetic.assets(), &gradient_jacket(96, 200)).unwrap();
+        assert_ne!(a.rgba, b.rgba);
+    }
+
+    #[test]
+    fn v3_rejects_a_wrong_layer_size() {
+        let synthetic = Synthetic::new();
+        let mut assets = synthetic.assets();
+        let small = solid_png(64, [0, 0, 0, 255]);
+        assets.bottom = &small;
+        let text = format!(
+            "{:#}",
+            generate_v3(&assets, &gradient_jacket(64, 1)).unwrap_err()
+        );
+        assert!(text.contains("v3 bottom asset must be 2048x2048"), "{text}");
+    }
+
+    #[test]
+    fn homography_maps_each_quad_corner_to_its_unit_corner() {
+        let quad = V3_CENTRE_MIRROR;
+        let h = homography(&quad, &UNIT_CORNERS);
+        for (corner, unit) in quad.iter().zip(UNIT_CORNERS.iter()) {
+            let w = h[6] * corner.0 + h[7] * corner.1 + 1.0;
+            let u = (h[0] * corner.0 + h[1] * corner.1 + h[2]) / w;
+            let v = (h[3] * corner.0 + h[4] * corner.1 + h[5]) / w;
+            assert!(
+                (u - unit.0).abs() < 1e-9 && (v - unit.1).abs() < 1e-9,
+                "{u} {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn v3_layout_and_v1_layout_match_their_data() {
+        let v3 = BackgroundStyle::V3.layout();
+        assert_eq!(v3.aspect_ratio, Some(1.778));
+        assert_eq!(v3.fit, "contain");
+        assert_eq!((v3.scale_x, v3.scale_y), (Some(1.282), Some(2.279)));
+        assert_eq!(BackgroundStyle::V3.output_size(), (V3_SIZE, V3_SIZE));
+
+        let v1 = BackgroundStyle::V1.layout();
+        assert_eq!(v1.aspect_ratio, None);
+        assert_eq!(v1.fit, "cover");
+        assert_eq!((v1.scale_x, v1.scale_y), (None, None));
+        assert_eq!(
+            BackgroundStyle::V1.output_size(),
+            (OUTPUT_WIDTH, OUTPUT_HEIGHT)
+        );
+    }
+
+    #[test]
+    fn style_names_parse_and_serialize_as_v1_or_v3() {
+        assert_eq!(BackgroundStyle::parse("v1"), Some(BackgroundStyle::V1));
+        assert_eq!(BackgroundStyle::parse("v3"), Some(BackgroundStyle::V3));
+        assert_eq!(BackgroundStyle::parse("v2"), None);
+        assert_eq!(BackgroundStyle::default(), BackgroundStyle::V3);
+        assert_eq!(
+            serde_json::to_string(&BackgroundStyle::V3).unwrap(),
+            "\"v3\""
+        );
+        let restored: BackgroundStyle = serde_json::from_str("\"v1\"").unwrap();
+        assert_eq!(restored, BackgroundStyle::V1);
+    }
+
+    /// Golden hash of the v3 output with the bundled v3 layers and the same gradient jacket
+    /// as the v1 golden test. It pins the v3 look; a change is a deliberate look change.
+    #[cfg(all(feature = "pjsekai-background", not(target_arch = "wasm32")))]
+    #[test]
+    fn bundled_v3_output_hash_is_pinned() {
+        let jacket = gradient_jacket(256, 0);
+        let generated = generate_v3(&bundled_v3_asset_bytes(), &jacket).unwrap();
+        let hash = hex::encode(Sha1::digest(&generated.rgba));
+        eprintln!("V3_GOLDEN_SHA1={hash}");
+        assert_eq!(hash, V3_GOLDEN_SHA1);
+    }
+
+    const V3_GOLDEN_SHA1: &str = "9b6a642afa544d317e4659d3d3311f1caff297e1";
 }

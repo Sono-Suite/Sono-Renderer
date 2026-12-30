@@ -1,16 +1,20 @@
 import { WebGpuRenderer, type GpuFrame, type MvGpuUpload, type RenderPath } from './webgpu';
 import { RecoverableGpuErrorBudget } from './webgpu-lifecycle';
 import { MvFrameSource } from './mv-frame-source';
-import { PJSEKAI_BACKGROUND_ASSETS, pjsekaiBackgroundAssetUrl } from './pjsekai-background';
+import { PJSEKAI_BACKGROUND_ASSETS, PJSEKAI_BACKGROUND_V3_ASSETS, pjsekaiBackgroundAssetUrl } from './pjsekai-background';
 
 type RendererWorkerRequest = {
   id: number;
   type: string;
   basePath?: string;
+  /** Generated-background look for `set_pjsekai_background`: `'v3'` (default) or `'v1'`. */
+  version?: string;
   bytes?: ArrayBuffer;
   /** Bundled Next SEKAI engine bytes, read for its default item names (load_next_sekai_defaults only). */
   engineBytes?: ArrayBuffer;
   json?: string;
+  /** Watermark image id (file name) for insert/remove_watermark_asset. */
+  assetId?: string;
   frameIndex?: number;
   timeSeconds?: number;
   fps?: number;
@@ -48,6 +52,7 @@ type RendererSession = {
   load_resources_with_skin_name(bytes: Uint8Array, skinName: string): void;
   load_resources_with_selection(bytes: Uint8Array, skin: string, background: string, effect: string, particle: string): void;
   set_pjsekai_background(base: Uint8Array, sideMask: Uint8Array, mask: Uint8Array, frame: Uint8Array, jacket: Uint8Array): void;
+  set_pjsekai_background_v3(base: Uint8Array, sideCover: Uint8Array, sideMask: Uint8Array, centerCover: Uint8Array, centerMask: Uint8Array, windows: Uint8Array, bottom: Uint8Array, jacket: Uint8Array): void;
   engine_resource_defaults_json(): string;
   render_frame(frameIndex: number, fps: number, width: number, height: number): Uint8Array;
   evaluate_frame(frameIndex: number, fps: number, width: number, height: number): void;
@@ -90,7 +95,19 @@ type RendererSession = {
  */
 type OptionalRendererSessionMethods = {
   set_watermark_config_json?: (json: string) => void;
+  insert_watermark_asset?: (id: string, bytes: Uint8Array) => void;
+  remove_watermark_asset?: (id: string) => void;
+  watermark_profile_json?: (json: string) => string;
+  watermark_config_json_from_profile?: (bytes: Uint8Array) => string;
 };
+
+function optionalSessionMethod<K extends keyof OptionalRendererSessionMethods>(session: RendererSession, name: K): NonNullable<OptionalRendererSessionMethods[K]> {
+  const method = (session as unknown as OptionalRendererSessionMethods)[name];
+  if (typeof method !== 'function') {
+    throw new Error('This renderer build predates watermark images and profiles. Rebuild the renderer WASM with npm --prefix web run renderer:wasm.');
+  }
+  return method.bind(session) as NonNullable<OptionalRendererSessionMethods[K]>;
+}
 
 type RendererBindings = {
   default: (input?: URL) => Promise<{ memory?: WebAssembly.Memory }>;
@@ -188,13 +205,19 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         gpu?.clearTextures();
         break;
       case 'pjsekai_background_supported':
-        result = typeof requireSession().set_pjsekai_background === 'function';
+        result = typeof requireSession().set_pjsekai_background === 'function' && typeof requireSession().set_pjsekai_background_v3 === 'function';
         break;
       case 'set_pjsekai_background': {
         const session = requireSession();
-        if (typeof session.set_pjsekai_background !== 'function') throw new Error('This renderer build does not include the generated background. Rebuild the renderer WASM.');
-        const [base, sideMask, mask, frame] = await Promise.all(PJSEKAI_BACKGROUND_ASSETS.map((name) => fetchPjsekaiAsset(request.basePath ?? '', name)));
-        session.set_pjsekai_background(base, sideMask, mask, frame, new Uint8Array(requireBytes(request)));
+        if (typeof session.set_pjsekai_background !== 'function' || typeof session.set_pjsekai_background_v3 !== 'function') throw new Error('This renderer build does not include the generated background. Rebuild the renderer WASM.');
+        const jacket = new Uint8Array(requireBytes(request));
+        if (request.version === 'v1') {
+          const [base, sideMask, mask, frame] = await Promise.all(PJSEKAI_BACKGROUND_ASSETS.map((name) => fetchPjsekaiAsset(request.basePath ?? '', name)));
+          session.set_pjsekai_background(base, sideMask, mask, frame, jacket);
+        } else {
+          const [base, sideCover, sideMask, centerCover, centerMask, windows, bottom] = await Promise.all(PJSEKAI_BACKGROUND_V3_ASSETS.map((name) => fetchPjsekaiAsset(request.basePath ?? '', name)));
+          session.set_pjsekai_background_v3(base, sideCover, sideMask, centerCover, centerMask, windows, bottom, jacket);
+        }
         result = true;
         gpuTextureSnapshotCache.clear();
         lastFrame = undefined;
@@ -279,6 +302,20 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         result = true;
         break;
       }
+      case 'insert_watermark_asset':
+        optionalSessionMethod(requireSession(), 'insert_watermark_asset')(request.assetId ?? '', new Uint8Array(requireBytes(request)));
+        result = true;
+        break;
+      case 'remove_watermark_asset':
+        optionalSessionMethod(requireSession(), 'remove_watermark_asset')(request.assetId ?? '');
+        result = true;
+        break;
+      case 'watermark_profile_json':
+        result = optionalSessionMethod(requireSession(), 'watermark_profile_json')(request.json ?? '');
+        break;
+      case 'watermark_config_from_profile':
+        result = optionalSessionMethod(requireSession(), 'watermark_config_json_from_profile')(new Uint8Array(requireBytes(request)));
+        break;
       case 'attach_preview_canvas':
         previewCanvas = request.canvas;
         if (gpu) {
@@ -800,7 +837,7 @@ function compareRgb(expected: Uint8Array, actual: Uint8Array) {
   return { maxErr, mae: sumErr / actual.length, gt1, gt2 };
 }
 
-async function fetchPjsekaiAsset(basePath: string, name: (typeof PJSEKAI_BACKGROUND_ASSETS)[number]): Promise<Uint8Array> {
+async function fetchPjsekaiAsset(basePath: string, name: (typeof PJSEKAI_BACKGROUND_ASSETS)[number] | (typeof PJSEKAI_BACKGROUND_V3_ASSETS)[number]): Promise<Uint8Array> {
   const response = await fetch(pjsekaiBackgroundAssetUrl(basePath, name));
   if (!response.ok) throw new Error(`The generated background asset ${name} could not be loaded (HTTP ${response.status}).`);
   return new Uint8Array(await response.arrayBuffer());

@@ -1283,6 +1283,13 @@ independent default-watermark toggle. A loaded custom-only configuration is kept
 unmodified and shown accurately without becoming a selectable option;
 explicitly choosing a supported mode replaces it.
 
+Owner change (WM-02, 2026-12-30): the owner asked for custom only to be selectable
+in the graphical menus so users are not forced to show the project watermark. The
+desktop egui, Svelte desktop and browser menus now offer four modes, with custom only
+as an explicit choice; the default mode is unchanged. The earlier three-mode
+clarification above is superseded. Verification of the new menu items is recorded
+in the v1.3.3 work, not here.
+
 ## Owner assignment 2026-12-27: CI trigger optimization (v1.2.0 maintenance)
 
 - Documentation-only changes (trackers, continuation, audits, ledgers and other
