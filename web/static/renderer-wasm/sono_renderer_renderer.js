@@ -59,6 +59,9 @@ export class RendererSession {
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v2;
     }
+    disable_mv() {
+        wasm.renderersession_disable_mv(this.__wbg_ptr);
+    }
     /**
      * @returns {string}
      */

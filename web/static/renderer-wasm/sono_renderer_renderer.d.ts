@@ -8,6 +8,7 @@ export class RendererSession {
     chart_end_evidence_json(width: number, height: number): string;
     clear_mv_frame(): void;
     composite_presentation(pixels: Uint8Array): Uint8Array;
+    disable_mv(): void;
     effect_clip_bindings_json(): string;
     effect_clip_bytes(name: string): Uint8Array;
     engine_configuration_json(): string;
@@ -106,6 +107,7 @@ export interface InitOutput {
     readonly renderersession_chart_end_evidence_json: (a: number, b: number, c: number) => [number, number, number, number];
     readonly renderersession_clear_mv_frame: (a: number) => void;
     readonly renderersession_composite_presentation: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly renderersession_disable_mv: (a: number) => void;
     readonly renderersession_effect_clip_bindings_json: (a: number) => [number, number, number, number];
     readonly renderersession_effect_clip_bytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly renderersession_engine_configuration_json: (a: number) => [number, number, number, number];

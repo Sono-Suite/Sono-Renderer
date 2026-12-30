@@ -1,3 +1,4 @@
+import { advancePreview, createPreviewTimeline } from './preview-advance';
 import { WebGpuRenderer, type GpuFrame, type MvGpuUpload, type RenderPath } from './webgpu';
 import { RecoverableGpuErrorBudget } from './webgpu-lifecycle';
 import { MvFrameSource } from './mv-frame-source';
@@ -83,6 +84,7 @@ type RendererSession = {
   set_mv_frame_rgba(width: number, height: number, rgba: Uint8Array, brightnessPercent: number): void;
   set_mv_frame_metadata(width: number, height: number): void;
   clear_mv_frame(): void;
+  disable_mv(): void;
   set_mv_follow_runtime_background(enabled: boolean): void;
   set_diagnostics_enabled(enabled: boolean): void;
   set_watermark_enabled(enabled: boolean): void;
@@ -127,9 +129,7 @@ const gpuTextureSnapshotCache = new Map<number, { signature: string; pixels: Uin
 let initializePromise: Promise<void> | undefined;
 let pending = Promise.resolve();
 let epoch = 0;
-let lastFrame: number | undefined;
-let lastFps = 0;
-let lastAspect = 0;
+const timeline = createPreviewTimeline();
 let gpu: WebGpuRenderer | undefined;
 let previewCanvas: OffscreenCanvas | undefined;
 let gpuFailure: string | undefined;
@@ -173,24 +173,26 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       case 'load_engine':
         requireSession().load_engine(new Uint8Array(requireBytes(request)));
         result = true;
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         gpu?.clearTextures();
         break;
       case 'load_next_sekai_defaults':
         if (!request.engineBytes) throw new Error('No bundled Next SEKAI engine bytes were received');
         requireSession().load_next_sekai_defaults(new Uint8Array(requireBytes(request)), new Uint8Array(request.engineBytes));
         result = true;
+        timeline.lastFrame = undefined;
         break;
       case 'load_next_sekai_skin':
         gpuTextureSnapshotCache.clear();
         requireSession().load_next_sekai_skin(new Uint8Array(requireBytes(request)));
         result = true;
         gpu?.clearTextures();
+        timeline.lastFrame = undefined;
         break;
       case 'load_level':
         requireSession().load_level(new Uint8Array(requireBytes(request)));
         result = true;
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         break;
       case 'load_resources':
         gpuTextureSnapshotCache.clear();
@@ -201,7 +203,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
           requireSession().load_resources_with_skin_name(new Uint8Array(requireBytes(request)), request.skinName ?? '');
         }
         result = true;
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         gpu?.clearTextures();
         break;
       case 'pjsekai_background_supported':
@@ -220,7 +222,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         }
         result = true;
         gpuTextureSnapshotCache.clear();
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         gpu?.clearTextures();
         break;
       }
@@ -241,7 +243,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
         mvLoaded = false;
         mvEnabled = false;
         mvFrameActive = false;
-        requireSession().clear_mv_frame();
+        requireSession().disable_mv();
         result = true;
         break;
       case 'set_mv_options': {
@@ -357,8 +359,8 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
             )
           : undefined;
         mvPromise?.catch(() => undefined);
-        if (!mvEnabled && mvFrameActive) {
-          renderer.clear_mv_frame();
+        if (!mvEnabled) {
+          renderer.disable_mv();
           mvFrameActive = false;
         }
         const audioEvents = await advance(request, requestedEpoch);
@@ -458,11 +460,11 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
       case 'set_engine_option_overrides':
         requireSession().set_engine_option_overrides_json(request.json ?? '[]');
         result = true;
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         break;
       case 'reset':
         requireSession().reset();
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         result = true;
         break;
       case 'evaluate_frame':
@@ -476,7 +478,7 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
           request.width ?? 0,
           request.height ?? 0
         );
-        lastFrame = undefined;
+        timeline.lastFrame = undefined;
         result = JSON.parse(renderer.frame_audio_events_json());
         break;
       }
@@ -497,8 +499,8 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
             )
           : undefined;
         mvPromise?.catch(() => undefined);
-        if (!mvEnabled && mvFrameActive) {
-          renderer.clear_mv_frame();
+        if (!mvEnabled) {
+          renderer.disable_mv();
           mvFrameActive = false;
         }
         const audioEvents = await advance(request, requestedEpoch);
@@ -661,7 +663,11 @@ async function handleRequest(request: RendererWorkerRequest, requestedEpoch: num
     pendingBitmap = undefined;
   } catch (error) {
     pendingBitmap?.close();
-    if (request.type === 'render_frame' || request.type === 'evaluate_frame') lastFrame = undefined;
+    if (request.type === 'render_frame' || request.type === 'evaluate_frame') {
+      // A cancelled frame leaves the session and its checkpoints usable; a failure may not.
+      if (error instanceof Error && error.message === 'Rendering cancelled.') timeline.resendAudio = true;
+      else timeline.lastFrame = undefined;
+    }
     scope.postMessage({
       id: request.id,
       ok: false,
@@ -684,7 +690,7 @@ async function advance(request: RendererWorkerRequest, requestedEpoch: number): 
     if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
     renderer.evaluate_frame_at_time(target, request.timeSeconds, width, height);
     // Exact-frame bookkeeping no longer describes the runtime; the next exact call must start from a clean state.
-    lastFrame = undefined;
+    timeline.lastFrame = undefined;
     const timed: unknown[] = [];
     let timedEventCount = 0;
     for (const frame of JSON.parse(renderer.frame_audio_events_json())) {
@@ -695,34 +701,13 @@ async function advance(request: RendererWorkerRequest, requestedEpoch: number): 
     }
     return timed;
   }
-  const aspect = width / height;
-  if (lastFrame !== undefined && (target <= lastFrame || fps !== lastFps || aspect !== lastAspect)) {
-    renderer.reset();
-    lastFrame = undefined;
-  }
-  const audio: unknown[] = [];
-  let eventCount = 0;
-  for (let next = lastFrame === undefined ? 0 : lastFrame + 1; next <= target;) {
-    if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
-    const end = next === 0 ? 0 : Math.min(target, next + 31);
-    renderer.evaluate_frame(end, fps, width, height);
-    for (const frame of JSON.parse(renderer.frame_audio_events_json())) {
-      const count = frame.events.length + frame.scheduled.length + frame.loop_starts.length + frame.loop_stops.length;
-      eventCount += count;
-      if (eventCount > 200000) throw new Error('Watch audio event count exceeds the browser request limit.');
-      if (count) audio.push(frame);
-    }
-    lastFrame = end;
-    lastFps = fps;
-    lastAspect = aspect;
-    next = end + 1;
-    if (next <= target) {
-      scope.postMessage({ id: request.id, progress: { frameIndex: end, target } });
+  return advancePreview(renderer, timeline, { target, fps, width, height }, {
+    cancelled: () => requestedEpoch !== epoch,
+    yieldAfter: async (frameIndex) => {
+      scope.postMessage({ id: request.id, progress: { frameIndex, target } });
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-  }
-  if (requestedEpoch !== epoch) throw new Error('Rendering cancelled.');
-  return audio;
+  });
 }
 
 /** Media (MV) time for a request: the explicit watch time when given, otherwise frame index over fps. */

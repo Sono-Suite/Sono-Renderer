@@ -175,6 +175,8 @@ export class MvFrameSource {
       throw new DOMException('MV frame request was cancelled.', 'AbortError');
     }
     if (!sample || mediaChartTime < sample.timestamp - this.origin) {
+      // A finished iterator only moves forward; keeping it would leave every earlier time black.
+      await this.stopSequentialSamples();
       renderer.clear_mv_frame();
       this.closeCurrent();
       return { present: false, decodeMs, compositeMs: 0, frameBytes: 0, changed: false, frameToken: this.mvFrameToken };
@@ -183,6 +185,8 @@ export class MvFrameSource {
     const sampleDuration = Number.isFinite(sample.duration) && sample.duration > 0 ? sample.duration : 1 / 30;
     if (mediaTime >= sample.timestamp + sampleDuration) {
       if (sample !== this.current) sample.close();
+      // A finished iterator only moves forward; keeping it would leave every earlier time black.
+      await this.stopSequentialSamples();
       renderer.clear_mv_frame();
       this.closeCurrent();
       return { present: false, decodeMs, compositeMs: 0, frameBytes: 0, changed: false, frameToken: this.mvFrameToken };

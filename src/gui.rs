@@ -3280,6 +3280,18 @@ impl Desktop {
             (Intent::LocateProject { .. }, Err(message)) => {
                 self.history_error = Some(format!("Could not load relocated project: {message}"))
             }
+            (
+                Intent::WatermarkImage,
+                Ok(LoadedFile::WatermarkImage {
+                    source,
+                    stored,
+                    bitmap,
+                }),
+            ) => self.apply_watermark_image(source, stored, bitmap),
+            (Intent::WatermarkImage, Err(message)) => {
+                self.summary = format!("Watermark image failed: {message}");
+                self.error = true;
+            }
             _ => {}
         }
     }

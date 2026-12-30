@@ -632,6 +632,85 @@ impl WatermarkConfig {
     }
 }
 
+/// Asset id the desktop GUI gives an image it picks for the moving watermark.
+pub const GUI_MOVING_IMAGE_ASSET: &str = "gui-moving-image";
+
+impl WatermarkConfig {
+    /// The image asset the moving mark draws, when its content is an image.
+    pub fn moving_image_asset(&self) -> Option<&str> {
+        match &self.moving.content {
+            WatermarkContent::Image { asset, .. } => Some(asset.as_str()),
+            WatermarkContent::Text { .. } => None,
+        }
+    }
+
+    /// Installs a decoded image as the moving watermark content.
+    ///
+    /// `path` is the stored copy that reloads the image from a saved project; `bitmap` is what
+    /// renders now. The visibility switches are not changed, so the mode decides whether the
+    /// image is shown. The image it replaces is dropped unless a font still uses it. The first
+    /// image also gets sensible defaults: half opacity, and bounce movement when the mark was
+    /// static.
+    pub fn install_moving_image(
+        &mut self,
+        id: &str,
+        path: PathBuf,
+        bitmap: UiBitmap,
+    ) -> Result<()> {
+        validate_watermark_asset_id(id)?;
+        ensure!(
+            bitmap.width > 0
+                && bitmap.height > 0
+                && bitmap.width.max(bitmap.height) <= MAX_WATERMARK_ASSET_DIMENSION,
+            "watermark image {id:?} has invalid dimensions {}x{}",
+            bitmap.width,
+            bitmap.height
+        );
+        let previous = self.moving_image_asset().map(str::to_owned);
+        let first_image = previous.is_none();
+        self.assets.insert(id.to_owned(), path);
+        self.loaded_assets.insert(id.to_owned(), Arc::new(bitmap));
+        self.moving.content = WatermarkContent::Image {
+            asset: id.to_owned(),
+            source: full_source(),
+        };
+        if let Some(previous) = previous.filter(|previous| previous != id) {
+            self.forget_unused_asset(&previous);
+        }
+        if first_image {
+            self.moving.opacity = 0.5;
+            if matches!(self.moving.movement, WatermarkMovement::Static) {
+                self.moving.movement = WatermarkMovement::Linear {
+                    velocity: [0.08, 0.06],
+                    boundary: LinearBoundary::Bounce,
+                };
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the moving image and returns the moving mark to its default text. Returns the
+    /// removed asset id, or `None` when the moving mark was not drawing an image.
+    pub fn remove_moving_image(&mut self) -> Option<String> {
+        let asset = self.moving_image_asset()?.to_owned();
+        self.moving.content = WatermarkContent::default();
+        self.forget_unused_asset(&asset);
+        Some(asset)
+    }
+
+    /// Drops an image asset and its decoded bitmap, unless a bitmap font still names it.
+    fn forget_unused_asset(&mut self, id: &str) {
+        let used_by_font = self
+            .fonts
+            .values()
+            .any(|font| font.asset == id || font.glyph_assets.values().any(|asset| asset == id));
+        if !used_by_font {
+            self.assets.remove(id);
+            self.loaded_assets.remove(id);
+        }
+    }
+}
+
 /// The four independent watermark presentations supported by the renderer.
 ///
 /// This is the single mapping between mode identifiers and the
@@ -2500,5 +2579,183 @@ mod mode_tests {
                 changed_indices(&render_mode(WatermarkMode::Default, width, height));
             assert!(default_footprint.len() > 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod moving_image_gui_tests {
+    use super::*;
+
+    fn solid(width: u32, height: u32, rgba: [u8; 4]) -> UiBitmap {
+        UiBitmap {
+            width,
+            height,
+            rgba: Arc::new(rgba.repeat((width * height) as usize)),
+        }
+    }
+
+    fn frame(config: &WatermarkConfig) -> Vec<u8> {
+        let mut pixels = vec![0; 160 * 90 * 3];
+        render_after_gameplay_ui(&mut pixels, 160, 90, config, 0.0).unwrap();
+        pixels
+    }
+
+    fn has_red_mark(pixels: &[u8]) -> bool {
+        pixels
+            .chunks_exact(3)
+            .any(|p| p[0] > 60 && p[0] > p[1] + 40 && p[0] > p[2] + 40)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    /// A directory for one test, removed when it goes out of scope. Written without a helper
+    /// crate, because the browser core compiles this file and its tests too.
+    struct Scratch(PathBuf);
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    impl Scratch {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    fn scratch() -> Scratch {
+        let dir = std::env::temp_dir().join(format!("sono-watermark-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", feature = "browser-core")))]
+    #[test]
+    fn picked_image_builds_a_valid_profile_that_reloads_from_disk() {
+        let dir = scratch();
+        let stored = dir.path().join("mark.png");
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([200, 30, 30, 255]))
+            .save(&stored)
+            .unwrap();
+        let mut config = WatermarkConfig::default();
+        config
+            .install_moving_image(
+                GUI_MOVING_IMAGE_ASSET,
+                stored.clone(),
+                solid(8, 4, [200, 30, 30, 255]),
+            )
+            .unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.moving_image_asset(), Some(GUI_MOVING_IMAGE_ASSET));
+        assert_eq!(config.assets.get(GUI_MOVING_IMAGE_ASSET), Some(&stored));
+        assert!(config.moving.opacity > 0.0 && config.moving.opacity <= 1.0);
+        assert!(!matches!(config.moving.movement, WatermarkMovement::Static));
+
+        let profile = dir.path().join("profile.json");
+        std::fs::write(&profile, config.to_profile_json().unwrap()).unwrap();
+        let reloaded = WatermarkConfig::load_profile(&profile).unwrap();
+        assert_eq!(reloaded.moving_image_asset(), Some(GUI_MOVING_IMAGE_ASSET));
+        let bitmap = reloaded
+            .loaded_assets
+            .get(GUI_MOVING_IMAGE_ASSET)
+            .expect("the saved image reloads from its stored copy");
+        assert_eq!((bitmap.width, bitmap.height), (8, 4));
+    }
+
+    #[test]
+    fn the_mode_decides_whether_the_picked_image_is_drawn() {
+        let mut config = WatermarkConfig::default();
+        config.set_mode(WatermarkMode::Default);
+        let baseline = frame(&config);
+        config.set_mode(WatermarkMode::None);
+        let none_baseline = frame(&config);
+        config.set_mode(WatermarkMode::Default);
+        config
+            .install_moving_image(
+                GUI_MOVING_IMAGE_ASSET,
+                PathBuf::from("mark.png"),
+                solid(8, 8, [255, 0, 0, 255]),
+            )
+            .unwrap();
+        assert_eq!(
+            config.mode(),
+            WatermarkMode::Default,
+            "picking never changes the mode"
+        );
+        assert_eq!(
+            frame(&config),
+            baseline,
+            "default mode must not draw the image"
+        );
+
+        config.set_mode(WatermarkMode::None);
+        assert_eq!(
+            frame(&config),
+            none_baseline,
+            "no-watermark mode must not draw the image"
+        );
+
+        config.set_mode(WatermarkMode::CustomOnly);
+        let custom_only = frame(&config);
+        assert_ne!(custom_only, baseline);
+        assert!(
+            has_red_mark(&custom_only),
+            "custom-only frame must contain the image"
+        );
+
+        config.set_mode(WatermarkMode::CustomWithDefault);
+        assert!(
+            has_red_mark(&frame(&config)),
+            "custom-with-default frame must contain the image"
+        );
+    }
+
+    #[test]
+    fn removing_the_image_restores_text_and_keeps_the_mode() {
+        let mut config = WatermarkConfig::default();
+        config.set_mode(WatermarkMode::CustomOnly);
+        config
+            .install_moving_image(
+                GUI_MOVING_IMAGE_ASSET,
+                PathBuf::from("mark.png"),
+                solid(8, 8, [255, 0, 0, 255]),
+            )
+            .unwrap();
+        assert_eq!(
+            config.remove_moving_image().as_deref(),
+            Some(GUI_MOVING_IMAGE_ASSET)
+        );
+        assert_eq!(config.moving_image_asset(), None);
+        assert!(!config.assets.contains_key(GUI_MOVING_IMAGE_ASSET));
+        assert!(!config.loaded_assets.contains_key(GUI_MOVING_IMAGE_ASSET));
+        assert_eq!(config.mode(), WatermarkMode::CustomOnly);
+        config.validate().unwrap();
+        assert_eq!(config.remove_moving_image(), None, "nothing left to remove");
+    }
+
+    #[test]
+    fn replacing_the_image_drops_the_previous_asset() {
+        let mut config = WatermarkConfig::default();
+        config
+            .install_moving_image(
+                "first",
+                PathBuf::from("first.png"),
+                solid(4, 4, [255, 0, 0, 255]),
+            )
+            .unwrap();
+        config
+            .install_moving_image(
+                "second",
+                PathBuf::from("second.png"),
+                solid(4, 4, [0, 255, 0, 255]),
+            )
+            .unwrap();
+        assert_eq!(config.moving_image_asset(), Some("second"));
+        assert!(!config.assets.contains_key("first"));
+        assert!(!config.loaded_assets.contains_key("first"));
+        config.validate().unwrap();
     }
 }

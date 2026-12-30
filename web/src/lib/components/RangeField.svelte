@@ -105,9 +105,10 @@
 </script>
 
 <div class="grid min-w-0 gap-1.5 {className}">
-  <div class="flex min-w-0 items-center justify-between gap-2">
-    <span class="min-w-0 text-sm font-semibold leading-tight">{label}</span>
-    <span class="flex flex-none items-center gap-1.5">
+  <!-- Wraps: the name keeps its full width and the controls drop to their own line in narrow cards, so nothing overlaps. -->
+  <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <span class="min-w-0 flex-auto break-words text-sm font-semibold leading-tight">{label}</span>
+    <span class="ml-auto flex flex-none items-center gap-1.5">
       <input
         class="w-20 rounded border border-slate-400 bg-white px-2 py-1 text-right text-sm font-normal tabular-nums dark:bg-slate-900"
         type="text"

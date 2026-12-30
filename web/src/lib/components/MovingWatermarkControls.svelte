@@ -104,7 +104,7 @@
     </div>
 
     {#if settings.movement !== 'waypoints' && settings.movement !== 'random-waypoints'}
-      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
         <RangeField label="Position across" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={0.5} bind:value={settings.startX} onchange={changed} aria-label="Horizontal position" disabled={disabled} />
         <RangeField label="Position down" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={0.5} bind:value={settings.startY} onchange={changed} aria-label="Vertical position" disabled={disabled} />
       </div>
@@ -118,7 +118,7 @@
     </label>
 
     {#if fields.velocity}
-      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
         <RangeField label="X speed" unit="" min={MOVING_LIMITS.velocity.min} max={MOVING_LIMITS.velocity.max} step={0.01} defaultValue={0.08} bind:value={settings.velocityX} onchange={changed} aria-label="Horizontal speed" disabled={disabled} />
         <RangeField label="Y speed" unit="" min={MOVING_LIMITS.velocity.min} max={MOVING_LIMITS.velocity.max} step={0.01} defaultValue={0.06} bind:value={settings.velocityY} onchange={changed} aria-label="Vertical speed" disabled={disabled} />
       </div>
@@ -130,7 +130,7 @@
     {/if}
 
     {#if fields.points}
-      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
         <RangeField label="Waypoint 1 X" min={0} max={1} step={0.01} bind:value={settings.points[0][0]} onchange={changed} aria-label="Waypoint 1 horizontal position" disabled={disabled} />
         <RangeField label="Waypoint 1 Y" min={0} max={1} step={0.01} bind:value={settings.points[0][1]} onchange={changed} aria-label="Waypoint 1 vertical position" disabled={disabled} />
         <RangeField label="Waypoint 2 X" min={0} max={1} step={0.01} bind:value={settings.points[1][0]} onchange={changed} aria-label="Waypoint 2 horizontal position" disabled={disabled} />
@@ -156,7 +156,7 @@
 
     <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={settings.animated} onchange={changed} disabled={disabled} data-moving-animate />Animate scale, rotation and opacity</label>
     {#if settings.animated}
-      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
         <RangeField label="Animation period" unit="s" min={MOVING_LIMITS.animationPeriodSeconds.min} max={MOVING_LIMITS.animationPeriodSeconds.max} step={0.1} defaultValue={4} bind:value={settings.animationPeriodSeconds} onchange={changed} aria-label="Animation period in seconds" disabled={disabled} />
         <RangeField label="Scale amplitude" min={0} max={1} step={0.01} bind:value={settings.animationScaleAmplitude} onchange={changed} aria-label="Scale amplitude" disabled={disabled} />
         <RangeField label="Rotation amplitude" unit="°" min={0} max={180} step={1} bind:value={settings.animationRotationAmplitudeDegrees} onchange={changed} aria-label="Rotation amplitude in degrees" disabled={disabled} />

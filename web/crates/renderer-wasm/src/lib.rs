@@ -137,6 +137,11 @@ impl RendererSession {
             .map_err(js_error)
     }
 
+    pub fn disable_mv(&mut self) {
+        self.renderer.disable_mv();
+        self.last_packet = None;
+    }
+
     pub fn clear_mv_frame(&mut self) {
         self.renderer.clear_mv_frame();
     }

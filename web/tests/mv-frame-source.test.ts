@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canUseDirectVideoFrame, fitMvFrameSize, mvSampleCacheKey } from '../src/lib/renderer/mv-frame-source.ts';
+import { canUseDirectVideoFrame, fitMvFrameSize, mvSampleCacheKey, MvFrameSource } from '../src/lib/renderer/mv-frame-source.ts';
 
 test('MV fit preserves landscape source aspect in a portrait output', () => {
   assert.deepEqual(fitMvFrameSize(1920, 1080, 540, 960), { width: 540, height: 304 });
@@ -53,4 +53,27 @@ test('canUseDirectVideoFrame guards rotation, flip, alpha, PAR, size, and VideoF
     if (prev === undefined) delete (globalThis as Record<string, unknown>).VideoFrame;
     else globalThis.VideoFrame = prev;
   }
+});
+
+test('going back after the MV has ended shows the video again', async () => {
+  const sample = (timestamp: number) => ({ timestamp, duration: 0.5, displayWidth: 64, displayHeight: 36, close() {} });
+  const all = [sample(0), sample(0.5), sample(1), sample(1.5)];
+  const sink = {
+    getSample: async (time: number) => [...all].reverse().find((entry) => entry.timestamp <= time) ?? null,
+    async *samples(from: number) {
+      yield* all.filter((entry) => entry.timestamp >= from);
+    }
+  };
+  const source = new MvFrameSource();
+  Object.assign(source, { input: {}, sink, renderSampleToCanvas: () => ({ width: 64, height: 36 }) });
+  Object.assign(source, {
+    context: { getImageData: () => ({ data: new Uint8ClampedArray(64 * 36 * 4) }) }
+  });
+  const renderer = { set_mv_frame_rgba() {}, set_mv_frame_metadata() {}, clear_mv_frame() {} };
+  const at = async (time: number) => (await source.applyAt(time, 64, 36, 100, 0, renderer, () => true, true)).present;
+
+  assert.equal(await at(0.1), true);
+  assert.equal(await at(1.6), true);
+  assert.equal(await at(5), false, 'past the end of the video');
+  assert.equal(await at(0.6), true, 'an earlier time has a frame again');
 });

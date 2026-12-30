@@ -202,6 +202,25 @@ temporary build environments. Include it in every worker brief.
 - Record disk usage for unusually large test campaigns and investigate
   unexpected growth.
 
+### Temp ledger and disk budget (permanent, owner 2026-12-30)
+
+- Before creating anything temporary, add it to the local, untracked
+  `artifacts/TEMP_LEDGER.md`: full path (inside WSL too), size if known, what
+  created it and when it can go. This covers scratch directories, clones,
+  certification workspaces, extra build directories, downloads and profiles.
+- Remove each entry as soon as its task is done, then mark it removed. Before
+  reporting a task or release as finished, read the ledger and remove or explain
+  every entry still open. Workers report what they created; the orchestrator
+  records it.
+- Build with `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` unless the
+  task needs a debugger.
+- The repository's `target/` and `web/target/` are build caches. After a release,
+  and whenever they exceed 30 GB together or free disk space falls below 100 GB,
+  run `cargo clean` on them once no build is running. This overrides the
+  shared-build-cache protection above for these two directories only.
+- Keep evidence out of build directories: reports and benchmark records go under
+  `artifacts/`.
+
 ## VM compatibility maintenance
 
 For a new Sonolus release, follow "Updating compatibility for new Sonolus

@@ -357,6 +357,15 @@ impl BrowserRenderer {
         self.mv_background_revision = self.mv_background_revision.wrapping_add(1);
     }
 
+    /// Turn the MV layer off, so the resource background draws again. `clear_mv_frame`
+    /// keeps the layer on: a chart time outside the video stays black.
+    pub fn disable_mv(&mut self) {
+        if self.mv_enabled || self.mv_background.is_some() {
+            self.clear_mv_frame();
+            self.mv_enabled = false;
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn set_mv_enabled(&mut self, enabled: bool) {
         self.mv_enabled = enabled;
@@ -2127,6 +2136,16 @@ mod mv_browser_tests {
         assert_eq!((bg.width, bg.height), (1920, 1080));
         assert!(bg.rgba.is_empty());
         assert!(quad.iter().flat_map(|p| p.iter()).all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn disabling_the_mv_turns_its_layer_off_but_clearing_a_frame_does_not() {
+        let mut renderer = BrowserRenderer::default();
+        renderer.set_mv_enabled(true);
+        renderer.clear_mv_frame();
+        assert!(renderer.mv_enabled);
+        renderer.disable_mv();
+        assert!(!renderer.mv_enabled);
     }
 
     #[test]

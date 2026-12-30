@@ -132,6 +132,8 @@ pub(crate) enum FileLoadIntent {
     LocateProject {
         missing: Vec<(String, PathBuf)>,
     },
+    /// A PNG chosen for the moving watermark image.
+    WatermarkImage,
 }
 
 /// A finished background read, ready to be applied on the UI thread.
@@ -155,6 +157,12 @@ pub(crate) enum LoadedFile {
     },
     /// The file is a presentation asset pack, not a gameplay UI profile; the user is asked first.
     AssetPack { path: PathBuf },
+    /// A decoded moving-watermark image, with the stored copy that a saved project reloads.
+    WatermarkImage {
+        source: PathBuf,
+        stored: PathBuf,
+        bitmap: crate::render_ui::UiBitmap,
+    },
 }
 
 /// Reads and parses a render project. Errors carry the same text the synchronous path showed.
@@ -218,6 +226,82 @@ pub(crate) fn read_ui_profile_selection(path: PathBuf) -> Result<LoadedFile, Str
             }
         }
     }
+}
+
+/// Reads a PNG chosen for the moving watermark, on the worker thread. The file must be a PNG of at
+/// most `MAX_WATERMARK_ASSET_BYTES`, and its decoded side must be at most
+/// `MAX_WATERMARK_ASSET_DIMENSION`; the same rules as profile assets. The accepted bytes are
+/// copied into `store_dir` under their SHA-1 name, so a saved project keeps its image.
+pub(crate) fn read_watermark_image(path: &Path, store_dir: &Path) -> Result<LoadedFile, String> {
+    let is_png = path
+        .extension()
+        .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("png"));
+    if !is_png {
+        return Err(format!(
+            "Watermark image {} is not a PNG file. Choose a .png image.",
+            path.display()
+        ));
+    }
+    let limit = crate::watermark::MAX_WATERMARK_ASSET_BYTES;
+    let len = std::fs::metadata(path)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?
+        .len();
+    if len > limit as u64 {
+        return Err(format!(
+            "Watermark image {} is {len} bytes; the limit is {limit} bytes (8 MiB).",
+            path.display()
+        ));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    if bytes.len() > limit {
+        return Err(format!(
+            "Watermark image {} is {} bytes; the limit is {limit} bytes (8 MiB).",
+            path.display(),
+            bytes.len()
+        ));
+    }
+    let bitmap = crate::watermark::decode_watermark_asset(
+        crate::watermark::GUI_MOVING_IMAGE_ASSET,
+        &bytes,
+    )
+    .map_err(|error| {
+        format!(
+            "Watermark image {} was rejected: {error:#}. Images must be PNG files of at most {} px per side.",
+            path.display(),
+            crate::watermark::MAX_WATERMARK_ASSET_DIMENSION
+        )
+    })?;
+    let stored = store_watermark_image(store_dir, &bytes)?;
+    Ok(LoadedFile::WatermarkImage {
+        source: path.to_path_buf(),
+        stored,
+        bitmap,
+    })
+}
+
+/// Writes the accepted PNG bytes into `store_dir` under their SHA-1 name and returns that path.
+/// An identical file that is already stored is reused.
+fn store_watermark_image(store_dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    use sha1::{Digest, Sha1};
+    let digest: String = Sha1::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let target = store_dir.join(format!("{digest}.png"));
+    if std::fs::read(&target).is_ok_and(|existing| existing == bytes) {
+        return Ok(target);
+    }
+    std::fs::create_dir_all(store_dir)
+        .map_err(|error| format!("Could not create {}: {error}", store_dir.display()))?;
+    let temporary = store_dir.join(format!("{digest}.png.tmp"));
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| format!("Could not store the watermark image: {error}"))?;
+    std::fs::rename(&temporary, &target).map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("Could not store the watermark image: {error}")
+    })?;
+    Ok(target)
 }
 
 #[cfg(test)]
@@ -290,5 +374,110 @@ mod tests {
         assert!(check_ui_profile_size(path, MAX_UI_PROFILE_BYTES).is_ok());
         let error = check_ui_profile_size(path, MAX_UI_PROFILE_BYTES + 1).unwrap_err();
         assert!(error.contains("limit"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod watermark_image_tests {
+    use super::*;
+
+    /// A per-test directory under `TestingSuite/tmp-v134-desktop`, removed when the test ends.
+    fn scratch() -> tempfile::TempDir {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("TestingSuite")
+            .join("tmp-v134-desktop");
+        std::fs::create_dir_all(&base).unwrap();
+        tempfile::Builder::new()
+            .prefix("watermark-image-")
+            .tempdir_in(base)
+            .unwrap()
+    }
+
+    fn write_png(path: &Path, width: u32, height: u32) {
+        let image = image::RgbaImage::from_pixel(width, height, image::Rgba([200, 30, 30, 255]));
+        image.save(path).unwrap();
+    }
+
+    #[test]
+    fn a_valid_png_is_decoded_and_its_copy_is_stored() {
+        let dir = scratch();
+        let source = dir.path().join("mark.png");
+        write_png(&source, 8, 4);
+        let store = dir.path().join("store");
+        let Ok(LoadedFile::WatermarkImage {
+            source: got_source,
+            stored,
+            bitmap,
+        }) = read_watermark_image(&source, &store)
+        else {
+            panic!("a valid PNG must load");
+        };
+        assert_eq!(got_source, source);
+        assert_eq!((bitmap.width, bitmap.height), (8, 4));
+        assert_eq!(stored.parent(), Some(store.as_path()));
+        assert_eq!(
+            std::fs::read(&stored).unwrap(),
+            std::fs::read(&source).unwrap()
+        );
+        // The same bytes reuse the stored copy instead of writing a second one.
+        let Ok(LoadedFile::WatermarkImage { stored: again, .. }) =
+            read_watermark_image(&source, &store)
+        else {
+            panic!("the same PNG must load again");
+        };
+        assert_eq!(again, stored);
+    }
+
+    #[test]
+    fn a_non_png_file_is_rejected_by_extension() {
+        let dir = scratch();
+        let source = dir.path().join("mark.jpg");
+        std::fs::write(&source, b"not used").unwrap();
+        let Err(message) = read_watermark_image(&source, &dir.path().join("store")) else {
+            panic!("a JPEG name must be rejected");
+        };
+        assert!(message.contains("not a PNG file"), "{message}");
+    }
+
+    #[test]
+    fn an_oversize_file_is_rejected_before_it_is_decoded() {
+        let dir = scratch();
+        let source = dir.path().join("big.png");
+        let limit = crate::watermark::MAX_WATERMARK_ASSET_BYTES;
+        std::fs::write(&source, vec![0_u8; limit + 1]).unwrap();
+        let Err(message) = read_watermark_image(&source, &dir.path().join("store")) else {
+            panic!("an oversize PNG must be rejected");
+        };
+        assert!(message.contains("limit"), "{message}");
+        assert!(message.contains("8 MiB"), "{message}");
+    }
+
+    #[test]
+    fn an_invalid_png_is_rejected_with_the_file_name() {
+        let dir = scratch();
+        let source = dir.path().join("broken.png");
+        std::fs::write(&source, b"definitely not a png").unwrap();
+        let store = dir.path().join("store");
+        let Err(message) = read_watermark_image(&source, &store) else {
+            panic!("garbage bytes must be rejected");
+        };
+        assert!(message.contains("was rejected"), "{message}");
+        assert!(message.contains("broken.png"), "{message}");
+        assert!(!store.exists(), "a rejected file must not be stored");
+    }
+
+    #[test]
+    fn an_image_over_the_dimension_limit_is_rejected() {
+        let dir = scratch();
+        let source = dir.path().join("wide.png");
+        write_png(
+            &source,
+            crate::watermark::MAX_WATERMARK_ASSET_DIMENSION + 1,
+            1,
+        );
+        let Err(message) = read_watermark_image(&source, &dir.path().join("store")) else {
+            panic!("a 4097 px image must be rejected");
+        };
+        assert!(message.contains("4096"), "{message}");
     }
 }

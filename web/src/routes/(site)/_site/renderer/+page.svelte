@@ -274,6 +274,7 @@
   let mvDetailsOpen = $state(false);
   let previewSectionOpen = $state(true);
   let perfSectionOpen = $state(false);
+  let moreLookOpen = $state(false);
   let optInDirectPreview = $state(true);
   let optInRenderPrefetch = $state(true);
   let optInCompiledFastPath = $state(true);
@@ -318,6 +319,8 @@
   let bgmOffset = $state(0);
   let engineOptions = $state<EngineOption[]>([]);
   let optionValues = $state<number[]>([]);
+  // Index of the engine's Note Speed option (shown in section 3), or -1.
+  const noteSpeedIndex = $derived(engineOptions.findIndex(isNoteSpeedOption));
   let engineOptionsLoading = $state(false);
   let configuredEngineFile = $state<File | null>(null);
   let resourcesInput = $state<HTMLInputElement | null>(null);
@@ -2150,11 +2153,12 @@
           <button class="min-h-11 rounded-lg bg-cyan-900 px-4 py-1.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {busy && !playing ? 'Rendering…' : 'Render frame'}
           </button>
-          <LoadingStatus class="basis-full" task={$loading.preview ?? $loading.render} />
+          <!-- Full-width only while a task is shown; an idle, empty status stays zero-width so the buttons keep one row. -->
+          <LoadingStatus class={$loading.preview ?? $loading.render ? 'basis-full' : ''} task={$loading.preview ?? $loading.render} />
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={downloadPreviewImage} disabled={!previewFrameShown || engineOptionsLoading || (busy && !playing) || imageSaving} data-download-image>
             {imageSaving ? 'Saving image…' : 'Download image'}
           </button>
-          <LoadingStatus class="basis-full" task={$loading.image} />
+          <LoadingStatus class={$loading.image ? 'basis-full' : ''} task={$loading.image} />
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {playing ? 'Pause' : 'Play'}
           </button>
@@ -2254,8 +2258,9 @@
       </div>
       <!-- Right: grouped settings. Everyday use needs sections 1 and 2; 3 and 4 hold looks and expert controls. -->
       <aside class="grid min-w-0 grid-cols-1 content-start gap-3" aria-label="Render settings">
+        <p class="m-0 rounded-xl border border-cyan-800/30 bg-cyan-50/50 p-3 text-sm text-slate-800 dark:border-cyan-200/20 dark:bg-cyan-950/20 dark:text-slate-100" data-how-to><strong>How to make a video:</strong> choose a level, optionally add music and a background, check the preview, then export.</p>
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="inputs" bind:open={chartSectionOpen}>
-          <summary class="cursor-pointer text-lg font-bold">1. Inputs <span class="ml-2 text-sm font-normal text-slate-500">Chart, music and optional background video</span></summary>
+          <summary class="cursor-pointer text-lg font-bold">1. Inputs <span class="ml-2 text-sm font-normal text-slate-500">Level, music, background and optional MV</span></summary>
           <div class="mt-4 grid gap-4">
       <label class="grid gap-2 font-semibold">
         <span>Level</span>
@@ -2274,9 +2279,35 @@
               Audio playback is not supported by this browser.
             </audio>
           {/if}
+      {#if pjsekaiSupported}
+        <div class="grid min-w-0 gap-2 font-semibold" data-background-control>
+          <label class="grid min-w-0 gap-2 font-semibold">
+            <span>Background</span>
+            <select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" value={pjsekaiBackgroundEnabled ? 'generated' : 'default'} onchange={(event) => { pjsekaiBackgroundEnabled = event.currentTarget.value === 'generated'; onPjsekaiToggle(); summary = null; error = ''; }} disabled={busy || !bundledDefaultsFile} data-pjsekai-toggle>
+              <option value="default">Default background</option>
+              <option value="generated">Generated from a square image</option>
+            </select>
+          </label>
+          <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Generated backgrounds work with the Next SEKAI default background only. Choosing None or another background in Advanced &gt; Custom resources uses the normal background instead.</small>
+          {#if pjsekaiBackgroundEnabled}
+            <label class="grid min-w-0 gap-2 font-semibold"><span>Square image for the background</span>
+              <input class="w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" type="file" accept={PJSEKAI_JACKET_ACCEPT} onchange={(event) => { pjsekaiJacketFile = event.currentTarget.files?.[0] ?? null; summary = null; error = ''; }} disabled={busy} data-pjsekai-jacket />
+            </label>
+            <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{pjsekaiJacketFile ? `Selected: ${pjsekaiJacketFile.name}` : 'No image chosen'}</small>
+            <label class="grid min-w-0 gap-2 font-semibold"><span>Generated background look</span>
+              <select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 font-normal dark:bg-slate-900" bind:value={pjsekaiBackgroundVersion} onchange={refreshWatermarkPreview} disabled={busy} data-pjsekai-version>
+                <option value="v3">v3 (new UI, default)</option>
+                <option value="v1">v1 (old UI)</option>
+              </select>
+            </label>
+            <LoadingStatus task={$loading.resources} class="min-h-5" />
+            <LoadingStatus task={$loading.jacket} />
+          {/if}
+        </div>
+      {/if}
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="mv" bind:open={mvDetailsOpen}>
         <summary class="cursor-pointer font-semibold">Music video (optional)</summary>
-      <section class="mt-3 grid gap-3" aria-label="Music video background">
+      <section class="mt-3 grid grid-cols-1 gap-3" aria-label="Music video background">
         <label class="grid gap-2 font-semibold">
           <span>Local MV video (optional)</span>
           <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept="video/*,.mp4,.webm,.mov,.mkv" onchange={chooseMv} disabled={busy} />
@@ -2300,7 +2331,7 @@
         </details>
 
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="output" bind:open={exportOptionsOpen}>
-          <summary class="cursor-pointer text-lg font-bold">2. Output <span class="ml-2 text-sm font-normal text-slate-500">Size, frame rate, format and length</span></summary>
+          <summary class="cursor-pointer text-lg font-bold">2. Output <span class="ml-2 text-sm font-normal text-slate-500">Size, frame rate and length</span></summary>
           <div class="mt-4 grid gap-4">
             <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label class="grid min-w-0 gap-1 text-xs font-semibold">
@@ -2318,14 +2349,6 @@
             </label>
           </div>
             </div>
-            <fieldset class="grid gap-2 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
-              <legend class="px-1 text-sm font-semibold">Chart stages (off by default)</legend>
-              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageIntroOn} disabled={busy} />Intro stage before the chart</label>
-              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Intro length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageIntroSeconds} disabled={busy || !stageIntroOn} /></label>
-              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageResultsOn} disabled={busy} />Results stage after the chart</label>
-              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Results length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageResultsSeconds} disabled={busy || !stageResultsOn} /></label>
-              <p class="m-0 text-sm text-slate-600 dark:text-slate-300">The preview timeline and export both include enabled stages. Preview playback is paused while a stage is enabled; scrub the timeline instead.</p>
-            </fieldset>
             <div class="export-controls flex flex-wrap items-end gap-3">
               {#if exportMode === 'offline'}
         <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
@@ -2393,6 +2416,14 @@
       {/if}
             <details class="rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-settings-section="export-advanced" bind:open={exportAdvancedOpen}>
               <summary class="cursor-pointer font-semibold">Advanced output options <span class="ml-2 text-sm font-normal text-slate-500">Export method, codec, encoder and file saving</span></summary>
+            <fieldset class="mt-3 grid gap-2 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
+              <legend class="px-1 text-sm font-semibold">Chart stages (off by default)</legend>
+              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageIntroOn} disabled={busy} />Intro stage before the chart</label>
+              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Intro length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageIntroSeconds} disabled={busy || !stageIntroOn} /></label>
+              <label class="flex min-h-11 items-center gap-3"><input type="checkbox" bind:checked={stageResultsOn} disabled={busy} />Results stage after the chart</label>
+              <label class="grid max-w-xs gap-1 text-sm font-semibold"><span>Results length (seconds)</span><input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:bg-slate-950" type="number" min="0" max="30" step="0.5" bind:value={stageResultsSeconds} disabled={busy || !stageResultsOn} /></label>
+              <p class="m-0 text-sm text-slate-600 dark:text-slate-300">The preview timeline and export both include enabled stages. Preview playback is paused while a stage is enabled; scrub the timeline instead.</p>
+            </fieldset>
               <div class="export-controls mt-3 flex flex-wrap items-end gap-3">
       <label class="grid gap-2 font-semibold">
         <span>Export mode</span>
@@ -2423,14 +2454,37 @@
         </details>
 
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="look" bind:open={previewSectionOpen}>
-          <summary class="cursor-pointer text-lg font-bold">3. Look &amp; sound <span class="ml-2 text-sm font-normal text-slate-500">HUD, watermark, animation and volume</span></summary>
-          <div class="mt-4 grid min-w-0 gap-4">
-          <label class="grid min-w-0 gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} onchange={persistRenderSettings} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
-          <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
-          <label class="grid min-w-0 gap-2 font-semibold"><span>HUD render mode</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={hudRenderMode} onchange={persistRenderSettings} disabled={busy || !hudEnabled || !effectivePresentationFile()}><option value="faithful">Faithful HUD (Default)</option><option value="fast">Fast HUD (Experimental)</option></select></label>
+          <summary class="cursor-pointer text-lg font-bold">3. Look &amp; sound <span class="ml-2 text-sm font-normal text-slate-500">Note speed, watermark, HUD and volume</span></summary>
+          <div class="mt-4 grid min-w-0 grid-cols-1 gap-4">
+          {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0 && noteSpeedIndex >= 0 && engineOptions[noteSpeedIndex].type === 'slider'}
+            {@const noteSpeedOption = engineOptions[noteSpeedIndex]}
+            <div class="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-cyan-800/30 bg-white p-3 dark:border-cyan-200/20 dark:bg-slate-950">
+              <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Controls chart note travel speed. Playback speed only changes preview timing and audio.</small>
+              <RangeField label="Note Speed (engine)" min={noteSpeedOption.min ?? 0} max={noteSpeedOption.max ?? 1} step={noteSpeedOption.step ?? 0.01} defaultValue={noteSpeedOption.def} bind:value={optionValues[noteSpeedIndex]} onchange={saveOptionValues} disabled={busy} aria-label={localizeOptionText(noteSpeedOption.title ?? noteSpeedOption.name ?? 'Note speed')} />
+              {#if noteSpeedOption.description}<small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(noteSpeedOption.description)}</small>{/if}
+            </div>
+          {/if}
           <label class="grid min-w-0 gap-2 font-semibold"><span>Watermark mode</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" value={watermarkModeSelection} onchange={(event) => setWatermarkMode(event.currentTarget.value)} disabled={busy} data-watermark-mode><option value="default">Attribution (default)</option><option value="custom_with_default">Attribution and moving text</option><option value="custom_only">Moving text only (hide attribution)</option><option value="none">Off</option></select></label>
           <LoadingStatus task={$loading.watermark} class="min-h-5" />
-          <fieldset class="grid gap-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-watermark-controls>
+          {#if watermarkRuntimeSupported === false}
+            <p class="m-0 text-sm text-amber-800 dark:text-amber-300" role="status">Watermark text and size need a renderer update. Until the renderer WASM is rebuilt (npm --prefix web run renderer:wasm), the default attribution is used.</p>
+          {:else if watermarkControlsError}
+            <p class="m-0 text-sm text-red-700 dark:text-red-300" role="alert">{watermarkControlsError}</p>
+          {/if}
+          <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={hudEnabled} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Show presentation HUD</label>
+          <div class="max-w-xl">
+            <RangeField label="Music volume" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('bgmVolume')} bind:value={bgmVolume} oninput={updateLiveBgmVolume} onchange={persistRenderSettings} aria-label="Background music volume" disabled={busy && !playing} />
+          </div>
+          <div class="max-w-xl">
+            <RangeField label="Watch SFX volume" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('sfxVolume')} bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
+          </div>
+
+          <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="more-look" bind:open={moreLookOpen}>
+            <summary class="cursor-pointer font-semibold">More look options <span class="ml-2 text-sm font-normal text-slate-500">Rendering backend, HUD mode, attribution size and opacity, moving text, score animation</span></summary>
+            <div class="mt-3 grid min-w-0 grid-cols-1 gap-4">
+          <label class="grid min-w-0 gap-2 font-semibold"><span>Rendering backend</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={backendMode} onchange={persistRenderSettings} disabled={busy}><option value="auto">Automatic (WebGPU with CPU fallback)</option><option value="cpu">CPU</option><option value="webgpu">WebGPU (reports fallback if unavailable)</option></select></label>
+          <label class="grid min-w-0 gap-2 font-semibold"><span>HUD render mode</span><select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={hudRenderMode} onchange={persistRenderSettings} disabled={busy || !hudEnabled || !effectivePresentationFile()}><option value="faithful">Faithful HUD (Default)</option><option value="fast">Fast HUD (Experimental)</option></select></label>
+          <fieldset class="grid grid-cols-1 gap-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700" data-watermark-controls>
             <legend class="px-1 text-sm font-semibold">Attribution line</legend>
             <div class="max-w-xl">
               <RangeField label="Font size" unit="px" min={6} max={96} step={1} defaultValue={defaultSettingValue<number>('watermarkFontSize')} bind:value={watermarkFontSize} onchange={refreshWatermarkPreview} aria-label="Attribution font size" disabled={busy || watermarkRuntimeSupported === false} />
@@ -2446,24 +2500,15 @@
               <MovingWatermarkControls bind:settings={movingSettings} disabled={busy || watermarkRuntimeSupported === false} notice={watermarkNotice} onchange={refreshWatermarkPreview} onpickimage={pickMovingImage} onremoveimage={removeMovingImage} onexportprofile={exportWatermarkProfile} onimportprofile={importWatermarkProfile} />
             </div>
           </details>
-          {#if watermarkRuntimeSupported === false}
-            <p class="m-0 text-sm text-amber-800 dark:text-amber-300" role="status">Watermark text and size need a renderer update. Until the renderer WASM is rebuilt (npm --prefix web run renderer:wasm), the default attribution is used.</p>
-          {:else if watermarkControlsError}
-            <p class="m-0 text-sm text-red-700 dark:text-red-300" role="alert">{watermarkControlsError}</p>
-          {/if}
           <label class="flex min-h-11 min-w-0 items-center gap-3"><input type="checkbox" bind:checked={animateScore} onchange={persistRenderSettings} disabled={busy || !effectivePresentationFile()} />Animate score transitions</label>
-          <div class="max-w-xl">
-            <RangeField label="Music volume" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('bgmVolume')} bind:value={bgmVolume} oninput={updateLiveBgmVolume} onchange={persistRenderSettings} aria-label="Background music volume" disabled={busy && !playing} />
-          </div>
-          <div class="max-w-xl">
-            <RangeField label="Watch SFX volume" unit="%" displayScale={100} min={0} max={1} step={0.01} defaultValue={defaultSettingValue<number>('sfxVolume')} bind:value={sfxVolume} oninput={updateLiveSfxVolume} onchange={persistRenderSettings} aria-label="Watch sound effects volume" disabled={busy && !playing} />
-          </div>
+            </div>
+          </details>
           </div>
         </details>
 
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="advanced" bind:open={advancedOpen}>
-          <summary class="cursor-pointer text-lg font-bold">4. Advanced <span class="ml-2 text-sm font-normal text-slate-500">Engine, custom files, presentation, performance and experiments</span></summary>
-          <div class="mt-4 grid min-w-0 gap-4">
+          <summary class="cursor-pointer text-lg font-bold">4. Advanced <span class="ml-2 text-sm font-normal text-slate-500">Engine and skin, other engine options, custom resources, presentation, performance and experiments</span></summary>
+          <div class="mt-4 grid min-w-0 grid-cols-1 gap-4">
       <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="engine-skin" bind:open={engineDetailsOpen}>
         <summary class="cursor-pointer font-semibold">Engine and skin <span class="ml-2 text-sm font-normal text-slate-500">Built-in Next SEKAI ready</span></summary>
         <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Use the bundled setup or choose custom engine files. <a class="underline" href="https://files.nexint.ca/share/mei2S15D">Get Next SEKAI files</a>.</p>
@@ -2500,23 +2545,15 @@
       {/if}
       </details>
       <details class="rounded-xl border border-cyan-800/40 bg-cyan-50/40 p-4 dark:border-cyan-200/30 dark:bg-cyan-950/20" data-settings-section="engine-settings" bind:open={engineSettingsOpen}>
-        <summary class="cursor-pointer font-semibold">Engine settings <span class="ml-2 text-sm font-normal text-slate-500">Note Speed and more</span></summary>
+        <summary class="cursor-pointer font-semibold">Engine settings <span class="ml-2 text-sm font-normal text-slate-500">Other options for the selected engine</span></summary>
         {#if engineFile && configuredEngineFile === engineFile && engineOptions.length > 0}
-          {@const noteSpeedIndex = engineOptions.findIndex(isNoteSpeedOption)}
-          {#if noteSpeedIndex >= 0 && engineOptions[noteSpeedIndex].type === 'slider'}
-            {@const noteSpeedOption = engineOptions[noteSpeedIndex]}
-            <div class="mt-3 grid gap-2 rounded-lg border border-cyan-800/30 bg-white p-3 dark:border-cyan-200/20 dark:bg-slate-950">
-              <small class="text-sm font-normal text-slate-600 dark:text-slate-300">Controls chart note travel speed. Playback speed only changes preview timing and audio.</small>
-              <RangeField label="Note Speed (engine)" min={noteSpeedOption.min ?? 0} max={noteSpeedOption.max ?? 1} step={noteSpeedOption.step ?? 0.01} defaultValue={noteSpeedOption.def} bind:value={optionValues[noteSpeedIndex]} onchange={saveOptionValues} disabled={busy} aria-label={localizeOptionText(noteSpeedOption.title ?? noteSpeedOption.name ?? 'Note speed')} />
-              {#if noteSpeedOption.description}<small class="text-xs font-normal text-slate-600 dark:text-slate-300">{localizeOptionText(noteSpeedOption.description)}</small>{/if}
-            </div>
-          {/if}
           <details class="mt-3 rounded-lg border border-slate-300 p-3 dark:border-slate-700">
             <summary class="cursor-pointer font-semibold">Other engine options ({engineOptions.length - (noteSpeedIndex >= 0 && engineOptions[noteSpeedIndex].type === 'slider' ? 1 : 0)})</summary>
-            <div class="mt-3 grid gap-4 sm:grid-cols-2">
+            <!-- Cards are at least 14rem wide (fields keep 200px+ inside their padding), so they wrap to one column in narrow panels. -->
+            <div class="mt-3 grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
               {#each engineOptions as option, index (index)}
                 {#if index !== noteSpeedIndex || option.type !== 'slider'}
-                  <div class="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
+                  <div class="grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
                     {#if option.type !== 'slider'}<span class="font-semibold">{engineOptionLabel(option, index)}</span>{/if}
                     {#if option.type === 'toggle'}
                       <span class="flex items-center gap-2">
@@ -2590,27 +2627,6 @@
             {/each}
           {/if}
       </div>
-      {#if pjsekaiSupported}
-        <div class="grid gap-2 rounded-lg border border-slate-300 p-3 dark:border-slate-600" data-pjsekai-background>
-          <label class="flex min-h-11 items-center gap-3 font-semibold">
-            <input type="checkbox" bind:checked={pjsekaiBackgroundEnabled} onchange={onPjsekaiToggle} disabled={busy || !bundledDefaultsFile} data-pjsekai-toggle />
-            Generate background from a square image
-          </label>
-          <small class="text-sm text-slate-600 dark:text-slate-300">Off by default. Works with the Next SEKAI default background only; choosing None or another background turns it off. The generated image replaces that background in preview, export and reload.</small>
-          {#if pjsekaiBackgroundEnabled}
-            <input class="w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" type="file" accept={PJSEKAI_JACKET_ACCEPT} aria-label="Square jacket image for the generated background" onchange={(event) => { pjsekaiJacketFile = event.currentTarget.files?.[0] ?? null; summary = null; error = ''; }} disabled={busy} data-pjsekai-jacket />
-            <small class="break-all text-sm font-normal text-slate-600 dark:text-slate-300">{pjsekaiJacketFile ? `Selected: ${pjsekaiJacketFile.name}` : 'No image chosen'}</small>
-            <label class="grid min-w-0 gap-2 font-semibold"><span>Generated background look</span>
-              <select class="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={pjsekaiBackgroundVersion} onchange={refreshWatermarkPreview} disabled={busy} data-pjsekai-version>
-                <option value="v3">v3 (new UI, default)</option>
-                <option value="v1">v1 (old UI)</option>
-              </select>
-            </label>
-            <LoadingStatus task={$loading.resources} class="min-h-5" />
-            <LoadingStatus task={$loading.jacket} />
-          {/if}
-        </div>
-      {/if}
       </details>
           <label class="grid min-w-0 gap-2 font-semibold"><span>Presentation ZIP override</span><input bind:this={presentationInput} class="w-full min-w-0 max-w-full rounded-lg border border-slate-400 p-3 dark:bg-slate-900" type="file" accept=".zip" onchange={(event) => { presentationFile = event.currentTarget.files?.[0] ?? null; }} disabled={busy} /><small class="min-w-0 break-words text-sm font-normal">{presentationFile ? `Selected: ${presentationFile.name}. ` : ''}The pinned presentation pack is selected automatically with the bundled Next SEKAI Engine. Choose a ZIP to override it. Other engines keep their existing presentation selection.</small></label>
           {#if presentationFile}<button type="button" class="justify-self-start rounded-lg border border-slate-400 px-3 py-2" onclick={resetPresentationOverride} disabled={busy}>Use bundled/default presentation</button>{/if}
