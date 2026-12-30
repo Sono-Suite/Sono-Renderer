@@ -18,7 +18,7 @@
 //! browser build never embeds the images.
 
 use anyhow::{ensure, Context, Result};
-use image::{imageops::FilterType, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
+use image::{ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use std::io::Cursor;
 
 /// Output width in pixels.
@@ -98,11 +98,11 @@ pub fn generate(assets: &BackgroundAssetBytes<'_>, jacket: &[u8]) -> Result<Gene
     )?);
     let frame = decode_asset(assets.frame, "frame", BASE_WIDTH, BASE_HEIGHT)?;
     let jacket = decode_jacket(jacket)?;
-    let jacket = image::imageops::resize(&jacket, WORKING_SIDE, WORKING_SIDE, FilterType::Lanczos3);
+    let jacket = resize_lanczos3(&jacket, WORKING_SIDE, WORKING_SIDE);
 
     let mut strips = blank(BASE_WIDTH, BASE_HEIGHT);
     let mut strip = warp(
-        &image::imageops::resize(&jacket, 703, 708, FilterType::Lanczos3),
+        &resize_lanczos3(&jacket, 703, 708),
         &normalised(
             [(0.0, -18.0), (-6.0, 720.0), (704.0, 719.0), (704.0, 2.0)],
             703.0,
@@ -115,7 +115,7 @@ pub fn generate(assets: &BackgroundAssetBytes<'_>, jacket: &[u8]) -> Result<Gene
     paste_replace(&mut strips, &strip, 449, 98);
 
     let mut strip = warp(
-        &image::imageops::resize(&jacket, 618, 706, FilterType::Lanczos3),
+        &resize_lanczos3(&jacket, 618, 706),
         &normalised(
             [(1.0, -43.0), (-5.0, 707.0), (621.0, 721.0), (616.0, 2.0)],
             618.0,
@@ -186,6 +186,81 @@ pub fn generate(assets: &BackgroundAssetBytes<'_>, jacket: &[u8]) -> Result<Gene
         height: OUTPUT_HEIGHT,
         rgba: out.into_raw(),
     })
+}
+
+/// Lanczos3 resize: vertical pass into `f32`, then horizontal pass with rounding.
+///
+/// This is the algorithm of `image::imageops::resize`, which takes `sin` from the
+/// platform's maths library and so gives slightly different bytes on different
+/// systems. The pinned `libm` keeps the output identical everywhere.
+fn resize_lanczos3(src: &RgbaImage, new_width: u32, new_height: u32) -> RgbaImage {
+    let (width, height) = src.dimensions();
+    if (new_width, new_height) == (width, height) {
+        return src.clone();
+    }
+    let mut tall = vec![[0.0f32; 4]; width as usize * new_height as usize];
+    for y in 0..new_height {
+        let (left, weights) = lanczos3_weights(y, height, new_height);
+        for x in 0..width {
+            let mut sum = [0.0f32; 4];
+            for (i, weight) in weights.iter().enumerate() {
+                let pixel = src.get_pixel(x, left + i as u32);
+                for channel in 0..4 {
+                    sum[channel] += f32::from(pixel[channel]) * weight;
+                }
+            }
+            tall[y as usize * width as usize + x as usize] = sum;
+        }
+    }
+    let mut out = RgbaImage::new(new_width, new_height);
+    for x in 0..new_width {
+        let (left, weights) = lanczos3_weights(x, width, new_width);
+        for y in 0..new_height {
+            let mut sum = [0.0f32; 4];
+            for (i, weight) in weights.iter().enumerate() {
+                let pixel = tall[y as usize * width as usize + left as usize + i];
+                for channel in 0..4 {
+                    sum[channel] += pixel[channel] * weight;
+                }
+            }
+            out.put_pixel(x, y, Rgba(sum.map(|v| v.clamp(0.0, 255.0).round() as u8)));
+        }
+    }
+    out
+}
+
+/// First source index and normalised weights for output position `out`.
+fn lanczos3_weights(out: u32, length: u32, new_length: u32) -> (u32, Vec<f32>) {
+    let ratio = length as f32 / new_length as f32;
+    let scale = if ratio < 1.0 { 1.0 } else { ratio };
+    let support = 3.0 * scale;
+    let centre = (out as f32 + 0.5) * ratio;
+    let left = ((centre - support).floor() as i64).clamp(0, i64::from(length) - 1);
+    let right = ((centre + support).ceil() as i64).clamp(left + 1, i64::from(length));
+    let centre = centre - 0.5;
+    let sinc = |t: f32| {
+        let a = t * std::f32::consts::PI;
+        if t == 0.0 {
+            1.0
+        } else {
+            libm::sinf(a) / a
+        }
+    };
+    let mut weights: Vec<f32> = (left..right)
+        .map(|i| {
+            let x = (i as f32 - centre) / scale;
+            if x.abs() < 3.0 {
+                sinc(x) * sinc(x / 3.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let total: f32 = weights.iter().sum();
+    for weight in &mut weights {
+        *weight /= total;
+    }
+    (left as u32, weights)
 }
 
 fn decode_asset(bytes: &[u8], label: &str, width: u32, height: u32) -> Result<RgbaImage> {
@@ -596,7 +671,7 @@ pub fn generate_v3(
     let windows = decode_asset(assets.windows, "v3 windows", size, size)?;
     let bottom = decode_asset(assets.bottom, "v3 bottom", size, size)?;
     let jacket = decode_jacket(jacket)?;
-    let jacket = image::imageops::resize(&jacket, WORKING_SIDE, WORKING_SIDE, FilterType::Lanczos3);
+    let jacket = resize_lanczos3(&jacket, WORKING_SIDE, WORKING_SIDE);
 
     let mut sides = blank(size, size);
     for quad in [
