@@ -22,6 +22,18 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.7 published and verified (2026-12-31)
+
+Tag `v1.3.7` at `790b4b26` (release run 53019672745): the web preview works as a
+video player, output presets are simpler, MP4 is the default export once more for
+anyone holding an older saved WebM choice, export starts sooner by borrowing the
+preview renderer, and only changed files are reloaded. Windows and Linux
+certification passed 10/10 each. Published checksums, attestations and manifest
+commit match; the portable Windows build reports 1.3.7 and rendered with NVENC
+and both generated backgrounds. The workflow run is marked failed only because
+the `macos-build` job was cancelled, as for v1.3.6. Open: an owner-reported
+preview glitch beside the score has not been reproduced.
+
 ## v1.3.6 published and verified (2026-12-31)
 
 Tag `v1.3.6` at `89884856` (release run 53004397769): preview files load when
