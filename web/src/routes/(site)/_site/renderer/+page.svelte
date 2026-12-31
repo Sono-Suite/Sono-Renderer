@@ -12,7 +12,7 @@
     type NseDefaultsVersions,
     type NseUpdateCheckResult
   } from '$lib/renderer/bundled-assets';
-  import { WatchEffectPlayer, detectPreviewAudioRateRange, trySetPlaybackRate } from '$lib/renderer/audio-effects';
+  import { WatchEffectPlayer, EffectClipCache, detectPreviewAudioRateRange, trySetPlaybackRate } from '$lib/renderer/audio-effects';
   import { exportManager } from '$lib/renderer/export-manager';
   import { defaultReplayTouchOverlayConfig, type ReplayTouchTrack } from '$lib/renderer/replay-touch';
   import { defaultSettingValue, validateSettingValue } from '$lib/renderer/settings-schema';
@@ -1194,6 +1194,21 @@
     loading.update('preview', message);
   }
 
+  /** Decoded SFX of the loaded resources, shared by every playback. */
+  let effectClips = new EffectClipCache();
+
+  /** Decode the SFX as soon as their resources load, so that Play does not wait for it. */
+  async function warmEffectClips() {
+    if (!client || sfxVolume <= 0 || typeof OfflineAudioContext === 'undefined') return;
+    previewStep('Decoding sound effects…');
+    try {
+      // An offline context decodes without a user gesture; playback resamples if the device differs.
+      await effectClips.warm(client, new OfflineAudioContext(2, 1, 48000));
+    } catch {
+      // Playback decodes on demand and reports the clip that fails.
+    }
+  }
+
   async function prepareFiles() {
     const activeResources = effectiveResourcesFile();
     if (!client || !engineFile || !levelFile || !activeResources) {
@@ -1238,6 +1253,7 @@
         await refreshResourceSelection();
         const problems = resourceChoiceProblems();
         if (problems.length > 0) throw new Error(problems.join(' '));
+        effectClips = new EffectClipCache();
         const endResources = loading.begin('resources', activePjsekaiJacket ? 'Loading resources and background image…' : 'Loading resources…');
         try {
           await client.loadResources(activeResources, '', resourceSelectionSnapshot(), bundledNextSekai());
@@ -1253,6 +1269,7 @@
         bgmOffset = await client.bgmOffsetSeconds();
       }
       loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, resourceKey: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
+      if (resourcesChanged) await warmEffectClips();
     }
     let activePresentation = presentationFile;
     if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
@@ -1625,9 +1642,9 @@
       if (audioContext && client && effectBindings.some((binding) => binding.available)) {
         effectPlayer = await WatchEffectPlayer.create(client, audioContext, audioContext.destination, (message) => {
           error = message;
-        }, sfxVolume);
+        }, sfxVolume, effectClips);
         activeEffectPlayer = effectPlayer;
-        if (effectPlayer && sfxVolume > 0) {
+        if (effectPlayer && sfxVolume > 0 && !effectPlayer.warmed) {
           status = 'Warming up Watch SFX clips…';
           await effectPlayer.preload();
         }
@@ -1875,7 +1892,7 @@
         if (hasEffectAudio && client) {
           effectPlayer = await WatchEffectPlayer.create(client, audioContext, audioDestination, (message) => {
             error = message;
-          }, sfxVolume);
+          }, sfxVolume, effectClips);
         }
       }
 

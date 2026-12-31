@@ -41,8 +41,7 @@ export function trySetPlaybackRate(target: { playbackRate: number | { value: num
 /** Browser audio output for the audio commands emitted by the real Watch VM. */
 export class WatchEffectPlayer {
   private readonly bindings = new Map<number, EffectClipBinding>();
-  private readonly buffers = new Map<string, AudioBuffer>();
-  private readonly pendingDecode = new Map<string, Promise<AudioBuffer>>();
+  private readonly clips: EffectClipCache;
   private readonly lastPlay = new Map<string, number[]>();
   private readonly loopSources = new Map<number, LoopSource>();
   private readonly loopStops = new Map<number, number>();
@@ -57,8 +56,10 @@ export class WatchEffectPlayer {
     context: AudioContext,
     destination: AudioNode,
     onError: (message: string) => void,
-    volume: number
+    volume: number,
+    clips: EffectClipCache
   ) {
+    this.clips = clips;
     this.client = client;
     this.context = context;
     this.destination = destination;
@@ -75,12 +76,13 @@ export class WatchEffectPlayer {
     context: AudioContext,
     destination: AudioNode = context.destination,
     onError: (message: string) => void = () => undefined,
-    volume = 1
+    volume = 1,
+    clips = new EffectClipCache()
   ): Promise<WatchEffectPlayer | undefined> {
     const bindings = await client.effectClipBindings();
     const available = bindings.filter((binding) => binding.available);
     if (available.length === 0) return undefined;
-    const player = new WatchEffectPlayer(client, context, destination, onError, volume);
+    const player = new WatchEffectPlayer(client, context, destination, onError, volume, clips);
     for (const binding of bindings) player.bindings.set(binding.id, binding);
     return player;
   }
@@ -143,6 +145,11 @@ export class WatchEffectPlayer {
 
   setVolume(volume: number): void {
     if (this.output) this.output.gain.value = clampVolume(volume);
+  }
+
+  /** True when every available clip is already decoded. */
+  get warmed(): boolean {
+    return [...this.bindings.values()].every((binding) => !binding.available || this.clips.has(binding.name));
   }
 
   /** Pre-decode all available Watch SFX clips before playback starts to avoid first-hit stutter. */
@@ -269,22 +276,47 @@ export class WatchEffectPlayer {
   }
 
   private decode(name: string): Promise<AudioBuffer> {
+    return this.clips.decode(this.client, this.context, name);
+  }
+}
+
+/**
+ * Decoded Watch SFX clips. The clips belong to the loaded resources, so one cache serves every
+ * playback until they change; replace the cache (do not clear it) so that a decode still running
+ * for the old resources cannot leak into the new ones.
+ */
+export class EffectClipCache {
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly pending = new Map<string, Promise<AudioBuffer>>();
+
+  has(name: string): boolean {
+    return this.buffers.has(name);
+  }
+
+  decode(client: RendererWorkerClient, context: BaseAudioContext, name: string): Promise<AudioBuffer> {
     const cached = this.buffers.get(name);
     if (cached) return Promise.resolve(cached);
-    const pending = this.pendingDecode.get(name);
-    if (pending) return pending;
-    const decode = this.client.effectClipBytes(name)
-      .then((bytes) => this.context.decodeAudioData(bytes.slice(0)))
+    const running = this.pending.get(name);
+    if (running) return running;
+    const decode = client.effectClipBytes(name)
+      .then((bytes) => context.decodeAudioData(bytes.slice(0)))
       .then((buffer) => {
         this.buffers.set(name, buffer);
-        this.pendingDecode.delete(name);
+        this.pending.delete(name);
         return buffer;
       }, (error: unknown) => {
-        this.pendingDecode.delete(name);
+        this.pending.delete(name);
         throw error;
       });
-    this.pendingDecode.set(name, decode);
+    this.pending.set(name, decode);
     return decode;
+  }
+
+  /** Decode every available clip ahead of playback. A clip that fails is reported when it is played. */
+  async warm(client: RendererWorkerClient, context: BaseAudioContext): Promise<void> {
+    const bindings = await client.effectClipBindings();
+    const names = new Set(bindings.filter((binding) => binding.available).map((binding) => binding.name));
+    await Promise.allSettled([...names].map((name) => this.decode(client, context, name)));
   }
 }
 

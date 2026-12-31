@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WatchEffectPlayer } from '../src/lib/renderer/audio-effects.ts';
+import { EffectClipCache, WatchEffectPlayer } from '../src/lib/renderer/audio-effects.ts';
 import type { RendererWorkerClient } from '../src/lib/renderer/client.ts';
 
 class MockSource {
@@ -193,4 +193,20 @@ test('future schedules do not suppress an earlier immediate event', async () => 
   await player.dispatch([{ frame_index: 0, time_seconds: 0, events: [], loop_starts: [], loop_stops: [], scheduled: [{ clip_id: 4, time: 10, minimum_distance: 0.1, requested_at: 0, has_required_lead_time: true }] }], 0);
   await player.dispatch([{ frame_index: 60, time_seconds: 1, events: [{ type: 'play', clip_id: 4, minimum_distance: 0.1, requested_at: 1 }], loop_starts: [], loop_stops: [], scheduled: [] }], 1);
   assert.equal(sources.length, 2);
+});
+
+test('warmed clips are decoded once and reused by every later playback', async () => {
+  const { context, client } = setup();
+  let decodes = 0;
+  (context as unknown as { decodeAudioData: () => Promise<unknown> }).decodeAudioData = async () => { decodes += 1; return { duration: 2 }; };
+  const clips = new EffectClipCache();
+  await clips.warm(client, context);
+  for (let play = 0; play < 2; play += 1) {
+    const player = await WatchEffectPlayer.create(client, context, context.destination, () => {}, 1, clips);
+    assert.ok(player?.warmed);
+    await player.preload();
+  }
+  assert.equal(decodes, 1);
+  const fresh = await WatchEffectPlayer.create(client, context, context.destination, () => {}, 1, new EffectClipCache());
+  assert.equal(fresh?.warmed, false, 'a new cache, as after a resource change, decodes again');
 });
