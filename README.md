@@ -11,10 +11,10 @@
 
 Sono-Renderer is a quick, efficient and lightweight Sonolus 1.1.5 renderer, with arbitrary engine, skin, presentation UI, and particle / SFX support, as well as a bunch of other neat features!
 
-To put it simply: "From Chart to Video, ASAP."
+To put it simply: "From Mind to Video, AS SOON AS POSSIBLE."
 
 Web: https://sono.nexint.ca/renderer  
-Files: https://files.nexint.ca/share/mei2S15D
+Files: https://files.nexint.ca/share/mei2S15D (this shouldn't be necessary anymore, these are pre-bundled into newer releases, but still exist for your convenience)
 
 ## Get started
 
@@ -26,7 +26,7 @@ For local development, see [building](docs/DEVELOPMENT.md). For importing charts
 
 Crediting Sono-Renderer is appreciated, but not strictly required (the watermark suffices as credit). This concerns videos you make with the renderer and does not change the licence terms for its code.
 
-* Note: I could enforce a crediting system, and I did in the past. Numerous projects before and after this one (Sono-Overlay, Sekai-Overlay, UnCh's Renderer, TootieJin's pjsekai-overlay-append, and Nanashi's pjsekai-overlay) ALL have enforced crediting in some shape or form. However, this project does not have forced crediting, and I do not intend to enforce crediting requirements. I'm doing this because I dislike forced crediting on projects myself, as I'm using Sono-Renderer myself in my content workflows to speed up chart to video.
+* Note: I could enforce a crediting system, and I did in the past. Numerous projects before and after this one (Sono-Overlay, Sekai-Overlay, UnCh's Renderer, TootieJin's pjsekai-overlay-append, and Nanashi's pjsekai-overlay) ALL have enforced crediting in some shape or form. However, this project does not have forced crediting, and I do not intend to enforce crediting requirements. I'm doing this because I dislike forced crediting on projects myself, and I also use Sono-Renderer myself in my content workflows to speed up my personal charting workflow.
 
 Forced crediting, especially on open-source software and AI generated software is a terrible take in my honest opinion, and I do not intend to force credit any longer.
 
@@ -51,9 +51,17 @@ The root [LICENSE](LICENSE), [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md), and
 
 Note 1: I do not claim to have written any of the code in this project, as I do not personally know the programming language Rust. This project is AI assisted "to the absolute extreme", and if you don't like that, it's fine. However, please make the distinction that I am not going to turn my YouTube content flow and actual creative works into an AI slop machine. AI content slop is not something that I endorse in any way, shape or form. Please understand my intention with this project is not to claim that I wrote the code in this project, but to provide a tool that helps automate the chart production process much, much quicker.
 
-Note 2: Project-owned Sono-Renderer source code and documentation are licensed under **`AGPL-3.0-or-later`** in [LICENSE](LICENSE), which includes its warranty and liability terms. A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
+Note 2: For transparency, here's the agents I used:
 
-Note 3: This project is not claiming complete Sonolus compatibility. Please reference official Sonolus if something feels off, and if there is a noticeable difference, report it, and exactly what settings and hardware you used.
+- Codex for the initial implementation (spammed GPT-6 Luna)
+- Antigravity for implementation (Gemini 4 Helium)
+- Claude for bugfixing + other difficult work (Claude Sonnet 5.6 + Claude Haiku 5.5)
+
+I hear there's going to be a new renderer around that doesn't use AI, and I'll be recommending that when they reach feature parity (or close to feature parity) with this project. I still don't know how this project is the default for a lot of people... I'll try to fix issues as they come though.
+
+Note 3: The majority of Sono-Renderer work is labelled as **`AGPL-3.0-or-later`** in [LICENSE](LICENSE). A custom, organization-only additional permission for official projects and repositories of **UntitledCharts** (`https://github.com/UntitledCharts`), **Next-SEKAI** (`https://github.com/Next-SEKAI`), and **Sonolus** (`https://github.com/Sonolus`) is documented in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md). Downstream recipients outside those organizations remain subject to `AGPL-3.0-or-later` unless separately authorized. Separately licensed third-party material retains its own terms (see [ASSET_LICENSES.md](ASSET_LICENSES.md)).
+
+Note 4: This project is not claiming complete Sonolus compatibility. Please reference official Sonolus if something feels off, and if there is a noticeable difference, report it, and exactly what settings and hardware you used.
 
 ## Acknowledgements:
 
