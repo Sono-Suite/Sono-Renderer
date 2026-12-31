@@ -22,6 +22,23 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.5 published and verified (2026-12-31)
+
+Tag `v1.3.5` at `b67fb130` (release run 52914765618): shorter preview waits on
+web and desktop, sound effects decoded once per resource load, and Preview
+buttons in the desktop toolbar and Quick Render. In the browser, every seek
+checkpoint had been discarded before each frame because repeating the VM
+accounting setting retired them, so the preview resume work recorded for v1.3.4
+did not take effect there; v1.3.5 fixes it. Time browser preview changes in a
+browser: native benchmarks never make that call. Headless Edge on a two-minute
+chart: Play after Pause about 20 ms (was 0.4 to 0.9 s), seeks after background
+loading 19 to 180 ms. Windows and Linux certification passed 10/10 each (reports
+in the ignored `artifacts/certification-v1.3.5/`). Published checksums,
+attestations and manifest commit match; the portable Windows build rendered with
+NVENC and both generated backgrounds. Not checked: the desktop preview and
+buttons on screen, a physical phone, and browser seeks before background loading
+finishes.
+
 ## v1.3.4 published and verified (2026-12-30)
 
 Tag `v1.3.4` at `c2bcc2b1` (release run 52874084636): web settings reordered so
