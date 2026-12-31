@@ -44,6 +44,7 @@
   import MovingWatermarkControls from '$lib/components/MovingWatermarkControls.svelte';
   import { MOVING_IMAGE_MAX_BYTES, movingSettingsFromJson, movingSettingsFromSaved, movingSettingsToSaved, type MovingWatermarkSettings } from '$lib/renderer/components/moving-watermark';
   import { createLoadingTasks } from '$lib/components/loading-tasks';
+  import { outputFrameRates, outputPresets, outputSizes } from '$lib/renderer/output-presets';
   import {
     OPTIONAL_RESOURCE_CATEGORIES, RESOURCE_CATEGORIES, RESOURCE_LABELS, RESOURCE_NEXT_SEKAI_DEFAULT, RESOURCE_NONE, readResourceCatalog, resolveResourceSelection,
     resourceFallbackNotices, resourceSelectionKey, resourceSelectionProblems, type EngineResourceDefaults, type ResourceCatalog, type ResourceCategory, type ResourceSelection
@@ -237,6 +238,7 @@
   let imageSaving = $state(false);
   // Slow actions report here; each control shows the entry under its own key (see LoadingStatus).
   const loading = createLoadingTasks();
+  const chipClass = 'min-h-10 rounded-lg border border-slate-400 px-3 py-1 text-xs font-semibold disabled:opacity-50 aria-pressed:border-cyan-900 aria-pressed:bg-cyan-900 aria-pressed:text-white dark:border-slate-600';
   /** Work with no control of its own on screen; shown in the status line under the preview. */
   const statusAreaKeys = ['init', 'bundled', 'presentation'];
   let endExportStart: (() => void) | null = null;
@@ -670,7 +672,8 @@
     engineLoadError = '';
     try {
       await client.ready;
-      await loading.run('engine', 'Loading engine…', () => worker().loadEngine(file));
+      if (selectionGeneration !== engineSelectionGeneration) return;
+      await inTurn(() => loading.run('engine', 'Loading engine…', () => worker().loadEngine(file)));
       const options = parseEngineOptions(await client.engineConfiguration());
       if (selectionGeneration !== engineSelectionGeneration || engineFile !== file) return;
       engineOptions = options;
@@ -1153,7 +1156,11 @@
     if (engineFile && levelFile && effectiveResourcesFile() && !busy && !playing) void renderFrame();
   }
 
-  async function ensureMvConfigured() {
+  function ensureMvConfigured() {
+    return inTurn(configureMv);
+  }
+
+  async function configureMv() {
     if (!client) throw new Error('Renderer worker is not ready.');
     const remote = mvUrl.trim();
     if (mvEnabled && mvFile) {
@@ -1186,8 +1193,77 @@
 
   /** Load whatever changed into the renderer. Each step shows its own spinner; the whole step is 'preview'. */
   function ensureFilesLoaded() {
-    return loading.run('preview', 'Preparing preview…', prepareFiles);
+    return inTurn(() => loading.run('preview', 'Preparing preview…', prepareFiles));
   }
+
+  let loadQueue: Promise<unknown> = Promise.resolve();
+  /** Run loads one at a time, so that an older choice of files never lands on top of a newer one. */
+  function inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const start = () => task();
+    const run = loadQueue.then(start, start);
+    loadQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** A newer choice of files replaced the one being loaded; the next load picks it up. */
+  class SupersededLoad extends Error {}
+
+  /**
+   * Load files as soon as they are chosen, and show the frame, so that Play has nothing to wait
+   * for. Nothing is disabled meanwhile: choosing again drops what is left of the older load.
+   */
+  async function preloadFiles(superseded: () => boolean) {
+    if (superseded() || playing || busy || exporting) return;
+    error = '';
+    try {
+      // Decoding runs off the main thread, so it goes alongside the worker's loading.
+      // A failure is left for Play to report.
+      if (audioFile && typeof OfflineAudioContext !== 'undefined') void decodeBgm(audioFile).catch(() => undefined);
+      await ensureFilesLoaded();
+      if (superseded() || playing) return;
+      await ensureMvConfigured();
+      if (superseded() || playing || busy || exporting || stagesActive) return;
+      if (backendMode !== 'cpu' && (await ensurePreviewCanvasAttached())) await presentDirectPreview(validFrame(frameIndex));
+      if (superseded() || playing) return;
+      status = 'Ready to play.';
+      preloadPreview();
+    } catch (reason) {
+      // A dropped or cancelled load is not a fault. Play reports anything that stays wrong.
+      if (superseded() || playing || reason instanceof SupersededLoad || (reason as Error)?.name === 'AbortError') return;
+      error = messageOf(reason);
+    }
+  }
+
+  let bgmDecoding: { file: File; done: Promise<AudioBuffer> } | null = null;
+
+  /**
+   * The decoded music, decoded once however many callers ask. An offline context needs no user
+   * gesture, so it is ready before Play.
+   */
+  function decodeBgm(music: File): Promise<AudioBuffer> {
+    if (bgmDecodeCache?.file === music) return Promise.resolve(bgmDecodeCache.buffer);
+    if (bgmDecoding?.file === music) return bgmDecoding.done;
+    const done = loading.run('bgm', 'Decoding music…', async () => {
+      const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await music.arrayBuffer());
+      if (audioFile === music) bgmDecodeCache = { file: music, buffer };
+      return buffer;
+    });
+    bgmDecoding = { file: music, done };
+    void done.catch(() => { if (bgmDecoding?.done === done) bgmDecoding = null; });
+    return done;
+  }
+
+  let preloadRequest = 0;
+  $effect(() => {
+    // Read every input that changes what has to be loaded.
+    const ready = Boolean(engineFile && levelFile && effectiveResourcesFile());
+    void [presentationFile, audioFile, mvFile, mvEnabled, resourceSelectionKey(resourceSelection), pjsekaiBackgroundKey(activePjsekaiJacket, pjsekaiBackgroundVersion)];
+    const request = ++preloadRequest;
+    if (!ready) return;
+    // A short wait folds several quick choices into one load.
+    const timer = setTimeout(() => untrack(() => void preloadFiles(() => request !== preloadRequest)), 150);
+    return () => clearTimeout(timer);
+  });
 
   /** Name the step the preview is on, so the status under the preview says what it is waiting for. */
   function previewStep(message: string) {
@@ -1210,44 +1286,54 @@
   }
 
   async function prepareFiles() {
+    const engine = engineFile;
+    const level = levelFile;
     const activeResources = effectiveResourcesFile();
-    if (!client || !engineFile || !levelFile || !activeResources) {
+    if (!client || !engine || !level || !activeResources) {
       throw new Error('Choose an engine package, LevelData file, and SCP resource archive first.');
     }
+    const stillChosen = () => {
+      if (engine !== engineFile || level !== levelFile || activeResources !== effectiveResourcesFile()) throw new SupersededLoad('A newer file was chosen.');
+    };
+    stillChosen();
     const resourceKey = resourceSelectionKey(resourceSelection);
     const pjsekaiKey = pjsekaiBackgroundKey(activePjsekaiJacket, pjsekaiBackgroundVersion);
-    const engineChanged = loadedFiles?.engine !== engineFile;
-    const levelChanged = engineChanged || loadedFiles?.level !== levelFile;
+    const engineChanged = loadedFiles?.engine !== engine;
+    const levelChanged = engineChanged || loadedFiles?.level !== level;
     const resourcesChanged = engineChanged || loadedFiles?.resources !== activeResources || loadedFiles?.resourceKey !== resourceKey || loadedFiles?.pjsekai !== pjsekaiKey;
 
     if (engineChanged || levelChanged || resourcesChanged) {
       status = 'Loading selected files into the local renderer...';
-      if (engineChanged && configuredEngineFile !== engineFile) {
+      if (engineChanged && configuredEngineFile !== engine) {
         previewStep('Loading engine…');
         const endEngine = loading.begin('engine', 'Loading engine…');
         try {
-          await client.loadEngine(engineFile);
+          await client.loadEngine(engine);
         } finally {
           endEngine();
         }
-        if (configuredEngineFile !== engineFile) {
-          engineOptions = parseEngineOptions(await client.engineConfiguration());
-          optionValues = engineOptions.map((option) => option.def);
-          configuredEngineFile = engineFile;
+        stillChosen();
+        if (configuredEngineFile !== engine) {
+          const options = parseEngineOptions(await client.engineConfiguration());
+          stillChosen();
+          engineOptions = options;
+          optionValues = options.map((option) => option.def);
+          configuredEngineFile = engine;
         }
       }
       if (levelChanged) {
         previewStep('Loading level…');
         const endLevel = loading.begin('level', 'Loading level…');
         try {
-          await client.loadLevel(levelFile);
+          await client.loadLevel(level);
         } catch (reason) {
           // Name the file as the cause; loadedFiles stays on the previous level so the next attempt retries.
-          throw new Error(`The level file "${levelFile.name}" is not valid LevelData: ${messageOf(reason)}`);
+          throw new Error(`The level file "${level.name}" is not valid LevelData: ${messageOf(reason)}`);
         } finally {
           endLevel();
         }
       }
+      stillChosen();
       if (resourcesChanged) {
         previewStep('Loading resources…');
         await refreshResourceSelection();
@@ -1262,17 +1348,19 @@
           endResources();
         }
       }
+      stillChosen();
       if (engineChanged) {
         await saveOptionValues();
       }
       if (levelChanged) {
         bgmOffset = await client.bgmOffsetSeconds();
       }
-      loadedFiles = { engine: engineFile, level: levelFile, resources: activeResources, resourceKey: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
+      stillChosen();
+      loadedFiles = { engine, level, resources: activeResources, resourceKey: resourceSelectionKey(resourceSelection), pjsekai: pjsekaiKey };
       if (resourcesChanged) await warmEffectClips();
     }
     let activePresentation = presentationFile;
-    if (!activePresentation && bundledEngineFile && engineFile === bundledEngineFile) {
+    if (!activePresentation && bundledEngineFile && engine === bundledEngineFile) {
       activePresentation = await loadBundledPresentation();
     }
     if (activePresentation && loadedPresentation !== activePresentation) {
@@ -1660,14 +1748,8 @@
       const startChartTime = startFrame / fps;
       let bgmBuffer: AudioBuffer | undefined;
       if (audioFile && audioContext) {
-        if (bgmDecodeCache && bgmDecodeCache.file === audioFile) {
-          bgmBuffer = bgmDecodeCache.buffer;
-        } else {
-          status = 'Decoding BGM for sample-accurate preview clock…';
-          const music = audioFile;
-          bgmBuffer = await loading.run('bgm', 'Decoding music…', async () => audioContext!.decodeAudioData((await music.arrayBuffer()).slice(0)));
-          bgmDecodeCache = { file: audioFile, buffer: bgmBuffer };
-        }
+        if (bgmDecodeCache?.file !== audioFile) status = 'Decoding BGM for sample-accurate preview clock…';
+        bgmBuffer = await decodeBgm(audioFile);
         if (bgmBuffer.duration > 0 && !Number.isFinite(audioDurationSeconds ?? NaN)) {
           audioDurationSeconds = bgmBuffer.duration;
         }
@@ -2178,12 +2260,9 @@
           <button class="min-h-11 rounded-lg bg-cyan-900 px-4 py-1.5 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-50" onclick={renderFrame} disabled={engineOptionsLoading || (busy && !playing) || playing || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {busy && !playing ? 'Rendering…' : 'Render frame'}
           </button>
-          <!-- Full-width only while a task is shown; an idle, empty status stays zero-width so the buttons keep one row. -->
-          <LoadingStatus class={$loading.preview ?? $loading.render ? 'basis-full' : ''} task={$loading.preview ?? $loading.render} />
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={downloadPreviewImage} disabled={!previewFrameShown || engineOptionsLoading || (busy && !playing) || imageSaving} data-download-image>
             {imageSaving ? 'Saving image…' : 'Download image'}
           </button>
-          <LoadingStatus class={$loading.image ? 'basis-full' : ''} task={$loading.image} />
           <button class="min-h-11 rounded-lg border border-cyan-900 px-4 py-1.5 text-sm font-bold text-cyan-950 disabled:opacity-50 dark:border-cyan-200 dark:text-cyan-100" onclick={togglePlayback} disabled={engineOptionsLoading || (busy && !playing) || !engineFile || !levelFile || !effectiveResourcesFile()}>
             {playing ? 'Pause' : 'Play'}
           </button>
@@ -2202,6 +2281,11 @@
           <button class="min-h-11 rounded-lg border border-slate-400 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-600 dark:text-slate-100" onclick={toggleFullscreen} aria-label="Toggle fullscreen preview">
             {isFullscreen ? 'Exit' : 'Fullscreen'}
           </button>
+        </div>
+        <!-- Its own line with a fixed height: a status appearing moves neither the buttons nor what follows. -->
+        <div class="-mt-2 min-h-5">
+          <LoadingStatus task={$loading.preview ?? $loading.render} />
+          <LoadingStatus task={$loading.image} />
         </div>
 
         <div class="grid gap-3 rounded-xl border border-slate-200 bg-white/70 p-3 sm:grid-cols-2 xl:grid-cols-2 dark:border-slate-800 dark:bg-slate-900/40">
@@ -2356,27 +2440,47 @@
         </details>
 
         <details class="rounded-xl border border-slate-300 p-4 dark:border-slate-700" data-settings-section="output" bind:open={exportOptionsOpen}>
-          <summary class="cursor-pointer text-lg font-bold">2. Output <span class="ml-2 text-sm font-normal text-slate-500">Size, frame rate and length</span></summary>
+          <summary class="cursor-pointer text-lg font-bold">2. Output <span class="ml-2 text-sm font-normal text-slate-500">{width}×{height}, {fps} FPS</span></summary>
           <div class="mt-4 grid gap-4">
+            <div class="grid gap-2" data-output-presets>
+              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output preset">
+                <span class="w-full text-xs font-semibold">Preset</span>
+                {#each outputPresets as preset (preset.name)}
+                  <button type="button" class={chipClass} aria-pressed={width === preset.width && height === preset.height && fps === preset.fps && exportBitrate === preset.bitrate} onclick={() => { width = preset.width; height = preset.height; fps = preset.fps; exportBitrate = preset.bitrate; summary = null; persistRenderSettings(); }} disabled={busy}>{preset.name}</button>
+                {/each}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output resolution">
+                <span class="w-full text-xs font-semibold">Resolution</span>
+                {#each outputSizes as size (size.name)}
+                  <button type="button" class={chipClass} title={`${size.width}×${size.height}`} aria-pressed={width === size.width && height === size.height} onclick={() => { width = size.width; height = size.height; summary = null; persistRenderSettings(); }} disabled={busy}>{size.name}</button>
+                {/each}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Output frame rate">
+                <span class="w-full text-xs font-semibold">Frame rate</span>
+                {#each outputFrameRates as rate (rate)}
+                  <button type="button" class={chipClass} aria-pressed={fps === rate} onclick={() => { fps = rate; summary = null; persistRenderSettings(); }} disabled={busy}>{rate} FPS</button>
+                {/each}
+              </div>
+            </div>
             <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label class="grid min-w-0 gap-1 text-xs font-semibold">
-            <span>Frame rate</span>
+            <span>Custom frame rate</span>
             <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="240" step="1" bind:value={fps} onchange={persistRenderSettings} disabled={busy} />
           </label>
           <div class="grid min-w-0 grid-cols-2 gap-1.5">
             <label class="grid min-w-0 gap-1 text-xs font-semibold">
-              <span>Width</span>
+              <span>Custom width</span>
               <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={width} onchange={persistRenderSettings} disabled={busy} />
             </label>
             <label class="grid min-w-0 gap-1 text-xs font-semibold">
-              <span>Height</span>
+              <span>Custom height</span>
               <input class="min-h-10 min-w-0 rounded-lg border border-slate-400 px-2 text-sm dark:border-slate-600 dark:bg-slate-950" type="number" min="1" max="4096" step="1" bind:value={height} onchange={persistRenderSettings} disabled={busy} />
             </label>
           </div>
             </div>
             <div class="export-controls flex flex-wrap items-end gap-3">
               {#if exportMode === 'offline'}
-        <label class="grid gap-2 font-semibold"><span>Preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
+        <label class="grid gap-2 font-semibold"><span>Format preset</span><select class="rounded-lg border p-3 dark:bg-slate-900" onchange={(event) => { applyExportPreset(event); persistRenderSettings(); }} disabled={busy}><option value="custom">Custom</option><option value="compatibility">MP4 – compatibility</option><option value="browser">WebM – browser-native</option><option value="archive">High-quality archive</option><option value="youtube">YouTube upload</option></select></label>
         <label class="grid gap-2 font-semibold"><span>Container</span><select class="rounded-lg border p-3 dark:bg-slate-900" bind:value={exportContainer} onchange={() => { exportContainerChosen = true; exportCodec = exportContainer === 'mp4' ? 'avc' : 'vp9'; exportPipeline = 'direct'; persistRenderSettings(); }} disabled={busy}><option value="webm">WebM</option><option value="mp4">MP4</option></select></label>
         <label class="grid w-40 gap-2 font-semibold"><span>Video bitrate</span><select class="min-h-11 rounded-lg border border-slate-400 bg-white p-3 dark:bg-slate-900" bind:value={exportBitrate} onchange={persistRenderSettings} disabled={busy}><option value={2000000}>2 Mbps</option><option value={6000000}>6 Mbps</option><option value={12000000}>12 Mbps</option><option value={24000000}>24 Mbps</option></select></label>
         <label class="flex items-center gap-2"><input type="checkbox" bind:checked={entireChart} onchange={persistRenderSettings} disabled={busy} />Export Entire Chart</label>

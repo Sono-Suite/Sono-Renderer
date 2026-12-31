@@ -43,6 +43,9 @@ export function canUseDirectVideoFrame(sample: {
   return true;
 }
 
+/** Furthest a forward step may reach before seeking is cheaper than decoding everything in between. */
+export const SEQUENTIAL_REACH_SECONDS = 1;
+
 export function mvSampleCacheKey(timestamp: number, width: number, height: number, brightnessPercent: number): string {
   return `${timestamp}:${width}x${height}:${brightnessPercent}`;
 }
@@ -160,7 +163,7 @@ export class MvFrameSource {
     let sample: VideoSample | null;
     if (currentCoversTime) {
       sample = this.current!;
-    } else if (this.sequentialSamples && (!this.current || mediaChartTime >= currentEnd)) {
+    } else if (this.sequentialSamples && (!this.current || (mediaChartTime >= currentEnd && mediaChartTime - currentEnd < SEQUENTIAL_REACH_SECONDS))) {
       // `samples()` keeps a small bounded decoder queue and pre-decodes future
       // frames. Reuse it for forward playback instead of creating a new
       // getSample decoder pipeline at every video-frame boundary.
@@ -171,7 +174,11 @@ export class MvFrameSource {
     }
     const decodeMs = performance.now() - started;
     if (!isCurrent()) {
-      if (sample && sample !== this.current) sample.close();
+      if (sample && sample !== this.current) {
+        sample.close();
+        // The iterator has moved past the frame still held, so it cannot continue from there.
+        await this.stopSequentialSamples();
+      }
       throw new DOMException('MV frame request was cancelled.', 'AbortError');
     }
     if (!sample || mediaChartTime < sample.timestamp - this.origin) {

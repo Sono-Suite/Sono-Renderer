@@ -386,6 +386,10 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// Whether the choice rules and picker apply to `config` with the active bundled files.
 pub fn needs_choices(config: &RenderConfig) -> bool {
+    // Finding the bundle reads files; nothing to choose needs none of it.
+    if config.resources.as_os_str().is_empty() {
+        return false;
+    }
     needs_choices_with(config, &NextSekaiBundle::active())
 }
 

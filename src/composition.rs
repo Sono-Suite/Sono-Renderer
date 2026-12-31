@@ -5798,7 +5798,7 @@ pub(crate) fn media_thumbnail_png(path: &Path, width: u32, height: u32) -> Resul
         format!("scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2");
     let mut last_error = String::new();
     for seek in ["0.5", "0"] {
-        let output = Command::new(&tools.ffmpeg)
+        let output = crate::export_control::hide_child_window(&mut Command::new(&tools.ffmpeg))
             .args(["-hide_banner", "-loglevel", "error", "-ss", seek, "-i"])
             .arg(path)
             .args([

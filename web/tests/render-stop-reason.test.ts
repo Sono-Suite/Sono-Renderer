@@ -12,7 +12,7 @@ test('a stopped render shows the actual reason in the status line, not only the 
 });
 
 test('a level that fails to load is reported as the file that is not valid LevelData', () => {
-  assert.match(page, /await client\.loadLevel\(levelFile\);\s*\} catch \(reason\) \{[\s\S]*?not valid LevelData: \$\{messageOf\(reason\)\}/);
+  assert.match(page, /await client\.loadLevel\(level\);\s*\} catch \(reason\) \{[\s\S]*?not valid LevelData: \$\{messageOf\(reason\)\}/);
 });
 
 test('frame and speed inputs report their clamps through the status line and banner', () => {

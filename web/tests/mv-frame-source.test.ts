@@ -77,3 +77,26 @@ test('going back after the MV has ended shows the video again', async () => {
   assert.equal(await at(5), false, 'past the end of the video');
   assert.equal(await at(0.6), true, 'an earlier time has a frame again');
 });
+
+test('a long jump forward seeks instead of decoding every frame in between', async () => {
+  let decoded = 0;
+  let seeks = 0;
+  const frame = (timestamp: number) => ({ timestamp, duration: 0.5, displayWidth: 64, displayHeight: 36, close() {} });
+  const sink = {
+    async getSample(time: number) { seeks++; return frame(Math.floor(time * 2) / 2); },
+    async *samples(start: number) {
+      for (let time = start; time < 1000; time += 0.5) { decoded++; yield frame(time); }
+    }
+  };
+  const source = new MvFrameSource();
+  Object.assign(source, { input: { dispose() {} }, sink, renderSampleToCanvas: () => ({ width: 64, height: 36 }) });
+  const renderer = { set_mv_frame_rgba() {}, set_mv_frame_metadata() {}, clear_mv_frame() {} };
+  const show = (time: number) => source.applyAt(time, 64, 36, 100, 0, renderer, () => true, true);
+  assert.equal((await show(0)).present, true);
+  assert.equal((await show(0.5)).present, true);
+  assert.equal(seeks, 1, 'the next frame comes from the running decoder');
+  assert.equal((await show(600)).present, true);
+  assert.equal(seeks, 2);
+  assert.ok(decoded < 10, `decoded ${decoded} frames for a jump`);
+  await source.dispose();
+});

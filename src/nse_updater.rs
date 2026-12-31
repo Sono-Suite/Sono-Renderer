@@ -435,6 +435,30 @@ fn defaults_status_versions_at_least(
     })
 }
 
+/// `sha256_file` for the archive lookups, which the desktop UI repeats every frame.
+/// A file is hashed again only when its size or modification time changes.
+fn cached_sha256_file(path: &Path) -> Result<(String, u64)> {
+    type Stamp = (u64, std::time::SystemTime);
+    static HASHES: std::sync::Mutex<BTreeMap<PathBuf, (Stamp, String)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    let metadata = fs::metadata(path)?;
+    let stamp = (metadata.len(), metadata.modified()?);
+    if let Ok(hashes) = HASHES.lock() {
+        if let Some((known, sha)) = hashes.get(path) {
+            if *known == stamp {
+                return Ok((sha.clone(), stamp.0));
+            }
+        }
+    }
+    let (sha, len) = sha256_file(path)?;
+    if let Ok(mut hashes) = HASHES.lock() {
+        if len == stamp.0 {
+            hashes.insert(path.to_path_buf(), (stamp, sha.clone()));
+        }
+    }
+    Ok((sha, len))
+}
+
 fn ensure_embedded_file(
     dir: &Path,
     archive_name: &str,
@@ -448,9 +472,11 @@ fn ensure_embedded_file(
     let manifest_path = dir.join(manifest_name);
     let already_valid = archive_path.is_file()
         && manifest_path.is_file()
-        && sha256_file(&archive_path).ok().is_some_and(|(sha, len)| {
-            len == expected_bytes && sha.eq_ignore_ascii_case(expected_sha256)
-        })
+        && cached_sha256_file(&archive_path)
+            .ok()
+            .is_some_and(|(sha, len)| {
+                len == expected_bytes && sha.eq_ignore_ascii_case(expected_sha256)
+            })
         && fs::read(&manifest_path)
             .ok()
             .is_some_and(|existing| existing == manifest_bytes);
@@ -605,7 +631,7 @@ fn validate_engine_candidate(
     {
         return None;
     }
-    let (sha256, bytes) = sha256_file(archive_path).ok()?;
+    let (sha256, bytes) = cached_sha256_file(archive_path).ok()?;
     if bytes != manifest.archive_bytes || !sha256.eq_ignore_ascii_case(&manifest.archive_sha256) {
         return None;
     }
@@ -624,7 +650,7 @@ fn validate_skin_candidate(
     if manifest.official_item.name != NSE_SKIN_NAME {
         return None;
     }
-    let (sha256, bytes) = sha256_file(archive_path).ok()?;
+    let (sha256, bytes) = cached_sha256_file(archive_path).ok()?;
     if bytes != manifest.archive_bytes || !sha256.eq_ignore_ascii_case(&manifest.archive_sha256) {
         return None;
     }
@@ -643,7 +669,7 @@ fn validate_defaults_candidate(
     if !defaults_manifest_has_required_kinds(&manifest) {
         return None;
     }
-    let (sha256, bytes) = sha256_file(archive_path).ok()?;
+    let (sha256, bytes) = cached_sha256_file(archive_path).ok()?;
     if bytes != manifest.archive_bytes || !sha256.eq_ignore_ascii_case(&manifest.archive_sha256) {
         return None;
     }
@@ -711,7 +737,7 @@ fn resolve_active_engine_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> Nse
                 .map(|dir| dir.join(NSE_ENGINE_ZIP_FILENAME))
                 .filter(|p| p.is_file())
             {
-                let (sha256, bytes) = sha256_file(&path).ok().unzip();
+                let (sha256, bytes) = cached_sha256_file(&path).ok().unzip();
                 NseEngineStatus {
                     source: NseAssetSource::Bundled,
                     path: Some(path),
@@ -791,7 +817,7 @@ fn resolve_active_skin_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> NseSk
                 .map(|dir| dir.join(NSE_SKIN_SCP_FILENAME))
                 .filter(|p| p.is_file())
             {
-                let (sha256, bytes) = sha256_file(&path).ok().unzip();
+                let (sha256, bytes) = cached_sha256_file(&path).ok().unzip();
                 NseSkinStatus {
                     source: NseAssetSource::Bundled,
                     path: Some(path),
@@ -869,7 +895,7 @@ fn resolve_active_defaults_in(cache_dir: &Path, bundled_dir: Option<&Path>) -> N
                 .map(|dir| dir.join(NSE_DEFAULTS_SCP_FILENAME))
                 .filter(|p| p.is_file())
             {
-                let (sha256, bytes) = sha256_file(&path).ok().unzip();
+                let (sha256, bytes) = cached_sha256_file(&path).ok().unzip();
                 NseDefaultsStatus {
                     source: NseAssetSource::Bundled,
                     path: Some(path),
@@ -1247,7 +1273,7 @@ fn fetch_bytes_https(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
     #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     {
         let curl = crate::media_acquisition::system_curl()?;
-        let output = Command::new(&curl)
+        let output = crate::export_control::hide_child_window(&mut Command::new(&curl))
             .args([
                 "--disable",
                 "--fail",
@@ -1814,6 +1840,20 @@ mod tests {
     }
 
     #[test]
+    fn cached_archive_hash_follows_a_replaced_file() {
+        let path = std::env::temp_dir().join(format!("sono-hash-cache-{}", std::process::id()));
+        fs::write(&path, b"first").unwrap();
+        let first = cached_sha256_file(&path).unwrap();
+        assert_eq!(cached_sha256_file(&path).unwrap(), first);
+        fs::write(&path, b"second, and longer").unwrap();
+        let second = cached_sha256_file(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_ne!(second.0, first.0);
+        assert_eq!(second.1, 18);
+        assert!(cached_sha256_file(&path).is_err());
+    }
+
+    #[test]
     fn sha1_verification_rejects_mismatch() {
         let err = verify_sha1_hex(b"hello", "0000000000000000000000000000000000000000", "blob");
         assert!(err.is_err());
@@ -1959,7 +1999,7 @@ mod tests {
             engine_path.file_name().and_then(|n| n.to_str()),
             Some(NSE_ENGINE_ZIP_FILENAME)
         );
-        let (actual_sha, actual_len) = sha256_file(&engine_path).unwrap();
+        let (actual_sha, actual_len) = cached_sha256_file(&engine_path).unwrap();
         assert_eq!(Some(actual_sha), engine.archive_sha256);
         assert_eq!(Some(actual_len), engine.archive_bytes);
 
@@ -1967,7 +2007,7 @@ mod tests {
         assert_eq!(skin.source, NseAssetSource::Embedded);
         let skin_path = skin.path.expect("embedded skin path");
         assert!(skin_path.is_file());
-        let (skin_sha, skin_len) = sha256_file(&skin_path).unwrap();
+        let (skin_sha, skin_len) = cached_sha256_file(&skin_path).unwrap();
         assert_eq!(Some(skin_sha), skin.archive_sha256);
         assert_eq!(Some(skin_len), skin.archive_bytes);
 
@@ -1979,7 +2019,7 @@ mod tests {
             defaults_path.file_name().and_then(|n| n.to_str()),
             Some(NSE_DEFAULTS_SCP_FILENAME)
         );
-        let (defaults_sha, defaults_len) = sha256_file(&defaults_path).unwrap();
+        let (defaults_sha, defaults_len) = cached_sha256_file(&defaults_path).unwrap();
         assert_eq!(defaults_len, 6_653_575);
         assert_eq!(
             defaults_sha,

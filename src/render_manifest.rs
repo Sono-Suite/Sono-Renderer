@@ -1449,7 +1449,7 @@ fn gcc_toolchain_detected() -> bool {
     #[cfg(windows)]
     {
         let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        std::process::Command::new(rustc)
+        crate::export_control::hide_child_window(&mut std::process::Command::new(rustc))
             .arg("--version")
             .output()
             .is_ok_and(|output| output.status.success())

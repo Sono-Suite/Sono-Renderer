@@ -608,6 +608,18 @@ impl RealtimePreviewController {
     }
 }
 
+impl RealtimePreviewController {
+    /// Stop without waiting. A worker that is still loading takes seconds to notice,
+    /// and the window must stay responsive while the next one starts.
+    fn retire(mut self) {
+        self.clock
+            .stop
+            .store(true, std::sync::atomic::Ordering::Release);
+        let _ = self.cmd_tx.send(PreviewWorkerCmd::Stop);
+        drop(self.worker.take());
+    }
+}
+
 impl Drop for RealtimePreviewController {
     fn drop(&mut self) {
         self.stop();
@@ -658,6 +670,7 @@ fn start_preview_bgm_audio(
     }
     let start_arg = format!("{:.6}", media_start_seconds.max(0.0));
     let mut cmd = std::process::Command::new(&ffmpeg.ffmpeg);
+    crate::export_control::hide_child_window(&mut cmd);
     cmd.args([
         "-hide_banner",
         "-loglevel",
@@ -2559,6 +2572,8 @@ struct Desktop {
     preview_gpu: Option<Arc<crate::gpu_render::GpuRenderer>>,
     preview_live_texture: Option<LivePreviewTexture>,
     preview_live: Option<RealtimePreviewController>,
+    /// Settings the background preview is waiting on: since when, and whether it started.
+    preview_ahead: Option<(RenderConfig, Instant, bool)>,
     preview_playing: bool,
     preview_speed: f64,
     preview_fps_mode: PreviewFpsMode,
@@ -2921,6 +2936,7 @@ impl Default for Desktop {
             preview_gpu: None,
             preview_live_texture: None,
             preview_live: None,
+            preview_ahead: None,
             preview_playing: false,
             preview_speed: 1.0,
             preview_fps_mode: PreviewFpsMode::Display,
@@ -2973,6 +2989,132 @@ fn apply_selection(path: &mut PathBuf, selection: Option<PathBuf>) {
         *path = selected;
     }
 }
+/// Output sizes offered as one click: landscape, vertical and square.
+const OUTPUT_SIZES: [(&str, u32, u32); 10] = [
+    ("480p", 854, 480),
+    ("540p", 960, 540),
+    ("720p", 1280, 720),
+    ("1080p", 1920, 1080),
+    ("1440p", 2560, 1440),
+    ("4K", 3840, 2160),
+    ("8K", 7680, 4320),
+    ("Vertical 720p", 720, 1280),
+    ("Vertical 1080p", 1080, 1920),
+    ("Square 1080", 1080, 1080),
+];
+const OUTPUT_FRAME_RATES: [u32; 5] = [24, 30, 60, 120, 240];
+
+struct OutputPreset {
+    name: &'static str,
+    help: &'static str,
+    width: u32,
+    height: u32,
+    fps: u32,
+    /// `None` keeps the renderer's default quality.
+    crf: Option<u8>,
+}
+
+const OUTPUT_PRESETS: [OutputPreset; 5] = [
+    OutputPreset {
+        name: "Quick draft",
+        help: "720p at 30 FPS, smaller file",
+        width: 1280,
+        height: 720,
+        fps: 30,
+        crf: Some(23),
+    },
+    OutputPreset {
+        name: "Standard",
+        help: "1080p at 60 FPS",
+        width: 1920,
+        height: 1080,
+        fps: 60,
+        crf: None,
+    },
+    OutputPreset {
+        name: "Sharp",
+        help: "1440p at 60 FPS",
+        width: 2560,
+        height: 1440,
+        fps: 60,
+        crf: None,
+    },
+    OutputPreset {
+        name: "4K",
+        help: "3840×2160 at 60 FPS",
+        width: 3840,
+        height: 2160,
+        fps: 60,
+        crf: None,
+    },
+    OutputPreset {
+        name: "Vertical short",
+        help: "1080×1920 at 60 FPS",
+        width: 1080,
+        height: 1920,
+        fps: 60,
+        crf: None,
+    },
+];
+
+fn output_preset_controls(ui: &mut egui::Ui, config: &mut RenderConfig) {
+    let default_crf = RenderConfig::default().video_crf;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Preset");
+        for preset in &OUTPUT_PRESETS {
+            let crf = preset.crf.map_or(default_crf, Into::into);
+            let selected = (config.width, config.height, config.fps)
+                == (preset.width, preset.height, preset.fps)
+                && config.video_crf == crf;
+            if ui
+                .selectable_label(selected, preset.name)
+                .on_hover_text(preset.help)
+                .clicked()
+            {
+                (config.width, config.height, config.fps) =
+                    (preset.width, preset.height, preset.fps);
+                config.video_crf = crf;
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Resolution");
+        for (name, width, height) in OUTPUT_SIZES {
+            if ui
+                .selectable_label((config.width, config.height) == (width, height), name)
+                .on_hover_text(format!("{width}×{height}"))
+                .clicked()
+            {
+                (config.width, config.height) = (width, height);
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Frame rate");
+        for fps in OUTPUT_FRAME_RATES {
+            ui.selectable_value(&mut config.fps, fps, format!("{fps} FPS"));
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Custom");
+        ui.add(
+            egui::DragValue::new(&mut config.width)
+                .range(2..=8192)
+                .suffix(" w"),
+        );
+        ui.add(
+            egui::DragValue::new(&mut config.height)
+                .range(2..=8192)
+                .suffix(" h"),
+        );
+        ui.add(
+            egui::DragValue::new(&mut config.fps)
+                .range(1..=240)
+                .suffix(" FPS"),
+        );
+    });
+}
+
 fn path_row(
     ui: &mut egui::Ui,
     label: &str,
@@ -13637,14 +13779,7 @@ impl Desktop {
         }
         ui.add_space(16.0);
         ui.heading("Video");
-        ui.horizontal(|ui| {
-            ui.label("Width");
-            ui.add(egui::DragValue::new(&mut self.config.width).range(2..=8192));
-            ui.label("Height");
-            ui.add(egui::DragValue::new(&mut self.config.height).range(2..=8192));
-            ui.label("FPS");
-            ui.add(egui::DragValue::new(&mut self.config.fps).range(1..=240));
-        });
+        output_preset_controls(ui, &mut self.config);
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.config.backend, RenderBackend::Wgpu, "WGPU");
             ui.selectable_value(&mut self.config.backend, RenderBackend::Cpu, "CPU");
@@ -16714,6 +16849,7 @@ impl eframe::App for Desktop {
         self.poll_media_acquisition();
         self.poll_chart_acquisition(ctx);
         self.poll_program_preview();
+        self.prepare_preview_ahead(ctx);
         self.poll_chart_jobs();
         self.poll_presentation_job(ctx);
         self.poll_quick_validation();
@@ -17609,6 +17745,9 @@ impl Desktop {
             );
         }
         self.inputs(ui);
+        egui::CollapsingHeader::new("Output size, frame rate and presets")
+            .default_open(true)
+            .show(ui, |ui| output_preset_controls(ui, &mut self.config));
         egui::CollapsingHeader::new("Engine settings — Note Speed and more")
             .default_open(true)
             .show(ui, |ui| {
@@ -19685,11 +19824,23 @@ impl Desktop {
                     // or reloading the engine/level/Watch session.
                     let mut candidate = ctrl.config.clone();
                     candidate.watermark = self.config.watermark.clone();
+                    candidate.bgm_volume = self.config.bgm_volume;
+                    candidate.sfx_volume = self.config.sfx_volume;
                     if candidate == self.config {
-                        let _ = ctrl.cmd_tx.send(PreviewWorkerCmd::UpdateWatermark(
-                            self.config.watermark.clone(),
-                        ));
-                        ctrl.config.watermark = self.config.watermark.clone();
+                        if ctrl.config.watermark != self.config.watermark {
+                            let _ = ctrl.cmd_tx.send(PreviewWorkerCmd::UpdateWatermark(
+                                self.config.watermark.clone(),
+                            ));
+                        }
+                        ctrl.clock.bgm_volume_bits.store(
+                            self.config.bgm_volume.to_bits(),
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                        ctrl.clock.sfx_volume_bits.store(
+                            self.config.sfx_volume.to_bits(),
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                        ctrl.config = candidate;
                         false
                     } else {
                         true
@@ -19700,8 +19851,15 @@ impl Desktop {
         if !needs_restart {
             return true;
         }
-        if let Some(mut old) = self.preview_live.take() {
-            old.stop();
+        if let Some(old) = self.preview_live.take() {
+            old.retire();
+            // The retiring worker may still draw once; give the new one its own texture.
+            if let (Some(texture), Some(state)) = (
+                self.preview_live_texture.take(),
+                self.wgpu_render_state.as_ref(),
+            ) {
+                state.renderer.write().free_texture(&texture.id);
+            }
         }
         let (Some(gpu), Some(wgpu_state)) =
             (self.preview_gpu.clone(), self.wgpu_render_state.clone())
@@ -19832,6 +19990,9 @@ impl Desktop {
                         bundled_skin_path: bundled_skin_path.as_deref(),
                     };
                     let mut session = source.build(&current_watermark)?;
+                    if worker_clock.stop.load(std::sync::atomic::Ordering::Acquire) {
+                        return Ok(());
+                    }
                     let bgm_offset = level.bgm_offset.unwrap_or(0.0);
                     let bgm_path: Option<PathBuf> = if config.layers.bgm {
                         config.music.clone()
@@ -20164,6 +20325,42 @@ impl Desktop {
                 false
             }
         }
+    }
+
+    /// Build the preview as soon as a level is chosen, so that opening it has nothing
+    /// to wait for. A change to the settings replaces it once they settle.
+    fn prepare_preview_ahead(&mut self, ctx: &egui::Context) {
+        const SETTLE: Duration = Duration::from_millis(400);
+        if self.config.level.as_os_str().is_empty()
+            || self.job.is_some()
+            || self.workspace_preferences.workflow == crate::workspace::WorkflowId::Tools
+                && self.tab == 13
+            || !self.can_use_realtime_gpu_preview()
+        {
+            return;
+        }
+        if self
+            .preview_ahead
+            .as_ref()
+            .is_none_or(|(config, _, _)| *config != self.config)
+        {
+            self.preview_ahead = Some((self.config.clone(), Instant::now(), false));
+            ctx.request_repaint_after(SETTLE);
+            return;
+        }
+        let Some((_, since, started)) = self.preview_ahead.as_mut() else {
+            return;
+        };
+        if *started {
+            return;
+        }
+        if since.elapsed() < SETTLE {
+            ctx.request_repaint_after(SETTLE - since.elapsed());
+            return;
+        }
+        *started = true;
+        self.preview_playing = false;
+        self.ensure_realtime_preview(ctx.clone());
     }
 
     fn request_program_preview(&mut self) {

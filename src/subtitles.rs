@@ -519,6 +519,7 @@ pub fn transcribe_clip(
         .unwrap_or(2)
         .clamp(1, 8);
     let mut command = Command::new(process_safe_path(&runtime)?);
+    crate::export_control::hide_child_window(&mut command);
     command
         .current_dir(work.path())
         .arg("-m")
@@ -638,6 +639,7 @@ fn extract_clip_audio(
     let ffmpeg = crate::ffmpeg::resolve_controlled(control)?;
     let output = output.to_path_buf();
     let mut command = Command::new(ffmpeg.ffmpeg);
+    crate::export_control::hide_child_window(&mut command);
     command
         .arg("-hide_banner")
         .arg("-loglevel")
@@ -1116,6 +1118,7 @@ fn is_linux_runtime_file(leaf: &str) -> bool {
 fn runtime_version(path: &Path) -> Result<String> {
     let path = process_safe_path(path)?;
     let mut command = Command::new(path);
+    crate::export_control::hide_child_window(&mut command);
     command.arg("--version");
     let output = crate::export_control::ExportControl::default()
         .output(&mut command)

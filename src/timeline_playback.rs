@@ -103,7 +103,7 @@ impl PcmPipe {
         work: &std::path::Path,
     ) -> Result<Self> {
         let (program, args) = crate::composition::playback_audio_command(project, rate, work)?;
-        let mut child = Command::new(program)
+        let mut child = crate::export_control::hide_child_window(&mut Command::new(program))
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -503,7 +503,7 @@ impl VideoPipe {
     ) -> Result<(Self, u32, u32)> {
         let (program, args, width, height) =
             crate::composition::playback_video_command(project, work)?;
-        let mut child = Command::new(program)
+        let mut child = crate::export_control::hide_child_window(&mut Command::new(program))
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

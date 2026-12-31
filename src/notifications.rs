@@ -940,7 +940,7 @@ fn curl_post(token: &str, url: &str, payload: &str) -> Result<Vec<u8>, String> {
         curl_config_escape(token),
         curl_config_escape(payload)
     );
-    let mut child = Command::new("curl")
+    let mut child = crate::export_control::hide_child_window(&mut Command::new("curl"))
         .args(["--silent", "--show-error", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1010,6 +1010,7 @@ fn platform_native_notification(title: &str, body: &str) -> Result<(), String> {
         ps_quote(&xml)
     );
     let mut command = Command::new("powershell.exe");
+    crate::export_control::hide_child_window(&mut command);
     command.args([
         "-NoProfile",
         "-NonInteractive",
