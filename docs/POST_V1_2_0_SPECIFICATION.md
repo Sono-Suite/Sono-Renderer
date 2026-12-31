@@ -150,6 +150,7 @@ the release numbers below follow the new numbering.*
 | v1.3.3 | Patch | Custom-only watermark choice (NF-07; moved from v1.4.0 by the owner, 2026-12-30), browser watermark parity (NF-12), v3 generated background (NF-11), loading indicators and slider layout (FIX-34, FIX-35) |
 | v1.3.4 | Patch | Web settings order and desktop image watermarks (NF-13), preview resume (FIX-28), MV toggle, slider names and preview buttons (FIX-37 to FIX-39) |
 | v1.3.5 | Patch | Preview waits: seek and resume speed, background loading, sound effect pre-decoding (NF-14, NF-15), desktop preview button (NF-16) |
+| v1.3.6 | Patch | Web preview loads files when they are chosen (NF-17) |
 | v1.4.0 | Foundation | Legacy subsystem audit and approved removals, shared job configuration, AUTO-PLAY badge option (NF-06) |
 | v1.5.0 | Reliable rendering | 3.5, 3.4, 3.12, 3.11, 3.14, browser drag-and-drop |
 | v1.5.0 (proposed) | Official-asset switch | NF-05: one opt-in setting to use ProSeka Faithful assets (see "Disabling the official Project SEKAI assets") |
