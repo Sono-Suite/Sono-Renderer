@@ -122,7 +122,8 @@ function hostImports(memory) {
       host_tan: (x) => f(Math.tan(x)),
       host_log: (x) => f(Math.log(x)),
       host_rem: (a, b) => f(a % b),
-      host_call: unsupported("host_call"),
+      host_eval: unsupported("host_eval"),
+      host_draw: unsupported("host_draw"),
     },
   };
 }

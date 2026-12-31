@@ -120,7 +120,8 @@ function hostImports(memory, bridgeCalls) {
       host_cos: (x) => f(Math.cos(x)),
       host_tan: (x) => f(Math.tan(x)),
       host_log: (x) => f(Math.log(x)),
-      host_call: unsupported("host_call"),
+      host_eval: unsupported("host_eval"),
+      host_draw: unsupported("host_draw"),
     },
   };
 }

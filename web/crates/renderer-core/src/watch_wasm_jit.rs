@@ -51,10 +51,12 @@ const IMP_SIN: u32 = 5; // (f32) -> f32
 const IMP_COS: u32 = 6; // (f32) -> f32
 const IMP_TAN: u32 = 7; // (f32) -> f32
 const IMP_LOG: u32 = 8; // (f32) -> f32
-const IMP_HOST_CALL: u32 = 9; // (f32, f32, f32) -> f32  (generic runtime bridge: op_id, node_idx, arg_count)
+const IMP_HOST_EVAL: u32 = 9; // (node_idx) -> f32  (host evaluates the whole node, arguments included)
 const IMP_REM: u32 = 10; // (f32, f32) -> f32  (exact truncating remainder, sign follows lhs)
 
-const NUM_IMPORTS: u32 = 11;
+const IMP_HOST_DRAW: u32 = 11; // (node_idx, arg_count) -> f32  (argument values at draw_args_base)
+
+const NUM_IMPORTS: u32 = 12;
 
 // Global indices
 const GLOBAL_RESULT: u32 = 0; // mut f32
@@ -75,6 +77,8 @@ const GLOBAL_SLAB_ENTITY_SHARED_BASE: u32 = 10;
 const GLOBAL_SLAB_ENTITY_SHARED_LEN: u32 = 11;
 const GLOBAL_SLAB_ROM_BASE: u32 = 12;
 const GLOBAL_SLAB_ROM_LEN: u32 = 13;
+// Byte address of the 14 f32 cells that carry Draw arguments to the host.
+const GLOBAL_DRAW_ARGS_BASE: u32 = 14;
 
 const SLAB_GLOBALS: &[(i64, &str, &str, u32, u32, bool)] = &[
     (
@@ -128,7 +132,8 @@ pub const STATUS_EVAL_LIMIT: i32 = 2;
 pub enum CompileMode {
     /// Only pure scalar/control-flow/memory callbacks (no Draw/Play/Spawn/BeatToTime).
     PureCompute,
-    /// Allow runtime host bridge calls for Draw/Play/Spawn/time/particle queries.
+    /// Also hand `Draw` to the host as values, and every operation without a
+    /// compiled form to the host as a whole node.
     WithHostImports,
 }
 
@@ -281,55 +286,6 @@ fn analyze_outline_candidates(
         total
     }
 
-    // Check whether subtree contains a Break escaping above its own Block depth.
-    fn has_escaping_break(
-        nodes: &[EngineNode],
-        idx: usize,
-        local_block_depth: usize,
-        memo: &mut BTreeMap<(usize, usize), bool>,
-        active: &mut BTreeSet<(usize, usize)>,
-    ) -> bool {
-        let Some(node) = nodes.get(idx) else {
-            return false;
-        };
-        let key = (idx, local_block_depth);
-        if let Some(&v) = memo.get(&key) {
-            return v;
-        }
-        if !active.insert(key) {
-            return false;
-        }
-        let func = node.func.as_deref().unwrap_or("");
-        let escapes = if func == "Break" {
-            let count = node
-                .args
-                .first()
-                .and_then(node_arg_index)
-                .and_then(|n| nodes.get(n))
-                .and_then(|n| n.value.as_ref())
-                .and_then(Value::as_f64);
-            match count {
-                Some(c) if c.is_finite() && c >= 1.0 && c.trunc() == c => {
-                    (c as usize) > local_block_depth
-                }
-                _ => true,
-            }
-        } else {
-            let next_depth = if func == "Block" {
-                local_block_depth + 1
-            } else {
-                local_block_depth
-            };
-            node.args.iter().any(|arg| {
-                node_arg_index(arg)
-                    .is_some_and(|c| has_escaping_break(nodes, c, next_depth, memo, active))
-            })
-        };
-        active.remove(&key);
-        memo.insert(key, escapes);
-        escapes
-    }
-
     let mut active_sz = BTreeSet::new();
     let mut break_memo = BTreeMap::new();
     let mut active_br = BTreeSet::new();
@@ -475,54 +431,53 @@ fn count_reachable(nodes: &[EngineNode], idx: usize, seen: &mut BTreeSet<usize>,
     }
 }
 
-fn host_bridge_op_id(func: &str) -> Option<f32> {
-    match func {
-        "Draw" => Some(1.0),
-        "Play" => Some(2.0),
-        "PlayScheduled" => Some(3.0),
-        "PlayLooped" => Some(4.0),
-        "PlayLoopedScheduled" => Some(5.0),
-        "StopLooped" => Some(6.0),
-        "StopLoopedScheduled" => Some(7.0),
-        "Spawn" => Some(8.0),
-        "SpawnParticleEffect" => Some(9.0),
-        "MoveParticleEffect" => Some(10.0),
-        "DestroyParticleEffect" => Some(11.0),
-        "BeatToTime" => Some(12.0),
-        "BeatToStartingTime" => Some(13.0),
-        "BeatToStartingScaledTime" => Some(14.0),
-        "BeatToTimeScale" => Some(15.0),
-        "TimeToScaledTime" => Some(16.0),
-        "TimeToStartingTime" => Some(17.0),
-        "TimeToStartingScaledTime" => Some(18.0),
-        "TimeToTimeScale" => Some(19.0),
-        "HasSkinSprite" => Some(20.0),
-        "HasEffectClip" => Some(21.0),
-        "HasParticleEffect" => Some(22.0),
-        "StreamHas" => Some(23.0),
-        "StreamGetNextKey" => Some(24.0),
-        "StreamGetPreviousKey" => Some(25.0),
-        "StreamGetValue" => Some(26.0),
-        "Random" => Some(27.0),
-        "RandomInteger" => Some(28.0),
-        "DebugLog" => Some(29.0),
-        "DebugPause" => Some(30.0),
-        "GetPointed" => Some(31.0),
-        "SetPointed" => Some(32.0),
-        "BeatToBPM" => Some(33.0),
-        "Arcsin" | "Arccos" | "Arctan" | "Arctan2" | "Sinh" | "Cosh" | "Tanh" => Some(35.0),
-        "EaseInQuad" | "EaseOutQuad" | "EaseInOutQuad" | "EaseOutInQuad"
-        | "EaseInCubic" | "EaseOutCubic" | "EaseInOutCubic" | "EaseOutInCubic"
-        | "EaseInQuart" | "EaseOutQuart" | "EaseInOutQuart" | "EaseOutInQuart"
-        | "EaseInQuint" | "EaseOutQuint" | "EaseInOutQuint" | "EaseOutInQuint"
-        | "EaseInSine" | "EaseOutSine" | "EaseInOutSine" | "EaseOutInSine"
-        | "EaseInExpo" | "EaseOutExpo" | "EaseInOutExpo" | "EaseOutInExpo"
-        | "EaseInCirc" | "EaseOutCirc" | "EaseInOutCirc" | "EaseOutInCirc"
-        | "EaseInBack" | "EaseOutBack" | "EaseInOutBack" | "EaseOutInBack"
-        | "EaseInElastic" | "EaseOutElastic" | "EaseInOutElastic" | "EaseOutInElastic"
-        | "EaseInBounce" | "EaseOutBounce" | "EaseInOutBounce" | "EaseOutInBounce" => Some(34.0),
-        _ => None,
+// Check whether subtree contains a Break escaping above its own Block depth.
+fn has_escaping_break(
+    nodes: &[EngineNode],
+    idx: usize,
+    local_block_depth: usize,
+    memo: &mut BTreeMap<(usize, usize), bool>,
+    active: &mut BTreeSet<(usize, usize)>,
+) -> bool {
+    let Some(node) = nodes.get(idx) else {
+        return false;
+    };
+    let key = (idx, local_block_depth);
+    if let Some(&v) = memo.get(&key) {
+        return v;
     }
+    if !active.insert(key) {
+        return false;
+    }
+    let func = node.func.as_deref().unwrap_or("");
+    let escapes = if func == "Break" {
+        let count = node
+            .args
+            .first()
+            .and_then(node_arg_index)
+            .and_then(|n| nodes.get(n))
+            .and_then(|n| n.value.as_ref())
+            .and_then(Value::as_f64);
+        match count {
+            Some(c) if c.is_finite() && c >= 1.0 && c.trunc() == c => {
+                (c as usize) > local_block_depth
+            }
+            _ => true,
+        }
+    } else {
+        let next_depth = if func == "Block" {
+            local_block_depth + 1
+        } else {
+            local_block_depth
+        };
+        node.args.iter().any(|arg| {
+            node_arg_index(arg)
+                .is_some_and(|c| has_escaping_break(nodes, c, next_depth, memo, active))
+        })
+    };
+    active.remove(&key);
+    memo.insert(key, escapes);
+    escapes
 }
 
 struct FuncCompiler<'a> {
@@ -792,24 +747,53 @@ impl<'a> FuncCompiler<'a> {
             "DecrementPreShifted" => self.emit_inc_dec(&node.args, true, true, -1.0),
             "DecrementPostShifted" => self.emit_inc_dec(&node.args, true, false, -1.0),
 
-            other => {
-                if self.mode == CompileMode::WithHostImports {
-                    if let Some(op_id) = host_bridge_op_id(other) {
-                        for arg in &node.args {
-                            let child = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
-                            self.emit_expr(child)?;
-                            self.op(0x1a); // drop (host reads node args cleanly by node_idx)
-                        }
-                        self.f32_const(op_id);
-                        self.f32_const(node_idx as f32);
-                        self.f32_const(node.args.len() as f32);
-                        self.call(IMP_HOST_CALL);
-                        return Ok(());
-                    }
-                }
-                Err(other.to_owned())
-            }
+            other => self.emit_host(node_idx, node, other),
         }
+    }
+
+    /// Hand an operation without a compiled form to the host. `Draw` sends its
+    /// values; anything else is left wholly to the host, so that each argument
+    /// is evaluated exactly once.
+    fn emit_host(&mut self, node_idx: usize, node: &EngineNode, func: &str) -> Result<(), String> {
+        if self.mode != CompileMode::WithHostImports {
+            return Err(func.to_owned());
+        }
+        if func == "Draw" && matches!(node.args.len(), 11 | 14) {
+            let mut locals = Vec::with_capacity(node.args.len());
+            for arg in &node.args {
+                let child = node_arg_index(arg).ok_or_else(|| "BadArg".to_owned())?;
+                self.emit_expr(child)?;
+                let local = self.alloc_f32_local();
+                self.local_set(local);
+                locals.push(local);
+            }
+            // Stored only once all are computed: an argument may itself draw.
+            for (slot, local) in locals.into_iter().enumerate() {
+                self.op(0x23);
+                write_u32_leb(&mut self.code, GLOBAL_DRAW_ARGS_BASE);
+                self.local_get(local);
+                self.op(0x38); // f32.store
+                self.code.push(0x02); // align=4
+                write_u32_leb(&mut self.code, slot as u32 * 4);
+            }
+            self.f32_const(node_idx as f32);
+            self.f32_const(node.args.len() as f32);
+            self.call(IMP_HOST_DRAW);
+            return Ok(());
+        }
+        // A Break inside the host's node could not leave a compiled Block.
+        if has_escaping_break(
+            self.nodes,
+            node_idx,
+            0,
+            &mut BTreeMap::new(),
+            &mut BTreeSet::new(),
+        ) {
+            return Err(func.to_owned());
+        }
+        self.f32_const(node_idx as f32);
+        self.call(IMP_HOST_EVAL);
+        Ok(())
     }
 
     fn emit_inc_dec(
@@ -2074,8 +2058,9 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
         ("host_cos", 0),
         ("host_tan", 0),
         ("host_log", 0),
-        ("host_call", 2),
+        ("host_eval", 0),
         ("host_rem", 1),
+        ("host_draw", 1),
     ] {
         write_str(&mut import_sec, "env");
         write_str(&mut import_sec, name);
@@ -2100,7 +2085,7 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
 
     // Section 6: Global (4 runtime globals + 5 slab base/len pairs = 14 globals)
     let mut global_sec = Vec::new();
-    let total_globals = 4 + (SLAB_GLOBALS.len() as u32) * 2;
+    let total_globals = 5 + (SLAB_GLOBALS.len() as u32) * 2;
     write_u32_leb(&mut global_sec, total_globals);
     global_sec.push(VAL_F32);
     global_sec.push(0x01);
@@ -2123,8 +2108,8 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
     global_sec.push(0x41);
     write_i32_leb(&mut global_sec, 0);
     global_sec.push(0x0b);
-    // 4..13: slab base/len pairs (mut i32 = 0)
-    for _ in 0..(SLAB_GLOBALS.len() * 2) {
+    // 4..13: slab base/len pairs, 14: draw_args_base (mut i32 = 0)
+    for _ in 0..(SLAB_GLOBALS.len() * 2 + 1) {
         global_sec.push(VAL_I32);
         global_sec.push(0x01);
         global_sec.push(0x41);
@@ -2157,6 +2142,9 @@ fn emit_module(bodies: &[(u32, String, u32, Vec<u8>)]) -> Vec<u8> {
         export_sec.push(EXPORT_GLOBAL);
         write_u32_leb(&mut export_sec, len_g);
     }
+    write_str(&mut export_sec, "draw_args_base");
+    export_sec.push(EXPORT_GLOBAL);
+    write_u32_leb(&mut export_sec, GLOBAL_DRAW_ARGS_BASE);
     for (func_idx, name, _, _) in exported_cbs {
         write_str(&mut export_sec, name);
         export_sec.push(EXPORT_FUNC);
@@ -2310,6 +2298,38 @@ mod tests {
         assert_eq!(&compiled.wasm_bytes[..8], &WASM_HEADER);
         assert_eq!(compiled.report.compiled_callbacks, 1);
         assert_eq!(compiled.report.fallback_callbacks, 0);
+    }
+
+    #[test]
+    fn host_mode_leaves_each_argument_to_exactly_one_side() {
+        // Draw(Play(1, 2), 1, ...): compiled code computes Draw's values, so the
+        // host is asked only for Play and then for the draw itself.
+        let mut nodes = vec![lit(1.0), lit(2.0), op("Play", vec![0, 1])];
+        let mut args = vec![2];
+        args.extend(std::iter::repeat(0).take(10));
+        nodes.push(op("Draw", args));
+        let compiled = compile_targets(
+            &nodes,
+            &[("draw".to_owned(), 3)],
+            CompileMode::WithHostImports,
+        );
+        assert_eq!(compiled.report.compiled_callbacks, 1);
+
+        // Block(Play(Break(1, 5), 2)): the Break must leave the Block, which a
+        // node evaluated by the host cannot do.
+        let nodes = vec![
+            lit(1.0),
+            lit(5.0),
+            op("Break", vec![0, 1]),
+            op("Play", vec![2, 1]),
+            op("Block", vec![3]),
+        ];
+        let compiled = compile_targets(
+            &nodes,
+            &[("escape".to_owned(), 4)],
+            CompileMode::WithHostImports,
+        );
+        assert_eq!(compiled.report.compiled_callbacks, 0);
     }
 
     #[test]
