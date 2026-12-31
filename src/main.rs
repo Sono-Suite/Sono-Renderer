@@ -825,7 +825,7 @@ enum Command {
         /// default background supplies the data.
         #[arg(long, value_name = "PATH")]
         background_from_image: Option<PathBuf>,
-        /// Look of the generated background: `v1` (old UI, the default) or `v3` (new UI).
+        /// Look of the generated background: `v3` (new UI, the default) or `v1` (old UI).
         /// Needs --background-from-image.
         #[arg(long, value_name = "STYLE", value_parser = parse_background_style, requires = "background_from_image")]
         background_style: Option<renderer::background_gen::BackgroundStyle>,

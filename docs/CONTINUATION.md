@@ -22,6 +22,21 @@ report it and stop.
 **Later releases (owner, 2026-12-27):** v1.2.1, v1.3.0, v1.4.0, v1.5.0, v1.6.0,
 v1.7.0, v1.8.0, then maintenance (v1.4.0 split in two, owner, 2026-12-29). Maintenance starts after v1.8.0. VM work is in v1.3.0. None starts without a new owner instruction.
 
+## v1.3.4 published and verified (2026-12-30)
+
+Tag `v1.3.4` at `c2bcc2b1` (release run 52874084636): web settings reordered so
+common choices come first, the generated background control out of the
+experimental group, a desktop image watermark picker, MV toggle and MV-ended
+fixes (FIX-37, FIX-40), preview resume without replaying from frame 0, and the
+slider and preview-button layout fixes (FIX-38, FIX-39). Windows and Linux
+certification passed 10/10 each (reports in the ignored
+`artifacts/certification-v1.3.4/`). Published checksums, attestations and manifest
+commit match; the portable Windows build rendered with NVENC, both generated
+backgrounds and an image watermark profile. Not checked: the desktop picker on
+screen, a physical phone, the final FIX-40 build in a browser, and real-time WebM
+recording (FIX-36). After the release, the CLI help for `--background-style` was
+corrected to name `v3` as the default.
+
 ## v1.3.3 published and verified (2026-12-30)
 
 Tag `v1.3.3` at `a842b8e7` (release run 52843138081): browser watermark parity
