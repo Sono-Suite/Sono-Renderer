@@ -3497,6 +3497,11 @@ impl<'a> WatchVm<'a> {
         let mut out = 0.0_f64;
         let status = unsafe { callback(&mut ctx, &mut out) };
         let vm = host_state.vm;
+        // Compiled code writes Temporary Memory in place without raising the
+        // high-water mark, so clear all of it before the next callback.
+        if vm.temp_fast_enabled {
+            vm.temp_high_water = vm.temp_fast.len();
+        }
         if status != 0 {
             if let Some(err) = host_state.last_error {
                 return Err(err);

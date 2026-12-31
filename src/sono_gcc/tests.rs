@@ -818,6 +818,41 @@ fn runtime_cuts_preserve_order_lazy_effects_memory_and_display_state() {
 
 #[cfg(windows)]
 #[test]
+fn compiled_temporary_writes_do_not_leak_into_the_next_callback() {
+    let nodes: Vec<EngineNode> = serde_json::from_value(json!([
+        {"value":10000}, {"value":5}, {"value":3}, {"value":4},
+        {"func":"Add", "args":[2,3]}, {"func":"Add", "args":[3,3]},
+        {"func":"Multiply", "args":[4,5]},
+        {"func":"Set", "args":[0,1,6]},
+        {"func":"Get", "args":[0,1]}
+    ]))
+    .unwrap();
+    let graph = crate::runtime::CompiledWatchGraph::compile(&nodes);
+    let (program, _, _, _) = SonoGccProgram::compile(&nodes).unwrap();
+    let program = Arc::new(program);
+    assert!(
+        program.callback(7).is_some(),
+        "Set is compiled as a callback"
+    );
+
+    // A reused buffer is long enough for compiled code to write it directly.
+    let mut scratch = (vec![0.0; 64], 0);
+    let mut results = Vec::new();
+    for root in [7, 8] {
+        let mut vm = crate::runtime::WatchVm::new(&nodes);
+        vm.set_compiled_graph(Some(&graph));
+        vm.set_accounting(false);
+        vm.set_sono_gcc_program(Some(program.clone()));
+        vm.set_fast_temp_memory(true);
+        vm.set_temp_scratch(std::mem::take(&mut scratch.0), scratch.1);
+        results.push(vm.execute(root).unwrap());
+        scratch = vm.take_temp_scratch();
+    }
+    assert_eq!(results, [56.0, 0.0]);
+}
+
+#[cfg(windows)]
+#[test]
 fn native_region_overflow_inputs_match_watch_vm() {
     let mut nodes = Vec::new();
     let mut cuts = Vec::new();
