@@ -436,7 +436,8 @@ fn defaults_status_versions_at_least(
 }
 
 /// `sha256_file` for the archive lookups, which the desktop UI repeats every frame.
-/// A file is hashed again only when its size or modification time changes.
+/// A file is hashed again only when its size or modification time changes. A file written in
+/// the last few seconds is not remembered: coarse file times could hide a second write.
 fn cached_sha256_file(path: &Path) -> Result<(String, u64)> {
     type Stamp = (u64, std::time::SystemTime);
     static HASHES: std::sync::Mutex<BTreeMap<PathBuf, (Stamp, String)>> =
@@ -452,7 +453,8 @@ fn cached_sha256_file(path: &Path) -> Result<(String, u64)> {
     }
     let (sha, len) = sha256_file(path)?;
     if let Ok(mut hashes) = HASHES.lock() {
-        if len == stamp.0 {
+        let settled = stamp.1.elapsed().is_ok_and(|age| age.as_secs() >= 3);
+        if len == stamp.0 && settled {
             hashes.insert(path.to_path_buf(), (stamp, sha.clone()));
         }
     }
@@ -1851,6 +1853,22 @@ mod tests {
         assert_ne!(second.0, first.0);
         assert_eq!(second.1, 18);
         assert!(cached_sha256_file(&path).is_err());
+    }
+
+    #[test]
+    fn cached_archive_hash_is_not_kept_for_a_file_just_written() {
+        let path = std::env::temp_dir().join(format!("sono-hash-fresh-{}", std::process::id()));
+        fs::write(&path, b"one").unwrap();
+        let first = cached_sha256_file(&path).unwrap();
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        // The same size and time as before, as a coarse file clock would report them.
+        fs::write(&path, b"two").unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(written).unwrap();
+        drop(file);
+        let second = cached_sha256_file(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_ne!(second.0, first.0);
     }
 
     #[test]
