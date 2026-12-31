@@ -15,7 +15,7 @@ const FPS: u32 = 60;
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;
 /// Matches the checkpoint store's default interval, so restores are exercised.
-const CHECKPOINT_INTERVAL: u32 = 300;
+const CHECKPOINT_INTERVAL: u32 = 120;
 const LAST_FRAME: u32 = 1800;
 
 fn fixture(env_name: &str, repo_relative: &str) -> PathBuf {
@@ -241,11 +241,19 @@ fn checkpoint_seeks_match_uninterrupted_playback() {
         let before = renderer.checkpoint_stats();
         let output = render_frame(&mut renderer, target);
         assert_eq!(output, reference[target as usize], "seek to frame {target}");
-        // A restore is expected exactly when the seek is backward and a
-        // retained checkpoint lies strictly before the target. Frame 0 is
-        // never stored, so otherwise replay from zero is the fallback.
+        // A restore is expected exactly when a retained checkpoint lies strictly
+        // before the target and leaves fewer frames to step than the frame held:
+        // every backward seek past one, and forward seeks that skip over one.
+        // Asking for the frame already held steps and restores nothing.
         let after = renderer.checkpoint_stats();
-        let expects_restore = target <= last && before.frames.iter().any(|&frame| frame < target);
+        let nearest = before
+            .frames
+            .iter()
+            .copied()
+            .filter(|&frame| frame < target)
+            .max();
+        let expects_restore =
+            target != last && nearest.is_some_and(|frame| target < last || frame > last);
         let restored = after.restores > before.restores;
         assert_eq!(
             restored, expects_restore,
@@ -254,6 +262,36 @@ fn checkpoint_seeks_match_uninterrupted_playback() {
         );
         last = target;
     }
+
+    // Before every checkpoint: the starting state is restored and the checkpoints
+    // survive, so the forward jump after it can use them.
+    let held = renderer.checkpoint_stats().entries;
+    assert_eq!(
+        render_frame(&mut renderer, 10),
+        reference[10],
+        "rewind to 10"
+    );
+    assert_eq!(
+        renderer.checkpoint_stats().entries,
+        held,
+        "rewind kept them"
+    );
+    assert_eq!(
+        render_frame(&mut renderer, 1750),
+        reference[1750],
+        "jump ahead"
+    );
+
+    // The resume point gives back the paused frame after the runtime moved away.
+    assert!(renderer.save_resume_point().expect("save"));
+    assert_eq!(render_frame(&mut renderer, 20), reference[20], "move away");
+    assert_eq!(render_frame(&mut renderer, 1750), reference[1750], "resume");
+    assert_eq!(
+        render_frame(&mut renderer, 1751),
+        reference[1751],
+        "carry on"
+    );
+    assert_eq!(render_frame(&mut renderer, 600), reference[600], "back");
 
     // Forward continuation from the last backward seek must also match.
     for frame in 601..=LAST_FRAME {

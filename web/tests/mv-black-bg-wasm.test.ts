@@ -31,7 +31,7 @@ test('synced static/renderer-wasm manifest SHA-256 matches all artifacts on disk
   }
 });
 
-test('rebuilt WASM exposes all 41 frontend RendererSession methods including MV black-background and chart presentation APIs', async () => {
+test('rebuilt WASM exposes all 45 frontend RendererSession methods including MV black-background and chart presentation APIs', async () => {
   const workerSource = readFileSync(path.join(webRoot, 'src/lib/renderer/renderer.worker.ts'), 'utf8');
   const interfaceBlock = workerSource.match(/type RendererSession\s*=\s*\{([\s\S]*?)\n\};/)?.[1];
   assert.ok(interfaceBlock, 'RendererSession type block must exist in renderer.worker.ts');
@@ -44,7 +44,8 @@ test('rebuilt WASM exposes all 41 frontend RendererSession methods including MV 
   // and set_pjsekai_background (the opt-in generated background from a jacket image),
   // and set_pjsekai_background_v3 (the v3 look of that generated background),
   // and disable_mv (turning the MV off again shows the resource background).
-  assert.equal(frontendMethods.length, 44, `expected 44 frontend methods, got ${frontendMethods.length}`);
+  // and save_resume_point (coming back to the paused frame steps nothing).
+  assert.equal(frontendMethods.length, 45, `expected 45 frontend methods, got ${frontendMethods.length}`);
 
   const wasmPath = path.join(artifactDir, 'sono_renderer_renderer_bg.wasm');
   const wasmBytes = readFileSync(wasmPath);

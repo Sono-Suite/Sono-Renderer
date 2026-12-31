@@ -142,6 +142,11 @@ impl RendererSession {
         self.last_packet = None;
     }
 
+    /// Keep the frame now held as the place to come back to.
+    pub fn save_resume_point(&mut self) -> Result<bool, JsValue> {
+        self.renderer.save_resume_point().map_err(js_error)
+    }
+
     pub fn clear_mv_frame(&mut self) {
         self.renderer.clear_mv_frame();
     }

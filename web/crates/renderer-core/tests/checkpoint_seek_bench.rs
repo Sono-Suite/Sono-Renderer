@@ -77,6 +77,8 @@ fn checkpoint_seek_benchmark() {
         ("back_0.50_repeat", at(0.50)),
         ("back_0.10", at(0.10)),
         ("fwd_0.75", at(0.75)),
+        ("same_frame", at(0.75)),
+        ("back_10_frames", at(0.75) - 10),
     ];
 
     println!(
@@ -86,6 +88,7 @@ fn checkpoint_seek_benchmark() {
     let mut forward_ms = Vec::new();
     let mut seek_ms: Vec<Vec<f64>> = vec![Vec::new(); seeks.len()];
     let mut cold_ms = Vec::new();
+    let mut worst_ms = Vec::new();
     for rep in 0..=reps {
         let mut renderer = BrowserRenderer::new();
         renderer.load_engine(&engine).expect("decode engine");
@@ -101,6 +104,30 @@ fn checkpoint_seek_benchmark() {
                 .expect("forward playback frame");
         }
         let forward = start.elapsed().as_secs_f64() * 1000.0;
+        let full = renderer.checkpoint_stats();
+        println!(
+            "BENCH rep={rep} after_playback entries={} bytes={} frames={:?}",
+            full.entries, full.bytes, full.frames
+        );
+
+        let loaded = renderer.checkpoint_stats().frames;
+        let latest_gap_end = loaded.last().copied().unwrap_or(last_frame);
+        for (label, target) in [
+            ("latest_frame", last_frame),
+            ("latest_full_gap", latest_gap_end),
+        ] {
+            renderer
+                .evaluate_frame(1, FPS, WIDTH, HEIGHT)
+                .expect("go to the start");
+            let start = Instant::now();
+            renderer
+                .evaluate_frame(target, FPS, WIDTH, HEIGHT)
+                .expect("latest point");
+            println!(
+                "BENCH rep={rep} {label}_from_start_ms={:.3}",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
 
         let mut per_seek = Vec::new();
         for (label, target) in seeks {
@@ -121,7 +148,30 @@ fn checkpoint_seek_benchmark() {
             .expect("cold forward jump");
         let cold_jump = start.elapsed().as_secs_f64() * 1000.0;
 
+        // Worst case: seek to the far end of the widest stretch without a checkpoint,
+        // which forces the most frames to be stepped again.
+        renderer
+            .evaluate_frame(last_frame, FPS, WIDTH, HEIGHT)
+            .expect("return to the end");
+        let mut previous = 0;
+        let mut widest = (0, 0);
+        for frame in renderer.checkpoint_stats().frames {
+            if frame - previous > widest.0 {
+                widest = (frame - previous, frame);
+            }
+            previous = frame;
+        }
+        let start = Instant::now();
+        renderer
+            .evaluate_frame(widest.1, FPS, WIDTH, HEIGHT)
+            .expect("worst case seek");
+        let worst = start.elapsed().as_secs_f64() * 1000.0;
+
         let stats = renderer.checkpoint_stats();
+        println!(
+            "BENCH rep={rep} worst_case stepped={} ms={worst:.3}",
+            widest.0
+        );
         println!(
             "BENCH rep={rep} checkpoints entries={} bytes={} restores={}",
             stats.entries, stats.bytes, stats.restores
@@ -131,6 +181,7 @@ fn checkpoint_seek_benchmark() {
         }
         forward_ms.push(forward);
         cold_ms.push(cold_jump);
+        worst_ms.push(worst);
         for (index, (_, ms)) in per_seek.iter().enumerate() {
             seek_ms[index].push(*ms);
         }
@@ -155,6 +206,7 @@ fn checkpoint_seek_benchmark() {
     };
     summary("forward_playback", &forward_ms);
     summary("cold_fwd_0.50", &cold_ms);
+    summary("worst_case_seek", &worst_ms);
     for (index, (label, _)) in seeks.iter().enumerate() {
         summary(label, &seek_ms[index]);
     }

@@ -1,4 +1,4 @@
-import { advancePreview, createPreviewTimeline } from './preview-advance';
+import { advancePreview, createPreviewTimeline, preloadSlice } from './preview-advance';
 import { WebGpuRenderer, type GpuFrame, type MvGpuUpload, type RenderPath } from './webgpu';
 import { RecoverableGpuErrorBudget } from './webgpu-lifecycle';
 import { MvFrameSource } from './mv-frame-source';
@@ -85,6 +85,7 @@ type RendererSession = {
   set_mv_frame_metadata(width: number, height: number): void;
   clear_mv_frame(): void;
   disable_mv(): void;
+  save_resume_point(): boolean;
   set_mv_follow_runtime_background(enabled: boolean): void;
   set_diagnostics_enabled(enabled: boolean): void;
   set_watermark_enabled(enabled: boolean): void;
@@ -130,6 +131,7 @@ let initializePromise: Promise<void> | undefined;
 let pending = Promise.resolve();
 let epoch = 0;
 const timeline = createPreviewTimeline();
+let preloadGeneration = 0;
 let gpu: WebGpuRenderer | undefined;
 let previewCanvas: OffscreenCanvas | undefined;
 let gpuFailure: string | undefined;
@@ -149,10 +151,32 @@ let mvFrameActive = false;
 
 scope.addEventListener('message', (event) => {
   const request = event.data;
-  if (request.type === 'cancel') { epoch++; return; }
+  if (request.type === 'cancel') { epoch++; preloadGeneration++; return; }
+  // Any request ends background loading; the page starts it again when it is idle.
+  preloadGeneration++;
+  if (request.type === 'preload') {
+    schedulePreload(preloadGeneration, { limit: request.frameIndex ?? 0, width: request.width ?? 0, height: request.height ?? 0 });
+    scope.postMessage({ id: request.id, ok: true, result: true });
+    return;
+  }
   const requestedEpoch = epoch;
   pending = pending.then(() => handleRequest(request, requestedEpoch));
 });
+
+/** One slice per queue entry, so a request never overlaps a slice and waits for at most one. */
+function schedulePreload(generation: number, request: { limit: number; width: number; height: number }) {
+  setTimeout(() => {
+    pending = pending.then(() => {
+      if (generation !== preloadGeneration) return;
+      try {
+        if (preloadSlice(requireSession(), timeline, request)) schedulePreload(generation, request);
+      } catch {
+        // The next request starts from a clean session and reports the failure itself.
+        timeline.lastFrame = undefined;
+      }
+    });
+  }, 0);
+}
 
 async function handleRequest(request: RendererWorkerRequest, requestedEpoch: number) {
   let pendingBitmap: ImageBitmap | undefined;

@@ -239,6 +239,16 @@ impl Memory {
         self.copied_entries
     }
 
+    /// True when both layers hold the very same storage, not merely equal values.
+    pub(crate) fn shares_storage_with(&self, other: &Memory) -> bool {
+        let slab = match (&self.entity_mem, &other.entity_mem) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        slab && Arc::ptr_eq(&self.values, &other.values)
+    }
+
     /// Sparse overflow entries (the `values` map) retained by this layer chain,
     /// including inherited parent layers and the entity baseline snapshot.
     /// Dense entity-slab slots are excluded. Used only for checkpoint byte

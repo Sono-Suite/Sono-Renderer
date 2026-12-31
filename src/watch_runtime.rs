@@ -1247,6 +1247,10 @@ impl<'a> WatchRuntime<'a> {
     }
 
     pub fn set_vm_accounting(&mut self, enabled: bool) {
+        // Callers set this before every frame, so only a real change may retire checkpoints.
+        if self.collect_vm_accounting == enabled {
+            return;
+        }
         self.bump_config_epoch();
         self.collect_vm_accounting = enabled;
     }

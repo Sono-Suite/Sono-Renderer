@@ -503,6 +503,17 @@ export class RendererSession {
         wasm.renderersession_reset(this.__wbg_ptr);
     }
     /**
+     * Keep the frame now held as the place to come back to.
+     * @returns {boolean}
+     */
+    save_resume_point() {
+        const ret = wasm.renderersession_save_resume_point(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+    /**
      * Install the Noto Sans JP font used by chart intro/results text (wasm builds only).
      * @param {Uint8Array} bytes
      */

@@ -88,8 +88,13 @@ pub fn audio_window(level_start: f64, bgm_offset: f64) -> Result<AudioWindow> {
     })
 }
 
-pub(crate) const DEFAULT_CHECKPOINT_INTERVAL_FRAMES: u64 = 300;
-pub(crate) const DEFAULT_MAX_CHECKPOINTS: usize = 12;
+pub(crate) const DEFAULT_CHECKPOINT_INTERVAL_FRAMES: u64 = 120;
+pub(crate) const DEFAULT_MAX_CHECKPOINTS: usize = 240;
+/// Byte budget for the preview checkpoint cache (sized by `approx_bytes`).
+pub(crate) const DEFAULT_CHECKPOINT_MAX_BYTES: usize = 256 * 1024 * 1024;
+/// Frames the preview steps per background-loading chunk before it polls its
+/// command channel again. A command waits for one chunk at most.
+pub(crate) const BACKGROUND_LOAD_CHUNK_FRAMES: u64 = 8;
 
 /// Stepper settings that decide which Watch state a frame index produces. A
 /// checkpoint is reusable only under the timeline it was captured with. The
@@ -113,6 +118,7 @@ impl WatchTimelineKey {
     }
 }
 
+/// Deterministic snapshot of the Watch and UI state after `frame_index`.
 #[derive(Clone)]
 struct WatchFrameCheckpoint {
     frame_index: u64,
@@ -122,31 +128,41 @@ struct WatchFrameCheckpoint {
     timeline: WatchTimelineKey,
     ui_event_index: usize,
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
-    last_used: u64,
+    /// `runtime.approx_bytes(previous)` against the preceding entry; refreshed whenever the ring changes.
+    bytes: usize,
 }
 
-/// Bounded LRU ring of deterministic Watch frame checkpoints for fast
-/// backward/forward seek and non-zero start jumps.
+/// Evenly spaced ring of deterministic Watch frame checkpoints over everything
+/// evaluated so far. Captures happen only at multiples of `interval_frames`.
+/// When the ring exceeds its entry or byte budget the interval doubles and
+/// entries that no longer lie on it are dropped, so coverage stays uniform
+/// across the whole timeline (same policy as `WatchCheckpointStore`).
 struct WatchCheckpointCache {
+    base_interval_frames: u64,
     interval_frames: u64,
     max_entries: usize,
+    max_bytes: usize,
+    total_bytes: usize,
     timeline: WatchTimelineKey,
-    clock: u64,
+    /// Sorted by `frame_index`, strictly increasing.
     entries: Vec<WatchFrameCheckpoint>,
 }
 
 impl WatchCheckpointCache {
     fn new(interval_frames: u64, max_entries: usize) -> Self {
+        let interval_frames = interval_frames.max(1);
         Self {
-            interval_frames: interval_frames.max(1),
+            base_interval_frames: interval_frames,
+            interval_frames,
             max_entries: max_entries.max(1),
+            max_bytes: DEFAULT_CHECKPOINT_MAX_BYTES,
+            total_bytes: 0,
             timeline: WatchTimelineKey {
                 playback_speed_bits: crate::export_timeline::DEFAULT_PLAYBACK_SPEED.to_bits(),
                 watch_start_bits: 0.0_f64.to_bits(),
                 watch_end_bits: None,
                 max_sim_dt_bits: (1.0_f64 / 60.0).to_bits(),
             },
-            clock: 0,
             entries: Vec::new(),
         }
     }
@@ -161,58 +177,165 @@ impl WatchCheckpointCache {
 
     fn should_capture(&self, frame_index: u64) -> bool {
         frame_index % self.interval_frames == 0
-            && !self.entries.iter().any(|e| e.frame_index == frame_index)
+            && self
+                .entries
+                .binary_search_by_key(&frame_index, |e| e.frame_index)
+                .is_err()
     }
 
     fn insert(&mut self, mut cp: WatchFrameCheckpoint) {
-        self.clock = self.clock.wrapping_add(1);
-        cp.last_used = self.clock;
-        if let Some(existing) = self
+        let Err(position) = self
             .entries
-            .iter_mut()
-            .find(|e| e.frame_index == cp.frame_index)
-        {
-            *existing = cp;
+            .binary_search_by_key(&cp.frame_index, |e| e.frame_index)
+        else {
+            return;
+        };
+        let previous = position
+            .checked_sub(1)
+            .map(|index| &self.entries[index].runtime);
+        cp.bytes = cp.runtime.approx_bytes(previous);
+        if cp.bytes > self.max_bytes {
             return;
         }
-        if self.entries.len() >= self.max_entries {
-            if let Some((evict_idx, _)) = self
-                .entries
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, e)| e.last_used)
-            {
-                self.entries.swap_remove(evict_idx);
-            }
+        self.entries.insert(position, cp);
+        self.recount_bytes();
+        while (self.entries.len() > self.max_entries || self.total_bytes > self.max_bytes)
+            && self.entries.len() > 1
+        {
+            self.decimate();
         }
-        self.entries.push(cp);
     }
 
-    fn nearest_le(&mut self, target_frame: u64) -> Option<&WatchFrameCheckpoint> {
-        let best_idx = self
+    fn decimate(&mut self) {
+        self.interval_frames = self.interval_frames.saturating_mul(2);
+        let interval = self.interval_frames;
+        self.entries.retain(|e| e.frame_index % interval == 0);
+        self.recount_bytes();
+    }
+
+    /// Re-measure every entry against its stored predecessor. Storage shared
+    /// with the previous entry is charged once, so a neighbour change (insert
+    /// or thinning) changes the byte estimate of the entries around it.
+    fn recount_bytes(&mut self) {
+        let bytes: Vec<usize> = (0..self.entries.len())
+            .map(|index| {
+                let previous = index.checked_sub(1).map(|prev| &self.entries[prev].runtime);
+                self.entries[index].runtime.approx_bytes(previous)
+            })
+            .collect();
+        for (entry, value) in self.entries.iter_mut().zip(bytes.iter()) {
+            entry.bytes = *value;
+        }
+        self.total_bytes = bytes.iter().sum();
+    }
+
+    /// Latest retained checkpoint at or before `target_frame`.
+    fn nearest_le(&self, target_frame: u64) -> Option<&WatchFrameCheckpoint> {
+        let count = self
             .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.frame_index <= target_frame)
-            .max_by_key(|(_, e)| e.frame_index)
-            .map(|(idx, _)| idx)?;
-        self.clock = self.clock.wrapping_add(1);
-        let entry = &mut self.entries[best_idx];
-        entry.last_used = self.clock;
-        Some(entry)
+            .partition_point(|e| e.frame_index <= target_frame);
+        count.checked_sub(1).map(|index| &self.entries[index])
     }
 
     fn clear(&mut self) {
         self.entries.clear();
-        self.clock = 0;
+        self.total_bytes = 0;
+        self.interval_frames = self.base_interval_frames;
     }
+}
+
+/// Restore `cp` into the stepper. Returns `false` (stepper untouched) when the
+/// checkpoint belongs to another runtime instance or configuration epoch.
+fn apply_watch_checkpoint(
+    stepper: &mut WatchFrameStepper<'_>,
+    cp: &WatchFrameCheckpoint,
+) -> Result<bool> {
+    if cp.runtime.identity() != stepper.runtime.checkpoint_identity() {
+        return Ok(false);
+    }
+    stepper.runtime.restore_seek_checkpoint(&cp.runtime)?;
+    stepper.last_frame_index = cp.stepper_last_frame_index;
+    stepper.last_watch_time = cp.stepper_last_watch_time;
+    Ok(true)
+}
+
+/// UI state that must be restored alongside a Watch checkpoint.
+struct RestoredUi {
+    ui_event_index: usize,
+    ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
+}
+
+enum Positioned {
+    /// The stepper is at or before `base`; `Some` carries UI state to restore.
+    Ready(Option<RestoredUi>),
+    /// The stepper is past `base` and no restore point applies: rebuild.
+    NeedsRebuild,
+}
+
+/// Move the stepper to a state from which frame `base + 1` can be evaluated,
+/// using the best restore point at or before `base`: the dedicated resume point
+/// or the cache, whichever is later. A restore is taken when the stepper is
+/// past `base` (backward seek) or when the restore point is ahead of the
+/// stepper (forward seek). Otherwise the stepper keeps its position. Restores
+/// are exact prefix states, so stepping from them equals stepping from zero.
+/// The caller steps the remaining frames up to `base`.
+fn restore_for_position(
+    stepper: &mut WatchFrameStepper<'_>,
+    mut cache: Option<&mut WatchCheckpointCache>,
+    resume: Option<&WatchFrameCheckpoint>,
+    base: u64,
+) -> Result<Positioned> {
+    let timeline = WatchTimelineKey::of(stepper);
+    if let Some(cache) = cache.as_deref_mut() {
+        cache.sync_timeline(timeline);
+    }
+    let last = stepper.last_frame_index;
+    if last == Some(base) {
+        return Ok(Positioned::Ready(None));
+    }
+    let must_restore = last.is_some_and(|l| l > base);
+    let resume = resume.filter(|r| r.timeline == timeline && r.frame_index <= base);
+    let cache_cp = cache
+        .as_deref()
+        .and_then(|c| c.nearest_le(base))
+        .filter(|cp| cp.timeline == timeline);
+    let chosen = match (cache_cp, resume) {
+        (Some(a), Some(b)) => Some(if b.frame_index >= a.frame_index { b } else { a }),
+        (a, b) => a.or(b),
+    };
+    let worth_restoring =
+        chosen.is_some_and(|cp| must_restore || last.is_none_or(|l| cp.frame_index > l));
+    let mut restored = None;
+    let mut applied = false;
+    if worth_restoring {
+        if let Some(cp) = chosen {
+            applied = apply_watch_checkpoint(stepper, cp)?;
+            if applied {
+                restored = Some(RestoredUi {
+                    ui_event_index: cp.ui_event_index,
+                    ui_gameplay_state: cp.ui_gameplay_state.clone(),
+                });
+            }
+        }
+    }
+    if !applied {
+        if must_restore {
+            return Ok(Positioned::NeedsRebuild);
+        }
+        if worth_restoring {
+            if let Some(cache) = cache.as_deref_mut() {
+                cache.clear();
+            }
+        }
+    }
+    Ok(Positioned::Ready(restored))
 }
 
 /// Restore the nearest cached checkpoint at or before `target_frame` into the
 /// stepper. A checkpoint from another timeline, runtime instance, or runtime
 /// configuration epoch is refused: the whole ring is dropped and `None` tells
-/// the caller to replay from frame zero. Restores that pass the identity check
-/// use `restore_seek_checkpoint`, so the stepper is left untouched on refusal.
+/// the caller to replay from frame zero.
+#[cfg(test)]
 fn restore_checkpoint_from_cache(
     stepper: &mut WatchFrameStepper<'_>,
     cache: &mut WatchCheckpointCache,
@@ -222,13 +345,10 @@ fn restore_checkpoint_from_cache(
     let Some(cp) = cache.nearest_le(target_frame).cloned() else {
         return Ok(None);
     };
-    if cp.runtime.identity() != stepper.runtime.checkpoint_identity() {
+    if !apply_watch_checkpoint(stepper, &cp)? {
         cache.clear();
         return Ok(None);
     }
-    stepper.runtime.restore_seek_checkpoint(&cp.runtime)?;
-    stepper.last_frame_index = cp.stepper_last_frame_index;
-    stepper.last_watch_time = cp.stepper_last_watch_time;
     Ok(Some(cp))
 }
 
@@ -244,6 +364,9 @@ pub struct FrameSession<'a> {
     ui_gameplay_state: Option<crate::render_ui::UiGameplayState>,
     particle_scratch: Vec<crate::runtime::ParticleEffectInstance>,
     checkpoints: Option<WatchCheckpointCache>,
+    /// Dedicated restore point at the last displayed frame. Separate from the
+    /// cache, never evicted by thinning, dropped on clear, rebuild or timeline change.
+    resume: Option<WatchFrameCheckpoint>,
 }
 
 /// Immutable renderer inputs shared with the render worker. Watch state is
@@ -1383,6 +1506,7 @@ impl<'a> FrameSession<'a> {
             ui_gameplay_state,
             particle_scratch: Vec::new(),
             checkpoints: None,
+            resume: None,
         })
     }
 
@@ -1390,6 +1514,7 @@ impl<'a> FrameSession<'a> {
         let mut cache = WatchCheckpointCache::new(interval_frames, max_entries);
         cache.timeline = WatchTimelineKey::of(&self.stepper);
         self.checkpoints = Some(cache);
+        self.resume = None;
     }
 
     /// Timeline setters drop checkpoints captured under the previous timeline.
@@ -1469,22 +1594,76 @@ impl<'a> FrameSession<'a> {
         if let Some(cache) = &mut self.checkpoints {
             cache.clear();
         }
+        self.resume = None;
     }
 
-    /// Restore the latest cached checkpoint with `frame_index <= target_frame`.
-    /// Returns `Some(restored_frame_index)` if a checkpoint was restored so the
-    /// caller only steps `restored_frame_index + 1 ..= target_frame`.
-    pub(crate) fn restore_nearest_checkpoint(&mut self, target_frame: u64) -> Result<Option<u64>> {
-        let Some(cache) = &mut self.checkpoints else {
-            return Ok(None);
+    /// Frame index of the last evaluated frame (the session's Watch position).
+    pub(crate) fn evaluated_frame(&self) -> Option<u64> {
+        self.stepper.last_frame_index
+    }
+
+    /// Frame index of the dedicated resume point, when one is held.
+    #[cfg(test)]
+    pub(crate) fn resume_frame(&self) -> Option<u64> {
+        self.resume.as_ref().map(|r| r.frame_index)
+    }
+
+    /// Capture the state at the last evaluated frame as the dedicated resume
+    /// point. Call when the preview pauses, before background loading moves
+    /// the session. A no-op when the resume point already matches that frame.
+    pub(crate) fn capture_resume_point(&mut self) -> Result<()> {
+        let Some(frame_index) = self.stepper.last_frame_index else {
+            return Ok(());
         };
-        let Some(cp) = restore_checkpoint_from_cache(&mut self.stepper, cache, target_frame)?
-        else {
-            return Ok(None);
+        let timeline = WatchTimelineKey::of(&self.stepper);
+        if self
+            .resume
+            .as_ref()
+            .is_some_and(|r| r.frame_index == frame_index && r.timeline == timeline)
+        {
+            return Ok(());
+        }
+        self.resume = Some(WatchFrameCheckpoint {
+            frame_index,
+            runtime: self.stepper.runtime.capture_checkpoint()?,
+            stepper_last_frame_index: Some(frame_index),
+            stepper_last_watch_time: self.stepper.last_watch_time,
+            timeline,
+            ui_event_index: self.ui_event_index,
+            ui_gameplay_state: self.ui_gameplay_state.clone(),
+            bytes: 0,
+        });
+        Ok(())
+    }
+
+    /// Position the session so that `target_frame` can be rendered next, which
+    /// requires the state after `target_frame - 1`. Restores the best resume
+    /// point or cache entry when that is cheaper than stepping (a backward
+    /// seek, or a forward seek past the current position), then steps the
+    /// remainder. Returns `Ok(false)` when the session is past the target and
+    /// no restore point applies; the caller must then rebuild the session.
+    pub(crate) fn prepare_render_position(&mut self, target_frame: u64) -> Result<bool> {
+        let Some(base) = target_frame.checked_sub(1) else {
+            return Ok(self.stepper.last_frame_index.is_none());
         };
-        self.ui_event_index = cp.ui_event_index;
-        self.ui_gameplay_state = cp.ui_gameplay_state;
-        Ok(Some(cp.frame_index))
+        match restore_for_position(
+            &mut self.stepper,
+            self.checkpoints.as_mut(),
+            self.resume.as_ref(),
+            base,
+        )? {
+            Positioned::NeedsRebuild => Ok(false),
+            Positioned::Ready(restored) => {
+                if let Some(ui) = restored {
+                    self.ui_event_index = ui.ui_event_index;
+                    self.ui_gameplay_state = ui.ui_gameplay_state;
+                }
+                if self.stepper.last_frame_index.is_none_or(|last| last < base) {
+                    self.advance_watch_only(base)?;
+                }
+                Ok(true)
+            }
+        }
     }
 
     pub(crate) fn set_mv_background(&mut self, percent: f64) {
@@ -1955,7 +2134,7 @@ impl<'a> FrameSession<'a> {
                         timeline,
                         ui_event_index,
                         ui_gameplay_state: cp_ui_state,
-                        last_used: 0,
+                        bytes: 0,
                     });
                 }
                 Ok(())
@@ -3013,7 +3192,7 @@ mod tests {
     }
 
     #[test]
-    fn watch_checkpoint_cache_restores_bit_exact_state_and_evicts_lru() {
+    fn watch_checkpoint_cache_restores_bit_exact_state_and_thins_evenly() {
         let watch: WatchData = serde_json::from_value(serde_json::json!({
             "archetypes": [{
                 "name": "Stage",
@@ -3072,25 +3251,25 @@ mod tests {
                             timeline: cache.timeline,
                             ui_event_index: 0,
                             ui_gameplay_state: None,
-                            last_used: 0,
+                            bytes: 0,
                         });
                     }
                     Ok(())
                 })
                 .unwrap();
         }
-        // Max 3 entries retained (LRU evicted oldest: 0 and 4 evicted; 8, 12, 16 kept).
-        assert_eq!(cache.entries.len(), 3);
-        assert!(cache.nearest_le(7).is_none());
-        let cp12 = cache.nearest_le(13).unwrap().clone();
-        assert_eq!(cp12.frame_index, 12);
+        // Max 3 entries: capturing 12 exceeds the budget, so the interval doubles
+        // to 8 and frame 4 is dropped. Coverage stays even: 0, 8, 16 remain.
+        assert_eq!(cache.interval_frames, 8);
+        let frames: Vec<u64> = cache.entries.iter().map(|e| e.frame_index).collect();
+        assert_eq!(frames, vec![0, 8, 16]);
+        assert_eq!(cache.nearest_le(7).unwrap().frame_index, 0);
+        let cp8 = cache.nearest_le(13).unwrap().clone();
+        assert_eq!(cp8.frame_index, 8);
 
-        // Restore frame 12 and step to 15 -> must match sequential frame 15 bit-for-bit.
-        stepper_cp
-            .runtime
-            .restore_checkpoint(&cp12.runtime)
-            .unwrap();
-        stepper_cp.last_frame_index = cp12.stepper_last_frame_index;
+        // Restore frame 8 and step to 15 -> must match sequential frame 15 bit-for-bit.
+        stepper_cp.runtime.restore_checkpoint(&cp8.runtime).unwrap();
+        stepper_cp.last_frame_index = cp8.stepper_last_frame_index;
         let restored_15 = stepper_cp.advance_to(15).unwrap();
         let expected_15 = &ref_reports[&15];
         assert_eq!(restored_15.timeline, expected_15.timeline);
@@ -3190,7 +3369,7 @@ mod tests {
                             timeline,
                             ui_event_index: 0,
                             ui_gameplay_state: None,
-                            last_used: 0,
+                            bytes: 0,
                         });
                     }
                     Ok(())
@@ -3279,6 +3458,146 @@ mod tests {
                 "target {target}"
             );
         }
+    }
+
+    /// Checkpoint of the stepper's current state, labelled `frame_index`.
+    fn checkpoint_of(stepper: &WatchFrameStepper<'_>, frame_index: u64) -> WatchFrameCheckpoint {
+        WatchFrameCheckpoint {
+            frame_index,
+            runtime: stepper.runtime.capture_checkpoint().unwrap(),
+            stepper_last_frame_index: Some(frame_index),
+            stepper_last_watch_time: stepper.last_watch_time,
+            timeline: WatchTimelineKey::of(stepper),
+            ui_event_index: 0,
+            ui_gameplay_state: None,
+            bytes: 0,
+        }
+    }
+
+    #[test]
+    fn watch_checkpoint_thinning_keeps_even_coverage() {
+        let (watch, level, configuration) = seek_checkpoint_fixture();
+        let mut stepper = seek_stepper(&watch, &level, &configuration);
+        let mut cache = WatchCheckpointCache::new(4, 4);
+        cache.timeline = WatchTimelineKey::of(&stepper);
+        for f in 0u64..=40 {
+            stepper
+                .advance_to_with_hook(f, &mut |idx, rt| {
+                    if cache.should_capture(idx) {
+                        cache.insert(WatchFrameCheckpoint {
+                            frame_index: idx,
+                            runtime: rt.capture_checkpoint()?,
+                            stepper_last_frame_index: Some(idx),
+                            stepper_last_watch_time: Some(idx as f64 / 60.0),
+                            timeline: cache.timeline,
+                            ui_event_index: 0,
+                            ui_gameplay_state: None,
+                            bytes: 0,
+                        });
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+        // Entry budget forces doubling; every retained frame lies on the interval,
+        // the ring spans from frame zero to the last multiple of the interval, and
+        // the spacing is uniform.
+        let interval = cache.interval_frames;
+        assert!(interval > 4, "thinning must have doubled the interval");
+        assert!(cache.entries.len() <= 4);
+        let frames: Vec<u64> = cache.entries.iter().map(|e| e.frame_index).collect();
+        assert_eq!(frames.first(), Some(&0));
+        assert_eq!(*frames.last().unwrap(), 40 / interval * interval);
+        for pair in frames.windows(2) {
+            assert_eq!(pair[1] - pair[0], interval);
+        }
+        assert_eq!(
+            cache.total_bytes,
+            cache.entries.iter().map(|e| e.bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn watch_position_forward_and_backward_match_straight_stepping() {
+        let (watch, level, configuration) = seek_checkpoint_fixture();
+        let mut reference = seek_stepper(&watch, &level, &configuration);
+        let mut expected = Vec::new();
+        for f in 0u64..=16 {
+            let report = reference.advance_to(f).unwrap();
+            expected.push((
+                report.display_list,
+                reference.runtime.global_memory.entries_for_block(1000),
+            ));
+        }
+
+        // The cache is captured from the same stepper that restores it: the
+        // stepper ends at frame 16 and every restore below must be a checkpoint
+        // of that runtime instance.
+        let mut stepper = seek_stepper(&watch, &level, &configuration);
+        let mut cache = capture_seek_cache(&mut stepper, 16);
+        let check = |stepper: &mut WatchFrameStepper<'_>, frame: u64| {
+            let report = stepper.advance_to(frame).unwrap();
+            assert_eq!(
+                report.display_list, expected[frame as usize].0,
+                "frame {frame}"
+            );
+            assert_eq!(
+                stepper.runtime.global_memory.entries_for_block(1000),
+                expected[frame as usize].1,
+                "frame {frame}"
+            );
+        };
+        // Backward: stepper at 16, next render needs state after 1 -> restore frame 0.
+        let positioned = restore_for_position(&mut stepper, Some(&mut cache), None, 1).unwrap();
+        assert!(matches!(positioned, Positioned::Ready(Some(_))));
+        assert_eq!(stepper.last_frame_index, Some(0));
+        check(&mut stepper, 2);
+        // Forward: stepper at 2, next render needs state after 12. The checkpoint at 12
+        // lies ahead of the stepper, so it is restored instead of stepping.
+        let positioned = restore_for_position(&mut stepper, Some(&mut cache), None, 12).unwrap();
+        assert!(matches!(positioned, Positioned::Ready(Some(_))));
+        assert_eq!(
+            stepper.last_frame_index,
+            Some(12),
+            "forward seek restores frame 12"
+        );
+        check(&mut stepper, 13);
+        // Backward again: stepper at 13, next render needs state after 4 -> frame 4.
+        let positioned = restore_for_position(&mut stepper, Some(&mut cache), None, 4).unwrap();
+        assert!(matches!(positioned, Positioned::Ready(Some(_))));
+        assert_eq!(stepper.last_frame_index, Some(4));
+        check(&mut stepper, 5);
+    }
+
+    #[test]
+    fn watch_resume_point_restores_without_replay_and_is_never_a_cache_entry() {
+        let (watch, level, configuration) = seek_checkpoint_fixture();
+        let mut reference = seek_stepper(&watch, &level, &configuration);
+        let mut expected = Vec::new();
+        for f in 0u64..=14 {
+            expected.push(reference.advance_to(f).unwrap().display_list);
+        }
+
+        // Pause at frame 10, capture the resume point, then move far ahead.
+        let mut stepper = seek_stepper(&watch, &level, &configuration);
+        stepper.advance_to(10).unwrap();
+        let resume = checkpoint_of(&stepper, 10);
+        stepper.advance_to(14).unwrap();
+
+        // Without a restore point a backward position past the session is a rebuild.
+        let mut ahead = seek_stepper(&watch, &level, &configuration);
+        ahead.advance_to(14).unwrap();
+        assert!(matches!(
+            restore_for_position(&mut ahead, None, None, 10).unwrap(),
+            Positioned::NeedsRebuild
+        ));
+
+        // With the resume point the session returns to frame 10 and Play continues exactly.
+        let positioned = restore_for_position(&mut stepper, None, Some(&resume), 10).unwrap();
+        assert!(matches!(positioned, Positioned::Ready(Some(_))));
+        assert_eq!(stepper.last_frame_index, Some(10));
+        let report = stepper.advance_to(11).unwrap();
+        assert_eq!(report.display_list, expected[11]);
     }
 
     fn reference_memory_at(

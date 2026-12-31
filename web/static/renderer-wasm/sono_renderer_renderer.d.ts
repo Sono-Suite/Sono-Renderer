@@ -59,6 +59,10 @@ export class RendererSession {
     render_frame(frame_index: number, fps: number, width: number, height: number): Uint8Array;
     reset(): void;
     /**
+     * Keep the frame now held as the place to come back to.
+     */
+    save_resume_point(): boolean;
+    /**
      * Install the Noto Sans JP font used by chart intro/results text (wasm builds only).
      */
     set_chart_font(bytes: Uint8Array): void;
@@ -137,6 +141,7 @@ export interface InitOutput {
     readonly renderersession_render_chart_stage_rgb: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly renderersession_reset: (a: number) => void;
+    readonly renderersession_save_resume_point: (a: number) => [number, number, number];
     readonly renderersession_set_chart_font: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_chart_presentation_json: (a: number, b: number, c: number) => [number, number];
     readonly renderersession_set_diagnostics_enabled: (a: number, b: number) => void;

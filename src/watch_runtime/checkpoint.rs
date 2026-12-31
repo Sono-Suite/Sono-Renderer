@@ -13,11 +13,11 @@ use super::WatchRuntimeCheckpoint;
 use std::mem::size_of;
 
 /// Default capture interval for browser seeking: five seconds at 60 FPS.
-pub(crate) const DEFAULT_CHECKPOINT_INTERVAL_FRAMES: u32 = 300;
+pub(crate) const DEFAULT_CHECKPOINT_INTERVAL_FRAMES: u32 = 120;
 /// Default entry budget, matching the native offline checkpoint cache.
-pub(crate) const DEFAULT_CHECKPOINT_MAX_ENTRIES: usize = 12;
+pub(crate) const DEFAULT_CHECKPOINT_MAX_ENTRIES: usize = 600;
 /// Default byte budget, sized well inside wasm32 linear memory.
-pub(crate) const DEFAULT_CHECKPOINT_MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const DEFAULT_CHECKPOINT_MAX_BYTES: usize = 192 * 1024 * 1024;
 
 /// Charged per `Memory` layer, plus the exact sparse overflow entries it holds
 /// (see `memory_sparse_bytes`).
@@ -74,10 +74,6 @@ impl WatchCheckpointStore {
         if !self.should_capture(frame_index) {
             return false;
         }
-        let bytes = runtime.approx_bytes();
-        if bytes > self.max_bytes {
-            return false;
-        }
         let position = match self
             .entries
             .binary_search_by_key(&frame_index, |entry| entry.frame_index)
@@ -85,6 +81,14 @@ impl WatchCheckpointStore {
             Ok(_) => return false,
             Err(position) => position,
         };
+        // Entity memory is shared with the neighbouring checkpoint until the engine
+        // writes to it, so only what differs from that neighbour is charged.
+        let previous = position.checked_sub(1).map(|at| &self.entries[at].runtime);
+        let bytes = runtime.approx_bytes(previous);
+        // Refused on its full size: it may become the oldest entry, which pays for everything.
+        if runtime.approx_bytes(None) > self.max_bytes {
+            return false;
+        }
         self.entries.insert(
             position,
             WatchCheckpointEntry {
@@ -108,6 +112,11 @@ impl WatchCheckpointStore {
         let interval = self.interval_frames;
         self.entries
             .retain(|entry| entry.frame_index % interval == 0);
+        // The neighbours changed, so what each entry shares changed with them.
+        for at in 0..self.entries.len() {
+            let previous = at.checked_sub(1).map(|at| &self.entries[at].runtime);
+            self.entries[at].bytes = self.entries[at].runtime.approx_bytes(previous);
+        }
         self.total_bytes = self.entries.iter().map(|entry| entry.bytes).sum();
     }
 
@@ -160,24 +169,35 @@ impl WatchRuntimeCheckpoint {
         (self.runtime_instance_id, self.config_epoch)
     }
 
-    /// Estimate of the heap retained by this checkpoint. Each `Memory` is
-    /// charged its layer overhead, the declared entity-memory slab, and the
-    /// exact count of its sparse overflow entries. Shared `Arc` storage is
-    /// counted once per checkpoint, so the total overstates real retention.
-    pub(crate) fn approx_bytes(&self) -> usize {
+    /// Estimate of the heap this checkpoint retains beyond `previous`. Each
+    /// `Memory` is charged its layer overhead, and the declared entity-memory
+    /// slab and sparse overflow entries only when they are not the very storage
+    /// `previous` already holds.
+    pub(crate) fn approx_bytes(&self, previous: Option<&Self>) -> usize {
         let memory_layer =
             MEMORY_LAYER_OVERHEAD_BYTES + self.entity_memory_length_hint * size_of::<f64>();
+        let held = |memory: &crate::runtime::Memory, other: Option<&crate::runtime::Memory>| {
+            if other.is_some_and(|other| memory.shares_storage_with(other)) {
+                MEMORY_LAYER_OVERHEAD_BYTES
+            } else {
+                memory_layer + memory_sparse_bytes(memory)
+            }
+        };
         let entities: usize = self
             .entities
             .iter()
-            .map(|entity| {
+            .enumerate()
+            .map(|(index, entity)| {
+                let before = previous.and_then(|previous| previous.entities.get(index));
                 size_of::<super::WatchEntity>()
                     + entity.entity_data.len() * size_of::<f64>()
                     + entity.archetype.len()
                     + entity.name.as_ref().map_or(0, String::len)
-                    + 2 * memory_layer
-                    + memory_sparse_bytes(&entity.memory)
-                    + memory_sparse_bytes(&entity.shared_memory)
+                    + held(&entity.memory, before.map(|before| &before.memory))
+                    + held(
+                        &entity.shared_memory,
+                        before.map(|before| &before.shared_memory),
+                    )
             })
             .sum();
         let callback_log: usize = self

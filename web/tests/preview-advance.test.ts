@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advancePreview, createPreviewTimeline, type PreviewFrameAudio, type PreviewSession } from '../src/lib/renderer/preview-advance.ts';
+import { advancePreview, createPreviewTimeline, preloadSlice, type PreviewFrameAudio, type PreviewSession } from '../src/lib/renderer/preview-advance.ts';
 
 // FIX-28: resuming after a pause reset the session and evaluated every frame from 0 again.
 
@@ -79,4 +79,29 @@ test('a new frame rate starts a clean replay', async () => {
   await advancePreview(session, timeline, request(50), hooks);
   await advancePreview(session, timeline, { ...request(50), fps: 30 }, hooks);
   assert.equal(session.resets, 2);
+});
+
+test('background loading covers the chart, and later frames play each sound once', async () => {
+  const session = new FakeSession();
+  const timeline = createPreviewTimeline();
+  await advancePreview(session, timeline, request(20), hooks);
+  let saved = 0;
+  (session as PreviewSession).save_resume_point = () => { saved++; };
+  while (preloadSlice(session, timeline, { limit: 100, width: 160, height: 90 })) { /* next slice */ }
+
+  assert.equal(saved, 1, 'the paused frame is kept before the session moves');
+  assert.equal(timeline.lastFrame, 20);
+  assert.equal(timeline.coveredTo, 100);
+  assert.deepEqual(frames(await advancePreview(session, timeline, request(22), hooks)), [21, 22]);
+  assert.deepEqual(frames(await advancePreview(session, timeline, request(90), hooks)), upTo(90).slice(23));
+  assert.deepEqual(frames(await advancePreview(session, timeline, request(110), hooks)), upTo(110).slice(91));
+  assert.deepEqual(frames(await advancePreview(session, timeline, request(5), hooks)), upTo(5));
+  assert.equal(session.resets, 1);
+});
+
+test('background loading does nothing without a frame or at another size', () => {
+  const session = new FakeSession();
+  const timeline = createPreviewTimeline();
+  assert.equal(preloadSlice(session, timeline, { limit: 100, width: 160, height: 90 }), false);
+  assert.deepEqual(session.calls, []);
 });

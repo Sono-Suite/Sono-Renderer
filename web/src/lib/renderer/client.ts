@@ -411,6 +411,12 @@ export class RendererWorkerClient {
     return this.send('evaluate_frame_at_time', { frameIndex, timeSeconds, width, height }) as Promise<FrameAudioEvents[]>;
   }
 
+  /** Load checkpoints up to `lastFrame` in the background; any other request stops it. */
+  async preload(lastFrame: number, width: number, height: number): Promise<void> {
+    await this.ready;
+    await this.send('preload', { frameIndex: lastFrame, width, height });
+  }
+
   cancelPending(): void {
     this.worker.postMessage({ id: 0, type: 'cancel' });
   }

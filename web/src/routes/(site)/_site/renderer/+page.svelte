@@ -1513,6 +1513,12 @@
     return true;
   }
 
+  /** While idle, let the worker evaluate ahead so that later seeks are short. It also keeps the paused state. */
+  function preloadPreview() {
+    if (!client || playing || busy || exporting || stagesActive) return;
+    void client.preload(chartFrameCount - 1, Number(width), Number(height)).catch(() => {});
+  }
+
   async function renderFrame() {
     if (busy || playing || engineOptionsLoading) return;
     busy = true;
@@ -1526,6 +1532,7 @@
       status = `Rendering stopped: ${message}`;
     } finally {
       busy = false;
+      preloadPreview();
     }
   }
 
@@ -1749,6 +1756,7 @@
         await audioContext.close().catch(() => undefined);
       }
       if (restartPlayback) { restartPlayback = false; void togglePlayback(); }
+      else preloadPreview();
     }
   }
 

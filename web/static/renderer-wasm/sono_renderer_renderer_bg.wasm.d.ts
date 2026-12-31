@@ -36,6 +36,7 @@ export const renderersession_remove_watermark_asset: (a: number, b: number, c: n
 export const renderersession_render_chart_stage_rgb: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
 export const renderersession_render_frame: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const renderersession_reset: (a: number) => void;
+export const renderersession_save_resume_point: (a: number) => [number, number, number];
 export const renderersession_set_chart_font: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_chart_presentation_json: (a: number, b: number, c: number) => [number, number];
 export const renderersession_set_diagnostics_enabled: (a: number, b: number) => void;

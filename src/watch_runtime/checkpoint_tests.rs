@@ -218,7 +218,7 @@ fn checkpoint_bytes_count_sparse_memory_overflow_exactly() {
     }
     let after = runtime.capture_checkpoint().unwrap();
     assert_eq!(
-        after.approx_bytes() - before.approx_bytes(),
+        after.approx_bytes(None) - before.approx_bytes(None),
         ADDED * SPARSE_ENTRY_BYTES
     );
     assert_eq!(after.identity(), runtime.checkpoint_identity());
@@ -240,6 +240,23 @@ fn checkpoint_restore_rejects_a_different_runtime_or_configuration() {
     runtime.set_draw_tracing(false);
     assert!(runtime.restore_seek_checkpoint(&cp).is_err());
     assert!(runtime.restore_checkpoint(&cp).is_ok());
+}
+
+#[test]
+fn repeating_the_vm_accounting_setting_keeps_checkpoints_restorable() {
+    let (watch, level) = churn_fixture();
+    let mut runtime = configured_runtime(&watch, &level);
+    runtime.set_vm_accounting(true);
+    for frame in 0..=5 {
+        step(&mut runtime, frame);
+    }
+    let cp = runtime.capture_checkpoint().unwrap();
+
+    runtime.set_vm_accounting(true);
+    assert!(runtime.restore_seek_checkpoint(&cp).is_ok());
+
+    runtime.set_vm_accounting(false);
+    assert!(runtime.restore_seek_checkpoint(&cp).is_err());
 }
 
 #[test]
@@ -303,7 +320,7 @@ fn checkpoint_store_enforces_entry_and_byte_budgets() {
             captures.push((frame, runtime.capture_checkpoint().unwrap()));
         }
     }
-    let one = captures[0].1.approx_bytes();
+    let one = captures[0].1.approx_bytes(None);
     assert!(one > 0);
 
     let mut entries = WatchCheckpointStore::new(CAPTURE_INTERVAL, 3, usize::MAX);

@@ -8,6 +8,7 @@ export const REQUIRED_RENDERER_SESSION_METHODS = [
   'set_mv_frame_rgba',
   'clear_mv_frame',
   'disable_mv',
+  'save_resume_point',
   'free'
 ] as const;
 

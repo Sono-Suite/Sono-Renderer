@@ -11,7 +11,7 @@ use crate::{
             WatchCheckpointStore, DEFAULT_CHECKPOINT_INTERVAL_FRAMES, DEFAULT_CHECKPOINT_MAX_BYTES,
             DEFAULT_CHECKPOINT_MAX_ENTRIES,
         },
-        FrameReport, WatchRuntime,
+        FrameReport, WatchRuntime, WatchRuntimeCheckpoint,
     },
 };
 use anyhow::{ensure, Context, Result};
@@ -87,6 +87,13 @@ struct BundledDefaultsState {
     engine_names: Vec<(String, String)>,
 }
 
+struct ResumePoint {
+    frame_index: u32,
+    time_seconds: f64,
+    runtime: WatchRuntimeCheckpoint,
+    report: FrameReport,
+}
+
 pub struct BrowserRenderer {
     engine: Option<EnginePackage>,
     level: Option<LevelData>,
@@ -104,6 +111,14 @@ pub struct BrowserRenderer {
     /// `runtime_exact_history` holds (see `evaluate_frame_inner`).
     checkpoints: WatchCheckpointStore,
     checkpoint_restores: u64,
+    /// Report of `runtime_last_frame`, so asking for that frame again steps nothing.
+    last_report: Option<FrameReport>,
+    /// Where playback stopped, kept apart from the seek checkpoints so that it is never
+    /// thinned out and survives a background pass moving the runtime elsewhere.
+    resume_point: Option<ResumePoint>,
+    /// The runtime before its first frame. A seek to before every checkpoint restores
+    /// it, which keeps the runtime instance and therefore the checkpoints.
+    origin: Option<WatchRuntimeCheckpoint>,
     /// True while every Watch step since the runtime was created came from
     /// exact frame stepping, so each checkpoint equals a fresh replay prefix.
     runtime_exact_history: bool,
@@ -225,6 +240,9 @@ impl BrowserRenderer {
                 DEFAULT_CHECKPOINT_MAX_BYTES,
             ),
             checkpoint_restores: 0,
+            last_report: None,
+            resume_point: None,
+            origin: None,
             runtime_exact_history: false,
             option_overrides: Vec::new(),
             last_summary: None,
@@ -880,6 +898,28 @@ impl BrowserRenderer {
         self.last_summary = None;
     }
 
+    /// Keep the frame now held as the place to come back to. Returns whether one was saved.
+    pub fn save_resume_point(&mut self) -> Result<bool> {
+        let (Some(runtime), Some(frame_index), Some(time_seconds), Some(report)) = (
+            self.runtime.as_ref(),
+            self.runtime_last_frame,
+            self.runtime_last_time,
+            self.last_report.as_ref(),
+        ) else {
+            return Ok(false);
+        };
+        if !self.runtime_exact_history {
+            return Ok(false);
+        }
+        self.resume_point = Some(ResumePoint {
+            frame_index,
+            time_seconds,
+            runtime: runtime.capture_checkpoint()?,
+            report: report.clone(),
+        });
+        Ok(true)
+    }
+
     pub fn evaluate_frame(
         &mut self,
         frame_index: u32,
@@ -954,14 +994,47 @@ impl BrowserRenderer {
             || (fps_override.is_some() && self.runtime_fps != fps_override)
             || self.runtime_aspect_ratio != Some(aspect_ratio);
         let mut must_reset = config_changed || time_non_monotonic || exact_backward;
+        // Exact stepping on an unchanged runtime may start from any state of this same
+        // history: the frame already held, the resume point or a seek checkpoint.
+        let same_history = exact_frame_stepping && !config_changed && self.runtime_exact_history;
+        let mut reused: Option<FrameReport> = None;
+        let mut resumed = false;
+        if same_history {
+            if self.runtime_last_frame == Some(frame_index) && self.last_report.is_some() {
+                reused = self.last_report.clone();
+                must_reset = false;
+            } else if let Some(point) = self
+                .resume_point
+                .as_ref()
+                .filter(|point| point.frame_index == frame_index)
+            {
+                let runtime = self
+                    .runtime
+                    .as_mut()
+                    .context("Watch runtime is unavailable")?;
+                if runtime.restore_seek_checkpoint(&point.runtime).is_ok() {
+                    reused = Some(point.report.clone());
+                    self.runtime_last_frame = Some(frame_index);
+                    self.runtime_last_time = Some(point.time_seconds);
+                    must_reset = false;
+                    resumed = true;
+                }
+            }
+        }
         // Backward exact seek: restore the nearest earlier checkpoint from the
         // same runtime history instead of replaying from frame zero. Replay
         // from zero remains the fallback whenever no checkpoint applies.
         let mut restored_from: Option<u32> = None;
         // For exact stepping, `time_non_monotonic` is implied by the backward
         // frame index, so it does not block restoration here.
-        if exact_backward && !config_changed && self.runtime_exact_history {
-            if let Some(entry) = self.checkpoints.nearest_before(frame_index) {
+        // Forward or backward, restore whichever checkpoint leaves the fewest frames to step.
+        let held = self.runtime_last_frame.filter(|&last| last < frame_index);
+        if same_history && reused.is_none() {
+            if let Some(entry) = self
+                .checkpoints
+                .nearest_before(frame_index)
+                .filter(|entry| held.is_none_or(|last| entry.frame_index() > last))
+            {
                 let runtime = self
                     .runtime
                     .as_mut()
@@ -975,6 +1048,17 @@ impl BrowserRenderer {
                 }
             }
         }
+        let mut rewound = false;
+        if must_reset && same_history && exact_backward {
+            if let (Some(runtime), Some(origin)) = (self.runtime.as_mut(), self.origin.as_ref()) {
+                if runtime.restore_seek_checkpoint(origin).is_ok() {
+                    self.runtime_last_frame = None;
+                    self.runtime_last_time = None;
+                    must_reset = false;
+                    rewound = true;
+                }
+            }
+        }
         if must_reset {
             let runtime = create_runtime(
                 engine,
@@ -984,12 +1068,19 @@ impl BrowserRenderer {
                 &self.option_overrides,
                 self.diagnostics_enabled,
             )?;
+            self.origin = if exact_frame_stepping {
+                Some(runtime.capture_checkpoint()?)
+            } else {
+                None
+            };
             self.runtime = Some(runtime);
             self.runtime_fps = Some(effective_fps);
             self.runtime_aspect_ratio = Some(aspect_ratio);
             self.runtime_last_frame = None;
             self.runtime_last_time = None;
             self.checkpoints.clear();
+            self.last_report = None;
+            self.resume_point = None;
             self.runtime_exact_history = exact_frame_stepping;
         }
         if !exact_frame_stepping {
@@ -997,10 +1088,12 @@ impl BrowserRenderer {
             // describe, so stop using and capturing them for this runtime.
             self.runtime_exact_history = false;
             self.checkpoints.clear();
+            self.last_report = None;
+            self.resume_point = None;
         }
         // The audio report keeps only the target frame whenever the replay
         // does not start from a clean runtime frame, matching a fresh replay.
-        let target_only_audio = must_reset || restored_from.is_some();
+        let target_only_audio = must_reset || restored_from.is_some() || resumed || rewound;
 
         let evaluation = (|| {
             let mut report = None;
@@ -1009,7 +1102,17 @@ impl BrowserRenderer {
                 .runtime
                 .as_mut()
                 .context("Watch runtime is unavailable")?;
-            if exact_frame_stepping {
+            if let Some(frame_report) = reused {
+                audio_events.push(FrameAudioEvents {
+                    frame_index,
+                    time_seconds,
+                    events: frame_report.audio_events.clone(),
+                    scheduled: frame_report.scheduled_effects.clone(),
+                    loop_starts: frame_report.scheduled_looped_effects.clone(),
+                    loop_stops: frame_report.scheduled_looped_effect_stops.clone(),
+                });
+                report = Some(frame_report);
+            } else if exact_frame_stepping {
                 let first_frame = self.runtime_last_frame.map_or(0, |last| last + 1);
                 for index in first_frame..=frame_index {
                     let step_time = f64::from(index) / f64::from(effective_fps);
@@ -1111,6 +1214,7 @@ impl BrowserRenderer {
         self.runtime_last_frame = Some(frame_index);
         self.runtime_last_time = Some(time_seconds);
         let mut report = report.context("Watch runtime returned no frame")?;
+        self.last_report = exact_frame_stepping.then(|| report.clone());
         let background_quad = report.runtime_background_quad;
         let runtime_skin_transform = report.runtime_skin_transform;
         let runtime_particle_transform = report.runtime_particle_transform;
@@ -1686,6 +1790,9 @@ impl BrowserRenderer {
         self.runtime_last_frame = None;
         self.runtime_last_time = None;
         self.checkpoints.clear();
+        self.last_report = None;
+        self.resume_point = None;
+        self.origin = None;
         self.runtime_exact_history = false;
         self.last_audio_events.clear();
     }
